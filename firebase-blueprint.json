@@ -62,7 +62,14 @@
         "subBrandsSeeded": { "type": "boolean" },
         "onboarded": { "type": "boolean" },
         "prefixes": { "type": "object" },
-        "imageHosting": { "type": "object", "description": "Public image hosting settings (provider, cloudName, uploadPreset — zero secrets)" }
+        "imageHosting": { "type": "object", "description": "Public image hosting settings (provider, cloudName, uploadPreset — zero secrets)" },
+        "publicAppUrl": { "type": "string" },
+        "trackingAutoExpiryEnabled": { "type": "boolean" },
+        "trackingAutoExpiryDays": { "type": "number" },
+        "defaultShowCourierTracking": { "type": "boolean" },
+        "showDeliveryAddressOnTracking": { "type": "boolean" },
+        "showMaskedPhoneOnTracking": { "type": "boolean" },
+        "trackingShareTemplates": { "type": "object" }
       }
     },
     "SubBrand": {
@@ -662,7 +669,7 @@
     },
     "PublicTrackingRecord": {
       "title": "PublicTrackingRecord",
-      "description": "Strict whitelist-only public tracking document (no phone, no full name, no address, no preOrderId, no costs/profits)",
+      "description": "Strict whitelist-only public tracking document (optional masked phone & delivery address per settings; never full phone, email, customerId, preOrderId, costs, profits, internal notes, receipt URLs, or staff names)",
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },
@@ -670,8 +677,13 @@
         "subBrand": { "type": "string" },
         "brandName": { "type": "string" },
         "brandLogoUrl": { "type": "string" },
+        "accentColor": { "type": "string" },
+        "parentCreditLine": { "type": "string" },
+        "showParentCreditLine": { "type": "boolean" },
+        "warrantyPolicyText": { "type": "string" },
         "productName": { "type": "string" },
         "productImageUrl": { "type": "string" },
+        "productThumbUrl": { "type": "string" },
         "variant": { "type": "string" },
         "color": { "type": "string" },
         "model": { "type": "string" },
@@ -688,7 +700,10 @@
         "paymentHistory": { "type": "array" },
         "publicNote": { "type": "string" },
         "supportContact": { "type": "object" },
+        "customerName": { "type": "string" },
         "customerFirstName": { "type": "string" },
+        "phoneMasked": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
         "courier": { "type": "string" },
         "trackingNumber": { "type": "string" },
         "carrierTrackingUrl": { "type": "string" },

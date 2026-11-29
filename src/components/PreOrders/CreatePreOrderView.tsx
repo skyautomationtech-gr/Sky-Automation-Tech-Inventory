@@ -800,12 +800,19 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
     if (canViewChinaCost && resolvedCost > 0 && !currentLine?.chinaUnitCost) {
       patch.chinaUnitCost = String(resolvedCost);
     }
-    if (found.imageUrl) {
+    const catalogImg =
+      found.imageUrl ||
+      (Array.isArray(found.images) ? found.images[0] : '') ||
+      (Array.isArray(found.imageUrls) ? found.imageUrls[0] : '') ||
+      '';
+    const catalogThumb =
+      (Array.isArray(found.imageThumbs) ? found.imageThumbs[0] : '') || '';
+    if (catalogImg || catalogThumb) {
       cleanupLineMedia(itemId);
       patch.imageFile = null;
-      patch.imagePreview = found.imageThumbs?.[0] || found.imageUrl;
-      patch.uploadedImageUrl = found.imageUrl;
-      patch.uploadedThumbUrl = found.imageThumbs?.[0] || '';
+      patch.imagePreview = catalogThumb || catalogImg;
+      patch.uploadedImageUrl = catalogImg || catalogThumb;
+      patch.uploadedThumbUrl = catalogThumb;
       patch.uploadStatus = 'done';
       patch.uploadProgress = 100;
       patch.uploadError = undefined;
@@ -829,6 +836,14 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
     }
     const sellPrice = resolveVariantSellingPrice(foundProd, varItem);
     const costPrice = canViewChinaCost ? resolveVariantCostPrice(foundProd, varItem) : 0;
+    const currentLine = linesRef.current.find((l) => l.itemId === itemId);
+    const fallbackProdImg =
+      foundProd?.imageUrl ||
+      (Array.isArray(foundProd?.images) ? foundProd.images[0] : '') ||
+      (Array.isArray(foundProd?.imageUrls) ? foundProd.imageUrls[0] : '') ||
+      '';
+    const fallbackProdThumb =
+      (Array.isArray(foundProd?.imageThumbs) ? foundProd.imageThumbs[0] : '') || '';
     updateLine(itemId, {
       linkedVariantId: varId,
       sku: varItem.variantSku || foundProd?.sku || '',
@@ -837,6 +852,15 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
       variant: varItem.variantNote || [varItem.color, varItem.model].filter(Boolean).join(' / '),
       ...(sellPrice > 0 ? { sellingUnitPrice: String(sellPrice) } : {}),
       ...(canViewChinaCost && costPrice > 0 ? { chinaUnitCost: String(costPrice) } : {}),
+      ...(!currentLine?.uploadedImageUrl && !currentLine?.imageFile && (fallbackProdImg || fallbackProdThumb)
+        ? {
+            imagePreview: fallbackProdThumb || fallbackProdImg,
+            uploadedImageUrl: fallbackProdImg || fallbackProdThumb,
+            uploadedThumbUrl: fallbackProdThumb,
+            uploadStatus: 'done' as const,
+            uploadProgress: 100,
+          }
+        : {}),
     });
   };
 

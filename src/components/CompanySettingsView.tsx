@@ -77,6 +77,11 @@ import {
   isValidHttpsUrl,
 } from '../preOrders/tracking';
 import {
+  BulkResyncTrackingResult,
+  actorFromUser,
+  resyncAllPublicTrackingLinks,
+} from '../firebase/preOrderDb';
+import {
   DEFAULT_PARENT_CREDIT_LINE,
   PARENT_COMPANY_NAME,
   SUB_BRAND_ACCENT_PALETTE,
@@ -336,6 +341,11 @@ export default function CompanySettingsView({
     DEFAULT_TRACKING_AUTO_EXPIRY_DAYS
   );
   const [defaultShowCourierTracking, setDefaultShowCourierTracking] = useState(false);
+  const [showDeliveryAddressOnTracking, setShowDeliveryAddressOnTracking] = useState(true);
+  const [showMaskedPhoneOnTracking, setShowMaskedPhoneOnTracking] = useState(true);
+  const [resyncingAllTracking, setResyncingAllTracking] = useState(false);
+  const [resyncTrackingResult, setResyncTrackingResult] =
+    useState<BulkResyncTrackingResult | null>(null);
   const [trackingTemplateEn, setTrackingTemplateEn] = useState(DEFAULT_TRACKING_SHARE_TEMPLATE_EN);
   const [trackingTemplateBn, setTrackingTemplateBn] = useState(DEFAULT_TRACKING_SHARE_TEMPLATE_BN);
 
@@ -466,6 +476,10 @@ export default function CompanySettingsView({
         Number(companySettings.trackingAutoExpiryDays || DEFAULT_TRACKING_AUTO_EXPIRY_DAYS)
       );
       setDefaultShowCourierTracking(Boolean(companySettings.defaultShowCourierTracking));
+      setShowDeliveryAddressOnTracking(
+        companySettings.showDeliveryAddressOnTracking ?? true
+      );
+      setShowMaskedPhoneOnTracking(companySettings.showMaskedPhoneOnTracking ?? true);
       setTrackingTemplateEn(
         companySettings.trackingShareTemplates?.en || DEFAULT_TRACKING_SHARE_TEMPLATE_EN
       );
@@ -1375,6 +1389,8 @@ export default function CompanySettingsView({
           Number(trackingAutoExpiryDays) || DEFAULT_TRACKING_AUTO_EXPIRY_DAYS
         ),
         defaultShowCourierTracking,
+        showDeliveryAddressOnTracking,
+        showMaskedPhoneOnTracking,
         trackingShareTemplates: {
           en: trackingTemplateEn.trim() || DEFAULT_TRACKING_SHARE_TEMPLATE_EN,
           bn: trackingTemplateBn.trim() || DEFAULT_TRACKING_SHARE_TEMPLATE_BN,
@@ -1391,6 +1407,43 @@ export default function CompanySettingsView({
       setErrorMsg('Failed to save settings: ' + (err.message || 'Error'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleResyncAllTrackingLinks = async () => {
+    if (!isSuperAdmin || resyncingAllTracking) return;
+    setResyncingAllTracking(true);
+    setResyncTrackingResult(null);
+    setErrorMsg('');
+    try {
+      const effectiveSettings: CompanySettings = {
+        ...(companySettings || ({} as CompanySettings)),
+        publicAppUrl: publicAppUrl.trim().replace(/\/+$/, ''),
+        trackingAutoExpiryEnabled,
+        trackingAutoExpiryDays: Math.max(
+          1,
+          Number(trackingAutoExpiryDays) || DEFAULT_TRACKING_AUTO_EXPIRY_DAYS
+        ),
+        defaultShowCourierTracking,
+        showDeliveryAddressOnTracking,
+        showMaskedPhoneOnTracking,
+      };
+      const res = await resyncAllPublicTrackingLinks(
+        actorFromUser(user),
+        effectiveSettings,
+        (progress) => setResyncTrackingResult(progress)
+      );
+      setResyncTrackingResult(res);
+      setSuccessMsg(
+        `Resynced ${res.synced} public tracking link${res.synced === 1 ? '' : 's'} (scanned ${res.scanned}${
+          res.failed > 0 ? `, ${res.failed} failed` : ''
+        }).`
+      );
+      setTimeout(() => setSuccessMsg(''), 5000);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to resync tracking links.');
+    } finally {
+      setResyncingAllTracking(false);
     }
   };
 
@@ -1415,6 +1468,8 @@ export default function CompanySettingsView({
         trackingAutoExpiryEnabled,
         trackingAutoExpiryDays,
         defaultShowCourierTracking,
+        showDeliveryAddressOnTracking,
+        showMaskedPhoneOnTracking,
         trackingShareTemplates: { en: trackingTemplateEn, bn: trackingTemplateBn },
       },
       exportedAt: new Date().toISOString(),
@@ -2833,7 +2888,7 @@ export default function CompanySettingsView({
                     </div>
                   </div>
 
-                  <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-2.5">
+                  <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
                     <label className="flex items-start gap-2.5 cursor-pointer select-none">
                       <input
                         type="checkbox"
@@ -2851,7 +2906,79 @@ export default function CompanySettingsView({
                         </span>
                       </div>
                     </label>
+
+                    <label className="flex items-start gap-2.5 cursor-pointer select-none pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
+                      <input
+                        type="checkbox"
+                        disabled={!isSuperAdmin}
+                        checked={showDeliveryAddressOnTracking}
+                        onChange={(e) => setShowDeliveryAddressOnTracking(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-amber-500 focus:ring-amber-500"
+                      />
+                      <div>
+                        <span className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+                          Show delivery address on the tracking page
+                        </span>
+                        <span className="block text-[11px] text-slate-500 mt-0.5">
+                          Default ON. Shows only the delivery address on the customer&apos;s whitelisted tracking card (resync required after toggling).
+                        </span>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 cursor-pointer select-none pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
+                      <input
+                        type="checkbox"
+                        disabled={!isSuperAdmin}
+                        checked={showMaskedPhoneOnTracking}
+                        onChange={(e) => setShowMaskedPhoneOnTracking(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-amber-500 focus:ring-amber-500"
+                      />
+                      <div>
+                        <span className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+                          Show masked phone
+                        </span>
+                        <span className="block text-[11px] text-slate-500 mt-0.5">
+                          Default ON. Shows only first 3 &amp; last 3 digits (e.g. 018*****495). Full phone numbers are never stored or exposed.
+                        </span>
+                      </div>
+                    </label>
                   </div>
+                </div>
+
+                {/* Admin Bulk Resync Action */}
+                <div className="p-4 bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/60 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <RefreshCw size={14} className="text-amber-600 dark:text-amber-400" />
+                      Re-sync Existing Public Tracking Links
+                    </h4>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                      Applies updated privacy settings (address/masked phone), product images, and full customer names to all existing <span className="font-mono">publicTracking</span> snapshots. Save settings first if you changed options above.
+                    </p>
+                    {resyncTrackingResult && (
+                      <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 mt-1.5 tabular-nums">
+                        Scanned {resyncTrackingResult.scanned} &middot; Synced {resyncTrackingResult.synced}
+                        {resyncTrackingResult.skippedNoToken > 0
+                          ? ` · No token ${resyncTrackingResult.skippedNoToken}`
+                          : ''}
+                        {resyncTrackingResult.failed > 0
+                          ? ` · Failed ${resyncTrackingResult.failed}`
+                          : ''}
+                      </p>
+                    )}
+                  </div>
+
+                  {isSuperAdmin && (
+                    <button
+                      type="button"
+                      disabled={resyncingAllTracking}
+                      onClick={handleResyncAllTrackingLinks}
+                      className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-60"
+                    >
+                      <RefreshCw size={14} className={resyncingAllTracking ? 'animate-spin' : ''} />
+                      {resyncingAllTracking ? 'Resyncing...' : 'Resync all tracking links'}
+                    </button>
+                  )}
                 </div>
 
                 {/* WhatsApp / SMS Share Message Templates */}

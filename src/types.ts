@@ -361,6 +361,8 @@ export interface CompanySettings {
   trackingAutoExpiryEnabled?: boolean;
   trackingAutoExpiryDays?: number; // default: 90
   defaultShowCourierTracking?: boolean;
+  showDeliveryAddressOnTracking?: boolean; // default: true
+  showMaskedPhoneOnTracking?: boolean; // default: true
   trackingShareTemplates?: TrackingShareTemplates;
 }
 
@@ -1284,6 +1286,7 @@ export interface PublicTrackingItem {
   itemId: string;
   productName: string;
   productImageUrl?: string;
+  productThumbUrl?: string;
   variant?: string;
   color?: string;
   model?: string;
@@ -1295,9 +1298,8 @@ export interface PublicTrackingItem {
 
 /**
  * STRICT WHITELIST-ONLY schema stored at `publicTracking/{token}`.
- * Never store full customer name, phone, masked phone, address, email, customerId,
- * preOrderId, supplierId/name, China cost, profit, internal notes, receipt URLs,
- * transaction reference IDs, or staff names.
+ * Never store full phone, email, customerId, preOrderId, supplierId/name,
+ * China cost, profit, internal notes, receipt URLs, transaction reference IDs, or staff names.
  */
 export interface PublicTrackingRecord {
   enabled: boolean;
@@ -1311,6 +1313,7 @@ export interface PublicTrackingRecord {
   warrantyPolicyText?: string;
   productName?: string;
   productImageUrl?: string;
+  productThumbUrl?: string;
   variant?: string;
   color?: string;
   model?: string;
@@ -1327,7 +1330,10 @@ export interface PublicTrackingRecord {
   paymentHistory?: PublicTrackingPaymentItem[]; // Verified entries only
   publicNote?: string;
   supportContact?: PublicTrackingSupportContact;
-  customerFirstName?: string; // First name only
+  customerName?: string; // Full customer name for greeting & delivery details card
+  customerFirstName?: string; // Legacy compatibility
+  phoneMasked?: string; // Masked phone (e.g. 018*****495) when enabled in Company Settings
+  deliveryAddress?: string; // Delivery address when enabled in Company Settings
   courier?: string; // Included ONLY when showCourierTrackingToCustomer === true
   trackingNumber?: string; // Included ONLY when showCourierTrackingToCustomer === true
   carrierTrackingUrl?: string; // Included ONLY when showCourierTrackingToCustomer === true

@@ -25,9 +25,10 @@ service firebase.storage {
         );
     }
 
-    // Catalog product photos & thumbnails (signed-in read & write up to 2 MB)
+    // Catalog product photos & thumbnails (public single-file GET for customer tracking/catalog display; signed-in list & write up to 2 MB)
     match /products/{folder}/{allPaths=**} {
-      allow read: if isSignedIn();
+      allow get: if true;
+      allow list: if isSignedIn();
       allow create, update: if isSignedIn() && isAllowedImage(2 * 1024 * 1024);
       allow delete: if isSignedIn();
     }

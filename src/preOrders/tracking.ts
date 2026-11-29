@@ -60,14 +60,58 @@ export function isSafeTrackingTokenFormat(token?: string | null): boolean {
   return /^[A-Za-z0-9_-]{24,128}$/.test(trimmed);
 }
 
+const HONORIFIC_PREFIXES = new Set([
+  'md',
+  'md.',
+  'mr',
+  'mr.',
+  'mrs',
+  'mrs.',
+  'ms',
+  'ms.',
+  'dr',
+  'dr.',
+  'prof',
+  'prof.',
+  'sheikh',
+  'syed',
+  'মোঃ',
+  'মো:',
+  'মো.',
+  'মো',
+  'মোহাম্মদ',
+  'মুহাম্মদ',
+  'শ্রী',
+  'ডাঃ',
+  'ডা.',
+  'জনাব',
+]);
+
 /**
- * Extracts customer first name ONLY (never full name or phone).
+ * Extracts customer display greeting name safely for honorific prefixes (e.g. "মোঃ আশিকুর রহমান" -> "মোঃ আশিকুর").
  */
 export function extractCustomerFirstName(fullName?: string): string {
   const cleaned = (fullName || '').trim().replace(/\s+/g, ' ');
   if (!cleaned) return 'Customer';
   const parts = cleaned.split(' ');
+  const firstLower = (parts[0] || '').toLowerCase();
+  if (parts.length > 1 && (HONORIFIC_PREFIXES.has(parts[0]) || HONORIFIC_PREFIXES.has(firstLower))) {
+    return `${parts[0]} ${parts[1]}`;
+  }
   return parts[0] || 'Customer';
+}
+
+/**
+ * Masks a phone number showing first 3 and last 3 digits (e.g. 018*****495).
+ */
+export function maskCustomerPhone(raw?: string | null): string {
+  const normalized = normalizeBdPhone(raw || '');
+  const digits = normalized || String(raw || '').replace(/[^\d]/g, '');
+  if (!digits || digits.length < 4) return '';
+  if (digits.length >= 7) {
+    return `${digits.slice(0, 3)}${'*'.repeat(digits.length - 6)}${digits.slice(-3)}`;
+  }
+  return `${digits.slice(0, 2)}${'*'.repeat(digits.length - 4)}${digits.slice(-2)}`;
 }
 
 /**
@@ -192,6 +236,7 @@ export interface BuildWhitelistedPublicTrackingInput {
   shipmentEvents: PreOrderShipmentEvent[];
   postConversionPayments?: Array<{ date: number; amount: number; method: string; isPreOrderAdvance?: boolean }>;
   companySettings?: CompanySettings | null;
+  resolvedItemImages?: Record<string, { imageUrl?: string; thumbUrl?: string }>;
   now?: number;
 }
 
@@ -284,12 +329,32 @@ export function buildWhitelistedPublicTrackingDoc(
   ].sort((a, b) => b.date - a.date);
 
   const lineItems = normalizePreOrderItems(order);
-  const whitelistedItems: PublicTrackingItem[] = lineItems.map((it) => {
-    const safeImg = sanitizePublicImageUrl(imgUrl(it.imageUrl, 'thumb'), '');
+  const whitelistedItems: PublicTrackingItem[] = lineItems.map((it, idx) => {
+    const resolvedFallback = input.resolvedItemImages?.[it.itemId];
+    const rawMain =
+      it.imageUrl ||
+      (Array.isArray(it.imageUrls) ? it.imageUrls[0] : '') ||
+      it.thumbUrl ||
+      resolvedFallback?.imageUrl ||
+      resolvedFallback?.thumbUrl ||
+      (idx === 0 ? order.productImage || order.productThumb : '') ||
+      '';
+    const rawThumb =
+      it.thumbUrl ||
+      resolvedFallback?.thumbUrl ||
+      rawMain ||
+      '';
+
+    const safeCardImg = sanitizePublicImageUrl(imgUrl(rawMain, 'card'), '');
+    const safeThumbImg = sanitizePublicImageUrl(imgUrl(rawThumb, 'thumb'), '');
+    const productImageUrlItem = safeCardImg || safeThumbImg;
+    const productThumbUrlItem = safeThumbImg || safeCardImg;
+
     return {
       itemId: it.itemId,
       productName: String(it.productName || 'Pre-Order Item'),
-      ...(safeImg ? { productImageUrl: safeImg } : {}),
+      ...(productImageUrlItem ? { productImageUrl: productImageUrlItem } : {}),
+      ...(productThumbUrlItem ? { productThumbUrl: productThumbUrlItem } : {}),
       ...(it.variant?.trim() ? { variant: it.variant.trim() } : {}),
       ...(it.color?.trim() ? { color: it.color.trim() } : {}),
       ...(it.model?.trim() ? { model: it.model.trim() } : {}),
@@ -303,12 +368,24 @@ export function buildWhitelistedPublicTrackingDoc(
   });
 
   const primaryItem = lineItems[0];
+  const primaryWhitelisted = whitelistedItems[0];
   const defaultBrandLogo = BRAND_LOGOS[subBrand] || '/sat_logo.jpg';
   const brandLogoUrl = sanitizePublicImageUrl(imgUrl(brandInfo.logoUrl, 'thumb'), defaultBrandLogo);
-  const productImageUrl = sanitizePublicImageUrl(
-    imgUrl(order.productImage || primaryItem?.imageUrl, 'card'),
-    ''
-  );
+  const rootRawImg =
+    order.productImage ||
+    primaryItem?.imageUrl ||
+    primaryWhitelisted?.productImageUrl ||
+    order.productThumb ||
+    '';
+  const rootRawThumb =
+    order.productThumb ||
+    primaryItem?.thumbUrl ||
+    primaryWhitelisted?.productThumbUrl ||
+    rootRawImg ||
+    '';
+  const productImageUrl = sanitizePublicImageUrl(imgUrl(rootRawImg, 'card'), '');
+  const productThumbUrl = sanitizePublicImageUrl(imgUrl(rootRawThumb, 'thumb'), '');
+
   const totalQty =
     lineItems.reduce((sum, it) => sum + Math.max(1, Math.round(Number(it.qty) || 1)), 0) ||
     Number(order.qty || 1);
@@ -316,6 +393,19 @@ export function buildWhitelistedPublicTrackingDoc(
   const showCourier = Boolean(
     order.showCourierTrackingToCustomer ?? companySettings?.defaultShowCourierTracking ?? false
   );
+  const showMaskedPhone = companySettings?.showMaskedPhoneOnTracking !== false;
+  const showDeliveryAddress = companySettings?.showDeliveryAddressOnTracking !== false;
+
+  const fullCustomerName = String(order.customerName || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, 200);
+  const maskedPhone = showMaskedPhone
+    ? maskCustomerPhone(order.customerPhone).slice(0, 30)
+    : '';
+  const deliveryAddr = showDeliveryAddress
+    ? String(order.customerAddress || '').trim().slice(0, 500)
+    : '';
 
   const whitelisted: PublicTrackingRecord = {
     enabled: true,
@@ -330,7 +420,8 @@ export function buildWhitelistedPublicTrackingDoc(
       ? { warrantyPolicyText: brandInfo.warrantyPolicyText.trim() }
       : {}),
     productName: formatPreOrderProductLabel(order),
-    ...(productImageUrl ? { productImageUrl } : {}),
+    ...(productImageUrl || productThumbUrl ? { productImageUrl: productImageUrl || productThumbUrl } : {}),
+    ...(productThumbUrl || productImageUrl ? { productThumbUrl: productThumbUrl || productImageUrl } : {}),
     ...(order.variant?.trim() ? { variant: order.variant.trim() } : {}),
     ...(order.color?.trim() ? { color: order.color.trim() } : {}),
     ...(order.model?.trim() ? { model: order.model.trim() } : {}),
@@ -359,7 +450,10 @@ export function buildWhitelistedPublicTrackingDoc(
       ).trim(),
       email: String(subBrandCustom?.email || brandInfo.email || '').trim(),
     },
+    ...(fullCustomerName ? { customerName: fullCustomerName } : {}),
     customerFirstName: extractCustomerFirstName(order.customerName),
+    ...(maskedPhone ? { phoneMasked: maskedPhone } : {}),
+    ...(deliveryAddr ? { deliveryAddress: deliveryAddr } : {}),
     updatedAt: now,
   };
 

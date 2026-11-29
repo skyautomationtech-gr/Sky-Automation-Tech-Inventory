@@ -144,6 +144,147 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
+/* ==========================================
+   PUBLIC TRACKING PORTAL ANIMATIONS (GPU transform/opacity only)
+   ========================================== */
+@keyframes ptFadeUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ptShimmer {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes ptLineDraw {
+  from {
+    transform: scaleY(0);
+    opacity: 0.3;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ptProgressScale {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes ptPulseRing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.7;
+  }
+  75% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+@keyframes ptOrbFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(10px, -8px, 0) scale(1.05);
+  }
+}
+
+@keyframes ptConfettiFall {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, -16px, 0) rotate(0deg) scale(0.9);
+  }
+  80% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--pt-tx, 0px), 240px, 0) rotate(var(--pt-rot, 240deg)) scale(1);
+  }
+}
+
+.pt-fade-up {
+  animation: ptFadeUp 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.pt-shimmer-track {
+  position: relative;
+  overflow: hidden;
+}
+
+.pt-shimmer-track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  animation: ptShimmer 1.35s ease-in-out infinite;
+  will-change: transform;
+}
+
+.dark .pt-shimmer-track::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+}
+
+.pt-line-draw {
+  transform-origin: top center;
+  animation: ptLineDraw 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pt-progress-scale {
+  transform-origin: left center;
+  animation: ptProgressScale 550ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pt-pulse-ring {
+  animation: ptPulseRing 1.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.pt-orb-float {
+  animation: ptOrbFloat 9s ease-in-out infinite;
+}
+
+.pt-confetti-piece {
+  animation: ptConfettiFall 2.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pt-fade-up,
+  .pt-shimmer-track::after,
+  .pt-line-draw,
+  .pt-progress-scale,
+  .pt-pulse-ring,
+  .pt-orb-float,
+  .pt-confetti-piece {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
 @media print {
   @page {
     size: A4 portrait;

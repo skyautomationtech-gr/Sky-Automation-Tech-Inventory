@@ -5103,8 +5103,18 @@ export async function syncPublicTracking(
       return { ok: true };
     }
 
+    const orderItems = normalizePreOrderItems(order);
+    const linkedProductIdsToFetch = Array.from(
+      new Set(
+        orderItems
+          .filter((it) => !it.imageUrl && !it.thumbUrl && it.linkedProductId)
+          .map((it) => it.linkedProductId!.trim())
+          .filter(Boolean)
+      )
+    );
+
     const saleId = order.convertedSaleId || order.convertedOrderId;
-    const [payments, statusHistory, shipmentEvents, companySettings, convertedOrdSnap] = await Promise.all([
+    const [payments, statusHistory, shipmentEvents, companySettings, convertedOrdSnap, ...linkedProductSnaps] = await Promise.all([
       getPreOrderPayments(preOrderId, 100),
       getPreOrderStatusHistory(preOrderId, 100),
       getPreOrderShipmentEvents(preOrderId, 100),
@@ -5112,7 +5122,32 @@ export async function syncPublicTracking(
         ? Promise.resolve(options.companySettings)
         : getCompanySettings().catch(() => null),
       saleId ? getDoc(doc(db, 'orders', saleId)).catch(() => null) : Promise.resolve(null),
+      ...linkedProductIdsToFetch.map((pid) => getDoc(doc(db, 'products', pid)).catch(() => null)),
     ]);
+
+    const productById = new Map<string, Product>();
+    linkedProductSnaps.forEach((pSnap, idx) => {
+      if (pSnap && pSnap.exists()) {
+        productById.set(linkedProductIdsToFetch[idx], pSnap.data() as Product);
+      }
+    });
+
+    const resolvedItemImages: Record<string, { imageUrl?: string; thumbUrl?: string }> = {};
+    orderItems.forEach((it) => {
+      if (!it.imageUrl && !it.thumbUrl && it.linkedProductId) {
+        const prod = productById.get(it.linkedProductId.trim());
+        if (prod) {
+          const img =
+            (Array.isArray(prod.images) ? prod.images[0] : '') ||
+            (Array.isArray(prod.imageUrls) ? prod.imageUrls[0] : '') ||
+            '';
+          const thumb = (Array.isArray(prod.imageThumbs) ? prod.imageThumbs[0] : '') || '';
+          if (img || thumb) {
+            resolvedItemImages[it.itemId] = { imageUrl: img, thumbUrl: thumb };
+          }
+        }
+      }
+    });
 
     const convertedOrderData =
       convertedOrdSnap && convertedOrdSnap.exists() ? (convertedOrdSnap.data() as Order) : null;
@@ -5124,6 +5159,7 @@ export async function syncPublicTracking(
       shipmentEvents,
       postConversionPayments: convertedOrderData?.paymentHistory || [],
       companySettings,
+      resolvedItemImages,
       now,
     });
 
@@ -5500,6 +5536,82 @@ export async function generateMissingTrackingLinks(
   }
 
   return { scanned, generated, synced, failed };
+}
+
+export interface BulkResyncTrackingResult {
+  scanned: number;
+  synced: number;
+  skippedNoToken: number;
+  failed: number;
+}
+
+/**
+ * Admin / Super Admin action: rebuilds every existing `publicTracking/{token}` document
+ * using the latest whitelist schema, product images, and Company Settings privacy flags.
+ */
+export async function resyncAllPublicTrackingLinks(
+  actor: PreOrderActor,
+  companySettings?: CompanySettings | null,
+  onProgress?: (stats: BulkResyncTrackingResult) => void
+): Promise<BulkResyncTrackingResult> {
+  if (!isPreOrderAdminRole(actor.role)) {
+    throw new Error('Only Admin or Super Admin can resync all customer tracking links.');
+  }
+
+  const resolvedSettings =
+    companySettings !== undefined
+      ? companySettings
+      : await getCompanySettings().catch(() => null);
+
+  let scanned = 0;
+  let synced = 0;
+  let skippedNoToken = 0;
+  let failed = 0;
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+
+  while (true) {
+    const q = cursor
+      ? query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), startAfter(cursor), limit(250))
+      : query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), limit(250));
+    const snap = await getDocs(q);
+    if (snap.empty) break;
+
+    const batchTargets: string[] = [];
+    for (const d of snap.docs) {
+      scanned++;
+      const order = d.data() as PreOrder;
+      const existingToken = (order.trackingToken || order.trackingTokenId || '').trim();
+      if (!existingToken || !isSafeTrackingTokenFormat(existingToken)) {
+        skippedNoToken++;
+      } else {
+        batchTargets.push(d.id);
+      }
+    }
+
+    const CONCURRENCY = 5;
+    for (let i = 0; i < batchTargets.length; i += CONCURRENCY) {
+      const slice = batchTargets.slice(i, i + CONCURRENCY);
+      const results = await Promise.all(
+        slice.map((id) =>
+          syncPublicTracking(id, { companySettings: resolvedSettings }).catch((err) => ({
+            ok: false as const,
+            error: err?.message || 'Sync error',
+          }))
+        )
+      );
+      results.forEach((r) => {
+        if (r.ok) synced++;
+        else failed++;
+      });
+      onProgress?.({ scanned, synced, skippedNoToken, failed });
+    }
+
+    if (snap.docs.length < 250) break;
+    cursor = snap.docs[snap.docs.length - 1];
+  }
+
+  onProgress?.({ scanned, synced, skippedNoToken, failed });
+  return { scanned, synced, skippedNoToken, failed };
 }
 
 /**

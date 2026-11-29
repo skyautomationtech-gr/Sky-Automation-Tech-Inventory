@@ -674,6 +674,31 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    function isValidPublicTrackingDoc(data) {
+      return data.enabled is bool &&
+        data.updatedAt is number &&
+        data.keys().hasOnly([
+          'enabled', 'preOrderNo', 'subBrand', 'brandName', 'brandLogoUrl', 'accentColor',
+          'parentCreditLine', 'showParentCreditLine', 'warrantyPolicyText',
+          'productName', 'productImageUrl', 'productThumbUrl', 'variant', 'color', 'model', 'qty',
+          'items', 'status', 'statusHistory', 'shipmentEvents', 'estimatedArrivalDate',
+          'totalAmount', 'advancePaid', 'dueAmount', 'refundedAmount', 'paymentHistory',
+          'publicNote', 'supportContact', 'customerName', 'customerFirstName',
+          'phoneMasked', 'deliveryAddress', 'courier', 'trackingNumber', 'carrierTrackingUrl',
+          'updatedAt'
+        ]) &&
+        !data.keys().hasAny([
+          'customerPhone', 'customerWhatsapp', 'customerEmail', 'customerId', 'customerCode',
+          'preOrderId', 'chinaUnitCost', 'shippingCost', 'expectedProfit', 'internalNotes',
+          'supplierId', 'supplierName', 'referenceNo', 'receiptUrl', 'staffName',
+          'recordedBy', 'verifiedBy', 'actualShippingCost', 'shippingExpenses'
+        ]) &&
+        (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 200)) &&
+        (!('phoneMasked' in data) || (data.phoneMasked is string && data.phoneMasked.size() <= 30)) &&
+        (!('deliveryAddress' in data) || (data.deliveryAddress is string && data.deliveryAddress.size() <= 500)) &&
+        (!('items' in data) || (data.items is list && data.items.size() <= 50));
+    }
+
     // Public Customer Tracking Links:
     // Unauthenticated single-doc GET ONLY when enabled == true (NO list/query, NO disabled reads, NO unprivileged writes)
     match /publicTracking/{token} {
@@ -682,8 +707,7 @@ service cloud.firestore {
       allow create, update: if isSignedIn() &&
         isValidId(token) &&
         (hasPreOrderPerm('preOrderManageTracking') || isSuperAdmin()) &&
-        (!('items' in request.resource.data) ||
-          (request.resource.data.items is list && request.resource.data.items.size() <= 50));
+        isValidPublicTrackingDoc(request.resource.data);
       allow delete: if isSignedIn() &&
         isValidId(token) &&
         (hasPreOrderPerm('preOrderManageTracking') || isSuperAdmin());

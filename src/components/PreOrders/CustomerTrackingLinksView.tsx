@@ -51,6 +51,7 @@ import {
   generateMissingTrackingLinks,
   queryPreOrdersPage,
   regeneratePublicTrackingToken,
+  resyncAllPublicTrackingLinks,
   syncPublicTracking,
   togglePublicTrackingEnabled,
   updatePreOrderCourierVisibility,
@@ -190,6 +191,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
   const [shareOrder, setShareOrder] = useState<PreOrder | null>(null);
   const [drawerOrderId, setDrawerOrderId] = useState<string | null>(null);
   const [bulkGenerating, setBulkGenerating] = useState(false);
+  const [bulkResyncing, setBulkResyncing] = useState(false);
   const [autoExpireDoneOnce, setAutoExpireDoneOnce] = useState(false);
 
   // Confirm modals for sensitive admin actions
@@ -447,6 +449,24 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
     }
   };
 
+  const handleBulkResyncAll = async () => {
+    if (!isAdmin || bulkResyncing) return;
+    setBulkResyncing(true);
+    try {
+      const res = await resyncAllPublicTrackingLinks(actorFromUser(user), companySettings);
+      toast.success(
+        `Resynced ${res.synced} tracking link${res.synced === 1 ? '' : 's'} (scanned ${res.scanned}${
+          res.failed > 0 ? `, ${res.failed} failed` : ''
+        }).`
+      );
+      await fetchPage(0, [null]);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to resync tracking links.');
+    } finally {
+      setBulkResyncing(false);
+    }
+  };
+
   if (!canView) {
     return (
       <Card padding="lg" className="max-w-xl mx-auto mt-8 text-center">
@@ -479,16 +499,28 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
 
         <div className="flex flex-wrap items-center gap-2">
           {isAdmin && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              isLoading={bulkGenerating}
-              leftIcon={<Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />}
-              onClick={handleBulkGenerateMissing}
-            >
-              Generate links for existing pre-orders
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                isLoading={bulkGenerating}
+                leftIcon={<Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />}
+                onClick={handleBulkGenerateMissing}
+              >
+                Generate links for existing pre-orders
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                isLoading={bulkResyncing}
+                leftIcon={<RefreshCw className="w-3.5 h-3.5 text-emerald-500" />}
+                onClick={handleBulkResyncAll}
+              >
+                Resync all tracking links
+              </Button>
+            </>
           )}
           <Button
             type="button"
