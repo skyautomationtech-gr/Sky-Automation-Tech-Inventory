@@ -884,6 +884,7 @@ export default function InvoiceManagement({
                             <img 
                               src={subBrandInfo.logoUrl} 
                               alt={subBrandInfo.companyName} 
+                              crossOrigin="anonymous"
                               className="w-full h-full object-contain"
                               onError={(e) => {
                                 e.currentTarget.onerror = null;
@@ -1132,6 +1133,7 @@ export default function InvoiceManagement({
                                 <img 
                                   id="print-signature-img" 
                                   alt="Signature preview" 
+                                  crossOrigin="anonymous"
                                   className="h-11 object-contain hidden relative z-10" 
                                   style={{ mixBlendMode: 'multiply' }}
                                 />

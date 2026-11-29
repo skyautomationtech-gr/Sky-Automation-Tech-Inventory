@@ -177,6 +177,7 @@ export const PublicInvoiceVerification: React.FC<PublicInvoiceVerificationProps>
               <img 
                 src={brandMeta.logoUrl} 
                 alt={brandMeta.name} 
+                crossOrigin="anonymous"
                 className="w-full h-full object-contain"
                 onError={(e) => {
                   e.currentTarget.onerror = null;

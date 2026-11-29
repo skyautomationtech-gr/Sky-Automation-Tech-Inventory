@@ -99,6 +99,7 @@ import {
   validateImageFile,
 } from '../../preOrders/imageUpload';
 import { formatBytesCompact, MediaUploadResult } from '../../utils/mediaUpload';
+import { imgUrl } from '../../utils/imgUrl';
 import {
   buildPublicTrackingUrl,
   isSafeTrackingTokenFormat,
@@ -768,7 +769,6 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
       onProgress: (pct) => {
         if (!controller.signal.aborted) {
           updateEditItem(itemId, {
-            uploadStatus: pct < 18 ? 'preparing' : 'uploading',
             uploadProgress: pct,
           });
         }
@@ -2263,7 +2263,11 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
                                     <div className="flex items-center gap-2.5 p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
                                       <div className="relative w-14 h-14 rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 shrink-0">
                                         <img
-                                          src={it.imageUrl}
+                                          src={
+                                            it.imageUrl.startsWith('blob:')
+                                              ? it.imageUrl
+                                              : imgUrl(it.imageUrl, 'thumb')
+                                          }
                                           alt={it.productName}
                                           className="w-full h-full object-cover"
                                         />
@@ -2377,7 +2381,11 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
                           >
                             {displayThumb ? (
                               <img
-                                src={displayThumb}
+                                src={
+                                  displayThumb.startsWith('blob:')
+                                    ? displayThumb
+                                    : imgUrl(displayThumb, 'thumb')
+                                }
                                 alt={it.productName}
                                 loading="lazy"
                                 decoding="async"

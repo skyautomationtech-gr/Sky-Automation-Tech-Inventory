@@ -66,6 +66,7 @@ import {
   validateImageFile,
 } from '../../preOrders/imageUpload';
 import { formatBytesCompact, MediaUploadResult } from '../../utils/mediaUpload';
+import { imgUrl } from '../../utils/imgUrl';
 import { addProductColor, addProductModel, addSupplier, getProductColors, getProductModels, getSuppliers } from '../../firebase/db';
 import {
   CreatePreOrderResult,
@@ -891,7 +892,6 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
       onProgress: (pct) => {
         if (controller.signal.aborted) return;
         updateLine(itemId, {
-          uploadStatus: pct < 18 ? 'preparing' : 'uploading',
           uploadProgress: pct,
         });
       },
@@ -1031,7 +1031,6 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
       },
       onProgress: (pct) => {
         if (!controller.signal.aborted) {
-          setReceiptUploadStatus(pct < 18 ? 'preparing' : 'uploading');
           setReceiptUploadProgress(pct);
         }
       },
@@ -1992,7 +1991,11 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                             <div className="flex items-center gap-3 p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
                               <div className="relative w-16 h-16 rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 shrink-0">
                                 <img
-                                  src={line.imagePreview}
+                                  src={
+                                    line.imagePreview.startsWith('blob:')
+                                      ? line.imagePreview
+                                      : imgUrl(line.imagePreview, 'thumb')
+                                  }
                                   alt={line.productName || 'Item preview'}
                                   className="w-full h-full object-cover"
                                 />

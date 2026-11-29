@@ -43,6 +43,7 @@ import {
 } from './firebase/preOrderBootstrap';
 import { hasPermission } from './preOrders/constants';
 import { SidebarBadgeCounts, normalizeDefaultSubAction } from './navigation/sidebarConfig';
+import { setActiveImageHostingSettings } from './utils/imgUrl';
 import {
   getRegistrySubBrandsSync,
   getSellingSubBrands,
@@ -615,6 +616,9 @@ export default function App() {
           setProfileLoaded(true);
 
           const cachedSettings = localStore.get<CompanySettings>('company_settings');
+          if (cachedSettings?.imageHosting) {
+            setActiveImageHostingSettings(cachedSettings.imageHosting);
+          }
           if (cachedSettings?.onboarded) {
             setCompanySettings(cachedSettings);
             setIsOnboarding(false);

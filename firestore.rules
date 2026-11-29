@@ -373,9 +373,27 @@ service cloud.firestore {
       allow read, write: if isSuperAdmin();
     }
 
+    function isValidCompanyImageHosting(data) {
+      return !('imageHosting' in data) || (
+        data.imageHosting is map &&
+        data.imageHosting.keys().hasOnly([
+          'provider', 'cloudName', 'uploadPreset', 'updatedAt', 'updatedBy'
+        ]) &&
+        !data.imageHosting.keys().hasAny([
+          'apiKey', 'apiSecret', 'secret', 'api_key', 'api_secret'
+        ]) &&
+        data.imageHosting.provider in ['cloudinary', 'firebase'] &&
+        (!('cloudName' in data.imageHosting) || (data.imageHosting.cloudName is string && data.imageHosting.cloudName.size() <= 120)) &&
+        (!('uploadPreset' in data.imageHosting) || (data.imageHosting.uploadPreset is string && data.imageHosting.uploadPreset.size() <= 120)) &&
+        (!('updatedBy' in data.imageHosting) || (data.imageHosting.updatedBy is string && data.imageHosting.updatedBy.size() <= 120)) &&
+        (!('updatedAt' in data.imageHosting) || data.imageHosting.updatedAt is number)
+      );
+    }
+
     match /settings/company {
       allow read: if isSignedIn();
-      allow write: if isSuperAdmin();
+      allow create, update: if isSuperAdmin() && isValidCompanyImageHosting(request.resource.data);
+      allow delete: if false;
     }
 
     match /subBrands/{brandId} {

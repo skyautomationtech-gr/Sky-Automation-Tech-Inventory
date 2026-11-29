@@ -1,14 +1,24 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
-import { CompanySettings, SubBrand, UserProfile } from '../types';
+import { CompanySettings, ImageHostingProvider, Product, SubBrand, UserProfile } from '../types';
 import { db } from '../firebase/config';
 import {
   deleteMediaObject,
   formatBytesCompact,
   MediaUploadResult,
+  uploadImage,
   uploadImageAsset,
+  uploadRemoteImageUrlToCloudinary,
   validateImageUploadFile,
 } from '../utils/mediaUpload';
+import {
+  DEFAULT_CLOUDINARY_CLOUD_NAME,
+  DEFAULT_CLOUDINARY_UPLOAD_PRESET,
+  imgUrl,
+  isCloudinaryUrl,
+  normalizeImageHostingSettings,
+} from '../utils/imgUrl';
+import { normalizeProductImages } from '../utils/productImageUpload';
 import {
   Building2,
   Tag,
@@ -47,8 +57,18 @@ import {
   Info,
   Loader2,
   RotateCcw,
+  Cloud,
+  Image as ImageIcon,
+  Play,
+  Pause,
+  ExternalLink,
 } from 'lucide-react';
-import { getAccountingBaselineSettings, saveAccountingBaselineSettings } from '../firebase/db';
+import {
+  getAccountingBaselineSettings,
+  getProducts,
+  saveAccountingBaselineSettings,
+  updateProduct,
+} from '../firebase/db';
 import {
   DEFAULT_PUBLIC_APP_URL,
   DEFAULT_TRACKING_AUTO_EXPIRY_DAYS,
@@ -243,6 +263,72 @@ export default function CompanySettingsView({
   const [emailJsPublicKey, setEmailJsPublicKey] = useState('');
   const [emailJsRecipient, setEmailJsRecipient] = useState('');
 
+  // Public Image Hosting Settings (Cloudinary / Firebase Storage)
+  const [imageHostingProvider, setImageHostingProvider] = useState<ImageHostingProvider>('cloudinary');
+  const [cloudinaryCloudName, setCloudinaryCloudName] = useState(DEFAULT_CLOUDINARY_CLOUD_NAME);
+  const [cloudinaryUploadPreset, setCloudinaryUploadPreset] = useState(DEFAULT_CLOUDINARY_UPLOAD_PRESET);
+  const [testingImageHosting, setTestingImageHosting] = useState(false);
+  const [testUploadResult, setTestUploadResult] = useState<{
+    ok: boolean;
+    url?: string;
+    publicId?: string;
+    provider?: string;
+    durationMs?: number;
+    error?: string;
+  } | null>(null);
+
+  // Admin Tool: Move old product images to Cloudinary (resumable via localStorage)
+  const MIGRATION_STORAGE_KEY = 'sat_cloudinary_migration_v1';
+  type MigrationCandidate = { product: Product; legacyUrls: string[] };
+  const [scanningMigration, setScanningMigration] = useState(false);
+  const [migrationScan, setMigrationScan] = useState<{
+    totalProducts: number;
+    productsNeedingMigration: number;
+    legacyUrlCount: number;
+    alreadyCloudinaryCount: number;
+    candidates: MigrationCandidate[];
+  } | null>(null);
+  const [migratingPhotos, setMigratingPhotos] = useState(false);
+  const [migrationPaused, setMigrationPaused] = useState(false);
+  const migrationPausedRef = useRef(false);
+  const migrationAbortRef = useRef<AbortController | null>(null);
+  const [migrationProgress, setMigrationProgress] = useState<{
+    processedProducts: number;
+    totalProducts: number;
+    uploadedUrls: number;
+    totalUrls: number;
+    failedUrls: number;
+    completedProductIds: string[];
+    errors: string[];
+  }>(() => {
+    try {
+      const raw = localStorage.getItem('sat_cloudinary_migration_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.completedProductIds)) {
+          return {
+            processedProducts: Number(parsed.processedProducts || 0),
+            totalProducts: Number(parsed.totalProducts || 0),
+            uploadedUrls: Number(parsed.uploadedUrls || 0),
+            totalUrls: Number(parsed.totalUrls || 0),
+            failedUrls: Number(parsed.failedUrls || 0),
+            completedProductIds: parsed.completedProductIds,
+            errors: Array.isArray(parsed.errors) ? parsed.errors : [],
+          };
+        }
+      }
+    } catch {}
+    return {
+      processedProducts: 0,
+      totalProducts: 0,
+      uploadedUrls: 0,
+      totalUrls: 0,
+      failedUrls: 0,
+      completedProductIds: [],
+      errors: [],
+    };
+  });
+
   // Public Tracking Portal Settings
   const [publicAppUrl, setPublicAppUrl] = useState(DEFAULT_PUBLIC_APP_URL);
   const [trackingAutoExpiryEnabled, setTrackingAutoExpiryEnabled] = useState(true);
@@ -369,6 +455,11 @@ export default function CompanySettingsView({
         setEmailJsRecipient(companySettings.emailJsConfig.recipientEmail || '');
       }
 
+      const normalizedHosting = normalizeImageHostingSettings(companySettings.imageHosting);
+      setImageHostingProvider(normalizedHosting.provider);
+      setCloudinaryCloudName(normalizedHosting.cloudName);
+      setCloudinaryUploadPreset(normalizedHosting.uploadPreset);
+
       setPublicAppUrl(companySettings.publicAppUrl ?? DEFAULT_PUBLIC_APP_URL);
       setTrackingAutoExpiryEnabled(companySettings.trackingAutoExpiryEnabled ?? true);
       setTrackingAutoExpiryDays(
@@ -492,6 +583,7 @@ export default function CompanySettingsView({
 
     const p = uploadImageAsset(file, {
       folderPath: 'logos/company',
+      visibility: 'public',
       maxDimension: 800,
       quality: 0.85,
       generateThumb: false,
@@ -503,7 +595,6 @@ export default function CompanySettingsView({
       },
       onProgress: (pct) => {
         if (!controller.signal.aborted) {
-          setLogoStatus(pct < 18 ? 'preparing' : 'uploading');
           setLogoProgress(pct);
         }
       },
@@ -629,6 +720,7 @@ export default function CompanySettingsView({
 
     const p = uploadImageAsset(file, {
       folderPath: 'logos/subBrands',
+      visibility: 'public',
       maxDimension: 800,
       quality: 0.85,
       generateThumb: false,
@@ -640,7 +732,6 @@ export default function CompanySettingsView({
       },
       onProgress: (pct) => {
         if (!controller.signal.aborted) {
-          setBrandLogoStatus(pct < 18 ? 'preparing' : 'uploading');
           setBrandLogoProgress(pct);
         }
       },
@@ -877,12 +968,290 @@ export default function CompanySettingsView({
     }
   };
 
+  const handleTestImageUpload = async () => {
+    if (!isSuperAdmin || testingImageHosting) return;
+    setTestingImageHosting(true);
+    setTestUploadResult(null);
+    const t0 = performance.now();
+
+    try {
+      const cleanCloudName = cloudinaryCloudName.trim();
+      const cleanPreset = cloudinaryUploadPreset.trim();
+      if (imageHostingProvider === 'cloudinary' && (!cleanCloudName || !cleanPreset)) {
+        setTestUploadResult({
+          ok: false,
+          provider: 'cloudinary',
+          error: 'Cloud Name and Unsigned Upload Preset are both required for Cloudinary uploads.',
+        });
+        return;
+      }
+
+      // Generate tiny valid PNG test image in browser
+      const canvas = document.createElement('canvas');
+      canvas.width = 16;
+      canvas.height = 16;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#0F766E';
+        ctx.fillRect(0, 0, 16, 16);
+        ctx.fillStyle = '#F59E0B';
+        ctx.fillRect(4, 4, 8, 8);
+      }
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error('Could not generate test PNG blob.'))),
+          'image/png'
+        );
+      });
+      const testFile = new File([blob], `sat-test-${Date.now()}.png`, { type: 'image/png' });
+
+      const res = await uploadImage(testFile, {
+        folderPath: 'products/test',
+        visibility: 'public',
+        maxDimension: 128,
+        generateThumb: false,
+        imageHostingOverride: normalizeImageHostingSettings({
+          provider: imageHostingProvider,
+          cloudName: cleanCloudName,
+          uploadPreset: cleanPreset,
+        }),
+      });
+
+      const durationMs = Math.round(performance.now() - t0);
+      setTestUploadResult({
+        ok: true,
+        url: res.url,
+        publicId: res.publicId,
+        provider: res.provider || imageHostingProvider,
+        durationMs,
+      });
+    } catch (err: any) {
+      const durationMs = Math.round(performance.now() - t0);
+      setTestUploadResult({
+        ok: false,
+        provider: imageHostingProvider,
+        durationMs,
+        error: err?.message || 'Test upload failed.',
+      });
+    } finally {
+      setTestingImageHosting(false);
+    }
+  };
+
+  const canManageLegacyMigration = isSuperAdmin || user?.role === 'admin';
+
+  const scanLegacyProductImages = async () => {
+    if (!canManageLegacyMigration || scanningMigration) return;
+    setScanningMigration(true);
+    try {
+      const allProducts = await getProducts(true);
+      let alreadyCloudinaryCount = 0;
+      let legacyUrlCount = 0;
+      const candidates: MigrationCandidate[] = [];
+
+      for (const product of allProducts) {
+        const urls = normalizeProductImages(product);
+        const legacyUrls: string[] = [];
+        for (const u of urls) {
+          if (isCloudinaryUrl(u)) {
+            alreadyCloudinaryCount++;
+          } else if (u.toLowerCase().startsWith('https://')) {
+            legacyUrls.push(u);
+          }
+        }
+        if (legacyUrls.length > 0) {
+          legacyUrlCount += legacyUrls.length;
+          candidates.push({ product, legacyUrls });
+        }
+      }
+
+      const scan = {
+        totalProducts: allProducts.length,
+        productsNeedingMigration: candidates.length,
+        legacyUrlCount,
+        alreadyCloudinaryCount,
+        candidates,
+      };
+      setMigrationScan(scan);
+      return scan;
+    } catch (err: any) {
+      setErrorMsg(`Scan failed: ${err?.message || 'Could not inspect products.'}`);
+      return null;
+    } finally {
+      setScanningMigration(false);
+    }
+  };
+
+  const persistMigrationCheckpoint = (state: {
+    processedProducts: number;
+    totalProducts: number;
+    uploadedUrls: number;
+    totalUrls: number;
+    failedUrls: number;
+    completedProductIds: string[];
+    errors: string[];
+  }) => {
+    try {
+      localStorage.setItem(MIGRATION_STORAGE_KEY, JSON.stringify(state));
+    } catch {}
+  };
+
+  const handleResetMigrationCheckpoint = () => {
+    const emptyState = {
+      processedProducts: 0,
+      totalProducts: migrationScan?.productsNeedingMigration || 0,
+      uploadedUrls: 0,
+      totalUrls: migrationScan?.legacyUrlCount || 0,
+      failedUrls: 0,
+      completedProductIds: [] as string[],
+      errors: [] as string[],
+    };
+    setMigrationProgress(emptyState);
+    try {
+      localStorage.removeItem(MIGRATION_STORAGE_KEY);
+    } catch {}
+  };
+
+  const handlePauseMigration = () => {
+    migrationPausedRef.current = true;
+    setMigrationPaused(true);
+    migrationAbortRef.current?.abort();
+  };
+
+  const handleRunLegacyMigration = async () => {
+    if (!canManageLegacyMigration || migratingPhotos) return;
+    const scan = migrationScan || (await scanLegacyProductImages());
+    if (!scan || scan.candidates.length === 0) return;
+
+    const cleanCloudName = cloudinaryCloudName.trim() || DEFAULT_CLOUDINARY_CLOUD_NAME;
+    const cleanPreset = cloudinaryUploadPreset.trim() || DEFAULT_CLOUDINARY_UPLOAD_PRESET;
+    const completedSet = new Set(migrationProgress.completedProductIds);
+    const remaining = scan.candidates.filter((c) => !completedSet.has(c.product.id));
+
+    migrationPausedRef.current = false;
+    setMigrationPaused(false);
+    setMigratingPhotos(true);
+    const controller = new AbortController();
+    migrationAbortRef.current = controller;
+
+    let state = {
+      processedProducts: migrationProgress.completedProductIds.length,
+      totalProducts: scan.candidates.length,
+      uploadedUrls: migrationProgress.uploadedUrls,
+      totalUrls: scan.legacyUrlCount,
+      failedUrls: migrationProgress.failedUrls,
+      completedProductIds: [...migrationProgress.completedProductIds],
+      errors: [...migrationProgress.errors],
+    };
+    setMigrationProgress(state);
+    persistMigrationCheckpoint(state);
+
+    try {
+      for (const candidate of remaining) {
+        if (migrationPausedRef.current || controller.signal.aborted) break;
+
+        const { product, legacyUrls } = candidate;
+        const existingImages = normalizeProductImages(product);
+        const existingThumbs = Array.isArray(product.imageThumbs) ? product.imageThumbs : [];
+        const existingPublicIds = Array.isArray(product.imagePublicIds)
+          ? product.imagePublicIds
+          : [];
+
+        const newCloudUrls: string[] = [];
+        const newPublicIds: string[] = [];
+        let productHadError = false;
+
+        for (const oldUrl of legacyUrls) {
+          if (migrationPausedRef.current || controller.signal.aborted) break;
+          try {
+            const uploaded = await uploadRemoteImageUrlToCloudinary(
+              oldUrl,
+              {
+                provider: 'cloudinary',
+                cloudName: cleanCloudName,
+                uploadPreset: cleanPreset,
+              },
+              controller.signal
+            );
+            newCloudUrls.push(uploaded.url);
+            if (uploaded.publicId) newPublicIds.push(uploaded.publicId);
+            state = { ...state, uploadedUrls: state.uploadedUrls + 1 };
+            setMigrationProgress(state);
+          } catch (err: any) {
+            if (migrationPausedRef.current || controller.signal.aborted) break;
+            productHadError = true;
+            const errMsg = `${product.sku || product.name}: ${err?.message || 'Upload failed'}`;
+            state = {
+              ...state,
+              failedUrls: state.failedUrls + 1,
+              errors: [...state.errors.slice(-19), errMsg],
+            };
+            setMigrationProgress(state);
+          }
+        }
+
+        if (migrationPausedRef.current || controller.signal.aborted) break;
+
+        if (newCloudUrls.length > 0) {
+          // NEVER delete old Firebase Storage files or strip legacy URLs; place Cloudinary first so UI loads from fast CDN
+          const mergedImages: string[] = [];
+          for (const url of [...newCloudUrls, ...existingImages]) {
+            if (url && !mergedImages.includes(url)) mergedImages.push(url);
+          }
+          const mergedThumbs = mergedImages.map((u, idx) =>
+            isCloudinaryUrl(u) ? imgUrl(u, 'thumb') : existingThumbs[idx] || u
+          );
+          const mergedPublicIds = Array.from(
+            new Set([...newPublicIds, ...existingPublicIds].filter(Boolean))
+          );
+
+          await updateProduct(product.id, {
+            images: mergedImages,
+            imageUrls: mergedImages,
+            imageThumbs: mergedThumbs,
+            ...(mergedPublicIds.length > 0 ? { imagePublicIds: mergedPublicIds } : {}),
+          });
+        }
+
+        if (!productHadError) {
+          state = {
+            ...state,
+            processedProducts: state.processedProducts + 1,
+            completedProductIds: [...state.completedProductIds, product.id],
+          };
+          setMigrationProgress(state);
+          persistMigrationCheckpoint(state);
+        } else {
+          persistMigrationCheckpoint(state);
+        }
+      }
+
+      if (!migrationPausedRef.current && !controller.signal.aborted) {
+        setSuccessMsg(
+          `Cloudinary migration pass complete (${state.uploadedUrls} URL(s) uploaded, ${state.failedUrls} error(s)). Legacy Firebase Storage files were kept intact.`
+        );
+      }
+    } finally {
+      migrationAbortRef.current = null;
+      setMigratingPhotos(false);
+    }
+  };
+
   // Submit Save All Global Settings
   const handleSaveAll = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (requireCheckIn && !requireCheckIn()) return;
     if (!isSuperAdmin) {
       setErrorMsg('You must have Super Admin permissions to modify global settings.');
+      return;
+    }
+
+    if (
+      imageHostingProvider === 'cloudinary' &&
+      (!cloudinaryCloudName.trim() || !cloudinaryUploadPreset.trim())
+    ) {
+      setErrorMsg('Cloudinary Cloud Name and Unsigned Upload Preset are required when Cloudinary hosting is selected.');
+      setActiveTab('integrations');
       return;
     }
 
@@ -907,7 +1276,7 @@ export default function CompanySettingsView({
 
     if (logoStatus === 'failed') {
       setErrorMsg('Main company logo upload failed. Click Retry or Reset Default before saving.');
-      setActiveTab('profile');
+      setActiveTab('main');
       return;
     }
 
@@ -992,6 +1361,13 @@ export default function CompanySettingsView({
           publicKey: emailJsPublicKey.trim(),
           recipientEmail: emailJsRecipient.trim(),
         },
+        imageHosting: normalizeImageHostingSettings({
+          provider: imageHostingProvider,
+          cloudName: cloudinaryCloudName,
+          uploadPreset: cloudinaryUploadPreset,
+          updatedAt: Date.now(),
+          updatedBy: user?.id || user?.name || 'superadmin',
+        }),
         publicAppUrl: cleanPublicAppUrl,
         trackingAutoExpiryEnabled,
         trackingAutoExpiryDays: Math.max(
@@ -1357,7 +1733,7 @@ export default function CompanySettingsView({
                   <div className="flex flex-col sm:flex-row items-center gap-4 bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700">
                     <div className="w-20 h-20 bg-slate-950 rounded-xl p-2 flex items-center justify-center shrink-0 border border-slate-800 shadow-2xs">
                       <img
-                        src={logoPreview || logoUrl || '/sat_logo.jpg'}
+                        src={logoPreview || imgUrl(logoUrl || '/sat_logo.jpg', 'thumb')}
                         alt="Logo Preview"
                         className="w-full h-full object-contain"
                         onError={(e) => {
@@ -1496,7 +1872,7 @@ export default function CompanySettingsView({
                               >
                                 {brand.logoUrl ? (
                                   <img
-                                    src={brand.logoUrl}
+                                    src={imgUrl(brand.logoUrl, 'thumb')}
                                     alt={brand.name}
                                     className="w-full h-full object-contain rounded-lg bg-white p-0.5"
                                   />
@@ -1939,79 +2315,421 @@ export default function CompanySettingsView({
             )}
 
             {/* ========================================================================= */}
-            {/* PART 5: INTEGRATIONS & EMAILJS */}
+            {/* PART 5: INTEGRATIONS, IMAGE HOSTING & EMAILJS */}
             {/* ========================================================================= */}
             {activeTab === 'integrations' && (
-              <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-5 animate-in fade-in duration-150">
-                <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
-                  <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
-                    SECTION 5
-                  </span>
-                  <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
-                    <Bell size={16} className="text-amber-500" />
-                    EmailJS Real-Time Notification Gateway
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Send automatic stock depletion alerts directly to your administrator inbox.
-                  </p>
+              <div className="space-y-5 animate-in fade-in duration-150">
+                {/* 5A. IMAGE HOSTING SETTINGS */}
+                <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
+                  <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
+                        SECTION 5A • IMAGE HOSTING
+                      </span>
+                      <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
+                        <Cloud size={16} className="text-amber-500" />
+                        Image Hosting (Public Photos, Avatars &amp; Logos)
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Uses Cloudinary unsigned uploads for instant CDN delivery of product &amp; brand images. Remember to click Save Settings after changing fields.
+                      </p>
+                    </div>
+                    {!isSuperAdmin && (
+                      <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Super Admin Edit Only
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Security & Privacy Notice */}
+                  <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60 rounded-xl flex items-start gap-2 text-xs text-emerald-900 dark:text-emerald-200">
+                    <ShieldCheck size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <p className="font-bold">Zero-Secret Configuration &amp; Private Document Routing</p>
+                      <p className="text-[11px] leading-relaxed opacity-90">
+                        Only public Cloud Name and Unsigned Upload Preset live here — <strong>never</strong> enter a Cloudinary API key or API secret anywhere. Payment receipts, expense receipts, shipment docs, and supplier documents <strong>always stay private in Firebase Storage</strong>.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Provider Radio Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label
+                      className={`p-3.5 rounded-xl border transition flex items-start gap-3 ${
+                        !isSuperAdmin ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'
+                      } ${
+                        imageHostingProvider === 'cloudinary'
+                          ? 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-400 ring-1 ring-amber-400/50'
+                          : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="imageHostingProvider"
+                        checked={imageHostingProvider === 'cloudinary'}
+                        disabled={!isSuperAdmin}
+                        onChange={() => setImageHostingProvider('cloudinary')}
+                        className="mt-1 accent-amber-500"
+                      />
+                      <div>
+                        <span className="text-xs font-black text-slate-900 dark:text-white block">
+                          Cloudinary (Default — Instant CDN)
+                        </span>
+                        <span className="text-[11px] text-slate-500 block mt-0.5">
+                          Fast XHR uploads via unsigned preset with auto WebP/AVIF resizing (thumb, card, full).
+                        </span>
+                      </div>
+                    </label>
+
+                    <label
+                      className={`p-3.5 rounded-xl border transition flex items-start gap-3 ${
+                        !isSuperAdmin ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'
+                      } ${
+                        imageHostingProvider === 'firebase'
+                          ? 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-400 ring-1 ring-amber-400/50'
+                          : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="imageHostingProvider"
+                        checked={imageHostingProvider === 'firebase'}
+                        disabled={!isSuperAdmin}
+                        onChange={() => setImageHostingProvider('firebase')}
+                        className="mt-1 accent-amber-500"
+                      />
+                      <div>
+                        <span className="text-xs font-black text-slate-900 dark:text-white block">
+                          Firebase Storage
+                        </span>
+                        <span className="text-[11px] text-slate-500 block mt-0.5">
+                          Route public product &amp; profile images through Firebase Storage buckets instead of Cloudinary.
+                        </span>
+                      </div>
+                    </label>
+                  </div>
+
+                  {/* Cloud Name + Unsigned Preset */}
+                  <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          Cloudinary Cloud Name (Public)
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!isSuperAdmin || imageHostingProvider !== 'cloudinary'}
+                          value={cloudinaryCloudName}
+                          onChange={(e) => setCloudinaryCloudName(e.target.value)}
+                          placeholder={DEFAULT_CLOUDINARY_CLOUD_NAME}
+                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono font-bold disabled:opacity-60"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          Unsigned Upload Preset
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!isSuperAdmin || imageHostingProvider !== 'cloudinary'}
+                          value={cloudinaryUploadPreset}
+                          onChange={(e) => setCloudinaryUploadPreset(e.target.value)}
+                          placeholder={DEFAULT_CLOUDINARY_UPLOAD_PRESET}
+                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono font-bold disabled:opacity-60"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <p className="text-[11px] text-slate-500">
+                        Removing photos in the app unlinks them from products; files in Cloudinary stay in your media library because browsers hold no API secret.
+                      </p>
+
+                      {isSuperAdmin && (
+                        <button
+                          type="button"
+                          onClick={handleTestImageUpload}
+                          disabled={testingImageHosting}
+                          className="px-3.5 py-2 bg-slate-950 hover:bg-slate-900 text-amber-400 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {testingImageHosting ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <ImageIcon size={13} />
+                          )}
+                          <span>{testingImageHosting ? 'Testing Upload...' : 'Test Upload'}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {testUploadResult && (
+                      <div
+                        className={`p-3 rounded-xl border text-xs space-y-1 ${
+                          testUploadResult.ok
+                            ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                            : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 font-bold">
+                          <span className="inline-flex items-center gap-1.5">
+                            {testUploadResult.ok ? (
+                              <CheckCircle2 size={14} className="text-emerald-600" />
+                            ) : (
+                              <AlertCircle size={14} className="text-rose-600" />
+                            )}
+                            {testUploadResult.ok
+                              ? `Test upload succeeded via ${testUploadResult.provider} (${testUploadResult.durationMs ?? 0}ms)`
+                              : `Test upload failed (${testUploadResult.provider})`}
+                          </span>
+                        </div>
+                        {testUploadResult.url && (
+                          <div className="text-[11px] font-mono break-all flex items-center gap-1.5">
+                            <a
+                              href={testUploadResult.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline inline-flex items-center gap-1"
+                            >
+                              {testUploadResult.url}
+                              <ExternalLink size={11} />
+                            </a>
+                          </div>
+                        )}
+                        {testUploadResult.publicId && (
+                          <div className="text-[11px] font-mono opacity-85">
+                            public_id: {testUploadResult.publicId}
+                          </div>
+                        )}
+                        {testUploadResult.error && (
+                          <div className="text-[11px] font-mono break-words">
+                            {testUploadResult.error}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                        EmailJS Service ID
-                      </label>
-                      <input
-                        type="text"
-                        disabled={!isSuperAdmin}
-                        value={emailJsServiceId}
-                        onChange={(e) => setEmailJsServiceId(e.target.value)}
-                        placeholder="e.g. service_xxxxxxx"
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono disabled:opacity-60"
-                      />
+                {/* 5B. ADMIN MIGRATION TOOL: MOVE OLD PRODUCT IMAGES TO CLOUDINARY */}
+                {canManageLegacyMigration && (
+                  <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
+                    <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
+                          SECTION 5B • LEGACY MEDIA TOOL
+                        </span>
+                        <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
+                          <RefreshCw size={16} className="text-amber-500" />
+                          Move Old Product Images to Cloudinary
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Copies existing non-Cloudinary product image URLs into Cloudinary and attaches fast CDN links while keeping all original Firebase Storage files untouched.
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void scanLegacyProductImages()}
+                          disabled={scanningMigration || migratingPhotos}
+                          className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {scanningMigration ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <RefreshCw size={13} />
+                          )}
+                          <span>{scanningMigration ? 'Scanning...' : 'Dry-Run Scan'}</span>
+                        </button>
+                      </div>
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                        EmailJS Template ID
-                      </label>
-                      <input
-                        type="text"
-                        disabled={!isSuperAdmin}
-                        value={emailJsTemplateId}
-                        onChange={(e) => setEmailJsTemplateId(e.target.value)}
-                        placeholder="e.g. template_xxxxxxx"
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono disabled:opacity-60"
-                      />
+                    {migrationScan && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+                          <span className="text-[10px] text-slate-500 uppercase block">Total Products</span>
+                          <span className="font-mono font-black text-base text-slate-900 dark:text-white">
+                            {migrationScan.totalProducts}
+                          </span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60">
+                          <span className="text-[10px] text-amber-700 dark:text-amber-300 uppercase block">Need Migration</span>
+                          <span className="font-mono font-black text-base text-amber-900 dark:text-amber-200">
+                            {migrationScan.productsNeedingMigration}
+                          </span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+                          <span className="text-[10px] text-slate-500 uppercase block">Legacy HTTPS URLs</span>
+                          <span className="font-mono font-black text-base text-slate-900 dark:text-white">
+                            {migrationScan.legacyUrlCount}
+                          </span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60">
+                          <span className="text-[10px] text-emerald-700 dark:text-emerald-300 uppercase block">On Cloudinary</span>
+                          <span className="font-mono font-black text-base text-emerald-800 dark:text-emerald-200">
+                            {migrationScan.alreadyCloudinaryCount}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!migratingPhotos ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleRunLegacyMigration()}
+                          disabled={scanningMigration || (migrationScan?.productsNeedingMigration === 0)}
+                          className="px-3.5 py-2 bg-slate-950 hover:bg-slate-900 text-amber-400 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Play size={13} />
+                          <span>
+                            {migrationProgress.completedProductIds.length > 0
+                              ? 'Resume Migration'
+                              : 'Start Migration'}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handlePauseMigration}
+                          className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Pause size={13} />
+                          <span>Pause</span>
+                        </button>
+                      )}
+
+                      {migrationProgress.completedProductIds.length > 0 && !migratingPhotos && (
+                        <button
+                          type="button"
+                          onClick={handleResetMigrationCheckpoint}
+                          className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl cursor-pointer"
+                        >
+                          Reset Progress
+                        </button>
+                      )}
+
+                      {migrationPaused && !migratingPhotos && (
+                        <span className="text-[11px] font-semibold text-amber-600">
+                          Paused — progress saved locally; click Resume anytime.
+                        </span>
+                      )}
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                        EmailJS Public API Key
-                      </label>
-                      <input
-                        type="text"
-                        disabled={!isSuperAdmin}
-                        value={emailJsPublicKey}
-                        onChange={(e) => setEmailJsPublicKey(e.target.value)}
-                        placeholder="e.g. user_xxxxxxx"
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono disabled:opacity-60"
-                      />
-                    </div>
+                    {(migratingPhotos || migrationProgress.totalProducts > 0 || migrationProgress.errors.length > 0) && (
+                      <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+                          <span>
+                            Products: <strong>{migrationProgress.processedProducts}</strong> / {migrationProgress.totalProducts || migrationScan?.productsNeedingMigration || 0}
+                          </span>
+                          <span>
+                            Uploaded: <strong>{migrationProgress.uploadedUrls}</strong> URLs
+                            {migrationProgress.failedUrls > 0 ? ` • Failed: ${migrationProgress.failedUrls}` : ''}
+                          </span>
+                        </div>
+                        <div className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-amber-500 transition-all duration-200"
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                Math.round(
+                                  (migrationProgress.processedProducts /
+                                    Math.max(
+                                      1,
+                                      migrationProgress.totalProducts || migrationScan?.productsNeedingMigration || 1
+                                    )) *
+                                    100
+                                )
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                        {migrationProgress.errors.length > 0 && (
+                          <div className="max-h-24 overflow-y-auto text-[11px] font-mono text-rose-600 dark:text-rose-400 space-y-0.5 pt-1">
+                            {migrationProgress.errors.map((err, i) => (
+                              <div key={i}>{err}</div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                        Admin Notification Recipient Email
-                      </label>
-                      <input
-                        type="email"
-                        disabled={!isSuperAdmin}
-                        value={emailJsRecipient}
-                        onChange={(e) => setEmailJsRecipient(e.target.value)}
-                        placeholder="skyautomationtech@gmail.com"
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs disabled:opacity-60"
-                      />
+                {/* 5C. EMAILJS GATEWAY */}
+                <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-5">
+                  <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
+                    <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
+                      SECTION 5C • NOTIFICATIONS
+                    </span>
+                    <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
+                      <Bell size={16} className="text-amber-500" />
+                      EmailJS Real-Time Notification Gateway
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Send automatic stock depletion alerts directly to your administrator inbox.
+                    </p>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          EmailJS Service ID
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!isSuperAdmin}
+                          value={emailJsServiceId}
+                          onChange={(e) => setEmailJsServiceId(e.target.value)}
+                          placeholder="e.g. service_xxxxxxx"
+                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono disabled:opacity-60"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          EmailJS Template ID
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!isSuperAdmin}
+                          value={emailJsTemplateId}
+                          onChange={(e) => setEmailJsTemplateId(e.target.value)}
+                          placeholder="e.g. template_xxxxxxx"
+                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono disabled:opacity-60"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          EmailJS Public API Key
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!isSuperAdmin}
+                          value={emailJsPublicKey}
+                          onChange={(e) => setEmailJsPublicKey(e.target.value)}
+                          placeholder="e.g. user_xxxxxxx"
+                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono disabled:opacity-60"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          Admin Notification Recipient Email
+                        </label>
+                        <input
+                          type="email"
+                          disabled={!isSuperAdmin}
+                          value={emailJsRecipient}
+                          onChange={(e) => setEmailJsRecipient(e.target.value)}
+                          placeholder="skyautomationtech@gmail.com"
+                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs disabled:opacity-60"
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -2384,7 +3102,7 @@ export default function CompanySettingsView({
                       >
                         {previewBrand.logoUrl ? (
                           <img
-                            src={previewBrand.logoUrl}
+                            src={imgUrl(previewBrand.logoUrl, 'thumb')}
                             alt={previewBrand.name}
                             className="w-full h-full object-contain bg-white rounded"
                           />
@@ -2790,7 +3508,7 @@ export default function CompanySettingsView({
                 <div className="w-14 h-14 rounded-xl bg-slate-950 p-1.5 flex items-center justify-center shrink-0">
                   {(brandLogoPreview || brandForm.logoUrl) ? (
                     <img
-                      src={brandLogoPreview || brandForm.logoUrl}
+                      src={brandLogoPreview || imgUrl(brandForm.logoUrl, 'thumb')}
                       alt="Brand Logo"
                       className="w-full h-full object-contain bg-white rounded"
                     />

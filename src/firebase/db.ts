@@ -22,6 +22,11 @@ import {
 import { pushProductToReseller } from '../services/resellerSync';
 import { normalizeProductImages } from '../utils/productImageUpload';
 import {
+  DEFAULT_IMAGE_HOSTING_SETTINGS,
+  normalizeImageHostingSettings,
+  setActiveImageHostingSettings,
+} from '../utils/imgUrl';
+import {
   MAX_VARIANTS_PER_PRODUCT,
   buildVariantUniquenessKey,
   normalizeAttributeCompareKey,
@@ -731,7 +736,10 @@ export async function promoteUserToSuperAdmin(email: string): Promise<void> {
 // ==========================================
 
 export async function getCompanySettings(): Promise<CompanySettings | null> {
-  if (dbCache.settings) return dbCache.settings;
+  if (dbCache.settings) {
+    setActiveImageHostingSettings(dbCache.settings.imageHosting);
+    return dbCache.settings;
+  }
   const cached = localStore.get<CompanySettings>('company_settings');
   const defaultSettings: CompanySettings = {
     companyName: PARENT_COMPANY_NAME,
@@ -749,9 +757,18 @@ export async function getCompanySettings(): Promise<CompanySettings | null> {
     trackingAutoExpiryEnabled: true,
     trackingAutoExpiryDays: 90,
     defaultShowCourierTracking: false,
+    imageHosting: { ...DEFAULT_IMAGE_HOSTING_SETTINGS },
   };
   if (!auth?.currentUser) {
-    return cached ? { ...defaultSettings, ...cached } : defaultSettings;
+    const resolved = cached
+      ? {
+          ...defaultSettings,
+          ...cached,
+          imageHosting: normalizeImageHostingSettings(cached.imageHosting),
+        }
+      : defaultSettings;
+    setActiveImageHostingSettings(resolved.imageHosting);
+    return resolved;
   }
   
   try {
@@ -759,29 +776,57 @@ export async function getCompanySettings(): Promise<CompanySettings | null> {
     const docSnap = await getDoc(docRef);
     perfTrackRead('settings/company', 1);
     if (docSnap.exists()) {
-      const settings = { ...defaultSettings, ...(docSnap.data() as CompanySettings) };
+      const raw = docSnap.data() as CompanySettings;
+      const settings: CompanySettings = {
+        ...defaultSettings,
+        ...raw,
+        imageHosting: normalizeImageHostingSettings(raw.imageHosting),
+      };
       dbCache.settings = settings;
       localStore.set('company_settings', settings);
+      setActiveImageHostingSettings(settings.imageHosting);
       return settings;
     }
-    if (cached) return { ...defaultSettings, ...cached };
+    if (cached) {
+      const resolvedCached: CompanySettings = {
+        ...defaultSettings,
+        ...cached,
+        imageHosting: normalizeImageHostingSettings(cached.imageHosting),
+      };
+      setActiveImageHostingSettings(resolvedCached.imageHosting);
+      return resolvedCached;
+    }
+    setActiveImageHostingSettings(defaultSettings.imageHosting);
     return defaultSettings;
   } catch (error: any) {
     console.warn('getCompanySettings failed, using cached settings:', error);
     if (cached) {
-      const mergedCached = { ...defaultSettings, ...cached };
+      const mergedCached: CompanySettings = {
+        ...defaultSettings,
+        ...cached,
+        imageHosting: normalizeImageHostingSettings(cached.imageHosting),
+      };
       dbCache.settings = mergedCached;
+      setActiveImageHostingSettings(mergedCached.imageHosting);
       return mergedCached;
     }
+    setActiveImageHostingSettings(defaultSettings.imageHosting);
     return defaultSettings;
   }
 }
 
 export async function saveCompanySettings(settings: CompanySettings): Promise<void> {
-  dbCache.settings = settings;
-  localStore.set('company_settings', settings);
+  const normalizedSettings: CompanySettings = {
+    ...settings,
+    ...(settings.imageHosting
+      ? { imageHosting: normalizeImageHostingSettings(settings.imageHosting) }
+      : {}),
+  };
+  dbCache.settings = normalizedSettings;
+  localStore.set('company_settings', normalizedSettings);
+  setActiveImageHostingSettings(normalizedSettings.imageHosting);
   const docRef = doc(db, 'settings', 'company');
-  const cleanSettings = sanitizeData(settings);
+  const cleanSettings = sanitizeData(normalizedSettings);
   
   try {
     await setDoc(docRef, cleanSettings, { merge: true });
@@ -1377,6 +1422,7 @@ export function normalizeProduct(id: string, data: any): Product {
     images,
     imageUrls,
     imageThumbs: Array.isArray(data.imageThumbs) ? data.imageThumbs : undefined,
+    imagePublicIds: Array.isArray(data.imagePublicIds) ? data.imagePublicIds : undefined,
     variants,
     totalStock,
     reservedQty,

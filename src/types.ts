@@ -168,9 +168,10 @@ export interface Product {
   sellingPrice: number;
   discountPrice?: number;
   reorderThreshold: number;
-  images: string[]; // Storage download URLs or compact Data URLs
+  images: string[]; // Storage download URLs, Cloudinary URLs, or compact Data URLs
   imageUrls?: string[];
   imageThumbs?: string[];
+  imagePublicIds?: string[];
   variants: Variant[];
   totalStock?: number;
   reservedQty?: number;
@@ -297,6 +298,16 @@ export interface TrackingShareTemplates {
   bn?: string;
 }
 
+export type ImageHostingProvider = 'cloudinary' | 'firebase';
+
+export interface ImageHostingSettings {
+  provider: ImageHostingProvider;
+  cloudName: string;
+  uploadPreset: string;
+  updatedAt?: number;
+  updatedBy?: string;
+}
+
 export interface CompanySettings {
   companyName: string;
   legalName?: string;
@@ -341,6 +352,9 @@ export interface CompanySettings {
     publicKey?: string;
     recipientEmail?: string;
   };
+
+  // Image Hosting Integration (public unsigned config only — NO secrets)
+  imageHosting?: ImageHostingSettings;
 
   // Part 5: Customer Public Tracking Portal Settings
   publicAppUrl?: string; // e.g. https://sat-erp.vercel.app

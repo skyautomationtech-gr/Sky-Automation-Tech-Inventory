@@ -19,6 +19,7 @@ import { auth as firebaseAuth, authPersistenceReady, db, isFirebaseConfigured } 
 import { sendOTPEmail } from '../lib/emailjs';
 import { UserProfile, UserRole } from '../types';
 import { getSellingSubBrands } from '../utils/subBrands';
+import { imgUrl } from '../utils/imgUrl';
 import {
   perfMarkLoginClicked,
   perfMarkLoginScreenVisible,
@@ -857,7 +858,7 @@ export default function SplashAndAuth({
                 >
                   {brand.logoUrl ? (
                     <img
-                      src={brand.logoUrl}
+                      src={imgUrl(brand.logoUrl, 'thumb')}
                       alt={brand.name}
                       className="w-4 h-4 rounded object-contain bg-white p-0.5"
                       onError={(e) => {

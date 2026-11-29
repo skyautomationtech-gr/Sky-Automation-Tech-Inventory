@@ -22,6 +22,7 @@ import {
   uploadImageAsset,
   validateImageUploadFile,
 } from '../utils/mediaUpload';
+import { imgUrl } from '../utils/imgUrl';
 import {
   updatePassword, EmailAuthProvider, reauthenticateWithCredential
 } from 'firebase/auth';
@@ -133,6 +134,7 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
     try {
       const uploaded = await uploadImageAsset(file, {
         folderPath: `profilePhotos/${user.id}`,
+        visibility: 'public',
         maxDimension: 1280,
         quality: 0.8,
         generateThumb: false,
@@ -311,7 +313,11 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
                   <div className="relative group">
                     <div className="w-24 h-24 rounded-3xl bg-slate-100 dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 flex items-center justify-center overflow-hidden shadow-sm">
                       {photoUrl ? (
-                        <img src={photoUrl} alt={name} className="w-full h-full object-cover" />
+                        <img
+                          src={photoUrl.startsWith('blob:') ? photoUrl : imgUrl(photoUrl, 'thumb')}
+                          alt={name}
+                          className="w-full h-full object-cover"
+                        />
                       ) : (
                         <span className="text-4xl font-black text-slate-300 uppercase">{name?.charAt(0) || 'U'}</span>
                       )}

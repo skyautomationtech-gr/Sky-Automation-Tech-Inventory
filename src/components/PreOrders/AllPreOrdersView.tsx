@@ -45,6 +45,7 @@ import {
   isPreOrderPartiallyReceived,
   normalizePreOrderItems,
 } from '../../preOrders/constants';
+import { imgUrl } from '../../utils/imgUrl';
 import { getSuppliers } from '../../firebase/db';
 import {
   PreOrderSortField,
@@ -834,7 +835,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                         <div className="flex items-center gap-2.5 min-w-[220px] max-w-[290px]">
                           {thumbUrl ? (
                             <img
-                              src={thumbUrl}
+                              src={imgUrl(thumbUrl, 'thumb')}
                               alt={primaryItem?.productName || row.productName}
                               loading="lazy"
                               decoding="async"

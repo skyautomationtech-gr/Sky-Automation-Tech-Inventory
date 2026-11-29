@@ -61,7 +61,8 @@
         "showParentCreditLine": { "type": "boolean" },
         "subBrandsSeeded": { "type": "boolean" },
         "onboarded": { "type": "boolean" },
-        "prefixes": { "type": "object" }
+        "prefixes": { "type": "object" },
+        "imageHosting": { "type": "object", "description": "Public image hosting settings (provider, cloudName, uploadPreset — zero secrets)" }
       }
     },
     "SubBrand": {
@@ -244,6 +245,8 @@
         "reorderThreshold": { "type": "number" },
         "images": { "type": "array" },
         "imageUrls": { "type": "array" },
+        "imageThumbs": { "type": "array" },
+        "imagePublicIds": { "type": "array" },
         "variants": {
           "type": "array",
           "description": "1 to 100 variants; each variant supports id, color, model, variantNote, variantSku, costPrice, sellingPrice, sameAsProductPrice, reorderThreshold, stock, reservedQty, inactive, archived"

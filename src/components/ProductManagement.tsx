@@ -46,6 +46,7 @@ import {
   buildCategoryPathLabel,
   buildProductFieldDiff,
 } from '../utils/productImageUpload';
+import { imgUrl } from '../utils/imgUrl';
 import {
   canViewProductCost,
   computeVariantProfitMargin,
@@ -158,7 +159,11 @@ function ProductThumbnail({
 }) {
   const images = normalizeProductImages(product);
   const fullSrc = images[0];
-  const thumbSrc = Array.isArray(product.imageThumbs) && product.imageThumbs[0] ? product.imageThumbs[0] : fullSrc;
+  const rawThumb =
+    Array.isArray(product.imageThumbs) && product.imageThumbs[0]
+      ? product.imageThumbs[0]
+      : fullSrc;
+  const thumbSrc = rawThumb ? imgUrl(rawThumb, 'thumb') : fullSrc;
   const [useFullFallback, setUseFullFallback] = useState(false);
   const [failed, setFailed] = useState(false);
   const src = useFullFallback ? fullSrc : thumbSrc;
@@ -3582,7 +3587,7 @@ export default function ProductManagement({
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-2.5">
                               {brand.logoUrl ? (
-                                <img src={brand.logoUrl} alt={brand.name} className="w-8 h-8 rounded-lg object-contain bg-white border border-slate-200 p-0.5" />
+                                <img src={imgUrl(brand.logoUrl, 'thumb')} alt={brand.name} className="w-8 h-8 rounded-lg object-contain bg-white border border-slate-200 p-0.5" />
                               ) : (
                                 <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 border border-amber-200 font-extrabold text-xs flex items-center justify-center shrink-0">
                                   {brand.name.substring(0, 2).toUpperCase()}

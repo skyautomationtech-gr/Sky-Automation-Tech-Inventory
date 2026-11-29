@@ -24,6 +24,7 @@ import {
 import { PreOrderStatus, PublicTrackingRecord } from '../../types';
 import { PRE_ORDER_FORWARD_FLOW, formatBDT, normalizeBdPhone } from '../../preOrders/constants';
 import { sanitizePublicHref, sanitizePublicImageUrl } from '../../preOrders/tracking';
+import { imgUrl } from '../../utils/imgUrl';
 import { PublicTrackingFetchResult, getPublicTrackingByToken } from '../../firebase/preOrderDb';
 
 export interface PublicTrackingPortalProps {
@@ -501,7 +502,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-11 h-11 rounded-xl bg-slate-950 p-1.5 border border-slate-800 flex items-center justify-center shrink-0 overflow-hidden">
                         <img
-                          src={safeLogo}
+                          src={imgUrl(safeLogo, 'thumb')}
                           alt={record.brandName || 'Brand'}
                           className="w-full h-full object-contain"
                           onError={(e) => {
@@ -564,7 +565,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                           >
                             {itemImg ? (
                               <img
-                                src={itemImg}
+                                src={imgUrl(itemImg, 'thumb')}
                                 alt={item.productName}
                                 loading="lazy"
                                 decoding="async"
@@ -629,7 +630,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                     <div className="flex items-start gap-3.5">
                       {safeProductImg ? (
                         <img
-                          src={safeProductImg}
+                          src={imgUrl(safeProductImg, 'card')}
                           alt={record.productName || 'Ordered product'}
                           className="w-20 h-20 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0 bg-slate-100 dark:bg-slate-800"
                           onError={(e) => {

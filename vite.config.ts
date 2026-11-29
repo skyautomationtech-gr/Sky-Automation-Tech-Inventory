@@ -93,7 +93,8 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /\.(?:png|jpg|jpeg|svg|webp|ico)$/i,
+              urlPattern: ({ sameOrigin, url }) =>
+                sameOrigin && /\.(?:png|jpg|jpeg|svg|webp|ico)$/i.test(url.pathname),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'static-images-cache',
@@ -102,7 +103,21 @@ export default defineConfig(() => {
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/res\.cloudinary\.com\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'cloudinary-images-cache',
+                expiration: {
+                  maxEntries: 200,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [200],
                 },
               },
             },
@@ -136,6 +151,10 @@ export default defineConfig(() => {
             },
             {
               urlPattern: /^https:\/\/(?:firestore|identitytoolkit|securetoken|firebasestorage)\.googleapis\.com\/.*/i,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /^https:\/\/api\.cloudinary\.com\/.*/i,
               handler: 'NetworkOnly',
             },
           ],

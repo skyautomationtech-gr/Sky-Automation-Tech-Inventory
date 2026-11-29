@@ -36,6 +36,7 @@ import {
   normalizeProductImages,
   buildCategoryPathLabel,
 } from '../utils/productImageUpload';
+import { imgUrl as toSizedImgUrl } from '../utils/imgUrl';
 import { formatBrandBadgeMeta } from '../utils/subBrands';
 import {
   canViewProductCost,
@@ -375,7 +376,7 @@ export default function PendingProductReviewModal({
                 ) : (
                   <>
                     <img
-                      src={activeImageSrc}
+                      src={toSizedImgUrl(activeImageSrc, 'full')}
                       alt={`${product.name} photo ${selectedImageIdx + 1}`}
                       referrerPolicy="no-referrer"
                       onClick={() => handleOpenLightbox(selectedImageIdx)}
@@ -448,7 +449,7 @@ export default function PendingProductReviewModal({
                           </div>
                         ) : (
                           <img
-                            src={imgUrl}
+                            src={toSizedImgUrl(imgUrl, 'thumb')}
                             alt={`Thumbnail ${idx + 1}`}
                             referrerPolicy="no-referrer"
                             onError={() =>
@@ -773,7 +774,7 @@ export default function PendingProductReviewModal({
               <div className="flex items-center gap-3.5 min-w-0">
                 {submitterPhoto && !avatarFailed ? (
                   <img
-                    src={submitterPhoto}
+                    src={toSizedImgUrl(submitterPhoto, 'thumb')}
                     alt={submitterName}
                     referrerPolicy="no-referrer"
                     onError={() => setAvatarFailed(true)}
@@ -1060,7 +1061,7 @@ export default function PendingProductReviewModal({
               </div>
             ) : (
               <img
-                src={activeImageSrc}
+                src={toSizedImgUrl(activeImageSrc, 'full')}
                 alt={`${product.name} full view ${selectedImageIdx + 1}`}
                 referrerPolicy="no-referrer"
                 onClick={() => setLightboxZoom((z) => (z > 1 ? 1 : 2))}
@@ -1131,7 +1132,7 @@ export default function PendingProductReviewModal({
                     </div>
                   ) : (
                     <img
-                      src={imgUrl}
+                      src={toSizedImgUrl(imgUrl, 'thumb')}
                       alt={`Thumb ${idx + 1}`}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"

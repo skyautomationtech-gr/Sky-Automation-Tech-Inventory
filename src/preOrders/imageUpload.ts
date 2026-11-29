@@ -3,7 +3,7 @@ import {
   deleteMediaObject,
   MediaUploadResult,
   uploadDocumentAsset,
-  uploadImageAsset,
+  uploadImage,
   validateDocumentUploadFile,
   validateImageUploadFile,
 } from '../utils/mediaUpload';
@@ -28,9 +28,8 @@ export async function compressImageFile(
 }
 
 /**
- * Compresses an image client-side (<= 1280px, WebP/JPEG ~0.8, target <250KB)
- * and uploads it to Firebase Storage (`preOrders/{folder}/...`) with stall detection,
- * 3x retry + non-resumable fallback, 60s timeout, and <=40KB fallback when Storage is unavailable.
+ * Compresses an image client-side (<= 1280px, WebP/JPEG ~0.8, target <250KB).
+ * Product photos route via public image host (Cloudinary default); payment receipts ALWAYS stay private in Firebase Storage.
  */
 export async function uploadPreOrderImage(
   file: File,
@@ -42,8 +41,9 @@ export async function uploadPreOrderImage(
     signal?: AbortSignal;
   }
 ): Promise<MediaUploadResult> {
-  return uploadImageAsset(file, {
+  return uploadImage(file, {
     folderPath: `preOrders/${folder}`,
+    visibility: folder === 'receipts' ? 'private' : 'public',
     maxDimension: 1280,
     quality: 0.8,
     generateThumb: options?.generateThumb ?? folder === 'products',

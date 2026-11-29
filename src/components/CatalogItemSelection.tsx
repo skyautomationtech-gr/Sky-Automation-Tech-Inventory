@@ -28,6 +28,7 @@ import {
   resolveVariantCostPrice,
   resolveVariantSellingPrice,
 } from '../utils/productVariants';
+import { imgUrl } from '../utils/imgUrl';
 
 interface CatalogItemSelectionProps {
   products: Product[];
@@ -482,7 +483,7 @@ export default function CatalogItemSelection({
                   >
                     {product.images && product.images.length > 0 ? (
                       <img 
-                        src={product.images[0]} 
+                        src={imgUrl(product.images[0], 'card')} 
                         alt={product.name} 
                         className="w-full h-full object-cover group-hover:scale-102 transition-transform duration-200" 
                       />
@@ -887,7 +888,7 @@ export default function CatalogItemSelection({
                 <div className="w-full max-h-[40vh] h-60 bg-slate-100 rounded-lg overflow-hidden relative flex items-center justify-center border border-slate-200">
                   {detailModalProduct.images && detailModalProduct.images.length > 0 ? (
                     <img 
-                      src={detailModalProduct.images[modalImageIndex] || detailModalProduct.images[0]} 
+                      src={imgUrl(detailModalProduct.images[modalImageIndex] || detailModalProduct.images[0], 'full')} 
                       alt={detailModalProduct.name} 
                       className="w-full h-full object-contain"
                     />
@@ -936,7 +937,7 @@ export default function CatalogItemSelection({
                           modalImageIndex === i ? 'border-amber-500 ring-2 ring-amber-400/40' : 'border-slate-200 opacity-70 hover:opacity-100'
                         }`}
                       >
-                        <img src={img} alt="" className="w-full h-full object-cover" />
+                        <img src={imgUrl(img, 'thumb')} alt="" className="w-full h-full object-cover" />
                       </button>
                     ))}
                   </div>

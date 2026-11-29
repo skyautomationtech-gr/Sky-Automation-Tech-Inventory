@@ -1356,6 +1356,7 @@ export default function FinancialOverview({
       try {
         const res = await uploadImageAsset(file, {
           folderPath: 'receipts',
+          visibility: 'private',
           maxDimension: 1280,
           quality: 0.8,
           generateThumb: false,

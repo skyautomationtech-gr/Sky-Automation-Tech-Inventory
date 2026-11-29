@@ -62,6 +62,7 @@ import {
   MediaUploadError,
   validateImageUploadFile,
 } from '../utils/mediaUpload';
+import { imgUrl } from '../utils/imgUrl';
 import {
   MAX_VARIANTS_PER_PRODUCT,
   buildVariantUniquenessKey,
@@ -165,6 +166,7 @@ export default function ProductFormModal({
     previewUrl: string;
     url: string;
     thumbUrl?: string;
+    publicId?: string;
     storagePath?: string;
     thumbStoragePath?: string;
     isExisting: boolean;
@@ -328,11 +330,15 @@ export default function ProductFormModal({
       setFormReorderThreshold(editModeProduct.reorderThreshold ?? 5);
       const existingUrls = normalizeProductImages(editModeProduct);
       const existingThumbs = Array.isArray(editModeProduct.imageThumbs) ? editModeProduct.imageThumbs : [];
+      const existingPublicIds = Array.isArray(editModeProduct.imagePublicIds)
+        ? editModeProduct.imagePublicIds
+        : [];
       const seededItems: ProductPhotoItem[] = existingUrls.map((url, idx) => ({
         id: `existing-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-        previewUrl: url,
+        previewUrl: imgUrl(existingThumbs[idx] || url, 'thumb'),
         url,
-        thumbUrl: existingThumbs[idx] || url,
+        thumbUrl: existingThumbs[idx] || imgUrl(url, 'thumb'),
+        publicId: existingPublicIds[idx],
         isExisting: true,
         status: 'done',
         progress: 100,
@@ -340,7 +346,7 @@ export default function ProductFormModal({
       photoItemsRef.current = seededItems;
       setPhotoItems(seededItems);
       setFormImages(existingUrls);
-      setFormImageThumbs(existingUrls.map((u, idx) => existingThumbs[idx] || u));
+      setFormImageThumbs(existingUrls.map((u, idx) => existingThumbs[idx] || imgUrl(u, 'thumb')));
       setFormVariants(
         editModeProduct.variants && editModeProduct.variants.length > 0
           ? editModeProduct.variants.map((v, idx) => {
@@ -853,6 +859,7 @@ export default function ProductFormModal({
     if (!file) return Promise.resolve(item);
     const controller = item.abortController || new AbortController();
 
+    let lastPct = item.progress ?? 0;
     const promise = (async (): Promise<ProductPhotoItem | null> => {
       try {
         const res = await uploadProductImage(file, formSku || formName || 'product', {
@@ -863,9 +870,12 @@ export default function ProductFormModal({
             );
           },
           onProgress: (pct) => {
-            commitPhotoItems((prev) =>
-              prev.map((p) => (p.id === item.id ? { ...p, progress: pct } : p))
-            );
+            if (pct !== lastPct && (pct === 0 || pct >= 98 || Math.abs(pct - lastPct) >= 5)) {
+              lastPct = pct;
+              commitPhotoItems((prev) =>
+                prev.map((p) => (p.id === item.id ? { ...p, progress: pct } : p))
+              );
+            }
           },
         });
 
@@ -891,7 +901,8 @@ export default function ProductFormModal({
             updatedEntry = {
               ...p,
               url: res.url,
-              thumbUrl: res.thumbUrl || res.url,
+              thumbUrl: res.thumbUrl || imgUrl(res.url, 'thumb'),
+              publicId: res.publicId,
               storagePath: res.storagePath,
               thumbStoragePath: res.thumbStoragePath,
               status: 'done',
@@ -1225,7 +1236,10 @@ export default function ProductFormModal({
 
     const finalizedPhotos = photoItemsRef.current.filter((p) => p.status === 'done' && p.url);
     const cleanImages = finalizedPhotos.map((p) => p.url);
-    const cleanThumbs = finalizedPhotos.map((p) => p.thumbUrl || p.url);
+    const cleanThumbs = finalizedPhotos.map((p) => p.thumbUrl || imgUrl(p.url, 'thumb'));
+    const cleanPublicIds = finalizedPhotos
+      .map((p) => p.publicId)
+      .filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
     const nowTs = Date.now();
 
     const basePayload: Omit<Product, 'id'> = {
@@ -1245,7 +1259,12 @@ export default function ProductFormModal({
       reorderThreshold: Number(formReorderThreshold || 0),
       images: cleanImages,
       imageUrls: cleanImages,
-      ...(cleanThumbs.length > 0 ? { imageThumbs: cleanThumbs } : {}),
+      ...(cleanThumbs.length > 0 || (editModeProduct?.imageThumbs?.length ?? 0) > 0
+        ? { imageThumbs: cleanThumbs }
+        : {}),
+      ...(cleanPublicIds.length > 0 || (editModeProduct?.imagePublicIds?.length ?? 0) > 0
+        ? { imagePublicIds: cleanPublicIds }
+        : {}),
       variants: updatedVariants,
       archived: false,
       createdAt: editModeProduct ? editModeProduct.createdAt : nowTs,
@@ -2605,7 +2624,9 @@ export default function ProductFormModal({
 
                 <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
                   {photoItems.map((item, idx) => {
-                    const displaySrc = item.previewUrl || item.url;
+                    const displaySrc = item.previewUrl.startsWith('blob:')
+                      ? item.previewUrl
+                      : imgUrl(item.thumbUrl || item.url || item.previewUrl, 'thumb');
                     const isActiveUpload = item.status === 'preparing' || item.status === 'uploading';
                     const isFailed = item.status === 'failed';
                     return (
@@ -2769,6 +2790,10 @@ export default function ProductFormModal({
                     />
                   </label>
                 </div>
+
+                <p className="mt-2.5 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Note: Removing a photo unlinks it from this product in the ERP. Previously uploaded Cloudinary files remain in your media library because browser code never stores a Cloudinary API secret.
+                </p>
               </div>
 
               <div className="border-t border-slate-200 dark:border-slate-700 pt-3.5 space-y-2">
@@ -2958,7 +2983,11 @@ export default function ProductFormModal({
                     {photoItems.map((p, idx) => (
                       <div key={p.id} className="relative shrink-0">
                         <img
-                          src={p.previewUrl || p.url}
+                          src={
+                            p.previewUrl.startsWith('blob:')
+                              ? p.previewUrl
+                              : imgUrl(p.thumbUrl || p.url || p.previewUrl, 'thumb')
+                          }
                           alt={`Thumb ${idx + 1}`}
                           className="w-12 h-12 object-cover rounded-lg border border-slate-200 dark:border-slate-700"
                           referrerPolicy="no-referrer"

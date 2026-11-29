@@ -11,6 +11,7 @@ import {
   PublicTrackingTimelineItem,
 } from '../types';
 import { BRAND_LOGOS, BRAND_NAMES, getSubBrandCompanyInfo } from '../utils/brandLogos';
+import { imgUrl } from '../utils/imgUrl';
 import { formatBDT, formatPreOrderProductLabel, normalizeBdPhone, normalizePreOrderItems } from './constants';
 
 export const DEFAULT_PUBLIC_APP_URL = 'https://sat-erp.vercel.app';
@@ -284,7 +285,7 @@ export function buildWhitelistedPublicTrackingDoc(
 
   const lineItems = normalizePreOrderItems(order);
   const whitelistedItems: PublicTrackingItem[] = lineItems.map((it) => {
-    const safeImg = sanitizePublicImageUrl(it.imageUrl, '');
+    const safeImg = sanitizePublicImageUrl(imgUrl(it.imageUrl, 'thumb'), '');
     return {
       itemId: it.itemId,
       productName: String(it.productName || 'Pre-Order Item'),
@@ -303,8 +304,11 @@ export function buildWhitelistedPublicTrackingDoc(
 
   const primaryItem = lineItems[0];
   const defaultBrandLogo = BRAND_LOGOS[subBrand] || '/sat_logo.jpg';
-  const brandLogoUrl = sanitizePublicImageUrl(brandInfo.logoUrl, defaultBrandLogo);
-  const productImageUrl = sanitizePublicImageUrl(order.productImage || primaryItem?.imageUrl, '');
+  const brandLogoUrl = sanitizePublicImageUrl(imgUrl(brandInfo.logoUrl, 'thumb'), defaultBrandLogo);
+  const productImageUrl = sanitizePublicImageUrl(
+    imgUrl(order.productImage || primaryItem?.imageUrl, 'card'),
+    ''
+  );
   const totalQty =
     lineItems.reduce((sum, it) => sum + Math.max(1, Math.round(Number(it.qty) || 1)), 0) ||
     Number(order.qty || 1);

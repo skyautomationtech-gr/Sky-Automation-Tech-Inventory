@@ -72,6 +72,7 @@ import {
   uploadImageAsset,
   validateImageUploadFile,
 } from '../utils/mediaUpload';
+import { imgUrl } from '../utils/imgUrl';
 import { sendCredentialsEmail, sendWelcomeEmail } from '../lib/emailjs';
 
 const CORE_PERMISSION_KEYS: Array<{ key: keyof RolePermissionSet; label: string }> = [
@@ -350,6 +351,7 @@ export default function UserManagement({
 
     const p = uploadImageAsset(file, {
       folderPath: 'operator_avatars',
+      visibility: 'public',
       maxDimension: 1280,
       quality: 0.8,
       generateThumb: false,
@@ -361,7 +363,6 @@ export default function UserManagement({
       },
       onProgress: (pct) => {
         if (!controller.signal.aborted) {
-          setPhotoStatus(pct < 18 ? 'preparing' : 'uploading');
           setPhotoProgress(pct);
         }
       },
@@ -1086,7 +1087,11 @@ export default function UserManagement({
                     <div className="relative group">
                       <div className="w-18 h-18 rounded-xl bg-slate-50 border-2 border-dashed border-slate-200 flex items-center justify-center overflow-hidden transition-all group-hover:border-amber-400">
                         {photoPreview ? (
-                          <img src={photoPreview} alt="Preview" className="w-full h-full object-cover" />
+                          <img
+                            src={photoPreview.startsWith('blob:') ? photoPreview : imgUrl(photoPreview, 'thumb')}
+                            alt="Preview"
+                            className="w-full h-full object-cover"
+                          />
                         ) : (
                           <Camera size={24} className="text-slate-300" />
                         )}
@@ -1644,7 +1649,11 @@ export default function UserManagement({
                                 u.role === 'admin' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-700'
                               }`}>
                                 {u.photoUrl ? (
-                                  <img src={u.photoUrl} alt={u.name} className="w-full h-full object-cover rounded-full" />
+                                  <img
+                                    src={imgUrl(u.photoUrl, 'thumb')}
+                                    alt={u.name}
+                                    className="w-full h-full object-cover rounded-full"
+                                  />
                                 ) : (
                                   u.name.charAt(0).toUpperCase()
                                 )}
@@ -1951,7 +1960,12 @@ export default function UserManagement({
                       {/* Avatar */}
                       <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-200 shrink-0 overflow-hidden flex items-center justify-center font-bold text-sm text-amber-800">
                         {u.photoUrl ? (
-                          <img src={u.photoUrl} alt={u.name} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                          <img
+                            src={imgUrl(u.photoUrl, 'thumb')}
+                            alt={u.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
                         ) : (
                           u.name.charAt(0).toUpperCase()
                         )}

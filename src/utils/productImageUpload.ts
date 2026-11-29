@@ -3,7 +3,7 @@ import {
   compressSingleImage,
   deleteMediaObject,
   MediaUploadResult,
-  uploadImageAsset,
+  uploadImage,
   validateImageUploadFile,
 } from './mediaUpload';
 
@@ -83,8 +83,8 @@ export async function compressProductImageFile(
 }
 
 /**
- * Compresses product photo (<= 1280px, WebP/JPEG ~0.8, target <250KB) plus a ~200px (<30KB) thumbnail,
- * and uploads both to Firebase Storage (`products/{key}/...`) with stall detection, retries, and concurrency control.
+ * Compresses product photo (<= 1280px, WebP/JPEG ~0.8, target <250KB)
+ * and uploads via configured public image host (Cloudinary by default, or Firebase Storage).
  */
 export async function uploadProductImage(
   file: File,
@@ -100,8 +100,9 @@ export async function uploadProductImage(
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .slice(0, 40) || 'catalog';
 
-  return uploadImageAsset(file, {
+  return uploadImage(file, {
     folderPath: `products/${safeFolder}`,
+    visibility: 'public',
     maxDimension: 1280,
     quality: 0.8,
     generateThumb: true,
