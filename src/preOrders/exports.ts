@@ -1,4 +1,5 @@
 import { ReportColumnMeta } from './reports';
+import { sanitizeClonedDomForHtml2Canvas } from '../utils/html2canvasColorSanitize';
 
 export interface ReportExportPermissions {
   canViewProfit: boolean;
@@ -296,12 +297,7 @@ export async function exportReportToPdf(params: {
         useCORS: true,
         logging: false,
         onclone: (clonedDoc) => {
-          // Strip Tailwind v4 oklch styles from cloned document stylesheets so html2canvas never throws
-          clonedDoc.querySelectorAll('style').forEach((styleEl) => {
-            if (styleEl.textContent && styleEl.textContent.includes('oklch')) {
-              styleEl.textContent = styleEl.textContent.replace(/oklch\([^)]*\)/g, '#0f172a');
-            }
-          });
+          sanitizeClonedDomForHtml2Canvas(clonedDoc);
         },
       });
 

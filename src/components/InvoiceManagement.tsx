@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
+import { LazyQRCodeSVG } from './LazyQRCodeSVG';
 import { 
   Search, 
   Receipt, 
@@ -18,10 +18,13 @@ import {
   QrCode,
   ExternalLink
 } from 'lucide-react';
+import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import { Invoice, UserProfile, Order, CompanySettings, Product, SubBrand } from '../types';
-import { getInvoices, voidInvoiceRecord, getOrders, getCompanySettings, getProducts, localStore } from '../firebase/db';
+import { getInvoicesPage, getCollectionCount, voidInvoiceRecord, getOrders, getCompanySettings, getProducts, localStore } from '../firebase/db';
+import { useVirtualRows } from '../hooks/useVirtualRows';
 import { getRolePermissions, getCachedRolePermissionsSync } from '../firebase/preOrderBootstrap';
 import { getBrandLogo, getSubBrandCompanyInfo } from '../utils/brandLogos';
+import { sanitizeClonedDomForHtml2Canvas } from '../utils/html2canvasColorSanitize';
 import {
   formatBrandBadgeMeta,
   getSellingSubBrands,
@@ -52,11 +55,15 @@ export default function InvoiceManagement({
   const [companySettings, setCompanySettings] = useState<CompanySettings | null>(() => companySettingsProp ?? localStore.get<CompanySettings>('companySettings'));
   const effectiveCompanySettings = companySettingsProp ?? companySettings;
   const [loading, setLoading] = useState<boolean>(() => !(localStore.get<Invoice[]>('invoices')?.length));
-  const [invoiceLimit, setInvoiceLimit] = useState(100);
+  const [lastInvoiceDoc, setLastInvoiceDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [totalInvoicesCount, setTotalInvoicesCount] = useState<number>(0);
   const [hasMoreInvoices, setHasMoreInvoices] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 25;
+  const [pageSizeChoice, setPageSizeChoice] = useState<'25' | '100' | 'all'>('25');
+  const pageSize = pageSizeChoice === 'all' ? Math.max(25, invoices.length) : Number(pageSizeChoice);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   
@@ -85,23 +92,29 @@ export default function InvoiceManagement({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [debouncedSearch, subBrandFilter, paymentStatusFilter, voidFilter, sortOrder]);
+  }, [debouncedSearch, subBrandFilter, paymentStatusFilter, voidFilter, sortOrder, dateFrom, dateTo]);
 
-  const fetchData = async (limitVal: number = invoiceLimit) => {
+  const fetchData = async (fromVal: string = dateFrom, toVal: string = dateTo) => {
     if (invoices.length === 0) setLoading(true);
     setError('');
     try {
-      const [invoicesData, ordersData, settingsData, productsData, permsData] = await Promise.all([
-        getInvoices({ limitCount: limitVal }),
+      const [invoicesPage, totalCount, ordersData, settingsData, productsData, permsData] = await Promise.all([
+        getInvoicesPage({
+          pageSize: 100,
+          dateFrom: fromVal || undefined,
+          dateTo: toVal || undefined,
+        }),
+        getCollectionCount('invoices').catch(() => 0),
         getOrders({ limitCount: 100 }),
         getCompanySettings(),
         getProducts(false),
         getRolePermissions()
       ]);
-      const invList = invoicesData || [];
       setCompanySettings(settingsData);
-      setInvoices(invList);
-      setHasMoreInvoices(invList.length >= limitVal);
+      setInvoices(invoicesPage.items || []);
+      setLastInvoiceDoc(invoicesPage.lastDoc);
+      setHasMoreInvoices(invoicesPage.hasMore);
+      if (totalCount > 0) setTotalInvoicesCount(totalCount);
       setOrders(ordersData || []);
       setProducts(productsData || []);
       if (permsData) setRolePermissions(permsData);
@@ -114,17 +127,22 @@ export default function InvoiceManagement({
   };
 
   useEffect(() => {
-    fetchData(100);
-  }, []);
+    fetchData(dateFrom, dateTo);
+  }, [dateFrom, dateTo]);
 
   const handleLoadMoreInvoices = async () => {
-    const nextLimit = invoiceLimit + 100;
-    setInvoiceLimit(nextLimit);
+    if (!lastInvoiceDoc || loadingMore) return;
     setLoadingMore(true);
     try {
-      const invList = await getInvoices({ limitCount: nextLimit });
-      setInvoices(invList || []);
-      setHasMoreInvoices((invList || []).length >= nextLimit);
+      const invoicesPage = await getInvoicesPage({
+        pageSize: 100,
+        cursor: lastInvoiceDoc,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+      });
+      setInvoices((prev) => [...prev, ...(invoicesPage.items || [])]);
+      setLastInvoiceDoc(invoicesPage.lastDoc);
+      setHasMoreInvoices(invoicesPage.hasMore);
     } catch (err) {
       console.error('InvoiceManagement: Failed loading older invoices:', err);
     } finally {
@@ -204,12 +222,23 @@ export default function InvoiceManagement({
     return sortOrder === 'desc' ? timeB - timeA : timeA - timeB;
   }), [invoices, debouncedSearch, subBrandFilter, paymentStatusFilter, voidFilter, sortOrder, globalBrandFilter, isAdminOrSuper, allowedBrandIds]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / pageSize));
+  const totalPages = pageSizeChoice === 'all' ? 1 : Math.max(1, Math.ceil(filteredInvoices.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
   const paginatedInvoices = useMemo(() => {
+    if (pageSizeChoice === 'all') return filteredInvoices;
     const start = (safePage - 1) * pageSize;
     return filteredInvoices.slice(start, start + pageSize);
-  }, [filteredInvoices, safePage]);
+  }, [filteredInvoices, safePage, pageSize, pageSizeChoice]);
+
+  const vInvoices = useVirtualRows({
+    itemCount: paginatedInvoices.length,
+    rowHeight: 58,
+    overscan: 8,
+    threshold: 80,
+  });
+  const renderedInvoices = vInvoices.isVirtualized
+    ? paginatedInvoices.slice(vInvoices.startIndex, vInvoices.endIndex)
+    : paginatedInvoices;
 
   const handleVoidInvoice = async () => {
     if (requireCheckIn && !requireCheckIn()) return;
@@ -348,47 +377,7 @@ export default function InvoiceManagement({
         logging: false,
         windowWidth: 794, // Standard A4 pixel width at 96 DPI
         onclone: (clonedDoc) => {
-          // 1. Copy computed RGB colors from original element tree to cloned DOM
-          const origPrintArea = document.getElementById('invoice-print-area');
-          const clonedPrintArea = clonedDoc.getElementById('invoice-print-area');
-
-          if (origPrintArea && clonedPrintArea) {
-            const origElements = [origPrintArea, ...Array.from(origPrintArea.querySelectorAll('*'))];
-            const clonedElements = [clonedPrintArea, ...Array.from(clonedPrintArea.querySelectorAll('*'))];
-
-            origElements.forEach((origEl, idx) => {
-              const clonedEl = clonedElements[idx] as HTMLElement;
-              if (origEl instanceof HTMLElement && clonedEl) {
-                const computed = window.getComputedStyle(origEl);
-                if (computed.color) clonedEl.style.color = computed.color;
-                if (computed.backgroundColor && computed.backgroundColor !== 'rgba(0, 0, 0, 0)' && computed.backgroundColor !== 'transparent') {
-                  clonedEl.style.backgroundColor = computed.backgroundColor;
-                }
-                if (computed.borderColor) clonedEl.style.borderColor = computed.borderColor;
-                if (computed.borderTopColor) clonedEl.style.borderTopColor = computed.borderTopColor;
-                if (computed.borderBottomColor) clonedEl.style.borderBottomColor = computed.borderBottomColor;
-                if (computed.borderLeftColor) clonedEl.style.borderLeftColor = computed.borderLeftColor;
-                if (computed.borderRightColor) clonedEl.style.borderRightColor = computed.borderRightColor;
-              }
-            });
-          }
-
-          // 2. Remove any unsupported oklch() color declarations from cloned document style tags
-          const styleElements = clonedDoc.querySelectorAll('style');
-          styleElements.forEach((style) => {
-            if (style.innerHTML && style.innerHTML.includes('oklch')) {
-              style.innerHTML = style.innerHTML.replace(/oklch\([^)]+\)/gi, 'rgba(0, 0, 0, 0)');
-            }
-          });
-
-          // 3. Remove any oklch() references in inline styles
-          const allCloned = clonedDoc.querySelectorAll('[style*="oklch"]');
-          allCloned.forEach((el) => {
-            const s = el.getAttribute('style');
-            if (s) {
-              el.setAttribute('style', s.replace(/oklch\([^)]+\)/gi, 'rgba(0, 0, 0, 0)'));
-            }
-          });
+          sanitizeClonedDomForHtml2Canvas(clonedDoc, 'invoice-print-area');
         }
       });
       
@@ -530,6 +519,34 @@ export default function InvoiceManagement({
             <ArrowUpDown size={16} />
           </button>
         </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          <span className="font-semibold text-slate-500">Date Range:</span>
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+            className="bg-slate-50 border border-slate-200 rounded-xl py-1 px-2.5 text-xs text-slate-700"
+          />
+          <span className="text-slate-400">to</span>
+          <input
+            type="date"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+            className="bg-slate-50 border border-slate-200 rounded-xl py-1 px-2.5 text-xs text-slate-700"
+          />
+          {(dateFrom || dateTo) && (
+            <button
+              type="button"
+              onClick={() => {
+                setDateFrom('');
+                setDateTo('');
+              }}
+              className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold cursor-pointer"
+            >
+              Clear Dates
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Invoices List */}
@@ -544,9 +561,13 @@ export default function InvoiceManagement({
             <p className="text-sm font-semibold">No invoices found matching the current criteria.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div
+            ref={vInvoices.containerRef}
+            onScroll={vInvoices.onScroll}
+            className={`overflow-x-auto ${vInvoices.isVirtualized ? 'max-h-[620px] overflow-y-auto' : ''}`}
+          >
             <table className="w-full text-left border-collapse">
-              <thead>
+              <thead className="sticky top-0 z-10 bg-slate-50">
                 <tr className="bg-slate-50 border-b border-slate-100">
                   <th className="py-4 px-6 text-sm font-bold text-slate-400 uppercase tracking-wider">Invoice #</th>
                   <th className="py-4 px-6 text-sm font-bold text-slate-400 uppercase tracking-wider">Customer</th>
@@ -559,7 +580,12 @@ export default function InvoiceManagement({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50 text-sm">
-                {paginatedInvoices.map((inv) => (
+                {vInvoices.isVirtualized && vInvoices.topSpacerPx > 0 && (
+                  <tr>
+                    <td colSpan={8} style={{ height: `${vInvoices.topSpacerPx}px`, padding: 0, border: 0 }} />
+                  </tr>
+                )}
+                {renderedInvoices.map((inv) => (
                   <tr 
                     key={inv.id} 
                     className={`hover:bg-slate-50/50 transition-colors ${inv.voided ? 'bg-slate-50/30' : ''}`}
@@ -637,30 +663,52 @@ export default function InvoiceManagement({
                     </td>
                   </tr>
                 ))}
+                {vInvoices.isVirtualized && vInvoices.bottomSpacerPx > 0 && (
+                  <tr>
+                    <td colSpan={8} style={{ height: `${vInvoices.bottomSpacerPx}px`, padding: 0, border: 0 }} />
+                  </tr>
+                )}
               </tbody>
             </table>
             <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-3 border-t border-slate-100 bg-slate-50/50 text-xs text-slate-600">
               <span>
-                Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filteredInvoices.length)} of {filteredInvoices.length} invoices
+                Showing {pageSizeChoice === 'all' ? `1–${filteredInvoices.length}` : `${(safePage - 1) * pageSize + 1}–${Math.min(safePage * pageSize, filteredInvoices.length)}`} of {filteredInvoices.length} loaded
+                {totalInvoicesCount > invoices.length ? ` (${totalInvoicesCount} total)` : ''}
               </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={pageSizeChoice}
+                  onChange={(e) => {
+                    setPageSizeChoice(e.target.value as '25' | '100' | 'all');
+                    setCurrentPage(1);
+                  }}
+                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold cursor-pointer"
                 >
-                  Prev
-                </button>
-                <span className="font-mono font-bold">Page {safePage}/{totalPages}</span>
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
-                >
-                  Next
-                </button>
+                  <option value="25">25 / page</option>
+                  <option value="100">100 / page</option>
+                  <option value="all">All loaded</option>
+                </select>
+                {pageSizeChoice !== 'all' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+                    >
+                      Prev
+                    </button>
+                    <span className="font-mono font-bold">Page {safePage}/{totalPages}</span>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+                    >
+                      Next
+                    </button>
+                  </>
+                )}
                 {hasMoreInvoices && (
                   <button
                     type="button"
@@ -1242,7 +1290,7 @@ export default function InvoiceManagement({
                                 title="Click to test live verification page on Vercel"
                               >
                                 <div className="bg-[#ffffff] p-1 rounded-lg flex items-center justify-center">
-                                  <QRCodeSVG 
+                                  <LazyQRCodeSVG 
                                     value={qrUrl} 
                                     size={96} 
                                     level="M" 

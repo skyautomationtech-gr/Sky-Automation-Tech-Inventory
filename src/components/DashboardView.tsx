@@ -43,6 +43,7 @@ import {
   computeProductInventoryValue,
   isProductOrAnyVariantLowStock,
 } from '../utils/productVariants';
+import { useToast } from '../design-system';
 
 const DashboardSalesTrendChart = lazy(() =>
   import('./DashboardCharts').then((m) => ({ default: m.DashboardSalesTrendChart }))
@@ -68,6 +69,7 @@ export default function DashboardView({
   subBrands = [],
   globalBrandFilter = 'ALL',
 }: DashboardViewProps) {
+  const { showToast } = useToast();
   const isAdminOrSuperAdmin = user?.role === 'admin' || user?.role === 'superadmin';
 
   const [attendanceRecords, setAttendanceRecords] = useState<any[]>([]);
@@ -213,7 +215,7 @@ export default function DashboardView({
     if (user?.id && auth?.currentUser) {
       loadAttendance();
     }
-  }, [user]);
+  }, [user?.id]);
 
   const loadAttendance = async () => {
     if (!user || !auth?.currentUser) return;
@@ -237,7 +239,7 @@ export default function DashboardView({
       await onUserUpdate();
     } catch (err) {
       console.error(err);
-      alert('Failed to check in');
+      showToast('Failed to check in', 'error');
     } finally {
       setProcessingAttendance(false);
     }
@@ -251,7 +253,7 @@ export default function DashboardView({
       await onUserUpdate();
     } catch (err) {
       console.error(err);
-      alert('Failed to check out');
+      showToast('Failed to check out', 'error');
     } finally {
       setProcessingAttendance(false);
     }

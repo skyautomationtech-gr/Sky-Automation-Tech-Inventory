@@ -10,6 +10,8 @@ import {
   checkOutOnBehalf
 } from '../firebase/db';
 import { formatBrandBadgeMeta, isLegacySatCode } from '../utils/subBrands';
+import { formatDhakaDateTimeInputValue, getDhakaIsoDate, getDhakaMonthRange } from '../utils/dhakaDate';
+import { useDialog } from '../design-system';
 import { 
   Clock, 
   Filter, 
@@ -35,6 +37,7 @@ interface AttendanceLogProps {
 }
 
 export default function AttendanceLog({ user }: AttendanceLogProps) {
+  const dialog = useDialog();
   const [logs, setLogs] = useState<any[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(false);
@@ -57,18 +60,12 @@ export default function AttendanceLog({ user }: AttendanceLogProps) {
 
   const isSuperAdmin = user?.role === 'superadmin';
 
-  const getLocalDatetimeString = (date: Date = new Date()) => {
-    const tzoffset = date.getTimezoneOffset() * 60000;
-    const localISOTime = (new Date(date.getTime() - tzoffset)).toISOString().slice(0, 16);
-    return localISOTime;
-  };
-
   const handleOpenBehalfModal = (type: 'checkin' | 'checkout', targetUser: UserProfile) => {
     setBehalfModal({
       type,
       targetUser,
       useCustomTime: false,
-      customDateTime: getLocalDatetimeString(),
+      customDateTime: formatDhakaDateTimeInputValue(),
       submitting: false,
       error: ''
     });
@@ -139,7 +136,13 @@ export default function AttendanceLog({ user }: AttendanceLogProps) {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Delete this attendance record? This cannot be undone.')) return;
+    const ok = await dialog.confirm({
+      title: 'Delete Attendance Record',
+      message: 'Delete this attendance record? This cannot be undone.',
+      confirmLabel: 'Delete',
+      variant: 'danger',
+    });
+    if (!ok) return;
     setDeletingId(id);
     try {
       await deleteAttendanceRecord(id);
@@ -155,7 +158,13 @@ export default function AttendanceLog({ user }: AttendanceLogProps) {
   };
 
   const handleDuplicateCleanup = async () => {
-    if (!window.confirm('Run automated session cleanup? This will auto-close any duplicate open sessions.')) return;
+    const ok = await dialog.confirm({
+      title: 'Automated Session Cleanup',
+      message: 'Run automated session cleanup? This will auto-close any duplicate open sessions.',
+      confirmLabel: 'Run Cleanup',
+      variant: 'warning',
+    });
+    if (!ok) return;
     setCleaning(true);
     try {
       const count = await cleanupDuplicateSessions();
@@ -172,7 +181,13 @@ export default function AttendanceLog({ user }: AttendanceLogProps) {
   };
 
   const handleManualPurgeOldRecords = async () => {
-    if (!window.confirm('১ মাসের (৩০ দিনের) বেশি পুরনো সমস্ত অ্যাটেনডেন্স রেকর্ড মুছে ফেলতে চান? এটি মুছে নতুন মাস থেকে ফ্রেশ শুরু হবে।')) {
+    const ok = await dialog.confirm({
+      title: 'Purge Old Attendance Records',
+      message: '১ মাসের (৩০ দিনের) বেশি পুরনো সমস্ত অ্যাটেনডেন্স রেকর্ড মুছে ফেলতে চান? এটি মুছে নতুন মাস থেকে ফ্রেশ শুরু হবে।',
+      confirmLabel: 'মুছে ফেলুন',
+      variant: 'danger',
+    });
+    if (!ok) {
       return;
     }
     setPurgingOld(true);
@@ -199,17 +214,16 @@ export default function AttendanceLog({ user }: AttendanceLogProps) {
   };
 
   const currentMonthName = useMemo(() => {
-    return new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    return new Date().toLocaleString('en-US', { timeZone: 'Asia/Dhaka', month: 'long', year: 'numeric' });
   }, []);
 
   const todayStr = useMemo(() => {
-    return new Date().toISOString().split('T')[0];
+    return getDhakaIsoDate();
   }, []);
 
-  // Filter logs by timeframe in client
+  // Filter logs by timeframe in client (Asia/Dhaka)
   const filteredLogs = useMemo(() => {
-    const now = new Date();
-    const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const currentMonthStart = getDhakaMonthRange().startMs;
 
     return logs.filter(log => {
       if (timeframeFilter === 'today') {

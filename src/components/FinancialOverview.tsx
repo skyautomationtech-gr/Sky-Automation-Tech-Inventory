@@ -90,6 +90,18 @@ import {
   resolveVariantByOrderItem,
   resolveVariantCostPrice,
 } from '../utils/productVariants';
+import {
+  getDhakaDayEndMs,
+  getDhakaDayStartMs,
+  getDhakaIsoDate,
+  getDhakaLastMonthRange,
+  getDhakaMonthPrefix,
+  getDhakaMonthRange,
+  getDhakaWeekRange,
+  getDhakaYearRange,
+} from '../utils/dhakaDate';
+import { useToast } from '../design-system';
+import { useVirtualRows } from '../hooks/useVirtualRows';
 
 interface FinancialOverviewProps {
   user: UserProfile;
@@ -225,15 +237,11 @@ export default function FinancialOverview({
   const [poPostings, setPoPostings] = useState<AccountingPosting[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const { showToast } = useToast();
+
   // Global Filters (applies to summary calculation)
-  const [startDate, setStartDate] = useState(() => {
-    const d = new Date();
-    d.setDate(1); // Default to 1st of current month
-    return d.toISOString().split('T')[0];
-  });
-  const [endDate, setEndDate] = useState(() => {
-    return new Date().toISOString().split('T')[0];
-  });
+  const [startDate, setStartDate] = useState(() => getDhakaMonthRange().startIso);
+  const [endDate, setEndDate] = useState(() => getDhakaIsoDate());
   const [subBrandFilter, setSubBrandFilter] = useState<string>(() => {
     if (!globalBrandFilter || globalBrandFilter === 'ALL') return 'All';
     return globalBrandFilter;
@@ -264,7 +272,7 @@ export default function FinancialOverview({
   const [incomeFormId, setIncomeFormId] = useState('');
   const [incomeFormCategory, setIncomeFormCategory] = useState<IncomeCategory>('Other Income');
   const [incomeFormAmount, setIncomeFormAmount] = useState<number | ''>('');
-  const [incomeFormDate, setIncomeFormDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [incomeFormDate, setIncomeFormDate] = useState(() => getDhakaIsoDate());
   const [incomeFormTime, setIncomeFormTime] = useState(() => {
     const d = new Date();
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -283,7 +291,7 @@ export default function FinancialOverview({
   const [expenseFormId, setExpenseFormId] = useState('');
   const [expenseFormCategory, setExpenseFormCategory] = useState<ExpenseCategory>('Product Purchase');
   const [expenseFormAmount, setExpenseFormAmount] = useState<number | ''>('');
-  const [expenseFormDate, setExpenseFormDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [expenseFormDate, setExpenseFormDate] = useState(() => getDhakaIsoDate());
   const [expenseFormTime, setExpenseFormTime] = useState(() => {
     const d = new Date();
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -393,31 +401,28 @@ export default function FinancialOverview({
     loadFinancialData();
   }, []);
 
-  // Quick preset ranges
+  // Quick preset ranges (Asia/Dhaka calendar boundaries, Saturday-start week)
   const setPresetRange = (rangeType: 'today' | 'thisWeek' | 'thisMonth' | 'lastMonth' | 'thisYear' | 'allTime') => {
-    const today = new Date();
-    const todayStr = today.toISOString().split('T')[0];
+    const todayStr = getDhakaIsoDate();
 
     if (rangeType === 'today') {
       setStartDate(todayStr);
       setEndDate(todayStr);
     } else if (rangeType === 'thisWeek') {
-      const start = new Date(today);
-      start.setDate(today.getDate() - 7);
-      setStartDate(start.toISOString().split('T')[0]);
+      const week = getDhakaWeekRange();
+      setStartDate(week.startIso);
       setEndDate(todayStr);
     } else if (rangeType === 'thisMonth') {
-      const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-      setStartDate(firstDay.toISOString().split('T')[0]);
+      const month = getDhakaMonthRange();
+      setStartDate(month.startIso);
       setEndDate(todayStr);
     } else if (rangeType === 'lastMonth') {
-      const firstDayLastMonth = new Date(today.getFullYear(), today.getMonth() - 1, 1);
-      const lastDayLastMonth = new Date(today.getFullYear(), today.getMonth(), 0);
-      setStartDate(firstDayLastMonth.toISOString().split('T')[0]);
-      setEndDate(lastDayLastMonth.toISOString().split('T')[0]);
+      const lastMonth = getDhakaLastMonthRange();
+      setStartDate(lastMonth.startIso);
+      setEndDate(lastMonth.endIso);
     } else if (rangeType === 'thisYear') {
-      const firstDay = new Date(today.getFullYear(), 0, 1);
-      setStartDate(firstDay.toISOString().split('T')[0]);
+      const year = getDhakaYearRange();
+      setStartDate(year.startIso);
       setEndDate(todayStr);
     } else if (rangeType === 'allTime') {
       setStartDate('2024-01-01');
@@ -432,7 +437,7 @@ export default function FinancialOverview({
     return orders
       .filter(order => validStatuses.includes(order.status) || order.amountPaid > 0)
       .map(order => {
-        const orderDateStr = new Date(order.createdAt).toISOString().split('T')[0];
+        const orderDateStr = getDhakaIsoDate(order.createdAt);
         const orderTimeStr = new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         
         const effectiveAmount = order.source === 'pre_order'
@@ -478,7 +483,7 @@ export default function FinancialOverview({
           incomeId: p.preOrderNumber || p.id,
           category: 'Other Income' as IncomeCategory,
           amount: Number(p.otherIncomeDelta) || 0,
-          date: new Date(ts).toISOString().split('T')[0],
+          date: getDhakaIsoDate(ts),
           time: new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           paymentMethod: 'Cash' as IncomePaymentMethod,
           notes: p.note || 'Other Income – Cancellation Charges',
@@ -518,12 +523,12 @@ export default function FinancialOverview({
 
   // Recalculated values based on filters (applied to metrics)
   const financialMetrics = useMemo(() => {
-    const startMs = startDate ? new Date(startDate + 'T00:00:00').getTime() : 0;
-    const endMs = endDate ? new Date(endDate + 'T23:59:59').getTime() : Infinity;
+    const startMs = startDate ? getDhakaDayStartMs(startDate) : 0;
+    const endMs = endDate ? getDhakaDayEndMs(endDate) : Infinity;
 
     // 1. Filtered Incomes
     const filteredIncomes = allCombinedIncomes.filter(inc => {
-      const incTime = inc.createdAt || new Date(inc.date + 'T00:00:00').getTime();
+      const incTime = inc.createdAt || getDhakaDayStartMs(inc.date);
       const dateMatch = incTime >= startMs && incTime <= endMs;
       const subBrandMatch = matchesFinancialBrandFilter(inc.subBrand, subBrandFilter);
       return dateMatch && subBrandMatch;
@@ -567,7 +572,7 @@ export default function FinancialOverview({
 
     // 3. Business Expenses (from manually entered and tracked expenses)
     const filteredExpenses = expenses.filter(exp => {
-      const expTime = new Date(exp.date + 'T00:00:00').getTime();
+      const expTime = exp.date ? getDhakaDayStartMs(exp.date) : (exp.createdAt || 0);
       const dateInMatch = expTime >= startMs && expTime <= endMs;
       const subBrandMatch = matchesFinancialBrandFilter(exp.subBrand, subBrandFilter);
       return dateInMatch && subBrandMatch;
@@ -582,10 +587,9 @@ export default function FinancialOverview({
     const netProfit = totalIncome - totalSoldProductCost - totalExpenses;
     const profitMargin = totalIncome > 0 ? (netProfit / totalIncome) * 100 : 0;
 
-    // 5. Today & This Month Calculations
-    const now = new Date();
-    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    // 5. Today & This Month Calculations (Asia/Dhaka)
+    const todayStr = getDhakaIsoDate();
+    const currentMonthPrefix = getDhakaMonthPrefix();
 
     // Apply subBrand filter for today & month calculations
     const subBrandIncomes = allCombinedIncomes.filter(inc => {
@@ -652,7 +656,7 @@ export default function FinancialOverview({
     const incomeByPaymentMethod: Record<string, number> = {};
 
     filteredIncomes.forEach(inc => {
-      const dayStr = inc.date || new Date(inc.createdAt).toISOString().split('T')[0];
+      const dayStr = inc.date || getDhakaIsoDate(inc.createdAt);
       incomeByDay[dayStr] = (incomeByDay[dayStr] || 0) + inc.amount;
 
       if (inc.subBrand && isLegacySatCode(inc.subBrand)) {
@@ -714,11 +718,11 @@ export default function FinancialOverview({
 
   // Filtered Income Ledger Rows
   const filteredLedgerIncomes = useMemo(() => {
-    const startMs = startDate ? new Date(startDate + 'T00:00:00').getTime() : 0;
-    const endMs = endDate ? new Date(endDate + 'T23:59:59').getTime() : Infinity;
+    const startMs = startDate ? getDhakaDayStartMs(startDate) : 0;
+    const endMs = endDate ? getDhakaDayEndMs(endDate) : Infinity;
 
     return allCombinedIncomes.filter(inc => {
-      const incTime = inc.createdAt || new Date(inc.date + 'T00:00:00').getTime();
+      const incTime = inc.createdAt || getDhakaDayStartMs(inc.date);
       const dateMatch = incTime >= startMs && incTime <= endMs;
       const subBrandMatch = matchesFinancialBrandFilter(inc.subBrand, subBrandFilter);
       
@@ -744,11 +748,11 @@ export default function FinancialOverview({
 
   // Render variables for Expense Ledger (filtered by ledger controls)
   const filteredLedgerExpenses = useMemo(() => {
-    const startMs = startDate ? new Date(startDate + 'T00:00:00').getTime() : 0;
-    const endMs = endDate ? new Date(endDate + 'T23:59:59').getTime() : Infinity;
+    const startMs = startDate ? getDhakaDayStartMs(startDate) : 0;
+    const endMs = endDate ? getDhakaDayEndMs(endDate) : Infinity;
 
     return expenses.filter(exp => {
-      const expTime = exp.createdAt || new Date(exp.date + 'T00:00:00').getTime();
+      const expTime = exp.createdAt || getDhakaDayStartMs(exp.date);
       const dateMatch = expTime >= startMs && expTime <= endMs;
       const subBrandMatch = matchesFinancialBrandFilter(exp.subBrand, subBrandFilter);
 
@@ -772,6 +776,26 @@ export default function FinancialOverview({
     });
   }, [expenses, startDate, endDate, subBrandFilter, ledgerSearch, ledgerCategory, ledgerPaymentFilter]);
 
+  const vLedgerIncomes = useVirtualRows({
+    itemCount: filteredLedgerIncomes.length,
+    rowHeight: 58,
+    overscan: 8,
+    threshold: 80,
+  });
+  const visibleLedgerIncomes = vLedgerIncomes.isVirtualized
+    ? filteredLedgerIncomes.slice(vLedgerIncomes.startIndex, vLedgerIncomes.endIndex)
+    : filteredLedgerIncomes;
+
+  const vLedgerExpenses = useVirtualRows({
+    itemCount: filteredLedgerExpenses.length,
+    rowHeight: 58,
+    overscan: 8,
+    threshold: 80,
+  });
+  const visibleLedgerExpenses = vLedgerExpenses.isVirtualized
+    ? filteredLedgerExpenses.slice(vLedgerExpenses.startIndex, vLedgerExpenses.endIndex)
+    : filteredLedgerExpenses;
+
   // Handle Open Add Expense Modal
   const handleOpenAddExpense = () => {
     if (!canManageFinances) return;
@@ -779,7 +803,7 @@ export default function FinancialOverview({
     setExpenseFormId(generateExpenseId());
     setExpenseFormCategory('Product Purchase');
     setExpenseFormAmount('');
-    setExpenseFormDate(new Date().toISOString().split('T')[0]);
+    setExpenseFormDate(getDhakaIsoDate());
     setExpenseFormTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     setExpenseFormPaymentMethod('bKash');
     setExpenseFormSupplierName('');
@@ -799,7 +823,7 @@ export default function FinancialOverview({
     setIncomeFormId(generateIncomeId());
     setIncomeFormCategory('Other Income');
     setIncomeFormAmount('');
-    setIncomeFormDate(new Date().toISOString().split('T')[0]);
+    setIncomeFormDate(getDhakaIsoDate());
     setIncomeFormTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     setIncomeFormPaymentMethod('Cash');
     setIncomeFormCustomerName('');
@@ -913,7 +937,7 @@ export default function FinancialOverview({
   // Export Incomes to CSV
   const handleExportIncomesCSV = () => {
     if (filteredLedgerIncomes.length === 0) {
-      alert("No income records found to export.");
+      showToast('No income records found to export.', 'warning');
       return;
     }
     const headers = ['Income ID', 'Date', 'Time', 'Source', 'Category', 'SubBrand', 'Payment Method', 'Customer Name', 'Invoice No', 'Reference / TxID', 'Amount (BDT)', 'Notes', 'Added By'];
@@ -949,7 +973,7 @@ export default function FinancialOverview({
     setSeedingIncomes(true);
     setErrorMsg('');
     try {
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = getDhakaIsoDate();
       const samples: Omit<Income, 'id'>[] = [
         {
           incomeId: generateIncomeId(),
@@ -1032,7 +1056,7 @@ export default function FinancialOverview({
   // Export Expenses to CSV
   const handleExportExpensesCSV = () => {
     if (filteredLedgerExpenses.length === 0) {
-      alert("No expense records to export.");
+      showToast('No expense records to export.', 'warning');
       return;
     }
     const headers = ['Expense ID', 'Date', 'Time', 'Category', 'SubBrand', 'Payment Method', 'Supplier/Vendor', 'Reference / TxID', 'Invoice No', 'Amount (BDT)', 'Notes', 'Added By'];
@@ -1067,7 +1091,7 @@ export default function FinancialOverview({
     setSeedingExpenses(true);
     setErrorMsg('');
     try {
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = getDhakaIsoDate();
       const samples: Omit<Expense, 'id'>[] = [
         {
           expenseId: generateExpenseId(),
@@ -2530,9 +2554,13 @@ export default function FinancialOverview({
             </div>
 
             {/* Income Table */}
-            <div className="overflow-x-auto">
+            <div
+              ref={vLedgerIncomes.containerRef}
+              onScroll={vLedgerIncomes.onScroll}
+              className={`overflow-x-auto ${vLedgerIncomes.isVirtualized ? 'max-h-[620px] overflow-y-auto' : ''}`}
+            >
               <table className="w-full text-left text-xs border-collapse">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-white">
                   <tr className="border-b border-slate-100 text-slate-400 font-bold uppercase text-[9px] tracking-wider">
                     <th className="py-3 px-2.5">Income ID & Date</th>
                     <th className="py-3 px-2.5">Source & Category</th>
@@ -2545,6 +2573,11 @@ export default function FinancialOverview({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50">
+                  {vLedgerIncomes.isVirtualized && vLedgerIncomes.topSpacerPx > 0 && (
+                    <tr>
+                      <td colSpan={8} style={{ height: `${vLedgerIncomes.topSpacerPx}px`, padding: 0, border: 0 }} />
+                    </tr>
+                  )}
                   {filteredLedgerIncomes.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-8 text-center text-slate-400 text-xs">
@@ -2552,7 +2585,7 @@ export default function FinancialOverview({
                       </td>
                     </tr>
                   ) : (
-                    filteredLedgerIncomes.map((inc) => {
+                    visibleLedgerIncomes.map((inc) => {
                       const catConfig = INCOME_CATEGORY_CONFIG.find(c => c.id === inc.category) || INCOME_CATEGORY_CONFIG[3];
                       const pmConfig = PAYMENT_METHODS.find(p => p.id === inc.paymentMethod) || PAYMENT_METHODS[0];
 
@@ -2651,6 +2684,11 @@ export default function FinancialOverview({
                         </tr>
                       );
                     })
+                  )}
+                  {vLedgerIncomes.isVirtualized && vLedgerIncomes.bottomSpacerPx > 0 && (
+                    <tr>
+                      <td colSpan={8} style={{ height: `${vLedgerIncomes.bottomSpacerPx}px`, padding: 0, border: 0 }} />
+                    </tr>
                   )}
                 </tbody>
               </table>
@@ -2820,9 +2858,13 @@ export default function FinancialOverview({
 
           {/* Expense Records Table */}
           <div className="bg-white rounded-3xl border border-slate-100 shadow-2xs overflow-hidden">
-            <div className="overflow-x-auto">
+            <div
+              ref={vLedgerExpenses.containerRef}
+              onScroll={vLedgerExpenses.onScroll}
+              className={`overflow-x-auto ${vLedgerExpenses.isVirtualized ? 'max-h-[620px] overflow-y-auto' : ''}`}
+            >
               <table className="w-full text-left text-xs border-collapse">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-white">
                   <tr className="bg-slate-50/80 border-b border-slate-100 text-slate-400 font-bold uppercase text-[9px] tracking-wider">
                     <th className="py-3 px-3">Expense ID & Date</th>
                     <th className="py-3 px-3">Category</th>
@@ -2837,6 +2879,11 @@ export default function FinancialOverview({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50">
+                  {vLedgerExpenses.isVirtualized && vLedgerExpenses.topSpacerPx > 0 && (
+                    <tr>
+                      <td colSpan={10} style={{ height: `${vLedgerExpenses.topSpacerPx}px`, padding: 0, border: 0 }} />
+                    </tr>
+                  )}
                   {filteredLedgerExpenses.length === 0 ? (
                     <tr>
                       <td colSpan={10} className="py-12 text-center text-slate-400 space-y-2">
@@ -2850,7 +2897,7 @@ export default function FinancialOverview({
                       </td>
                     </tr>
                   ) : (
-                    filteredLedgerExpenses.map((exp) => {
+                    visibleLedgerExpenses.map((exp) => {
                       const catConfig = EXPENSE_CATEGORY_CONFIG.find(c => c.id === exp.category);
                       const pmConfig = EXPENSE_PAYMENT_METHODS.find(p => p.id === exp.paymentMethod);
 
@@ -2964,6 +3011,11 @@ export default function FinancialOverview({
                         </tr>
                       );
                     })
+                  )}
+                  {vLedgerExpenses.isVirtualized && vLedgerExpenses.bottomSpacerPx > 0 && (
+                    <tr>
+                      <td colSpan={10} style={{ height: `${vLedgerExpenses.bottomSpacerPx}px`, padding: 0, border: 0 }} />
+                    </tr>
                   )}
                 </tbody>
               </table>

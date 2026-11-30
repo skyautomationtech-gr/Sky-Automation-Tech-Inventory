@@ -139,6 +139,18 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   variant = 'danger',
   isLoading = false,
 }) => {
+  useEffect(() => {
+    if (!isOpen || isLoading) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        onConfirm();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [isOpen, isLoading, onConfirm]);
+
   const iconMap = {
     danger: <AlertTriangle className="w-6 h-6 text-rose-600 dark:text-rose-400" />,
     warning: <AlertCircle className="w-6 h-6 text-amber-500" />,
@@ -156,7 +168,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         <h4 className="text-base font-bold text-slate-900 dark:text-slate-100 font-display">
           {title}
         </h4>
-        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-xs">
+        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-xs whitespace-pre-line">
           {message}
         </p>
         <div className="flex items-center gap-3 w-full pt-4">
@@ -181,6 +193,201 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     </Modal>
   );
 };
+
+// Prompt Dialog Component
+export interface PromptDialogProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSubmit: (value: string) => void;
+  title: string;
+  message?: string;
+  defaultValue?: string;
+  placeholder?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+}
+
+export const PromptDialog: React.FC<PromptDialogProps> = ({
+  isOpen,
+  onClose,
+  onSubmit,
+  title,
+  message,
+  defaultValue = '',
+  placeholder = '',
+  confirmLabel = 'Submit',
+  cancelLabel = 'Cancel',
+}) => {
+  const [value, setValue] = React.useState(defaultValue);
+  const inputRef = React.useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setValue(defaultValue);
+      const t = window.setTimeout(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      }, 20);
+      return () => window.clearTimeout(t);
+    }
+  }, [isOpen, defaultValue]);
+
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} size="sm" showCloseButton={false}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit(value);
+        }}
+        className="flex flex-col p-2 space-y-3"
+      >
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700/60 flex items-center justify-center shrink-0">
+            <HelpCircle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+          </div>
+          <div>
+            <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 font-display">
+              {title}
+            </h4>
+            {message && (
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                {message}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <input
+          ref={inputRef}
+          type="text"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={placeholder}
+          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-amber-400"
+        />
+
+        <div className="flex items-center gap-2.5 pt-2">
+          <Button type="button" variant="secondary" fullWidth onClick={onClose}>
+            {cancelLabel}
+          </Button>
+          <Button type="submit" variant="primary" fullWidth>
+            {confirmLabel}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+};
+
+// Imperative Dialog Context (replaces native window.confirm / window.prompt with dark-mode Esc/Enter dialogs)
+interface ConfirmOptions {
+  title?: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  variant?: 'danger' | 'warning' | 'info';
+}
+
+interface PromptOptions {
+  title?: string;
+  message: string;
+  defaultValue?: string;
+  placeholder?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+}
+
+interface DialogContextType {
+  confirm: (options: ConfirmOptions | string) => Promise<boolean>;
+  prompt: (options: PromptOptions | string, defaultValue?: string) => Promise<string | null>;
+}
+
+const DialogContext = React.createContext<DialogContextType | undefined>(undefined);
+
+export const DialogProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [confirmState, setConfirmState] = React.useState<{
+    options: ConfirmOptions;
+    resolve: (ok: boolean) => void;
+  } | null>(null);
+  const [promptState, setPromptState] = React.useState<{
+    options: PromptOptions;
+    resolve: (val: string | null) => void;
+  } | null>(null);
+
+  const confirm = React.useCallback((options: ConfirmOptions | string) => {
+    const normalized: ConfirmOptions =
+      typeof options === 'string' ? { message: options, title: 'Confirm Action' } : options;
+    return new Promise<boolean>((resolve) => {
+      setConfirmState({ options: normalized, resolve });
+    });
+  }, []);
+
+  const prompt = React.useCallback((options: PromptOptions | string, defaultValue?: string) => {
+    const normalized: PromptOptions =
+      typeof options === 'string'
+        ? { title: 'Input Required', message: options, defaultValue: defaultValue ?? '' }
+        : options;
+    return new Promise<string | null>((resolve) => {
+      setPromptState({ options: normalized, resolve });
+    });
+  }, []);
+
+  return (
+    <DialogContext.Provider value={{ confirm, prompt }}>
+      {children}
+      {confirmState && (
+        <ConfirmDialog
+          isOpen
+          title={confirmState.options.title || 'Confirm Action'}
+          message={confirmState.options.message}
+          confirmLabel={confirmState.options.confirmLabel || 'Confirm'}
+          cancelLabel={confirmState.options.cancelLabel || 'Cancel'}
+          variant={confirmState.options.variant || 'warning'}
+          onClose={() => {
+            const res = confirmState.resolve;
+            setConfirmState(null);
+            res(false);
+          }}
+          onConfirm={() => {
+            const res = confirmState.resolve;
+            setConfirmState(null);
+            res(true);
+          }}
+        />
+      )}
+      {promptState && (
+        <PromptDialog
+          isOpen
+          title={promptState.options.title || 'Input Required'}
+          message={promptState.options.message}
+          defaultValue={promptState.options.defaultValue ?? ''}
+          placeholder={promptState.options.placeholder}
+          confirmLabel={promptState.options.confirmLabel || 'Submit'}
+          cancelLabel={promptState.options.cancelLabel || 'Cancel'}
+          onClose={() => {
+            const res = promptState.resolve;
+            setPromptState(null);
+            res(null);
+          }}
+          onSubmit={(val) => {
+            const res = promptState.resolve;
+            setPromptState(null);
+            res(val);
+          }}
+        />
+      )}
+    </DialogContext.Provider>
+  );
+};
+
+export const useDialog = () => {
+  const ctx = React.useContext(DialogContext);
+  if (!ctx) {
+    throw new Error('useDialog must be used within a DialogProvider');
+  }
+  return ctx;
+};
+
 
 // Desktop Side Drawer / Slide-over Panel
 export interface DrawerProps {

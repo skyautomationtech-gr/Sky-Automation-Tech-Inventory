@@ -17,6 +17,7 @@ import {
   Check
 } from 'lucide-react';
 import { Product } from '../types';
+import { useToast } from '../design-system';
 import { 
   getResellerSyncConfig, 
   saveResellerSyncConfig, 
@@ -36,6 +37,7 @@ export const ResellerSyncModal: React.FC<ResellerSyncModalProps> = ({
   onClose,
   products
 }) => {
+  const { showToast } = useToast();
   const [config, setConfig] = useState<ResellerSyncConfig>(getResellerSyncConfig());
   const [isSaving, setIsSaving] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -109,7 +111,7 @@ export const ResellerSyncModal: React.FC<ResellerSyncModalProps> = ({
 
   const handleBulkSyncNow = async () => {
     if (!config.enabled) {
-      alert('অনুগ্রহ করে প্রথমে "Sky App-এ প্রোডাক্ট অটো-সিঙ্ক চালু করুন" অপশনটি অন (Enable) করুন এবং সেভ করুন।');
+      showToast('অনুগ্রহ করে প্রথমে "Sky App-এ প্রোডাক্ট অটো-সিঙ্ক চালু করুন" অপশনটি অন (Enable) করুন এবং সেভ করুন।', 'warning');
       return;
     }
 

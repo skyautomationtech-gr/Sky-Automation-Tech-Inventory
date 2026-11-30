@@ -100,6 +100,7 @@ import {
 } from '../../preOrders/imageUpload';
 import { formatBytesCompact, MediaUploadResult } from '../../utils/mediaUpload';
 import { imgUrl } from '../../utils/imgUrl';
+import { getDhakaIsoDate } from '../../utils/dhakaDate';
 import {
   buildPublicTrackingUrl,
   isSafeTrackingTokenFormat,
@@ -2715,7 +2716,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
                         <div className="text-slate-400">Order Date</div>
                         <div className="font-mono mt-0.5">
                           {order.orderDate ||
-                            new Date(order.createdAt).toISOString().split('T')[0]}
+                            getDhakaIsoDate(order.createdAt)}
                         </div>
                       </div>
                       <div>

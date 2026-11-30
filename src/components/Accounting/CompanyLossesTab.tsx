@@ -4,6 +4,7 @@ import { UserProfile, CompanyLoss, SubBrand, CompanySettings } from '../../types
 import { getCompanyLosses, addCompanyLoss, deleteCompanyLoss } from '../../firebase/db';
 import { SHARED_ACCOUNTING_TAG, getSellingSubBrands } from '../../utils/subBrands';
 import { SubBrandBadge } from '../PreOrders/PreOrderStatusBadge';
+import { getDhakaIsoDate } from '../../utils/dhakaDate';
 
 interface CompanyLossesTabProps {
   user: UserProfile;
@@ -21,7 +22,7 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({ user, subBra
   const [title, setTitle] = useState('');
   const [reason, setReason] = useState('Product Damage');
   const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => getDhakaIsoDate());
   const [subBrand, setSubBrand] = useState<string>(SHARED_ACCOUNTING_TAG);
   const [note, setNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);

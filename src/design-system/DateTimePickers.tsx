@@ -1,5 +1,12 @@
 import React from 'react';
 import { Calendar, Clock, ArrowRight } from 'lucide-react';
+import {
+  getDhakaDateNDaysAgoIso,
+  getDhakaIsoDate,
+  getDhakaLastMonthRange,
+  getDhakaMonthRange,
+  shiftDhakaIsoDate,
+} from '../utils/dhakaDate';
 
 export interface DatePickerProps {
   value?: string;
@@ -59,28 +66,21 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
   className = '',
 }) => {
   const setPreset = (preset: 'today' | 'yesterday' | '7days' | 'month' | 'lastMonth') => {
-    const today = new Date();
-    const fmt = (d: Date) => d.toISOString().split('T')[0];
+    const todayStr = getDhakaIsoDate();
 
     if (preset === 'today') {
-      const dStr = fmt(today);
-      onChange(dStr, dStr);
+      onChange(todayStr, todayStr);
     } else if (preset === 'yesterday') {
-      const y = new Date(today);
-      y.setDate(y.getDate() - 1);
-      const dStr = fmt(y);
-      onChange(dStr, dStr);
+      const yStr = shiftDhakaIsoDate(-1);
+      onChange(yStr, yStr);
     } else if (preset === '7days') {
-      const past = new Date(today);
-      past.setDate(past.getDate() - 6);
-      onChange(fmt(past), fmt(today));
+      onChange(getDhakaDateNDaysAgoIso(6), todayStr);
     } else if (preset === 'month') {
-      const start = new Date(today.getFullYear(), today.getMonth(), 1);
-      onChange(fmt(start), fmt(today));
+      const m = getDhakaMonthRange();
+      onChange(m.startIso, todayStr);
     } else if (preset === 'lastMonth') {
-      const start = new Date(today.getFullYear(), today.getMonth() - 1, 1);
-      const end = new Date(today.getFullYear(), today.getMonth(), 0);
-      onChange(fmt(start), fmt(end));
+      const lm = getDhakaLastMonthRange();
+      onChange(lm.startIso, lm.endIso);
     }
   };
 

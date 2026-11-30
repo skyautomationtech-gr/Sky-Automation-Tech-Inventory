@@ -1,7 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Trash2, TrendingDown, Calendar, Search, CheckCircle2, AlertTriangle, X } from 'lucide-react';
+import { Plus, Trash2, TrendingDown, Search, CheckCircle2, AlertTriangle, X } from 'lucide-react';
+import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import { UserProfile, Expense, ExpenseCategory, ExpensePaymentMethod } from '../../types';
-import { getExpenses, addExpense, deleteExpense } from '../../firebase/db';
+import {
+  getExpensesPage,
+  getExpensesSummaryAggregate,
+  addExpense,
+  deleteExpense,
+} from '../../firebase/db';
+import { getDhakaIsoDate } from '../../utils/dhakaDate';
+import { useVirtualRows } from '../../hooks/useVirtualRows';
 
 interface ExpensesTabProps {
   user: UserProfile;
@@ -9,10 +17,20 @@ interface ExpensesTabProps {
 
 export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [lastExpenseDoc, setLastExpenseDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreExpenses, setHasMoreExpenses] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [summaryStats, setSummaryStats] = useState<{ totalCount: number; totalAmount: number }>({
+    totalCount: 0,
+    totalAmount: 0,
+  });
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+
   const [showForm, setShowForm] = useState(false);
   const [category, setCategory] = useState<ExpenseCategory>('Warehouse/Rent');
   const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => getDhakaIsoDate());
   const [paymentMethod, setPaymentMethod] = useState<ExpensePaymentMethod>('Cash');
   const [supplierName, setSupplierName] = useState('');
   const [notes, setNotes] = useState('');
@@ -22,15 +40,51 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const loadExpenses = async () => {
-    const list = await getExpenses().catch(() => []);
-    setExpenses(list || []);
+    const [pageRes, aggRes] = await Promise.all([
+      getExpensesPage({
+        pageSize: 100,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      }).catch(() => ({ items: [] as Expense[], lastDoc: null, hasMore: false })),
+      getExpensesSummaryAggregate(startDate || undefined, endDate || undefined).catch(() => ({
+        totalCount: 0,
+        totalAmount: 0,
+      })),
+    ]);
+    setExpenses(pageRes.items || []);
+    setLastExpenseDoc(pageRes.lastDoc);
+    setHasMoreExpenses(pageRes.hasMore);
+    setSummaryStats(aggRes);
   };
 
   useEffect(() => {
     loadExpenses();
-  }, []);
+  }, [startDate, endDate]);
 
-  const totalExpense = (expenses || []).reduce((s, e) => s + (Number(e?.amount) || 0), 0);
+  const handleLoadMore = async () => {
+    if (!lastExpenseDoc || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const pageRes = await getExpensesPage({
+        pageSize: 100,
+        cursor: lastExpenseDoc,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      });
+      setExpenses((prev) => [...prev, ...(pageRes.items || [])]);
+      setLastExpenseDoc(pageRes.lastDoc);
+      setHasMoreExpenses(pageRes.hasMore);
+    } catch (err) {
+      console.error('ExpensesTab loadMore failed:', err);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const totalExpense =
+    summaryStats.totalCount > 0 || hasMoreExpenses
+      ? summaryStats.totalAmount
+      : (expenses || []).reduce((s, e) => s + (Number(e?.amount) || 0), 0);
 
   const filtered = (expenses || []).filter(e => {
     if (!searchTerm) return true;
@@ -41,6 +95,16 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
       (e?.supplierName || '').toLowerCase().includes(q)
     );
   });
+
+  const vExpenses = useVirtualRows({
+    itemCount: filtered.length,
+    rowHeight: 46,
+    overscan: 8,
+    threshold: 80,
+  });
+  const visibleExpenses = vExpenses.isVirtualized
+    ? filtered.slice(vExpenses.startIndex, vExpenses.endIndex)
+    : filtered;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,10 +144,10 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
     if (!deleteTargetId) return;
     try {
       await deleteExpense(deleteTargetId);
-      setExpenses(prev => prev.filter(e => e.id !== deleteTargetId));
       setDeleteTargetId(null);
       setNotification({ type: 'success', message: 'খরচের রেকর্ড মুছে ফেলা হয়েছে।' });
       setTimeout(() => setNotification(null), 4000);
+      await loadExpenses();
     } catch (err: any) {
       setNotification({ type: 'error', message: 'মুছে ফেলা যায়নি: ' + (err?.message || 'Error') });
     }
@@ -155,22 +219,55 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
         </button>
       </div>
 
-      {/* Summary Card & Search */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-emerald-50/50 border border-emerald-200/80 p-4 rounded-xl">
+      {/* Summary Card, Date Filter & Search */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-emerald-50/50 border border-emerald-200/80 p-4 rounded-xl">
         <div>
-          <div className="text-xs font-semibold text-emerald-800">মোট পরিচালন খরচ (Total Expense)</div>
+          <div className="text-xs font-semibold text-emerald-800">
+            মোট পরিচালন খরচ (Total Expense){summaryStats.totalCount > 0 ? ` • ${summaryStats.totalCount} টি রেকর্ড` : ''}
+          </div>
           <div className="text-2xl font-black font-mono text-emerald-700 mt-0.5">৳{totalExpense.toLocaleString()}</div>
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input 
-            type="text"
-            placeholder="খরচ বা ক্যাটাগরি খুঁজুন..."
-            value={searchTerm}
-            onChange={e => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          />
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-end">
+          <div className="flex items-center gap-1.5">
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              title="শুরুর তারিখ"
+              className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+            <span className="text-xs text-slate-400">–</span>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              title="শেষ তারিখ"
+              className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+            {(startDate || endDate) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStartDate('');
+                  setEndDate('');
+                }}
+                className="px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-lg cursor-pointer"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+          <div className="relative w-full sm:w-64">
+            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input 
+              type="text"
+              placeholder="খরচ বা ক্যাটাগরি খুঁজুন..."
+              value={searchTerm}
+              onChange={e => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
         </div>
       </div>
 
@@ -286,48 +383,80 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
             কোনো খরচের রেকর্ড পাওয়া যায়নি (০ টি এন্ট্রি)
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-b border-slate-200">
-                <tr>
-                  <th className="px-4 py-3">তারিখ</th>
-                  <th className="px-4 py-3">ক্যাটাগরি</th>
-                  <th className="px-4 py-3">পেমেন্ট মাধ্যম</th>
-                  <th className="px-4 py-3 text-right">টাকার পরিমাণ (৳)</th>
-                  <th className="px-4 py-3">প্রাপক / ভেন্ডর</th>
-                  <th className="px-4 py-3">নোট</th>
-                  <th className="px-4 py-3 text-center">অ্যাকশন</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
-                {filtered.map((e) => (
-                  <tr key={e?.id} className="hover:bg-slate-50/80 transition">
-                    <td className="px-4 py-3 font-medium text-slate-700">{e?.date || '-'}</td>
-                    <td className="px-4 py-3">
-                      <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-                        {e?.category || 'Expense'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-slate-600 font-medium">{e?.paymentMethod || 'Cash'}</td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">
-                      ৳{(Number(e?.amount) || 0).toLocaleString()}
-                    </td>
-                    <td className="px-4 py-3 text-slate-700 font-medium">{e?.supplierName || '-'}</td>
-                    <td className="px-4 py-3 text-slate-500">{e?.notes || '-'}</td>
-                    <td className="px-4 py-3 text-center">
-                      <button
-                        onClick={() => setDeleteTargetId(e?.id)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                        title="মুছে ফেলুন"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </td>
+          <>
+            <div
+              ref={vExpenses.containerRef}
+              onScroll={vExpenses.onScroll}
+              className={`overflow-x-auto ${vExpenses.isVirtualized ? 'max-h-[600px] overflow-y-auto' : ''}`}
+            >
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-b border-slate-200 sticky top-0 z-10">
+                  <tr>
+                    <th className="px-4 py-3">তারিখ</th>
+                    <th className="px-4 py-3">ক্যাটাগরি</th>
+                    <th className="px-4 py-3">পেমেন্ট মাধ্যম</th>
+                    <th className="px-4 py-3 text-right">টাকার পরিমাণ (৳)</th>
+                    <th className="px-4 py-3">প্রাপক / ভেন্ডর</th>
+                    <th className="px-4 py-3">নোট</th>
+                    <th className="px-4 py-3 text-center">অ্যাকশন</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {vExpenses.isVirtualized && vExpenses.topSpacerPx > 0 && (
+                    <tr>
+                      <td colSpan={7} style={{ height: `${vExpenses.topSpacerPx}px`, padding: 0, border: 0 }} />
+                    </tr>
+                  )}
+                  {visibleExpenses.map((e) => (
+                    <tr key={e?.id} className="hover:bg-slate-50/80 transition">
+                      <td className="px-4 py-3 font-medium text-slate-700">{e?.date || '-'}</td>
+                      <td className="px-4 py-3">
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                          {e?.category || 'Expense'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-slate-600 font-medium">{e?.paymentMethod || 'Cash'}</td>
+                      <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">
+                        ৳{(Number(e?.amount) || 0).toLocaleString()}
+                      </td>
+                      <td className="px-4 py-3 text-slate-700 font-medium">{e?.supplierName || '-'}</td>
+                      <td className="px-4 py-3 text-slate-500">{e?.notes || '-'}</td>
+                      <td className="px-4 py-3 text-center">
+                        <button
+                          onClick={() => setDeleteTargetId(e?.id)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                          title="মুছে ফেলুন"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {vExpenses.isVirtualized && vExpenses.bottomSpacerPx > 0 && (
+                    <tr>
+                      <td colSpan={7} style={{ height: `${vExpenses.bottomSpacerPx}px`, padding: 0, border: 0 }} />
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
+              <span>
+                লোড করা হয়েছে {expenses.length}
+                {summaryStats.totalCount > 0 ? ` / মোট ${summaryStats.totalCount}` : ''} টি রেকর্ড
+              </span>
+              {hasMoreExpenses && (
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={handleLoadMore}
+                  className="px-3 py-1 rounded-lg bg-slate-900 text-amber-400 font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {loadingMore ? 'লোড হচ্ছে...' : 'আরও পুরনো খরচ (+100)'}
+                </button>
+              )}
+            </div>
+          </>
         )}
       </div>
 

@@ -1,0 +1,980 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  deleteField,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { auth, db } from './config';
+import { perfTrackRead } from '../utils/perfLogger';
+import {
+  DEFAULT_IMAGE_HOSTING_SETTINGS,
+  normalizeImageHostingSettings,
+  setActiveImageHostingSettings,
+} from '../utils/imgUrl';
+import {
+  DEFAULT_PARENT_CREDIT_LINE,
+  PARENT_COMPANY_NAME,
+  getRegistrySubBrandsSync,
+  isLegacySatCode,
+} from '../utils/subBrands';
+import type {
+  CompanySettings,
+  PrivateEmploymentInfo,
+  UserProfile,
+} from '../types';
+import { getDhakaIsoDate } from '../utils/dhakaDate';
+
+export const FORBIDDEN_PASSWORD_FIELDS = [
+  'customPassword',
+  'tempPassword',
+  'initialPassword',
+  'password',
+  'plainPassword',
+  'rawPassword',
+  'credentials',
+  'plainCredentials',
+] as const;
+
+export function stripPasswordFields<T>(data: T): T {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+  const clone: Record<string, any> = { ...(data as Record<string, any>) };
+  for (const key of FORBIDDEN_PASSWORD_FIELDS) {
+    if (key in clone) {
+      delete clone[key];
+    }
+  }
+  return clone as T;
+}
+
+export function sanitizeData(data: any): any {
+  if (data === undefined) return null;
+  if (data === null || typeof data !== 'object') return data;
+
+  if (Array.isArray(data)) {
+    return data.map((v) => sanitizeData(v));
+  }
+
+  const sanitized: any = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (value !== undefined) {
+      sanitized[key] = sanitizeData(value);
+    }
+  }
+  return sanitized;
+}
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+  };
+}
+
+const STORAGE_PREFIX = 'sat_cache_';
+
+export const localStore = {
+  get: <T>(key: string): T | null => {
+    try {
+      const itemStr = localStorage.getItem(STORAGE_PREFIX + key);
+      if (!itemStr) return null;
+      const item = JSON.parse(itemStr);
+      return item.data as T;
+    } catch {
+      return null;
+    }
+  },
+  set: <T>(key: string, data: T): void => {
+    try {
+      localStorage.setItem(
+        STORAGE_PREFIX + key,
+        JSON.stringify({
+          data,
+          timestamp: Date.now(),
+        })
+      );
+    } catch (e) {
+      console.warn('LocalStorage save error:', e);
+    }
+  },
+  remove: (key: string): void => {
+    try {
+      localStorage.removeItem(STORAGE_PREFIX + key);
+    } catch {}
+  },
+};
+
+export const dbCache = {
+  products: null as any[] | null,
+  productsArchived: null as any[] | null,
+  orders: null as any[] | null,
+  customers: null as any[] | null,
+  invoices: null as any[] | null,
+  users: null as any[] | null,
+  suppliers: null as any[] | null,
+  expenses: null as any[] | null,
+  incomes: null as any[] | null,
+  branches: null as any[] | null,
+  categories: null as any[] | null,
+  brands: null as any[] | null,
+  colors: null as any[] | null,
+  models: null as any[] | null,
+  settings: null as any | null,
+  clearAll: () => {
+    dbCache.products = null;
+    dbCache.productsArchived = null;
+    dbCache.orders = null;
+    dbCache.customers = null;
+    dbCache.invoices = null;
+    dbCache.users = null;
+    dbCache.suppliers = null;
+    dbCache.expenses = null;
+    dbCache.incomes = null;
+    dbCache.branches = null;
+    dbCache.categories = null;
+    dbCache.brands = null;
+    dbCache.colors = null;
+    dbCache.models = null;
+    dbCache.settings = null;
+  },
+};
+
+export function isQuotaErrorMessage(msg: string): boolean {
+  const lowerMsg = (msg || '').toLowerCase();
+  return (
+    lowerMsg.includes('quota limit exceeded') ||
+    lowerMsg.includes('quota exceeded') ||
+    lowerMsg.includes('free daily read units') ||
+    lowerMsg.includes('resource-exhausted') ||
+    lowerMsg.includes('resource_exhausted') ||
+    lowerMsg.includes('over_quota') ||
+    lowerMsg.includes('quota_exceeded')
+  );
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errMessage = error instanceof Error ? error.message : String(error);
+  const errInfo: FirestoreErrorInfo = {
+    error: errMessage,
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+    },
+    operationType,
+    path,
+  };
+
+  const isQuota = isQuotaErrorMessage(errMessage);
+
+  if (isQuota) {
+    console.warn('Firestore Quota Intercepted: ', JSON.stringify(errInfo));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('firestore-quota-warning', { detail: errInfo }));
+      window.dispatchEvent(new CustomEvent('firestore-quota-exceeded', { detail: errInfo }));
+    }
+  } else {
+    console.error('Firestore Error: ', JSON.stringify(errInfo));
+  }
+
+  throw new Error(JSON.stringify(errInfo));
+}
+
+export async function getPrivateEmploymentInfo(
+  userId: string
+): Promise<PrivateEmploymentInfo | null> {
+  try {
+    const docRef = doc(db, 'users', userId, 'private', 'employment');
+    const docSnap = await getDoc(docRef);
+    if (docSnap.exists()) {
+      return docSnap.data() as PrivateEmploymentInfo;
+    }
+    return null;
+  } catch (error: any) {
+    console.error('getPrivateEmploymentInfo failed:', error);
+    return null;
+  }
+}
+
+export async function updatePrivateEmploymentInfo(
+  userId: string,
+  data: PrivateEmploymentInfo
+): Promise<void> {
+  try {
+    const docRef = doc(db, 'users', userId, 'private', 'employment');
+    await setDoc(docRef, sanitizeData(data), { merge: true });
+  } catch (error: any) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${userId}/private/employment`);
+  }
+}
+
+export const PERMANENT_SUPERADMIN_EMAIL = 'skyautomationtech@gmail.com';
+
+export function isPermanentSuperAdminEmail(email?: string | null): boolean {
+  return (email || '').toLowerCase().trim() === PERMANENT_SUPERADMIN_EMAIL;
+}
+
+export async function ensurePermanentSuperAdminProfile(
+  uid: string,
+  email?: string | null,
+  displayName?: string | null
+): Promise<UserProfile | null> {
+  const cleanUid = (uid || '').trim();
+  const cleanEmail = (email || auth?.currentUser?.email || '').toLowerCase().trim();
+  if (!cleanUid || !isPermanentSuperAdminEmail(cleanEmail) || !auth?.currentUser) {
+    return null;
+  }
+
+  let existing: UserProfile | null = null;
+  let readErr: any = null;
+  try {
+    const snap = await getDoc(doc(db, 'users', cleanUid));
+    if (snap.exists()) {
+      existing = stripPasswordFields({ id: snap.id, ...(snap.data() as any) } as UserProfile);
+    }
+  } catch (err) {
+    readErr = err;
+    console.warn('ensurePermanentSuperAdminProfile read by UID failed:', err);
+  }
+
+  if (!existing) {
+    try {
+      const q = query(
+        collection(db, 'users'),
+        where('email', '==', PERMANENT_SUPERADMIN_EMAIL),
+        limit(1)
+      );
+      const snap = await getDocs(q);
+      readErr = null;
+      if (!snap.empty) {
+        const legacyDoc = snap.docs[0];
+        existing = stripPasswordFields({ id: legacyDoc.id, ...(legacyDoc.data() as any) } as UserProfile);
+      }
+    } catch (qErr) {
+      if (!readErr) readErr = qErr;
+    }
+  }
+
+  // Fail closed if Firestore is completely unreachable (do not mint offline superadmin)
+  if (!existing && readErr) {
+    throw readErr;
+  }
+
+  const activeSellingCodes = getRegistrySubBrandsSync()
+    .filter((b) => b.active && b.isSellingBrand && !isLegacySatCode(b.shortCode))
+    .map((b) => b.shortCode);
+  const requiredBrands = activeSellingCodes.length > 0 ? activeSellingCodes : ['GZ', 'RTX'];
+  const currentAccess = (existing?.subBrandAccess || []).filter((b) => !isLegacySatCode(b));
+  const hasAllBrands =
+    requiredBrands.every((b) => currentAccess.includes(b)) &&
+    !(existing?.subBrandAccess || []).some((b) => isLegacySatCode(b));
+  const needsRepair =
+    !existing ||
+    existing.id !== cleanUid ||
+    existing.role !== 'superadmin' ||
+    existing.active !== true ||
+    existing.status !== 'approved' ||
+    !hasAllBrands;
+
+  const permanentProfile: UserProfile = stripPasswordFields({
+    ...(existing || {}),
+    id: cleanUid,
+    email: PERMANENT_SUPERADMIN_EMAIL,
+    name: existing?.name || displayName?.trim() || 'Super Admin',
+    role: 'superadmin',
+    status: 'approved',
+    active: true,
+    subBrandAccess: Array.from(new Set([...requiredBrands, ...currentAccess])),
+    createdAt: existing?.createdAt || Date.now(),
+    updatedAt: Date.now(),
+  });
+
+  if (needsRepair) {
+    const sanitized = sanitizeData(stripPasswordFields(permanentProfile));
+    await setDoc(doc(db, 'users', cleanUid), sanitized, { merge: true });
+    dbCache.users = null;
+  }
+
+  localStore.set('user_' + cleanUid, permanentProfile);
+  return permanentProfile;
+}
+
+export async function getUserProfile(
+  userId: string,
+  _options?: { strictFirestore?: boolean }
+): Promise<UserProfile | null> {
+  const trimmedUid = (userId || '').trim();
+  if (!trimmedUid || !auth?.currentUser) {
+    return null;
+  }
+
+  let attempts = 0;
+  const maxAttempts = 2;
+  let lastError: any = null;
+
+  while (attempts < maxAttempts) {
+    try {
+      const docRef = doc(db, 'users', trimmedUid);
+      const docSnap = await getDoc(docRef);
+      perfTrackRead('users/getUserProfile', 1);
+
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        let profile = stripPasswordFields({ id: docSnap.id, ...(data as any) } as UserProfile);
+        if (
+          isPermanentSuperAdminEmail(profile.email) &&
+          (profile.role !== 'superadmin' ||
+            profile.active !== true ||
+            profile.status !== 'approved')
+        ) {
+          const repaired = await ensurePermanentSuperAdminProfile(
+            docSnap.id,
+            profile.email,
+            profile.name
+          );
+          if (repaired) profile = repaired;
+        }
+        localStore.set('user_' + trimmedUid, profile);
+        return profile;
+      }
+
+      if (
+        auth.currentUser.uid === trimmedUid &&
+        isPermanentSuperAdminEmail(auth.currentUser.email)
+      ) {
+        const ensured = await ensurePermanentSuperAdminProfile(
+          trimmedUid,
+          auth.currentUser.email,
+          auth.currentUser.displayName
+        );
+        if (ensured) return ensured;
+      }
+
+      // Document does not exist -> return null (fail closed, never return cached or elevated role)
+      return null;
+    } catch (error: any) {
+      lastError = error;
+      attempts++;
+      console.warn(`getUserProfile attempt ${attempts} failed:`, error);
+      const isQuota = isQuotaErrorMessage(error?.message || String(error));
+      if (isQuota || attempts >= maxAttempts) {
+        // Always fail closed on Firestore failure for all callers (never assume superadmin or stale role)
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100 * attempts));
+    }
+  }
+  throw lastError || new Error('Failed to load user profile from Firestore.');
+}
+
+let pendingUsersCache: { ts: number; data: UserProfile[] } | null = null;
+export async function getPendingApprovalUsers(
+  limitCount: number = 25,
+  forceRefresh = false
+): Promise<UserProfile[]> {
+  if (!auth?.currentUser) return [];
+  if (!forceRefresh && pendingUsersCache && Date.now() - pendingUsersCache.ts < 60_000) {
+    return pendingUsersCache.data;
+  }
+  try {
+    const colRef = collection(db, 'users');
+    const q = query(colRef, where('status', '==', 'pending_approval'), limit(limitCount));
+    const snap = await getDocs(q);
+    perfTrackRead('users/pendingApproval', snap.size || 1);
+    const list: UserProfile[] = snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as any) } as UserProfile)
+    );
+    pendingUsersCache = { ts: Date.now(), data: list };
+    return list;
+  } catch {
+    return pendingUsersCache?.data || [];
+  }
+}
+
+export async function findUserProfileByEmail(email: string): Promise<UserProfile | null> {
+  const normEmail = email.toLowerCase().trim();
+
+  if (!auth?.currentUser) {
+    return null;
+  }
+
+  if (auth.currentUser.email?.toLowerCase().trim() === normEmail) {
+    try {
+      const ownSnap = await getDoc(doc(db, 'users', auth.currentUser.uid));
+      if (ownSnap.exists()) {
+        const existingProfile = { id: ownSnap.id, ...(ownSnap.data() as any) } as UserProfile;
+        localStore.set('user_' + ownSnap.id, existingProfile);
+        return existingProfile;
+      }
+    } catch {}
+  }
+
+  let attempts = 0;
+  const maxAttempts = 2;
+
+  while (attempts < maxAttempts) {
+    try {
+      const colRef = collection(db, 'users');
+      const q = query(colRef, where('email', '==', normEmail), limit(1));
+      const querySnapshot = await getDocs(q);
+      if (!querySnapshot.empty) {
+        const docSnap = querySnapshot.docs[0];
+        const profile = { id: docSnap.id, ...(docSnap.data() as any) } as UserProfile;
+        localStore.set('user_' + docSnap.id, profile);
+        return profile;
+      }
+      return null;
+    } catch (error: any) {
+      attempts++;
+      console.warn(`findUserProfileByEmail attempt ${attempts} failed:`, error);
+      if (isQuotaErrorMessage(error?.message || String(error)) || attempts >= maxAttempts) {
+        const cachedAll = localStore.get<UserProfile[]>('all_users') || dbCache.users;
+        if (cachedAll) {
+          const found = cachedAll.find((u) => u.email?.toLowerCase().trim() === normEmail);
+          if (found) return found;
+        }
+        return null;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100 * attempts));
+    }
+  }
+  return null;
+}
+
+export async function deleteUserProfile(userId: string): Promise<void> {
+  const cachedTarget = localStore.get<UserProfile>('user_' + userId);
+  if (isPermanentSuperAdminEmail(cachedTarget?.email)) {
+    throw new Error('Permanent Super Admin account cannot be deleted.');
+  }
+  try {
+    const snap = await getDoc(doc(db, 'users', userId));
+    if (snap.exists() && isPermanentSuperAdminEmail((snap.data() as any)?.email)) {
+      throw new Error('Permanent Super Admin account cannot be deleted.');
+    }
+  } catch (checkErr: any) {
+    if (checkErr?.message?.includes('Permanent Super Admin')) {
+      throw checkErr;
+    }
+  }
+
+  dbCache.users = null;
+  localStore.remove('user_' + userId);
+  try {
+    const docRef = doc(db, 'users', userId);
+    await deleteDoc(docRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'users/' + userId);
+  }
+}
+
+export async function createUserProfile(
+  userId: string,
+  data: Partial<UserProfile>
+): Promise<void> {
+  dbCache.users = null;
+  try {
+    const docRef = doc(db, 'users', userId);
+    const sanitizedData = sanitizeData(stripPasswordFields(data));
+    const isPermanent = isPermanentSuperAdminEmail(sanitizedData.email);
+    const activeSellingCodes = getRegistrySubBrandsSync()
+      .filter((b) => b.active && b.isSellingBrand && !isLegacySatCode(b.shortCode))
+      .map((b) => b.shortCode);
+    const defaultBrands = activeSellingCodes.length > 0 ? activeSellingCodes : ['GZ', 'RTX'];
+    const cleanedAccess = Array.isArray(sanitizedData.subBrandAccess)
+      ? sanitizedData.subBrandAccess.filter((b: string) => !isLegacySatCode(b))
+      : [];
+
+    const finalData = stripPasswordFields({
+      ...sanitizedData,
+      ...(isPermanent
+        ? {
+            email: PERMANENT_SUPERADMIN_EMAIL,
+            role: 'superadmin',
+            status: 'approved',
+            active: true,
+            subBrandAccess: defaultBrands,
+          }
+        : {
+            active: sanitizedData.active !== undefined ? sanitizedData.active : true,
+            subBrandAccess: cleanedAccess.length > 0 ? cleanedAccess : defaultBrands,
+          }),
+      createdAt: sanitizedData.createdAt || Date.now(),
+    });
+
+    localStore.set('user_' + userId, { id: userId, ...finalData });
+    await setDoc(docRef, finalData, { merge: true });
+  } catch (error: any) {
+    console.warn('createUserProfile remote write failed, saved locally:', error);
+    if (!isQuotaErrorMessage(error?.message || String(error))) {
+      handleFirestoreError(error, OperationType.CREATE, 'users/' + userId);
+    }
+  }
+}
+
+export async function initializeUser(
+  userId: string,
+  data: Partial<UserProfile>
+): Promise<boolean> {
+  const sanitizedData = sanitizeData(stripPasswordFields(data));
+  const permanentOwner =
+    isPermanentSuperAdminEmail(sanitizedData.email) ||
+    isPermanentSuperAdminEmail(auth?.currentUser?.email);
+  const usersCol = collection(db, 'users');
+  let isFirstUser = false;
+
+  let attempts = 0;
+  const maxAttempts = 2;
+  while (attempts < maxAttempts) {
+    try {
+      const q = query(usersCol, limit(1));
+      const usersSnapshot = await getDocs(q);
+      isFirstUser = usersSnapshot.empty;
+      break;
+    } catch {
+      attempts++;
+      if (attempts >= maxAttempts) {
+        isFirstUser = false;
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 100 * attempts));
+      }
+    }
+  }
+
+  const autoPromoteSuperAdmin = permanentOwner || isFirstUser;
+  const activeSellingCodes = getRegistrySubBrandsSync()
+    .filter((b) => b.active && b.isSellingBrand && !isLegacySatCode(b.shortCode))
+    .map((b) => b.shortCode);
+  const defaultBrands = activeSellingCodes.length > 0 ? activeSellingCodes : ['GZ', 'RTX'];
+  const cleanedAccess = Array.isArray(sanitizedData.subBrandAccess)
+    ? sanitizedData.subBrandAccess.filter((b: string) => !isLegacySatCode(b))
+    : [];
+  const docRef = doc(db, 'users', userId);
+  const profile: UserProfile = stripPasswordFields({
+    ...sanitizedData,
+    id: userId,
+    ...(permanentOwner ? { email: PERMANENT_SUPERADMIN_EMAIL } : {}),
+    role: autoPromoteSuperAdmin ? 'superadmin' : sanitizedData.role || 'staff',
+    subBrandAccess: autoPromoteSuperAdmin
+      ? defaultBrands
+      : cleanedAccess.length > 0
+        ? cleanedAccess
+        : defaultBrands,
+    status: autoPromoteSuperAdmin ? 'approved' : sanitizedData.status || 'pending_approval',
+    active: autoPromoteSuperAdmin ? true : sanitizedData.active ?? true,
+    createdAt: Date.now(),
+  } as UserProfile);
+
+  localStore.set('user_' + userId, profile);
+
+  try {
+    await setDoc(docRef, sanitizeData(stripPasswordFields(profile)));
+    return autoPromoteSuperAdmin;
+  } catch (error: any) {
+    console.warn('initializeUser: Remote setDoc failed, saved locally:', error);
+    return autoPromoteSuperAdmin;
+  }
+}
+
+export async function updateUserProfile(
+  userId: string,
+  data: Partial<UserProfile>
+): Promise<void> {
+  dbCache.users = null;
+  const existing = localStore.get<UserProfile>('user_' + userId);
+  const isPermanent =
+    isPermanentSuperAdminEmail(existing?.email) || isPermanentSuperAdminEmail(data.email);
+  const activeSellingCodes = getRegistrySubBrandsSync()
+    .filter((b) => b.active && b.isSellingBrand && !isLegacySatCode(b.shortCode))
+    .map((b) => b.shortCode);
+  const defaultBrands = activeSellingCodes.length > 0 ? activeSellingCodes : ['GZ', 'RTX'];
+  const sanitizedInput = stripPasswordFields({ ...data });
+  if (Array.isArray(sanitizedInput.subBrandAccess)) {
+    sanitizedInput.subBrandAccess = sanitizedInput.subBrandAccess.filter(
+      (b) => !isLegacySatCode(b)
+    );
+  }
+
+  const sanitizedData = sanitizeData(
+    stripPasswordFields(
+      isPermanent
+        ? {
+            ...sanitizedInput,
+            email: PERMANENT_SUPERADMIN_EMAIL,
+            role: 'superadmin',
+            status: 'approved',
+            active: true,
+            subBrandAccess: defaultBrands,
+          }
+        : sanitizedInput
+    )
+  );
+
+  if (existing) {
+    localStore.set('user_' + userId, stripPasswordFields({ ...existing, ...sanitizedData }));
+  }
+  const docRef = doc(db, 'users', userId);
+  try {
+    await setDoc(docRef, sanitizedData as any, { merge: true });
+  } catch (error) {
+    console.warn('updateUserProfile remote write failed, saved locally:', error);
+    if (!isQuotaErrorMessage((error as any)?.message || String(error))) {
+      handleFirestoreError(error, OperationType.UPDATE, 'users/' + userId);
+    }
+  }
+}
+
+export async function getCompanySettings(): Promise<CompanySettings | null> {
+  if (dbCache.settings) {
+    setActiveImageHostingSettings(dbCache.settings.imageHosting);
+    return dbCache.settings;
+  }
+  const cached = localStore.get<CompanySettings>('company_settings');
+  const defaultSettings: CompanySettings = {
+    companyName: PARENT_COMPANY_NAME,
+    legalName: PARENT_COMPANY_NAME,
+    isParent: true,
+    isSellingBrand: false,
+    parentCreditLine: DEFAULT_PARENT_CREDIT_LINE,
+    showParentCreditLine: true,
+    subBrands: ['GZ', 'RTX'],
+    prefixes: { GZ: 'GZ-INV', RTX: 'RTX-INV' },
+    onboarded: true,
+    phone: '+880 1800-000000',
+    address: 'Dhaka, Bangladesh',
+    publicAppUrl: 'https://sat-erp.vercel.app',
+    trackingAutoExpiryEnabled: true,
+    trackingAutoExpiryDays: 90,
+    defaultShowCourierTracking: false,
+    imageHosting: { ...DEFAULT_IMAGE_HOSTING_SETTINGS },
+  };
+  if (!auth?.currentUser) {
+    const resolved = cached
+      ? {
+          ...defaultSettings,
+          ...cached,
+          imageHosting: normalizeImageHostingSettings(cached.imageHosting),
+        }
+      : defaultSettings;
+    setActiveImageHostingSettings(resolved.imageHosting);
+    return resolved;
+  }
+
+  try {
+    const docRef = doc(db, 'settings', 'company');
+    const docSnap = await getDoc(docRef);
+    perfTrackRead('settings/company', 1);
+    if (docSnap.exists()) {
+      const raw = docSnap.data() as CompanySettings;
+      const settings: CompanySettings = {
+        ...defaultSettings,
+        ...raw,
+        imageHosting: normalizeImageHostingSettings(raw.imageHosting),
+      };
+      dbCache.settings = settings;
+      localStore.set('company_settings', settings);
+      setActiveImageHostingSettings(settings.imageHosting);
+      return settings;
+    }
+    if (cached) {
+      const resolvedCached: CompanySettings = {
+        ...defaultSettings,
+        ...cached,
+        imageHosting: normalizeImageHostingSettings(cached.imageHosting),
+      };
+      setActiveImageHostingSettings(resolvedCached.imageHosting);
+      return resolvedCached;
+    }
+    setActiveImageHostingSettings(defaultSettings.imageHosting);
+    return defaultSettings;
+  } catch (error: any) {
+    console.warn('getCompanySettings failed, using cached settings:', error);
+    if (cached) {
+      const mergedCached: CompanySettings = {
+        ...defaultSettings,
+        ...cached,
+        imageHosting: normalizeImageHostingSettings(cached.imageHosting),
+      };
+      dbCache.settings = mergedCached;
+      setActiveImageHostingSettings(mergedCached.imageHosting);
+      return mergedCached;
+    }
+    setActiveImageHostingSettings(defaultSettings.imageHosting);
+    return defaultSettings;
+  }
+}
+
+export async function saveCompanySettings(settings: CompanySettings): Promise<void> {
+  const normalizedSettings: CompanySettings = {
+    ...settings,
+    ...(settings.imageHosting
+      ? { imageHosting: normalizeImageHostingSettings(settings.imageHosting) }
+      : {}),
+  };
+  dbCache.settings = normalizedSettings;
+  localStore.set('company_settings', normalizedSettings);
+  setActiveImageHostingSettings(normalizedSettings.imageHosting);
+  const docRef = doc(db, 'settings', 'company');
+  const cleanSettings = sanitizeData(normalizedSettings);
+
+  try {
+    await setDoc(docRef, cleanSettings, { merge: true });
+  } catch (error: any) {
+    console.warn('saveCompanySettings remote save failed, stored locally:', error);
+    if (!isQuotaErrorMessage(error?.message || String(error))) {
+      handleFirestoreError(error, OperationType.WRITE, 'settings/company');
+    }
+  }
+}
+
+export async function addLoginHistory(
+  userId: string,
+  record: { timestamp: number; userAgent: string; platform: string; status: string }
+): Promise<void> {
+  if (!auth?.currentUser) return;
+  const targetUid = userId === auth.currentUser.uid ? userId : auth.currentUser.uid;
+  try {
+    const colRef = collection(db, 'users', targetUid, 'loginHistory');
+    await addDoc(colRef, sanitizeData(record));
+
+    const q = query(colRef, orderBy('timestamp', 'desc'), limit(50));
+    const snapshot = await getDocs(q);
+    if (snapshot.size > 20) {
+      const batch = writeBatch(db);
+      snapshot.docs.slice(20).forEach((docSnap) => batch.delete(docSnap.ref));
+      await batch.commit();
+    }
+  } catch (e) {
+    console.warn('addLoginHistory notice:', e);
+  }
+}
+
+export async function getLoginHistory(
+  userId: string,
+  limitCount: number = 20
+): Promise<any[]> {
+  if (!auth?.currentUser) return [];
+  try {
+    const colRef = collection(db, 'users', userId, 'loginHistory');
+    const q = query(colRef, orderBy('timestamp', 'desc'), limit(limitCount));
+    const snapshot = await getDocs(q);
+    return snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }));
+  } catch (e) {
+    console.warn('getLoginHistory notice:', e);
+    return [];
+  }
+}
+
+export async function revokeAllSessions(userId: string): Promise<void> {
+  try {
+    const revokedAt = Date.now();
+    await updateUserProfile(userId, { sessionsRevokedAt: revokedAt });
+    try {
+      localStorage.setItem('sat_session_started_at', String(revokedAt));
+    } catch {}
+  } catch (e) {
+    console.error('revokeAllSessions error:', e);
+    throw e;
+  }
+}
+
+export interface PasswordPurgeResult {
+  mode: 'dry_run' | 'apply';
+  scannedDocs: number;
+  affectedDocs: number;
+  fieldsFoundOrRemoved: number;
+  collectionsAffected: Record<string, number>;
+  fieldNames: string[];
+  localCacheClearedCount: number;
+}
+
+/**
+ * Super-Admin-only security purge tool:
+ * Scans users, users/{uid}/private, notifications, and auditLogs for plaintext password fields
+ * WITHOUT reading, displaying, or logging any password values.
+ */
+export async function purgeStoredPasswordsFromFirestore(
+  mode: 'dry_run' | 'apply',
+  actor: { id: string; name: string }
+): Promise<PasswordPurgeResult> {
+  if (!auth?.currentUser) {
+    throw new Error('Authentication required.');
+  }
+
+  const fieldNamesSet = new Set<string>();
+  const collectionsAffected: Record<string, number> = {
+    users: 0,
+    usersPrivate: 0,
+    notifications: 0,
+    auditLogs: 0,
+  };
+  let scannedDocs = 0;
+  let affectedDocs = 0;
+  let fieldsCount = 0;
+
+  const findForbiddenKeys = (data: Record<string, any> | undefined): string[] => {
+    if (!data || typeof data !== 'object') return [];
+    const found: string[] = [];
+    for (const key of FORBIDDEN_PASSWORD_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(data, key) && data[key] !== undefined) {
+        found.push(key);
+      }
+    }
+    return found;
+  };
+
+  // 1. Scan users + users/{uid}/private
+  const usersSnap = await getDocs(collection(db, 'users'));
+  for (const userDoc of usersSnap.docs) {
+    scannedDocs += 1;
+    const keys = findForbiddenKeys(userDoc.data());
+    if (keys.length > 0) {
+      affectedDocs += 1;
+      fieldsCount += keys.length;
+      collectionsAffected.users += 1;
+      keys.forEach((k) => fieldNamesSet.add(k));
+      if (mode === 'apply') {
+        const patch: Record<string, any> = {};
+        keys.forEach((k) => {
+          patch[k] = deleteField();
+        });
+        await updateDoc(userDoc.ref, patch);
+      }
+    }
+
+    try {
+      const privSnap = await getDocs(collection(db, 'users', userDoc.id, 'private'));
+      for (const privDoc of privSnap.docs) {
+        scannedDocs += 1;
+        const pKeys = findForbiddenKeys(privDoc.data());
+        if (pKeys.length > 0) {
+          affectedDocs += 1;
+          fieldsCount += pKeys.length;
+          collectionsAffected.usersPrivate += 1;
+          pKeys.forEach((k) => fieldNamesSet.add(k));
+          if (mode === 'apply') {
+            const patch: Record<string, any> = {};
+            pKeys.forEach((k) => {
+              patch[k] = deleteField();
+            });
+            await updateDoc(privDoc.ref, patch);
+          }
+        }
+      }
+    } catch {
+      // Ignore if private subcollection not readable/empty
+    }
+  }
+
+  // 2. Scan notifications & auditLogs (bounded)
+  for (const colKey of ['notifications', 'auditLogs'] as const) {
+    try {
+      const snap = await getDocs(query(collection(db, colKey), limit(300)));
+      for (const d of snap.docs) {
+        scannedDocs += 1;
+        const kList = findForbiddenKeys(d.data());
+        if (kList.length > 0) {
+          affectedDocs += 1;
+          fieldsCount += kList.length;
+          collectionsAffected[colKey] += 1;
+          kList.forEach((k) => fieldNamesSet.add(k));
+          if (mode === 'apply') {
+            const patch: Record<string, any> = {};
+            kList.forEach((k) => {
+              patch[k] = deleteField();
+            });
+            await updateDoc(d.ref, patch);
+          }
+        }
+      }
+    } catch {
+      // Ignore collection if inaccessible
+    }
+  }
+
+  // 3. Clean any legacy cached objects in localStorage
+  let localCacheClearedCount = 0;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith('sat_')) continue;
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        const hasAny = FORBIDDEN_PASSWORD_FIELDS.some((f) => raw.includes(`"${f}"`));
+        if (hasAny) {
+          localCacheClearedCount += 1;
+          if (mode === 'apply') {
+            try {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed?.data)) {
+                parsed.data = parsed.data.map((item: any) => stripPasswordFields(item));
+                localStorage.setItem(key, JSON.stringify(parsed));
+              } else if (parsed?.data && typeof parsed.data === 'object') {
+                parsed.data = stripPasswordFields(parsed.data);
+                localStorage.setItem(key, JSON.stringify(parsed));
+              } else if (parsed && typeof parsed === 'object') {
+                localStorage.setItem(key, JSON.stringify(stripPasswordFields(parsed)));
+              }
+            } catch {
+              localStorage.removeItem(key);
+            }
+          }
+        }
+      }
+    }
+  } catch {}
+
+  const fieldNames = Array.from(fieldNamesSet);
+
+  if (mode === 'apply') {
+    dbCache.users = null;
+    try {
+      await addDoc(collection(db, 'auditLogs'), {
+        userId: actor.id,
+        userName: actor.name,
+        action: 'SECURITY_PASSWORD_PURGE',
+        target: 'users,users/private,notifications,auditLogs',
+        details: `Purged ${fieldsCount} plaintext password field(s) across ${affectedDocs} of ${scannedDocs} scanned doc(s) (fields: ${fieldNames.join(', ') || 'none'}; local caches sanitized: ${localCacheClearedCount}).`,
+        timestamp: Date.now(),
+        module: 'Security',
+      });
+    } catch (auditErr) {
+      console.warn('Password purge audit log write notice:', auditErr);
+    }
+  }
+
+  return {
+    mode,
+    scannedDocs,
+    affectedDocs,
+    fieldsFoundOrRemoved: fieldsCount,
+    collectionsAffected,
+    fieldNames,
+    localCacheClearedCount,
+  };
+}
+

@@ -24,6 +24,7 @@ import {
   resolveVariantCostPrice,
   resolveVariantReorderThreshold,
 } from '../utils/productVariants';
+import { getDhakaIsoDate } from '../utils/dhakaDate';
 
 interface StockOperationsProps {
   products: Product[];
@@ -90,7 +91,7 @@ export default function StockOperations({
   const [costPrice, setCostPrice] = useState<number | ''>('');
   const [supplierName, setSupplierName] = useState('');
   const [refNo, setRefNo] = useState('');
-  const [dateStr, setDateStr] = useState(new Date().toISOString().split('T')[0]);
+  const [dateStr, setDateStr] = useState(() => getDhakaIsoDate());
   
   // Reasons for out/adjust
   const [outReason, setOutReason] = useState<'Sale' | 'Damage' | 'Return' | 'Gift/Sample'>('Sale');

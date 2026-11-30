@@ -1,6 +1,7 @@
 import type { WorkBook } from 'xlsx';
 import type { Product, Brand, Category } from '../types';
 import { formatBrandBadgeMeta } from './subBrands';
+import { getDhakaIsoDate } from './dhakaDate';
 import {
   formatPriceRange,
   formatVariantLabel,
@@ -151,7 +152,7 @@ export async function exportProductsToCSV(
   });
 
   const csvContent = [headers.join(','), ...rows].join('\r\n');
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getDhakaIsoDate();
   downloadCSV(csvContent, customFilename || `products-bulk-export-${dateStr}.csv`);
 }
 
@@ -204,7 +205,7 @@ export async function exportBrandsToCSV(brandsList?: Brand[], productsList?: Pro
   });
 
   const csvContent = [headers.join(','), ...rows].join('\r\n');
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getDhakaIsoDate();
   downloadCSV(csvContent, customFilename || `brands-bulk-export-${dateStr}.csv`);
 }
 
@@ -238,7 +239,7 @@ export async function exportCategoriesToCSV(categoriesList?: Category[], product
   });
 
   const csvContent = [headers.join(','), ...rows].join('\r\n');
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getDhakaIsoDate();
   downloadCSV(csvContent, customFilename || `categories-bulk-export-${dateStr}.csv`);
 }
 
@@ -306,7 +307,7 @@ export async function exportProductsToExcel(
   if (variantRows.length > 0) {
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(variantRows), 'Variants');
   }
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getDhakaIsoDate();
   downloadWorkbook(XLSX, workbook, `products-export-${dateStr}.xlsx`);
 }
 
@@ -332,7 +333,7 @@ export async function exportOrdersToExcel() {
   const worksheet = XLSX.utils.json_to_sheet(data);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Orders');
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getDhakaIsoDate();
   downloadWorkbook(XLSX, workbook, `orders-export-${dateStr}.xlsx`);
 }
 
@@ -355,7 +356,7 @@ export async function exportInvoicesToExcel() {
   const worksheet = XLSX.utils.json_to_sheet(data);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Invoices');
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getDhakaIsoDate();
   downloadWorkbook(XLSX, workbook, `invoices-export-${dateStr}.xlsx`);
 }
 
@@ -375,7 +376,7 @@ export async function exportCustomersToExcel() {
   const worksheet = XLSX.utils.json_to_sheet(data);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Customers');
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getDhakaIsoDate();
   downloadWorkbook(XLSX, workbook, `customers-export-${dateStr}.xlsx`);
 }
 
@@ -396,7 +397,7 @@ export async function exportSuppliersToExcel() {
   const worksheet = XLSX.utils.json_to_sheet(data);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Suppliers');
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getDhakaIsoDate();
   downloadWorkbook(XLSX, workbook, `suppliers-export-${dateStr}.xlsx`);
 }
 
@@ -417,7 +418,7 @@ export async function exportStockLogsToExcel() {
   const worksheet = XLSX.utils.json_to_sheet(data);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Stock Logs');
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getDhakaIsoDate();
   downloadWorkbook(XLSX, workbook, `stock-logs-export-${dateStr}.xlsx`);
 }
 
@@ -436,7 +437,7 @@ export async function exportExpensesToExcel() {
   const worksheet = XLSX.utils.json_to_sheet(data);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Expenses');
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getDhakaIsoDate();
   downloadWorkbook(XLSX, workbook, `expenses-export-${dateStr}.xlsx`);
 }
 
@@ -460,7 +461,7 @@ export async function exportCategoriesBrandsToExcel() {
   XLSX.utils.book_append_sheet(workbook, wsCat, 'Categories');
   XLSX.utils.book_append_sheet(workbook, wsBrand, 'Brands');
   
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getDhakaIsoDate();
   downloadWorkbook(XLSX, workbook, `categories-brands-export-${dateStr}.xlsx`);
 }
 
@@ -479,7 +480,7 @@ export async function exportUsersToExcel() {
   const worksheet = XLSX.utils.json_to_sheet(data);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Users & Staff');
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getDhakaIsoDate();
   downloadWorkbook(XLSX, workbook, `users-export-${dateStr}.xlsx`);
 }
 
@@ -499,7 +500,7 @@ export async function exportAttendanceToExcel() {
   const worksheet = XLSX.utils.json_to_sheet(data);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Attendance');
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getDhakaIsoDate();
   downloadWorkbook(XLSX, workbook, `attendance-export-${dateStr}.xlsx`);
 }
 
@@ -638,6 +639,6 @@ export async function exportEverythingWorkbook(options?: { includeCost?: boolean
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(attData), 'Attendance');
   } catch (e) { console.error(e); }
 
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getDhakaIsoDate();
   downloadWorkbook(XLSX, workbook, `complete-inventory-backup-${dateStr}.xlsx`);
 }

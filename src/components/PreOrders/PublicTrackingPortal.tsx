@@ -41,8 +41,9 @@ import { PreOrderStatus, PublicTrackingItem, PublicTrackingRecord } from '../../
 import { PRE_ORDER_FORWARD_FLOW, formatBDT, normalizeBdPhone } from '../../preOrders/constants';
 import { sanitizePublicHref, sanitizePublicImageUrl } from '../../preOrders/tracking';
 import { sanitizeHexColor } from '../../utils/subBrands';
+import { getDhakaParts } from '../../utils/dhakaDate';
 import { imgUrl } from '../../utils/imgUrl';
-import { PublicTrackingFetchResult, getPublicTrackingByToken } from '../../firebase/preOrderDb';
+import { PublicTrackingFetchResult, getPublicTrackingByToken } from '../../firebase/publicTrackingClient';
 
 export interface PublicTrackingPortalProps {
   token: string;
@@ -338,8 +339,8 @@ function formatExpectedArrivalLine(
 
   const [y, m, d] = estimatedDate.split('-').map(Number);
   const etaUtc = Date.UTC(y, m - 1, d);
-  const now = new Date();
-  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const nowParts = getDhakaParts();
+  const todayUtc = Date.UTC(nowParts.year, nowParts.monthIndex, nowParts.day);
   const diffDays = Math.round((etaUtc - todayUtc) / (1000 * 60 * 60 * 24));
   const formatted = formatDateOnly(estimatedDate);
 

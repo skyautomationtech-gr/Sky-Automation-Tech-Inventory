@@ -41,8 +41,10 @@ import {
   SubBrand,
   CompanySettings
 } from '../types';
+import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import { 
-  getOrders, 
+  getOrdersPage,
+  getCollectionCount,
   getCustomers, 
   getProducts, 
   addOrder, 
@@ -57,6 +59,7 @@ import {
   getVariantAvailableStock,
   localStore
 } from '../firebase/db';
+import { useVirtualRows } from '../hooks/useVirtualRows';
 import {
   formatBrandBadgeMeta,
   getSellingSubBrands,
@@ -74,6 +77,7 @@ import {
   resolveVariantCostPrice,
   resolveVariantSellingPrice,
 } from '../utils/productVariants';
+import { useToast } from '../design-system';
 
 interface OrderManagementProps {
   user: UserProfile | null;
@@ -100,6 +104,7 @@ export default function OrderManagement({
   globalBrandFilter = 'ALL',
   companySettings
 }: OrderManagementProps) {
+  const { showToast } = useToast();
   // Lists
   const [orders, setOrders] = useState<Order[]>(() => localStore.get<Order[]>('orders') || []);
   const [customers, setCustomers] = useState<Customer[]>(() => localStore.get<Customer[]>('customers') || []);
@@ -110,11 +115,15 @@ export default function OrderManagement({
   
   // Loading & pagination states
   const [loading, setLoading] = useState<boolean>(() => !(localStore.get<Order[]>('orders')?.length));
-  const [orderLimit, setOrderLimit] = useState(100);
+  const [lastOrderDoc, setLastOrderDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [totalOrdersCount, setTotalOrdersCount] = useState<number>(0);
   const [hasMoreOrders, setHasMoreOrders] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 25;
+  const [pageSizeChoice, setPageSizeChoice] = useState<'25' | '100' | 'all'>('25');
+  const pageSize = pageSizeChoice === 'all' ? Math.max(25, orders.length) : Number(pageSizeChoice);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -257,21 +266,27 @@ export default function OrderManagement({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [debouncedSearch, statusFilter, subBrandFilter, salesChannelFilter, courierFilter, paymentStatusFilter]);
+  }, [debouncedSearch, statusFilter, subBrandFilter, salesChannelFilter, courierFilter, paymentStatusFilter, dateFrom, dateTo]);
 
-  const fetchData = async (limitCountVal: number = orderLimit) => {
+  const fetchData = async (fromVal: string = dateFrom, toVal: string = dateTo) => {
     if (orders.length === 0) setLoading(true);
     setError('');
     try {
-      const [ordersData, customersData, productsData] = await Promise.all([
-        getOrders({ limitCount: limitCountVal }),
+      const [ordersPage, totalCount, customersData, productsData] = await Promise.all([
+        getOrdersPage({
+          pageSize: 100,
+          dateFrom: fromVal || undefined,
+          dateTo: toVal || undefined,
+        }),
+        getCollectionCount('orders').catch(() => 0),
         getCustomers({ limitCount: 250 }),
         getProducts(false)
       ]);
       
-      const list = ordersData || [];
-      setOrders(list);
-      setHasMoreOrders(list.length >= limitCountVal);
+      setOrders(ordersPage.items || []);
+      setLastOrderDoc(ordersPage.lastDoc);
+      setHasMoreOrders(ordersPage.hasMore);
+      if (totalCount > 0) setTotalOrdersCount(totalCount);
       setCustomers(customersData || []);
       
       // Exclude archived and non-approved products
@@ -286,17 +301,22 @@ export default function OrderManagement({
   };
 
   useEffect(() => {
-    fetchData(100);
-  }, []);
+    fetchData(dateFrom, dateTo);
+  }, [dateFrom, dateTo]);
 
   const handleLoadMoreOrders = async () => {
-    const nextLimit = orderLimit + 100;
-    setOrderLimit(nextLimit);
+    if (!lastOrderDoc || loadingMore) return;
     setLoadingMore(true);
     try {
-      const list = await getOrders({ limitCount: nextLimit });
-      setOrders(list || []);
-      setHasMoreOrders((list || []).length >= nextLimit);
+      const ordersPage = await getOrdersPage({
+        pageSize: 100,
+        cursor: lastOrderDoc,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+      });
+      setOrders((prev) => [...prev, ...(ordersPage.items || [])]);
+      setLastOrderDoc(ordersPage.lastDoc);
+      setHasMoreOrders(ordersPage.hasMore);
     } catch (err) {
       console.error('OrderManagement: Load more orders failed:', err);
     } finally {
@@ -1148,12 +1168,23 @@ export default function OrderManagement({
     return true;
   }), [orders, isAdminOrSuper, allowedBrandIds, globalBrandFilter, statusFilter, subBrandFilter, salesChannelFilter, courierFilter, paymentStatusFilter, debouncedSearch]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
+  const totalPages = pageSizeChoice === 'all' ? 1 : Math.max(1, Math.ceil(filteredOrders.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
   const paginatedOrders = useMemo(() => {
+    if (pageSizeChoice === 'all') return filteredOrders;
     const start = (safePage - 1) * pageSize;
     return filteredOrders.slice(start, start + pageSize);
-  }, [filteredOrders, safePage]);
+  }, [filteredOrders, safePage, pageSize, pageSizeChoice]);
+
+  const vOrders = useVirtualRows({
+    itemCount: paginatedOrders.length,
+    rowHeight: 58,
+    overscan: 8,
+    threshold: 80,
+  });
+  const renderedOrders = vOrders.isVirtualized
+    ? paginatedOrders.slice(vOrders.startIndex, vOrders.endIndex)
+    : paginatedOrders;
 
   return (
     <div className="space-y-6">
@@ -1280,6 +1311,35 @@ export default function OrderManagement({
                 <option value="Partial">Partial</option>
               </select>
             </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-slate-600">
+              <span className="font-semibold text-slate-500">Date Range:</span>
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl py-1 px-2.5 text-xs text-slate-700"
+              />
+              <span className="text-slate-400">to</span>
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl py-1 px-2.5 text-xs text-slate-700"
+              />
+              {(dateFrom || dateTo) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateFrom('');
+                    setDateTo('');
+                  }}
+                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold cursor-pointer"
+                >
+                  Clear Dates
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Orders List Desk */}
@@ -1298,9 +1358,13 @@ export default function OrderManagement({
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div
+                ref={vOrders.containerRef}
+                onScroll={vOrders.onScroll}
+                className={`overflow-x-auto ${vOrders.isVirtualized ? 'max-h-[620px] overflow-y-auto' : ''}`}
+              >
                 <table className="w-full border-collapse text-left">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-slate-50">
                     <tr className="bg-slate-50 border-b border-slate-100 text-sm font-black uppercase tracking-wider text-slate-400">
                       <th className="py-3 px-4">Order UID & Date</th>
                       <th className="py-3 px-4">Client</th>
@@ -1313,7 +1377,12 @@ export default function OrderManagement({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-50 text-sm">
-                    {paginatedOrders.map((order) => {
+                    {vOrders.isVirtualized && vOrders.topSpacerPx > 0 && (
+                      <tr>
+                        <td colSpan={8} style={{ height: `${vOrders.topSpacerPx}px`, padding: 0, border: 0 }} />
+                      </tr>
+                    )}
+                    {renderedOrders.map((order) => {
                       const itemCount = order.items.reduce((acc, i) => acc + i.qty, 0);
                       let totalCost = 0;
                       (order.items || []).forEach(it => {
@@ -1418,30 +1487,52 @@ export default function OrderManagement({
                         </tr>
                       );
                     })}
+                    {vOrders.isVirtualized && vOrders.bottomSpacerPx > 0 && (
+                      <tr>
+                        <td colSpan={8} style={{ height: `${vOrders.bottomSpacerPx}px`, padding: 0, border: 0 }} />
+                      </tr>
+                    )}
                   </tbody>
                 </table>
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-slate-100 bg-slate-50/50 text-xs text-slate-600">
                   <span>
-                    Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filteredOrders.length)} of {filteredOrders.length} orders
+                    Showing {pageSizeChoice === 'all' ? `1–${filteredOrders.length}` : `${(safePage - 1) * pageSize + 1}–${Math.min(safePage * pageSize, filteredOrders.length)}`} of {filteredOrders.length} loaded
+                    {totalOrdersCount > orders.length ? ` (${totalOrdersCount} total)` : ''}
                   </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={safePage <= 1}
-                      onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={pageSizeChoice}
+                      onChange={(e) => {
+                        setPageSizeChoice(e.target.value as '25' | '100' | 'all');
+                        setCurrentPage(1);
+                      }}
+                      className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold cursor-pointer"
                     >
-                      Prev
-                    </button>
-                    <span className="font-mono font-bold">Page {safePage}/{totalPages}</span>
-                    <button
-                      type="button"
-                      disabled={safePage >= totalPages}
-                      onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
-                    >
-                      Next
-                    </button>
+                      <option value="25">25 / page</option>
+                      <option value="100">100 / page</option>
+                      <option value="all">All loaded</option>
+                    </select>
+                    {pageSizeChoice !== 'all' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={safePage <= 1}
+                          onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+                        >
+                          Prev
+                        </button>
+                        <span className="font-mono font-bold">Page {safePage}/{totalPages}</span>
+                        <button
+                          type="button"
+                          disabled={safePage >= totalPages}
+                          onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+                        >
+                          Next
+                        </button>
+                      </>
+                    )}
                     {hasMoreOrders && (
                       <button
                         type="button"
@@ -2409,29 +2500,29 @@ export default function OrderManagement({
                     // Quick validation per step
                     if (wizardStep === 1) {
                       if (!isNewCustomer && !selectedCustomerId) {
-                        alert('Please search and select an existing customer, or quick-add a new client.');
+                        showToast('Please search and select an existing customer, or quick-add a new client.', 'warning');
                         return;
                       }
                       if (isNewCustomer) {
                         if (!custName.trim()) {
-                          alert('Customer Full Name is required.');
+                          showToast('Customer Full Name is required.', 'warning');
                           return;
                         }
                         if (!validateBdPhone(custPhone)) {
-                          alert('Valid Bangladeshi Phone Number (starting with 01) is required.');
+                          showToast('Valid Bangladeshi Phone Number (starting with 01) is required.', 'warning');
                           return;
                         }
                       }
                     }
                     if (wizardStep === 2) {
                       if (!deliveryAddress.trim()) {
-                        alert('Fulfillment delivery address is required.');
+                        showToast('Fulfillment delivery address is required.', 'warning');
                         return;
                       }
                     }
                     if (wizardStep === 3) {
                       if (orderItems.length === 0) {
-                        alert('Please add at least one line item to the order list.');
+                        showToast('Please add at least one line item to the order list.', 'warning');
                         return;
                       }
                     }

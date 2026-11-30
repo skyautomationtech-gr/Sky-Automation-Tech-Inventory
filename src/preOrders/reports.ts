@@ -8,6 +8,7 @@ import {
   PreOrderSupplierPayment,
   Supplier,
 } from '../types';
+import { getDhakaIsoDate, shiftDhakaIsoDate } from '../utils/dhakaDate';
 import { matchesGlobalBrandFilter } from '../utils/subBrands';
 import {
   PRE_ORDER_NOT_OVERDUE_STATUSES,
@@ -55,12 +56,7 @@ export function resolveReportDateRange(
     return { dateFrom: today, dateTo: today };
   }
   if (preset === 'week') {
-    const d = new Date(`${today}T00:00:00`);
-    d.setDate(d.getDate() - 6);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return { dateFrom: `${y}-${m}-${day}`, dateTo: today };
+    return { dateFrom: shiftDhakaIsoDate(-6), dateTo: today };
   }
   if (preset === 'month') {
     return { dateFrom: `${today.slice(0, 7)}-01`, dateTo: today };
@@ -70,11 +66,7 @@ export function resolveReportDateRange(
 
 export function toIsoDayFromTimestamp(ts?: number): string {
   if (!ts || !Number.isFinite(ts)) return getTodayIsoDate();
-  const d = new Date(ts);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return getDhakaIsoDate(ts);
 }
 
 export function getPreOrderDay(po: Pick<PreOrder, 'orderDate' | 'createdAt'>): string {

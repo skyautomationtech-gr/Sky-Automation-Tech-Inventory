@@ -98,6 +98,64 @@ async function setupSharpCanvasEnvironment() {
       return {};
     },
   };
+
+  class MockXMLHttpRequest {
+    static activeCount = 0;
+    static maxObserved = 0;
+    static delayMs = 20;
+    upload: { onprogress: ((ev: any) => void) | null } = { onprogress: null };
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    status = 0;
+    statusText = '';
+    responseText = '';
+    private aborted = false;
+    private timer: ReturnType<typeof setTimeout> | null = null;
+
+    open(_method: string, _url: string, _async?: boolean) {}
+
+    abort() {
+      if (this.aborted) return;
+      this.aborted = true;
+      if (this.timer) {
+        clearTimeout(this.timer);
+        this.timer = null;
+      }
+      MockXMLHttpRequest.activeCount = Math.max(0, MockXMLHttpRequest.activeCount - 1);
+      this.onabort?.();
+    }
+
+    send(body?: any) {
+      MockXMLHttpRequest.activeCount += 1;
+      MockXMLHttpRequest.maxObserved = Math.max(
+        MockXMLHttpRequest.maxObserved,
+        MockXMLHttpRequest.activeCount
+      );
+      const file = body && typeof body.get === 'function' ? body.get('file') : null;
+      const bytes = file && typeof file.size === 'number' ? file.size : 10240;
+
+      setTimeout(() => {
+        if (this.aborted) return;
+        this.upload.onprogress?.({ lengthComputable: true, loaded: Math.round(bytes / 2), total: bytes });
+      }, Math.max(5, Math.floor(MockXMLHttpRequest.delayMs / 2)));
+
+      this.timer = setTimeout(() => {
+        if (this.aborted) return;
+        MockXMLHttpRequest.activeCount = Math.max(0, MockXMLHttpRequest.activeCount - 1);
+        this.status = 200;
+        this.statusText = 'OK';
+        this.responseText = JSON.stringify({
+          secure_url: 'https://res.cloudinary.com/cdysd6og/image/upload/v1700000000/products/mock_sample.webp',
+          public_id: 'products/mock_sample',
+          bytes,
+        });
+        this.onload?.();
+      }, MockXMLHttpRequest.delayMs);
+    }
+  }
+
+  (globalThis as any).XMLHttpRequest = MockXMLHttpRequest;
 }
 
 async function createNoisyTestPhoto(width: number, height: number): Promise<File> {
@@ -168,6 +226,7 @@ async function runTests() {
   const mainRes = await uploadImageAsset(noisyPhoto, {
     folderPath: 'products/SKU-TEST-1',
     generateThumb: true,
+    imageHostingOverride: { provider: 'firebase' },
   });
   const compressUploadMs = performance.now() - t0;
   assert.equal(mainRes.storageUploaded, true);
@@ -176,8 +235,17 @@ async function runTests() {
   assert.ok((mainRes.thumbSizeBytes || 0) <= TARGET_THUMB_BYTES, `Expected thumb <= ${TARGET_THUMB_BYTES}, got ${mainRes.thumbSizeBytes}`);
   assert.ok(mainRes.storagePath?.startsWith('products/SKU-TEST-1/uid_superadm_'));
   assert.ok(mainRes.thumbStoragePath?.startsWith('products/SKU-TEST-1/thumbs/'));
+
+  const cloudRes = await uploadImageAsset(noisyPhoto, {
+    folderPath: 'products/SKU-CLOUD-1',
+    generateThumb: true,
+  });
+  assert.equal(cloudRes.provider, 'cloudinary');
+  assert.equal(cloudRes.storageUploaded, true);
+  assert.ok(cloudRes.url.startsWith('https://res.cloudinary.com/'));
+  assert.ok(cloudRes.thumbUrl?.includes('c_fill,w_200,h_200'));
   console.log(
-    `   PASS: Compressed ${(noisyPhoto.size / 1024).toFixed(0)} KB -> main ${(mainRes.sizeBytes / 1024).toFixed(1)} KB, thumb ${((mainRes.thumbSizeBytes || 0) / 1024).toFixed(1)} KB in ${compressUploadMs.toFixed(1)} ms`
+    `   PASS: Compressed ${(noisyPhoto.size / 1024).toFixed(0)} KB -> main ${(mainRes.sizeBytes / 1024).toFixed(1)} KB, thumb ${((mainRes.thumbSizeBytes || 0) / 1024).toFixed(1)} KB in ${compressUploadMs.toFixed(1)} ms (Firebase + Cloudinary XHR verified)`
   );
 
   console.log('3) Testing parallel upload queue limit (MAX 3 concurrent)...');
@@ -200,6 +268,7 @@ async function runTests() {
       uploadImageAsset(new File([smallPhoto], `batch_${i}.jpg`, { type: 'image/jpeg' }), {
         folderPath: 'products/SKU-BATCH',
         generateThumb: false,
+        imageHostingOverride: { provider: 'firebase' },
       })
     )
   );
@@ -259,6 +328,7 @@ async function runTests() {
   const bucketMissingRes = await uploadImageAsset(noisyPhoto, {
     folderPath: 'products/SKU-MISSING',
     generateThumb: true,
+    imageHostingOverride: { provider: 'firebase' },
   });
   assert.equal(bucketMissingRes.storageUploaded, false);
   assert.equal(bucketMissingRes.fallbackUsed, true);
@@ -275,7 +345,12 @@ async function runTests() {
     },
   });
   await assert.rejects(
-    () => uploadImageAsset(smallPhoto, { folderPath: 'products/SKU-AUTH', generateThumb: false }),
+    () =>
+      uploadImageAsset(smallPhoto, {
+        folderPath: 'products/SKU-AUTH',
+        generateThumb: false,
+        imageHostingOverride: { provider: 'firebase' },
+      }),
     (err: any) => err instanceof MediaUploadError && err.code === 'storage/unauthorized'
   );
   console.log(`   PASS: 404 uses compact ${Math.round(bucketMissingRes.sizeBytes / 1024)} KB fallback (${bucketMissingRes.url.length} chars); 403 rejects with storage/unauthorized.`);
@@ -308,6 +383,7 @@ async function runTests() {
   });
   const canceledPromise = uploadImageAsset(smallPhoto, {
     folderPath: 'preOrders/products',
+    imageHostingOverride: { provider: 'firebase' },
     signal: abortCtrl.signal,
   });
   setTimeout(() => abortCtrl.abort(), 30);

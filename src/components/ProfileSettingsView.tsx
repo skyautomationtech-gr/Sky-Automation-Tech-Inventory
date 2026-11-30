@@ -9,7 +9,7 @@ import { UserProfile } from '../types';
 import { formatBrandBadgeMeta, getUserAllowedSubBrandIds, isLegacySatCode } from '../utils/subBrands';
 import { 
   Button, Input, Textarea, ToggleSwitch, Select, SelectOption, 
-  Card, Badge, useToast, ThemeToggle, DataTable 
+  Card, Badge, useDialog, useToast, ThemeToggle, DataTable 
 } from '../design-system';
 import {
   updateUserProfile, getLoginHistory, revokeAllSessions,
@@ -36,6 +36,7 @@ type TabType = 'personal' | 'employment' | 'security' | 'account' | 'notificatio
 
 export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSettingsViewProps) {
   const { success: toastSuccess, error: toastError } = useToast();
+  const dialog = useDialog();
   const [activeTab, setActiveTab] = useState<TabType>('personal');
   const [isSaving, setIsSaving] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
@@ -247,7 +248,13 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
   };
 
   const handleRevokeSessions = async () => {
-    if (!window.confirm('Sign out from all other devices? You will stay signed in on this one.')) return;
+    const ok = await dialog.confirm({
+      title: 'Sign Out Other Devices',
+      message: 'Sign out from all other devices? You will stay signed in on this one.',
+      confirmLabel: 'Sign Out Other Devices',
+      tone: 'warning',
+    });
+    if (!ok) return;
     
     setIsSaving(true);
     try {

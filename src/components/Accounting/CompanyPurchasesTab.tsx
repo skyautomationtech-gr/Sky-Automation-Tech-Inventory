@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Plus, Trash2, Building, Calendar, CheckCircle2, AlertTriangle, X } from 'lucide-react';
 import { UserProfile, CompanyPurchase } from '../../types';
 import { getCompanyPurchases, addCompanyPurchase, deleteCompanyPurchase } from '../../firebase/db';
+import { getDhakaIsoDate } from '../../utils/dhakaDate';
 
 interface CompanyPurchasesTabProps {
   user: UserProfile;
@@ -13,7 +14,7 @@ export const CompanyPurchasesTab: React.FC<CompanyPurchasesTabProps> = ({ user }
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Office Equipment');
   const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => getDhakaIsoDate());
   const [paidVia, setPaidVia] = useState('Cash');
   const [supplier, setSupplier] = useState('');
   const [invoiceNo, setInvoiceNo] = useState('');

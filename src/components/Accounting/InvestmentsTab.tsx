@@ -4,6 +4,7 @@ import { UserProfile, InvestmentEntry, SubBrand, CompanySettings } from '../../t
 import { getInvestments, addInvestment, deleteInvestment } from '../../firebase/db';
 import { SHARED_ACCOUNTING_TAG, getSellingSubBrands } from '../../utils/subBrands';
 import { SubBrandBadge } from '../PreOrders/PreOrderStatusBadge';
+import { getDhakaIsoDate } from '../../utils/dhakaDate';
 
 interface InvestmentsTabProps {
   user: UserProfile;
@@ -19,7 +20,7 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({ user, subBrands,
   const [investments, setInvestments] = useState<InvestmentEntry[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => getDhakaIsoDate());
   const [note, setNote] = useState('ব্যবসায়িক মূলধন বিনিয়োগ');
   const [subBrand, setSubBrand] = useState<string>(SHARED_ACCOUNTING_TAG);
   const [isSubmitting, setIsSubmitting] = useState(false);

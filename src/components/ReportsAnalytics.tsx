@@ -40,6 +40,16 @@ import {
   resolveVariantByOrderItem,
   resolveVariantCostPrice,
 } from '../utils/productVariants';
+import {
+  getDhakaDayEndMs,
+  getDhakaDayRange,
+  getDhakaDayStartMs,
+  getDhakaIsoDate,
+  getDhakaLastMonthRange,
+  getDhakaMonthRange,
+  getDhakaWeekRange,
+  getDhakaYearRange,
+} from '../utils/dhakaDate';
 
 interface ReportsAnalyticsProps {
   user: UserProfile | null;
@@ -102,37 +112,36 @@ export default function ReportsAnalytics({
     }
   };
 
-  // Compute start and end timestamps based on range selection
+  // Compute start and end timestamps based on Asia/Dhaka boundaries (Saturday-start week)
   const { rangeStartTs, rangeEndTs } = useMemo(() => {
-    const now = new Date();
-    let start = new Date(now);
-    let end = new Date(now);
-
     if (dateRangeType === 'today') {
-      start.setHours(0, 0, 0, 0);
-      end.setHours(23, 59, 59, 999);
-    } else if (dateRangeType === 'this_week') {
-      const day = now.getDay();
-      start.setDate(now.getDate() - day);
-      start.setHours(0, 0, 0, 0);
-      end.setHours(23, 59, 59, 999);
-    } else if (dateRangeType === 'this_month') {
-      start = new Date(now.getFullYear(), now.getMonth(), 1);
-      end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-    } else if (dateRangeType === 'last_month') {
-      start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
-    } else if (dateRangeType === 'this_year') {
-      start = new Date(now.getFullYear(), 0, 1);
-      end = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
-    } else if (dateRangeType === 'custom' && startDate && endDate) {
-      start = new Date(startDate);
-      start.setHours(0, 0, 0, 0);
-      end = new Date(endDate);
-      end.setHours(23, 59, 59, 999);
+      const r = getDhakaDayRange();
+      return { rangeStartTs: r.startMs, rangeEndTs: r.endMs };
     }
-
-    return { rangeStartTs: start.getTime(), rangeEndTs: end.getTime() };
+    if (dateRangeType === 'this_week') {
+      const r = getDhakaWeekRange();
+      return { rangeStartTs: r.startMs, rangeEndTs: r.endMs };
+    }
+    if (dateRangeType === 'this_month') {
+      const r = getDhakaMonthRange();
+      return { rangeStartTs: r.startMs, rangeEndTs: r.endMs };
+    }
+    if (dateRangeType === 'last_month') {
+      const r = getDhakaLastMonthRange();
+      return { rangeStartTs: r.startMs, rangeEndTs: r.endMs };
+    }
+    if (dateRangeType === 'this_year') {
+      const r = getDhakaYearRange();
+      return { rangeStartTs: r.startMs, rangeEndTs: r.endMs };
+    }
+    if (dateRangeType === 'custom' && startDate && endDate) {
+      return {
+        rangeStartTs: getDhakaDayStartMs(startDate),
+        rangeEndTs: getDhakaDayEndMs(endDate),
+      };
+    }
+    const r = getDhakaDayRange();
+    return { rangeStartTs: r.startMs, rangeEndTs: r.endMs };
   }, [dateRangeType, startDate, endDate]);
 
   // COGS Calculation Map
@@ -178,7 +187,7 @@ export default function ReportsAnalytics({
   // Filter Expenses within Date Range & Sub-Brand
   const filteredExpenses = useMemo(() => {
     return expenses.filter(e => {
-      const eTime = new Date(e.date).getTime();
+      const eTime = e.date ? getDhakaDayStartMs(e.date) : (e.createdAt || 0);
       const inDate = eTime >= rangeStartTs && eTime <= rangeEndTs;
       if (!inDate) return false;
       if (!subBrandFilter || subBrandFilter === 'ALL') return true;
@@ -289,7 +298,7 @@ export default function ReportsAnalytics({
           o.createdAt <= rangeEndTs
       ) ||
       expenses.some((e) => {
-        const t = new Date(e.date).getTime();
+        const t = e.date ? getDhakaDayStartMs(e.date) : (e.createdAt || 0);
         return isLegacySatCode(e.subBrand) && t >= rangeStartTs && t <= rangeEndTs;
       });
     if (hasLegacySat && !subs.includes('SAT')) {
@@ -311,7 +320,10 @@ export default function ReportsAnalytics({
       });
 
       const sbExp = expenses
-        .filter(e => matchesGlobalBrandFilter(e.subBrand, sb) && new Date(e.date).getTime() >= rangeStartTs && new Date(e.date).getTime() <= rangeEndTs)
+        .filter(e => {
+          const t = e.date ? getDhakaDayStartMs(e.date) : (e.createdAt || 0);
+          return matchesGlobalBrandFilter(e.subBrand, sb) && t >= rangeStartTs && t <= rangeEndTs;
+        })
         .reduce((sum, e) => sum + e.amount, 0);
 
       const netProf = rev - sbCogs - sbExp;
@@ -371,7 +383,7 @@ export default function ReportsAnalytics({
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `report_${activeReportTab}_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `report_${activeReportTab}_${getDhakaIsoDate()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

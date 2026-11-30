@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
+import { LazyQRCodeSVG } from '../LazyQRCodeSVG';
 import {
   AlertTriangle,
   Check,
@@ -190,7 +190,7 @@ export const TrackingLinkShareModal: React.FC<TrackingLinkShareModalProps> = ({
                   ref={qrWrapperRef}
                   className="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs"
                 >
-                  <QRCodeSVG
+                  <LazyQRCodeSVG
                     value={trackingUrl}
                     size={168}
                     level="M"

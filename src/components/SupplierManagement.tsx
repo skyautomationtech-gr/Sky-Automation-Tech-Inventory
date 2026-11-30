@@ -18,9 +18,11 @@ import {
   Building2,
   Filter
 } from 'lucide-react';
+import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import { Supplier, SupplierPayment, StockLog, UserProfile, SubBrand, CompanySettings } from '../types';
 import { 
-  getSuppliers, 
+  getSuppliersPage,
+  getSuppliersSummaryAggregate,
   addSupplier, 
   updateSupplier, 
   deleteSupplier, 
@@ -28,6 +30,7 @@ import {
   addSupplierPayment, 
   getStockLogs 
 } from '../firebase/db';
+import { useVirtualRows } from '../hooks/useVirtualRows';
 import {
   SHARED_ACCOUNTING_TAG,
   PARENT_COMPANY_NAME,
@@ -38,6 +41,8 @@ import {
   normalizeSubBrandCode,
 } from '../utils/subBrands';
 import { SubBrandBadge } from './PreOrders/PreOrderStatusBadge';
+import { getDhakaIsoDate } from '../utils/dhakaDate';
+import { useDialog, useToast } from '../design-system';
 
 interface SupplierManagementProps {
   user: UserProfile | null;
@@ -54,7 +59,17 @@ export default function SupplierManagement({
   companySettings,
   globalBrandFilter,
 }: SupplierManagementProps) {
+  const dialog = useDialog();
+  const { showToast } = useToast();
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [lastSupplierDoc, setLastSupplierDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreSuppliers, setHasMoreSuppliers] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [supplierSummary, setSupplierSummary] = useState<{
+    totalCount: number;
+    totalPurchases: number;
+    totalOutstandingDue: number;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [subBrandFilter, setSubBrandFilter] = useState(() => {
@@ -122,7 +137,7 @@ export default function SupplierManagement({
     paymentMethod: 'Cash' as string,
     referenceNo: '',
     notes: '',
-    date: new Date().toISOString().split('T')[0]
+    date: getDhakaIsoDate()
   });
 
   const [submitting, setSubmitting] = useState(false);
@@ -138,12 +153,33 @@ export default function SupplierManagement({
   const fetchSuppliers = async () => {
     setLoading(true);
     try {
-      const list = await getSuppliers();
-      setSuppliers(list || []);
+      const [pageRes, summaryRes] = await Promise.all([
+        getSuppliersPage({ pageSize: 100 }),
+        getSuppliersSummaryAggregate().catch(() => null),
+      ]);
+      setSuppliers(pageRes.items || []);
+      setLastSupplierDoc(pageRes.lastDoc);
+      setHasMoreSuppliers(pageRes.hasMore);
+      if (summaryRes) setSupplierSummary(summaryRes);
     } catch (error) {
       console.error('Failed to fetch suppliers:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleLoadMoreSuppliers = async () => {
+    if (!lastSupplierDoc || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const pageRes = await getSuppliersPage({ pageSize: 100, cursor: lastSupplierDoc });
+      setSuppliers((prev) => [...prev, ...(pageRes.items || [])]);
+      setLastSupplierDoc(pageRes.lastDoc);
+      setHasMoreSuppliers(pageRes.hasMore);
+    } catch (error) {
+      console.error('Failed to load more suppliers:', error);
+    } finally {
+      setLoadingMore(false);
     }
   };
 
@@ -230,13 +266,20 @@ export default function SupplierManagement({
 
   const handleDeleteSupplier = async (id: string, name: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!window.confirm(`Are you sure you want to delete supplier "${name}"?`)) return;
+    const ok = await dialog.confirm({
+      title: 'Delete Supplier',
+      message: `Are you sure you want to delete supplier "${name}"?`,
+      confirmLabel: 'Delete',
+      variant: 'danger',
+    });
+    if (!ok) return;
     try {
       await deleteSupplier(id);
       if (selectedSupplier?.id === id) setSelectedSupplier(null);
       fetchSuppliers();
+      showToast(`Supplier "${name}" deleted.`, 'success');
     } catch (err: any) {
-      alert(`Failed to delete supplier: ${err.message || 'Error occurred'}`);
+      showToast(`Failed to delete supplier: ${err.message || 'Error occurred'}`, 'error');
     }
   };
 
@@ -323,7 +366,7 @@ export default function SupplierManagement({
       paymentMethod: 'Cash',
       referenceNo: '',
       notes: '',
-      date: new Date().toISOString().split('T')[0]
+      date: getDhakaIsoDate()
     });
     setFormError(null);
     setIsPaymentModalOpen(true);
@@ -390,8 +433,28 @@ export default function SupplierManagement({
     return matchQ && matchSubBrand && matchStatus;
   });
 
-  const totalPurchasesSum = suppliers.reduce((s, sup) => s + (sup.totalPurchases || 0), 0);
-  const totalOutstandingDueSum = suppliers.reduce((s, sup) => s + (sup.outstandingDue || 0), 0);
+  const totalSuppliersCount =
+    supplierSummary && (supplierSummary.totalCount > 0 || hasMoreSuppliers)
+      ? supplierSummary.totalCount
+      : suppliers.length;
+  const totalPurchasesSum =
+    supplierSummary && (supplierSummary.totalCount > 0 || hasMoreSuppliers)
+      ? supplierSummary.totalPurchases
+      : suppliers.reduce((s, sup) => s + (sup.totalPurchases || 0), 0);
+  const totalOutstandingDueSum =
+    supplierSummary && (supplierSummary.totalCount > 0 || hasMoreSuppliers)
+      ? supplierSummary.totalOutstandingDue
+      : suppliers.reduce((s, sup) => s + (sup.outstandingDue || 0), 0);
+
+  const vSuppliers = useVirtualRows({
+    itemCount: filteredSuppliers.length,
+    rowHeight: 52,
+    overscan: 8,
+    threshold: 80,
+  });
+  const visibleSuppliers = vSuppliers.isVirtualized
+    ? filteredSuppliers.slice(vSuppliers.startIndex, vSuppliers.endIndex)
+    : filteredSuppliers;
 
   return (
     <div className="space-y-6 w-full max-w-[1920px] mx-auto pb-10">
@@ -424,7 +487,7 @@ export default function SupplierManagement({
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
           <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Registered Vendors</span>
           <div className="text-2xl font-black text-slate-900 dark:text-white mt-1 font-mono tabular-nums">
-            {suppliers.length}
+            {totalSuppliersCount}
           </div>
         </div>
 
@@ -486,9 +549,13 @@ export default function SupplierManagement({
         </div>
 
         {/* Wide Desktop Data Table */}
-        <div className="overflow-x-auto">
+        <div
+          ref={vSuppliers.containerRef}
+          onScroll={vSuppliers.onScroll}
+          className={`overflow-x-auto ${vSuppliers.isVirtualized ? 'max-h-[600px] overflow-y-auto' : ''}`}
+        >
           <table className="w-full text-left text-xs">
-            <thead>
+            <thead className="sticky top-0 z-10 bg-white dark:bg-slate-900">
               <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold">
                 <th className="pb-3 pl-2">Vendor Name</th>
                 <th className="pb-3">Company / Contact</th>
@@ -500,12 +567,17 @@ export default function SupplierManagement({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {vSuppliers.isVirtualized && vSuppliers.topSpacerPx > 0 && (
+                <tr>
+                  <td colSpan={7} style={{ height: `${vSuppliers.topSpacerPx}px`, padding: 0, border: 0 }} />
+                </tr>
+              )}
               {loading ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-400">Loading supplier records...</td>
                 </tr>
-              ) : filteredSuppliers.length > 0 ? (
-                filteredSuppliers.map(supplier => (
+              ) : visibleSuppliers.length > 0 ? (
+                visibleSuppliers.map(supplier => (
                   <tr 
                     key={supplier.id}
                     onClick={() => handleOpenDetail(supplier)}
@@ -559,9 +631,32 @@ export default function SupplierManagement({
                   <td colSpan={7} className="py-12 text-center text-slate-400 italic">No suppliers found</td>
                 </tr>
               )}
+              {vSuppliers.isVirtualized && vSuppliers.bottomSpacerPx > 0 && (
+                <tr>
+                  <td colSpan={7} style={{ height: `${vSuppliers.bottomSpacerPx}px`, padding: 0, border: 0 }} />
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
+        {(suppliers.length > 0 || hasMoreSuppliers) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 mt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500">
+            <span>
+              Loaded {suppliers.length}
+              {totalSuppliersCount > suppliers.length ? ` of ${totalSuppliersCount}` : ''} suppliers
+            </span>
+            {hasMoreSuppliers && (
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={handleLoadMoreSuppliers}
+                className="px-3 py-1 rounded-lg bg-slate-900 text-amber-400 font-bold cursor-pointer disabled:opacity-50"
+              >
+                {loadingMore ? 'Loading...' : 'Load More (+100)'}
+              </button>
+            )}
+          </div>
+        )}
 
       </div>
 

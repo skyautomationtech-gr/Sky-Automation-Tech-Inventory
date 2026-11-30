@@ -24,7 +24,6 @@ import {
   ExternalLink,
   AlertTriangle,
 } from 'lucide-react';
-import { motion } from 'motion/react';
 import Barcode from './Barcode';
 import AttributeCombobox from './AttributeCombobox';
 import {
@@ -1524,12 +1523,9 @@ export default function ProductFormModal({
 
           {/* STEP 1: BASIC INFO */}
           {wizardStep === 1 && (
-            <motion.div
+            <div
               key="step-1"
-              initial={{ opacity: 0, x: 10 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.2 }}
-              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl space-y-4"
+              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl space-y-4 animate-fade-in"
             >
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
@@ -1815,17 +1811,14 @@ export default function ProductFormModal({
                   className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-400/30"
                 />
               </div>
-            </motion.div>
+            </div>
           )}
 
           {/* STEP 2: PRICING & THRESHOLDS */}
           {wizardStep === 2 && (
-            <motion.div
+            <div
               key="step-2"
-              initial={{ opacity: 0, x: 10 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.2 }}
-              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl space-y-4"
+              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl space-y-4 animate-fade-in"
             >
               <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-800/50 text-[11px] text-amber-800 dark:text-amber-300">
                 Default product-level price &amp; threshold. In Step 3, any variant can inherit these automatically or set its own custom price.
@@ -1926,17 +1919,14 @@ export default function ProductFormModal({
                   <p className="text-xs font-semibold text-rose-500 mt-1">{stepErrors.reorderThreshold}</p>
                 )}
               </div>
-            </motion.div>
+            </div>
           )}
 
           {/* STEP 3: VARIANTS & STOCK */}
           {wizardStep === 3 && (
-            <motion.div
+            <div
               key="step-3"
-              initial={{ opacity: 0, x: 10 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.2 }}
-              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 rounded-2xl space-y-4"
+              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 rounded-2xl space-y-4 animate-fade-in"
             >
               <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-200 dark:border-slate-700 pb-3">
                 <div>
@@ -2575,17 +2565,14 @@ export default function ProductFormModal({
                   );
                 })}
               </div>
-            </motion.div>
+            </div>
           )}
 
           {/* STEP 4: PHOTOGRAPHY & BARCODE (WITH ADD, REMOVE, REORDER) */}
           {wizardStep === 4 && (
-            <motion.div
+            <div
               key="step-4"
-              initial={{ opacity: 0, x: 10 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.2 }}
-              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl space-y-4"
+              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl space-y-4 animate-fade-in"
             >
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -2815,17 +2802,14 @@ export default function ProductFormModal({
                   />
                 </div>
               </div>
-            </motion.div>
+            </div>
           )}
 
           {/* STEP 5: REVIEW & SAVE */}
           {wizardStep === 5 && (
-            <motion.div
+            <div
               key="step-5"
-              initial={{ opacity: 0, x: 10 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.2 }}
-              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl space-y-3 text-sm"
+              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl space-y-3 text-sm animate-fade-in"
             >
               <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2">
                 <h4 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
@@ -3033,7 +3017,7 @@ export default function ProductFormModal({
                   </div>
                 </div>
               )}
-            </motion.div>
+            </div>
           )}
         </form>
 

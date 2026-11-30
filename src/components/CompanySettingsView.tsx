@@ -19,6 +19,7 @@ import {
   normalizeImageHostingSettings,
 } from '../utils/imgUrl';
 import { normalizeProductImages } from '../utils/productImageUpload';
+import { getDhakaDayStartMs, getDhakaIsoDate } from '../utils/dhakaDate';
 import {
   Building2,
   Tag,
@@ -212,7 +213,7 @@ export default function CompanySettingsView({
   const [baselineCash, setBaselineCash] = useState<number>(0);
   const [baselineInvestment, setBaselineInvestment] = useState<number>(0);
   const [baselineCutoffDate, setBaselineCutoffDate] = useState<string>(
-    new Date().toISOString().split('T')[0]
+    () => getDhakaIsoDate()
   );
   const [baselineNote, setBaselineNote] = useState<string>('Accounting baseline initialized.');
   const [isSavingBaseline, setIsSavingBaseline] = useState(false);
@@ -521,7 +522,7 @@ export default function CompanySettingsView({
         if (b) {
           setBaselineCash(Number(b.baselineCash) || 0);
           setBaselineInvestment(Number(b.baselineInvestment) || 39550);
-          setBaselineCutoffDate(b.cutoffDate || new Date().toISOString().split('T')[0]);
+          setBaselineCutoffDate(b.cutoffDate || getDhakaIsoDate());
           setBaselineNote(b.note || '');
         }
       })
@@ -535,7 +536,7 @@ export default function CompanySettingsView({
         baselineCash: Number(baselineCash) || 0,
         baselineInvestment: Number(baselineInvestment) || 39550,
         cutoffDate: baselineCutoffDate,
-        cutoffTimestamp: new Date(baselineCutoffDate).getTime() || Date.now(),
+        cutoffTimestamp: getDhakaDayStartMs(baselineCutoffDate) || Date.now(),
         note: baselineNote.trim(),
         updatedBy: user?.name || 'Admin',
       });
@@ -1479,7 +1480,7 @@ export default function CompanySettingsView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `SAT_Company_Settings_Backup_${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `SAT_Company_Settings_Backup_${getDhakaIsoDate()}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };

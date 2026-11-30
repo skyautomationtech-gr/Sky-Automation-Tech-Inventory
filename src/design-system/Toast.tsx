@@ -17,6 +17,7 @@ export interface ToastItem {
 
 interface ToastContextType {
   toast: (options: Omit<ToastItem, 'id'>) => string;
+  showToast: (message: string, type?: ToastType, title?: string) => string;
   success: (message: string, title?: string) => string;
   error: (message: string, title?: string) => string;
   warning: (message: string, title?: string) => string;
@@ -49,6 +50,18 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return id;
   }, [dismiss]);
 
+  const showToast = useCallback(
+    (message: string, type: ToastType = 'info', title?: string) => {
+      return addToast({
+        type,
+        message,
+        title,
+        duration: type === 'error' ? 6000 : 4000,
+      });
+    },
+    [addToast]
+  );
+
   const success = useCallback((message: string, title?: string) => {
     return addToast({ type: 'success', message, title });
   }, [addToast]);
@@ -80,7 +93,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   return (
-    <ToastContext.Provider value={{ toast: addToast, success, error, warning, info, dismiss }}>
+    <ToastContext.Provider value={{ toast: addToast, showToast, success, error, warning, info, dismiss }}>
       {children}
       {/* Toast Container Top-Right (Desktop) */}
       <div className="fixed top-5 right-5 z-[1070] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none">

@@ -38,9 +38,10 @@ import { ResellerSyncModal } from './ResellerSyncModal';
 import ProductFormModal from './ProductFormModal';
 import PendingProductReviewModal from './PendingProductReviewModal';
 import Barcode from './Barcode';
-import { QRCodeSVG } from 'qrcode.react';
+import { LazyQRCodeSVG } from './LazyQRCodeSVG';
 import { generateBarcodePDF } from '../utils/barcodePdf';
 import { getBrandLogo } from '../utils/brandLogos';
+import { getDhakaIsoDate } from '../utils/dhakaDate';
 import {
   normalizeProductImages,
   buildCategoryPathLabel,
@@ -1709,7 +1710,7 @@ export default function ProductManagement({
                     setIsExportDropdownOpen(false);
                     exportProductsToCSV(
                       filteredProducts,
-                      `products-filtered-${filteredProducts.length}-${new Date().toISOString().split('T')[0]}.csv`,
+                      `products-filtered-${filteredProducts.length}-${getDhakaIsoDate()}.csv`,
                       { includeCost: canViewCost }
                     );
                   }}
@@ -1729,7 +1730,7 @@ export default function ProductManagement({
                     const activeProds = products.filter(p => !p.archived);
                     exportProductsToCSV(
                       activeProds,
-                      `products-all-${activeProds.length}-${new Date().toISOString().split('T')[0]}.csv`,
+                      `products-all-${activeProds.length}-${getDhakaIsoDate()}.csv`,
                       { includeCost: canViewCost }
                     );
                   }}
@@ -2591,7 +2592,7 @@ export default function ProductManagement({
                       const selectedItems = products.filter(p => selectedProductIds.includes(p.id));
                       exportProductsToCSV(
                         selectedItems,
-                        `selected-products-${selectedItems.length}-${new Date().toISOString().split('T')[0]}.csv`,
+                        `selected-products-${selectedItems.length}-${getDhakaIsoDate()}.csv`,
                         { includeCost: canViewCost }
                       );
                     }}
@@ -2828,7 +2829,7 @@ export default function ProductManagement({
                                 <p className="text-[10px] text-slate-500">Scan via phone camera</p>
                               </div>
                               <div className="bg-white p-2 rounded-xl border border-slate-200 shadow-3xs">
-                                <QRCodeSVG 
+                                <LazyQRCodeSVG 
                                   value={selectedProduct.sku} 
                                   size={56} 
                                   bgColor={"#ffffff"} 

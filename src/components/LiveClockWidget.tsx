@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Clock, Calendar, Activity } from 'lucide-react';
 
 interface LiveClockWidgetProps {
-  variant?: 'header' | 'compact' | 'full';
+  variant?: 'header' | 'compact' | 'full' | 'topbar';
   className?: string;
 }
 
@@ -41,6 +41,20 @@ export const LiveClockWidget: React.FC<LiveClockWidgetProps> = ({
   const dateNum = String(currentTime.getDate()).padStart(2, '0');
   const monthName = months[currentTime.getMonth()];
   const year = currentTime.getFullYear();
+
+  if (variant === 'topbar') {
+    return (
+      <div className={`hidden sm:flex h-10 px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs items-center gap-2 shrink-0 whitespace-nowrap text-slate-800 dark:text-slate-200 shadow-2xs ${className}`}>
+        <Clock size={15} className="text-[#D4AF37] shrink-0" />
+        <span className="font-mono font-bold tracking-tight tabular-nums">
+          {formattedHours}:{formattedMinutes} {ampm}
+        </span>
+        <span className="hidden 2xl:inline text-slate-400 dark:text-slate-500 text-[11px] font-medium border-l border-slate-200 dark:border-slate-700 pl-2">
+          {shortDayName}, {dateNum} {monthName} {year}
+        </span>
+      </div>
+    );
+  }
 
   if (variant === 'compact') {
     return (

@@ -7,6 +7,7 @@ import {
   updateOtherReceivable, 
   deleteOtherReceivable 
 } from '../../firebase/db';
+import { getDhakaIsoDate } from '../../utils/dhakaDate';
 
 interface OtherReceivablesTabProps {
   user: UserProfile;
@@ -19,7 +20,7 @@ export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user }
   const [phone, setPhone] = useState('');
   const [type, setType] = useState<'Advance Salary' | 'Loan Given' | 'Security Deposit' | 'Supplier Advance' | 'Other'>('Advance Salary');
   const [amount, setAmount] = useState('');
-  const [paidDate, setPaidDate] = useState(new Date().toISOString().split('T')[0]);
+  const [paidDate, setPaidDate] = useState(() => getDhakaIsoDate());
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   

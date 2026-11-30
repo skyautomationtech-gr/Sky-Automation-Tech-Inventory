@@ -56,16 +56,12 @@ export default defineConfig(() => {
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 2 * 1024 * 1024, // 2 MB app-shell cap
-          // Precache ONLY the app shell (index.html, entry CSS/JS, core icons); lazy route chunks and heavy libs use runtimeCaching
+          // Precache ONLY the app shell (index.html, entry CSS/JS); includeAssets & manifest are added automatically by VitePWA
           globPatterns: [
             'index.html',
-            'manifest.webmanifest',
             'assets/index-*.{js,css}',
             'assets/vendor-react-*.js',
             'assets/vendor-icons-*.js',
-            'favicon.ico',
-            'icon.svg',
-            'pwa-192x192.png',
           ],
           globIgnores: [
             '**/vendor-charts-*.js',

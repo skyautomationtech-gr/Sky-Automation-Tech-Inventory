@@ -12,7 +12,6 @@ import {
   persistentMultipleTabManager,
   getFirestore 
 } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
 import appletConfig from '../../firebase-applet-config.json';
 
 export const isFirebaseConfigured = Boolean(
@@ -89,27 +88,38 @@ try {
 
 export const db = firestoreDb;
 
-// Safe Storage initialization
+// Lazy Storage initialization (avoids bundling firebase/storage in login / tracking / Cloudinary paths)
 let storageInstance: any = null;
-try {
-  if (app) {
-    const cleanBucket = (firebaseConfig.storageBucket || '').trim().replace(/^gs:\/\//, '');
-    storageInstance = cleanBucket
-      ? getStorage(app, `gs://${cleanBucket}`)
-      : getStorage(app);
-    if (storageInstance) {
-      // Prevent default 600s silent SDK retry stalls; our mediaUpload layer controls 15s stall & 3x retry
-      storageInstance.maxUploadRetryTime = 15000;
-      storageInstance.maxOperationRetryTime = 20000;
-    }
+let storageInitPromise: Promise<any> | null = null;
+
+export async function getFirebaseStorage(): Promise<any> {
+  if (storageInstance) return storageInstance;
+  if (!app) return null;
+  if (!storageInitPromise) {
+    storageInitPromise = import('firebase/storage')
+      .then(({ getStorage }) => {
+        const cleanBucket = (firebaseConfig.storageBucket || '').trim().replace(/^gs:\/\//, '');
+        const instance = cleanBucket
+          ? getStorage(app, `gs://${cleanBucket}`)
+          : getStorage(app);
+        if (instance) {
+          // Prevent default 600s silent SDK retry stalls; mediaUpload layer controls 15s stall & 3x retry
+          instance.maxUploadRetryTime = 15000;
+          instance.maxOperationRetryTime = 20000;
+        }
+        storageInstance = instance;
+        return instance;
+      })
+      .catch((error) => {
+        storageInitPromise = null;
+        console.warn("Firebase Storage service is not available in this environment:", error);
+        return null;
+      });
   }
-} catch (error) {
-  console.warn("Firebase Storage service is not available in this environment:", error);
+  return storageInitPromise;
 }
 
-export const storage = storageInstance;
-
-// Note: If Firebase Storage is unavailable or lacks permission, 
-// we will fallback gracefully to base64 images to avoid runtime blocking.
+// Note: If Firebase Storage is unavailable or lacks permission,
+// mediaUpload falls back cleanly without blocking UI workflows.
 export default app;
 

@@ -29,6 +29,7 @@ import {
   matchesGlobalBrandFilter,
   normalizeSubBrandCode,
 } from '../utils/subBrands';
+import { formatDhakaTimeHHmm, getDhakaIsoDate } from '../utils/dhakaDate';
 
 function resolveQuerySubBrand(subBrand?: string): string | undefined {
   if (!subBrand || subBrand === 'ALL') return undefined;
@@ -1259,11 +1260,11 @@ function matchesClientSideFilters(order: PreOrder, opts: QueryPreOrdersOptions):
     if (derivedState !== opts.paymentState) return false;
   }
   if (opts.dateFrom) {
-    const orderDay = order.orderDate || new Date(order.createdAt).toISOString().split('T')[0];
+    const orderDay = order.orderDate || getDhakaIsoDate(order.createdAt);
     if (orderDay < opts.dateFrom) return false;
   }
   if (opts.dateTo) {
-    const orderDay = order.orderDate || new Date(order.createdAt).toISOString().split('T')[0];
+    const orderDay = order.orderDate || getDhakaIsoDate(order.createdAt);
     if (orderDay > opts.dateTo) return false;
   }
   if (opts.overdueOnly) {
@@ -3692,7 +3693,7 @@ function matchesPaymentFilters(
     return false;
   }
   if (opts.dateFrom || opts.dateTo) {
-    const dayStr = new Date(p.receivedAt || p.createdAt).toISOString().split('T')[0];
+    const dayStr = getDhakaIsoDate(p.receivedAt || p.createdAt);
     if (opts.dateFrom && dayStr < opts.dateFrom) return false;
     if (opts.dateTo && dayStr > opts.dateTo) return false;
   }
@@ -4445,7 +4446,6 @@ export async function upsertPreOrderShipment(
       }
     }
 
-    const nowDateObj = new Date(now);
     const eventText =
       autoChangeNotes.length > 0
         ? autoChangeNotes.join(' • ')
@@ -4455,8 +4455,8 @@ export async function upsertPreOrderShipment(
       const eventDoc: PreOrderShipmentEvent = {
         id: eventRef.id,
         preOrderId,
-        date: nowDateObj.toISOString().split('T')[0],
-        time: nowDateObj.toTimeString().slice(0, 5),
+        date: getDhakaIsoDate(now),
+        time: formatDhakaTimeHHmm(now),
         timestamp: now,
         staffId: actor.id,
         staffName: actor.name,
@@ -4810,8 +4810,8 @@ export async function addPreOrderShipmentEvent(
     createdEvent = {
       id: eventId,
       preOrderId,
-      date: input.date || nowDate.toISOString().split('T')[0],
-      time: input.time || nowDate.toTimeString().slice(0, 5),
+      date: input.date || getDhakaIsoDate(nowDate),
+      time: input.time || formatDhakaTimeHHmm(nowDate),
       timestamp: now,
       staffId: actor.id,
       staffName: actor.name,
@@ -4890,9 +4890,8 @@ export async function batchUpdatePreOrderShipments(
   }
 
   const now = Date.now();
-  const nowDate = new Date(now);
-  const dateStr = nowDate.toISOString().split('T')[0];
-  const timeStr = nowDate.toTimeString().slice(0, 5);
+  const dateStr = getDhakaIsoDate(now);
+  const timeStr = formatDhakaTimeHHmm(now);
 
   const CHUNK_SIZE = 80;
   let updatedCount = 0;
@@ -5662,48 +5661,8 @@ export async function checkAndExpireCompletedTrackingLinks(
   };
 }
 
-export type PublicTrackingFetchResult =
-  | { status: 'ok'; record: PublicTrackingRecord }
-  | { status: 'not_found' }
-  | { status: 'network_error'; message: string };
-
-/**
- * UNAUTHENTICATED SINGLE-DOCUMENT LOOKUP ONLY.
- * Executes ONLY `getDoc(doc(db, 'publicTracking', token))`.
- * Never queries any other collection, never calls auth, never console.logs token or data.
- */
-export async function getPublicTrackingByToken(
-  token: string
-): Promise<PublicTrackingFetchResult> {
-  const cleanToken = (token || '').trim();
-  if (!isSafeTrackingTokenFormat(cleanToken)) {
-    return { status: 'not_found' };
-  }
-
-  try {
-    const snap = await getDoc(doc(db, 'publicTracking', cleanToken));
-    if (!snap.exists()) {
-      return { status: 'not_found' };
-    }
-    const data = snap.data() as PublicTrackingRecord;
-    if (data.enabled !== true) {
-      return { status: 'not_found' };
-    }
-    return { status: 'ok', record: data };
-  } catch (err: any) {
-    const code = String(err?.code || '');
-    // Firestore returns 'permission-denied' when doc does not exist OR enabled == false
-    // under rule `allow get: if resource.data.enabled == true;`.
-    // Never reveal whether the token ever existed.
-    if (code === 'permission-denied' || code === 'not-found') {
-      return { status: 'not_found' };
-    }
-    return {
-      status: 'network_error',
-      message: 'Unable to reach tracking server right now. Check your internet connection and retry.',
-    };
-  }
-}
+export type { PublicTrackingFetchResult } from './publicTrackingClient';
+export { getPublicTrackingByToken } from './publicTrackingClient';
 
 // ==========================================
 // SUPPLIER PAYMENTS (APPEND-ONLY, MULTI-ORDER ALLOCATION & REVERSALS)
@@ -8572,8 +8531,8 @@ export async function logCustomerMessagePrepared(
     const eventDoc: PreOrderShipmentEvent = {
       id: eventId,
       preOrderId,
-      date: nowDate.toISOString().split('T')[0],
-      time: nowDate.toTimeString().slice(0, 5),
+      date: getDhakaIsoDate(nowDate),
+      time: formatDhakaTimeHHmm(nowDate),
       timestamp: now,
       staffId: actor.id,
       staffName: actor.name,

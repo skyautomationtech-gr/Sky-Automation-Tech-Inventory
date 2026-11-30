@@ -59,6 +59,8 @@ import {
 import { getPreOrderAccountingPostings } from '../../firebase/preOrderDb';
 import { summarizePreOrderAccounting } from '../../preOrders/accounting';
 import { SHARED_ACCOUNTING_TAG, getSellingSubBrands } from '../../utils/subBrands';
+import { getDhakaDayStartMs, getDhakaIsoDate, getDhakaMonthPrefix } from '../../utils/dhakaDate';
+import { useDialog } from '../../design-system';
 
 interface AccountingOverviewProps {
   user: UserProfile;
@@ -68,6 +70,7 @@ interface AccountingOverviewProps {
 }
 
 export const AccountingOverview: React.FC<AccountingOverviewProps> = ({ user, onSelectTab, subBrands, companySettings }) => {
+  const dialog = useDialog();
   const activeSellingBrands = useMemo(
     () => getSellingSubBrands(subBrands, { includeInactive: false, companySettings }),
     [subBrands, companySettings]
@@ -98,7 +101,7 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({ user, on
   const [settingsForm, setSettingsForm] = useState({
     baselineCash: 0,
     baselineInvestment: 0,
-    cutoffDate: new Date().toISOString().split('T')[0],
+    cutoffDate: getDhakaIsoDate(),
     note: 'Accounting baseline initialized.'
   });
 
@@ -110,7 +113,7 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({ user, on
 
   const [invForm, setInvForm] = useState({
     amount: '',
-    date: new Date().toISOString().split('T')[0],
+    date: getDhakaIsoDate(),
     note: 'নতুন মূলধন বিনিয়োগ',
     subBrand: SHARED_ACCOUNTING_TAG
   });
@@ -148,7 +151,7 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({ user, on
         setSettingsForm({
           baselineCash: Number(baseData.baselineCash) || 0,
           baselineInvestment: Number(baseData.baselineInvestment) || 0,
-          cutoffDate: baseData.cutoffDate || new Date().toISOString().split('T')[0],
+          cutoffDate: baseData.cutoffDate || getDhakaIsoDate(),
           note: baseData.note || ''
         });
       }
@@ -197,26 +200,23 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({ user, on
     return orders.filter(o => (o.createdAt || 0) >= cutoffTimestamp);
   }, [orders, cutoffTimestamp]);
 
-  const now = new Date();
-  const todayDateString = now.toISOString().split('T')[0];
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth();
+  const todayDateString = getDhakaIsoDate();
+  const currentMonthPrefix = getDhakaMonthPrefix();
 
   const isToday = (timestampOrDateStr?: number | string) => {
     if (!timestampOrDateStr) return false;
     if (typeof timestampOrDateStr === 'string') {
       return timestampOrDateStr.startsWith(todayDateString);
     }
-    const d = new Date(timestampOrDateStr);
-    return d.toDateString() === now.toDateString();
+    return getDhakaIsoDate(timestampOrDateStr) === todayDateString;
   };
 
   const isCurrentMonth = (timestampOrDateStr?: number | string) => {
     if (!timestampOrDateStr) return false;
-    const d = typeof timestampOrDateStr === 'number' 
-      ? new Date(timestampOrDateStr) 
-      : new Date(timestampOrDateStr);
-    return d.getFullYear() === currentYear && d.getMonth() === currentMonth;
+    if (typeof timestampOrDateStr === 'string') {
+      return timestampOrDateStr.slice(0, 7) === currentMonthPrefix;
+    }
+    return getDhakaMonthPrefix(timestampOrDateStr) === currentMonthPrefix;
   };
 
   let dueCashCollectedPostCutoff = 0;
@@ -358,7 +358,7 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({ user, on
         baselineCash: bCash,
         baselineInvestment: bInv,
         cutoffDate: settingsForm.cutoffDate,
-        cutoffTimestamp: new Date(settingsForm.cutoffDate).getTime() || Date.now(),
+        cutoffTimestamp: getDhakaDayStartMs(settingsForm.cutoffDate) || Date.now(),
         note: settingsForm.note.trim(),
         updatedBy: user?.name || 'Admin'
       });
@@ -392,7 +392,7 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({ user, on
         type: cashActionType,
         amount: amt,
         reason: cashForm.reason.trim(),
-        date: new Date().toISOString().split('T')[0],
+        date: getDhakaIsoDate(),
         timestamp: Date.now(),
         note: cashForm.note.trim(),
         recordedBy: user?.name || 'Admin'
@@ -436,7 +436,7 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({ user, on
 
       setInvForm({
         amount: '',
-        date: new Date().toISOString().split('T')[0],
+        date: getDhakaIsoDate(),
         note: 'নতুন মূলধন বিনিয়োগ',
         subBrand: SHARED_ACCOUNTING_TAG
       });
@@ -776,7 +776,13 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({ user, on
                       <td className="py-3 text-center">
                         <button
                           onClick={async () => {
-                            if (confirm('এই ক্যাশ লেনদেনটি মুছে ফেলতে চান?')) {
+                            const ok = await dialog.confirm({
+                              title: 'ক্যাশ লেনদেন মুছুন',
+                              message: 'এই ক্যাশ লেনদেনটি মুছে ফেলতে চান?',
+                              confirmLabel: 'মুছুন',
+                              variant: 'danger',
+                            });
+                            if (ok) {
                               await deleteCashTransaction(txn.id);
                               setCashTxns(prev => prev.filter(c => c.id !== txn.id));
                             }

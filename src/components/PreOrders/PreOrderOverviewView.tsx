@@ -42,6 +42,7 @@ import {
   isLegacySatCode,
   matchesGlobalBrandFilter,
 } from '../../utils/subBrands';
+import { getDhakaDateNDaysAgoIso } from '../../utils/dhakaDate';
 import {
   PRE_ORDER_STATUSES,
   formatBDT,
@@ -278,12 +279,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
     if (dateRangeMode === 'all') return { from: '', to: '' };
     if (dateRangeMode === 'custom') return { from: customFrom, to: customTo };
     const days = dateRangeMode === '7d' ? 6 : dateRangeMode === '30d' ? 29 : 89;
-    const d = new Date(`${today}T00:00:00`);
-    d.setDate(d.getDate() - days);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return { from: `${y}-${m}-${day}`, to: today };
+    return { from: getDhakaDateNDaysAgoIso(days), to: today };
   }, [dateRangeMode, customFrom, customTo]);
 
   const isFilteredScope =

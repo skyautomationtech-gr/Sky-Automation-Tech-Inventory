@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion } from 'motion/react';
 import { getApps, initializeApp } from 'firebase/app';
 import { createUserWithEmailAndPassword, getAuth } from 'firebase/auth';
 import { deleteDoc, doc } from 'firebase/firestore';
@@ -16,13 +15,16 @@ import {
   getAllUsers, 
   subscribeToUsers,
   createUserProfile, 
-  findUserProfileByEmail,
   updateUserProfile, 
   getPrivateEmploymentInfo,
   updatePrivateEmploymentInfo,
   getNextEmployeeId,
-  isPermanentSuperAdminEmail
+  isPermanentSuperAdminEmail,
+  purgeStoredPasswordsFromFirestore,
+  PasswordPurgeResult,
 } from '../firebase/db';
+import { getDhakaIsoDate } from '../utils/dhakaDate';
+import { useDialog } from '../design-system';
 import {
   getRolePermissions,
   saveRolePermissions,
@@ -59,7 +61,8 @@ import {
   EyeOff,
   RefreshCw,
   ShieldAlert,
-  Wrench,
+  KeyRound,
+  Copy,
   Trash2,
   AlertCircle,
   CheckCircle2,
@@ -73,7 +76,7 @@ import {
   validateImageUploadFile,
 } from '../utils/mediaUpload';
 import { imgUrl } from '../utils/imgUrl';
-import { sendCredentialsEmail, sendWelcomeEmail } from '../lib/emailjs';
+import { sendWelcomeEmail } from '../lib/emailjs';
 
 const CORE_PERMISSION_KEYS: Array<{ key: keyof RolePermissionSet; label: string }> = [
   { key: 'addProduct', label: 'Add Product' },
@@ -145,10 +148,19 @@ export default function UserManagement({
   const [showEmploymentInfo, setShowEmploymentInfo] = useState(false);
   const [showAdvancedPerms, setShowAdvancedPerms] = useState(false);
 
+  const dialog = useDialog();
+
   // Form states - Basic Info
   const [showAddForm, setShowAddForm] = useState(false);
-  const [showRepairTool, setShowRepairTool] = useState(false);
-  const [repairEmail, setRepairEmail] = useState('');
+  const [showPasswordPurgeModal, setShowPasswordPurgeModal] = useState(false);
+  const [purgeResult, setPurgeResult] = useState<PasswordPurgeResult | null>(null);
+  const [purgeRunning, setPurgeRunning] = useState(false);
+  const [createdCredentialNotice, setCreatedCredentialNotice] = useState<{
+    name: string;
+    email: string;
+    tempPassword: string;
+  } | null>(null);
+  const [copiedCredential, setCopiedCredential] = useState(false);
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -190,10 +202,9 @@ export default function UserManagement({
   const [nidNumber, setNidNumber] = useState('');
   const [address, setAddress] = useState('');
 
-  // Form states - Account Setup
+  // Form states - Account Setup (transient in-memory password ONLY; never written to Firestore)
   const [tempPassword, setTempPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [sendEmail, setSendEmail] = useState(true);
   const [requirePasswordChange, setRequirePasswordChange] = useState(true);
 
   // Form states - Status
@@ -305,13 +316,19 @@ export default function UserManagement({
   // Check permissions
   const isSuperAdmin = user.role === 'superadmin';
 
-  const generatePassword = () => {
+  const createSecureTempPassword = () => {
     const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*";
+    const randomValues = new Uint32Array(12);
+    crypto.getRandomValues(randomValues);
     let password = "";
-    for (let i = 0; i < 12; i++) {
-      password += charset.charAt(Math.floor(Math.random() * charset.length));
+    for (let i = 0; i < randomValues.length; i++) {
+      password += charset.charAt(randomValues[i] % charset.length);
     }
-    setTempPassword(password);
+    return password;
+  };
+
+  const generatePassword = () => {
+    setTempPassword(createSecureTempPassword());
   };
 
   const cleanupOperatorPhoto = (deleteStorageObj: boolean) => {
@@ -458,57 +475,36 @@ export default function UserManagement({
     }
   };
 
-  const handleRepairAccount = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!repairEmail.trim()) {
-      setError('Enter email address to repair.');
-      return;
-    }
-    setLoading(true);
-    setError('');
-    setSuccess('');
-    try {
-      const targetUser = await findUserProfileByEmail(repairEmail.trim());
-      if (!targetUser) {
-        throw new Error(`Profile with email ${repairEmail} not found in Firestore.`);
-      }
-      await updateUserProfile(targetUser.id, {
-        active: true,
-        status: 'approved'
+  const handleRunPasswordPurge = async (mode: 'dry_run' | 'apply') => {
+    if (!isSuperAdmin) return;
+    if (mode === 'apply') {
+      const ok = await dialog.confirm({
+        title: 'Purge Stored Passwords',
+        message:
+          'Delete any legacy plaintext password fields from scanned Firestore user/private/notification/audit documents? This cannot be undone and records only counts in the audit log.',
+        confirmLabel: 'Apply Purge',
+        variant: 'danger',
       });
-      setSuccess(`Repaired operator profile for ${repairEmail}.`);
-      setRepairEmail('');
-      setShowRepairTool(false);
-      await fetchUsersList();
-    } catch (err: any) {
-      setError(err.message || 'Failed to repair operator profile.');
-    } finally {
-      setLoading(false);
+      if (!ok) return;
     }
-  };
-
-  const handleBulkRepair = async () => {
-    setLoading(true);
+    setPurgeRunning(true);
     setError('');
-    setSuccess('');
     try {
-      const list = await getAllUsers();
-      let fixedCount = 0;
-      for (const u of list) {
-        if (!u.status || u.status === 'pending_approval') {
-          await updateUserProfile(u.id, {
-            status: 'approved',
-            active: u.active !== false
-          });
-          fixedCount++;
-        }
+      const res = await purgeStoredPasswordsFromFirestore(mode, {
+        id: user.id,
+        name: user.name,
+      });
+      setPurgeResult(res);
+      if (mode === 'apply') {
+        setSuccess(
+          `Password purge completed: removed ${res.fieldsFoundOrRemoved} field(s) across ${res.affectedDocs} document(s).`
+        );
+        await fetchUsersList();
       }
-      setSuccess(`Audit completed. Synced ${fixedCount} operator records.`);
-      await fetchUsersList();
     } catch (err: any) {
-      setError(err.message || 'Audit sync failed.');
+      setError(err?.message || 'Stored password purge scan failed.');
     } finally {
-      setLoading(false);
+      setPurgeRunning(false);
     }
   };
 
@@ -524,37 +520,28 @@ export default function UserManagement({
       }
 
       const cleanEmail = email.toLowerCase().trim();
-      let newUid = '';
-
-      try {
-        let secondaryApp = getApps().find(app => app.name === 'SecondaryApp');
-        if (!secondaryApp) {
-          secondaryApp = initializeApp(firebaseConfig, 'SecondaryApp');
-        }
-        const secondaryAuth = getAuth(secondaryApp);
-
-        const userCredential = await createUserWithEmailAndPassword(
-          secondaryAuth, 
-          cleanEmail, 
-          tempPassword || 'TempPass123!'
-        );
-        newUid = userCredential.user.uid;
-        try {
-          await secondaryAuth.signOut();
-        } catch {}
-      } catch (authErr: any) {
-        console.warn('Secondary auth create warning (falling back to Firestore profile creation):', authErr);
-        const existingProfile = await findUserProfileByEmail(cleanEmail);
-        if (existingProfile) {
-          newUid = existingProfile.id;
-        } else {
-          newUid = `user_${cleanEmail.replace(/[^a-zA-Z0-9]/g, '_')}`;
-        }
-      }
+      const effectiveTempPassword = tempPassword.trim() || createSecureTempPassword();
 
       if (photoStatus === 'failed') {
         throw new Error('Operator photo upload failed. Please click Retry or Remove the photo.');
       }
+
+      // Firebase Auth user creation is MANDATORY — never create an orphan Firestore doc on failure
+      let secondaryApp = getApps().find((app) => app.name === 'SecondaryApp');
+      if (!secondaryApp) {
+        secondaryApp = initializeApp(firebaseConfig, 'SecondaryApp');
+      }
+      const secondaryAuth = getAuth(secondaryApp);
+
+      const userCredential = await createUserWithEmailAndPassword(
+        secondaryAuth,
+        cleanEmail,
+        effectiveTempPassword
+      );
+      const newUid = userCredential.user.uid;
+      try {
+        await secondaryAuth.signOut();
+      } catch {}
 
       let photoUrl = uploadedPhotoUrl;
       if (photoFile && !photoUrl) {
@@ -604,14 +591,12 @@ export default function UserManagement({
         }
       }
 
-      if (sendEmail && tempPassword) {
-        try {
-          await sendCredentialsEmail(cleanEmail, tempPassword, fullName);
-        } catch (emailErr) {
-          console.error('Email sending failed:', emailErr);
-        }
-      }
-
+      setCreatedCredentialNotice({
+        name: fullName.trim(),
+        email: cleanEmail,
+        tempPassword: effectiveTempPassword,
+      });
+      setCopiedCredential(false);
       setSuccess(`Operator profile provisioned for ${fullName} (${cleanEmail}) as ${selectedRole.toUpperCase()}.`);
 
       // Reset form
@@ -641,9 +626,13 @@ export default function UserManagement({
       console.error('Add user error:', err);
       let errorMsg = err.message || 'Failed to provision user profile.';
       if (err.code === 'auth/email-already-in-use') {
-        errorMsg = 'An account with this email already exists.';
+        errorMsg = 'Firebase Auth error (auth/email-already-in-use): An account with this email already exists.';
       } else if (err.code === 'auth/invalid-email') {
-        errorMsg = 'The email address provided is invalid.';
+        errorMsg = 'Firebase Auth error (auth/invalid-email): The email address provided is invalid.';
+      } else if (err.code === 'auth/weak-password') {
+        errorMsg = 'Firebase Auth error (auth/weak-password): Temporary password must be at least 6 characters.';
+      } else if (err.code) {
+        errorMsg = `Firebase Auth error (${err.code}): ${err.message || 'Account creation failed.'}`;
       }
       setError(errorMsg);
     } finally {
@@ -677,7 +666,7 @@ export default function UserManagement({
         department: targetUser.requestedDepartment || targetUser.department || 'Operations',
         designation: targetUser.designation || targetUser.requestedDesignation || 'Executive',
         branch: targetUser.branch || targetUser.requestedBranch || 'Main Branch',
-        joiningDate: targetUser.joiningDate || targetUser.requestedJoiningDate || new Date().toISOString().split('T')[0],
+        joiningDate: targetUser.joiningDate || targetUser.requestedJoiningDate || getDhakaIsoDate(),
         employmentType: targetUser.employmentType || targetUser.requestedEmploymentType || 'Full-Time',
         subBrandAccess: finalBrands
       });
@@ -702,7 +691,12 @@ export default function UserManagement({
       setError('Permanent Super Admin cannot be rejected or suspended.');
       return;
     }
-    const reason = window.prompt(`Enter rejection reason for ${targetUser.name}:`, 'Application requirements not met.');
+    const reason = await dialog.prompt({
+      title: 'Reject Registration',
+      message: `Enter rejection reason for ${targetUser.name}:`,
+      defaultValue: 'Application requirements not met.',
+      confirmLabel: 'Reject Request',
+    });
     if (reason === null) return;
 
     setError('');
@@ -730,7 +724,13 @@ export default function UserManagement({
       setError('Permanent Super Admin cannot be deleted.');
       return;
     }
-    if (!window.confirm('Are you sure you want to delete this registration request?')) {
+    const confirmed = await dialog.confirm({
+      title: 'Delete Registration Request',
+      message: 'Are you sure you want to delete this registration request?',
+      confirmLabel: 'Delete Request',
+      variant: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
     setError('');
@@ -903,11 +903,17 @@ export default function UserManagement({
           )}
           {isSuperAdmin && (
             <button
-              onClick={() => setShowRepairTool(!showRepairTool)}
+              type="button"
+              onClick={() => {
+                setShowPasswordPurgeModal(!showPasswordPurgeModal);
+                if (!showPasswordPurgeModal && !purgeResult) {
+                  void handleRunPasswordPurge('dry_run');
+                }
+              }}
               className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-1.5 px-3 rounded-lg border border-slate-200 transition cursor-pointer"
             >
-              <Wrench size={13} className="text-slate-500" />
-              <span>{showRepairTool ? 'Hide Repair' : 'System Repair'}</span>
+              <KeyRound size={13} className="text-slate-500" />
+              <span>{showPasswordPurgeModal ? 'Hide Purge Tool' : 'Purge Stored Passwords'}</span>
             </button>
           )}
 
@@ -974,60 +980,97 @@ export default function UserManagement({
         </div>
       </div>
 
-      {/* Repair Tool Accordion */}
-      {showRepairTool && (
-        <motion.div 
-          initial={{ opacity: 0, y: -6 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-amber-50/80 rounded-xl border border-amber-200 p-3.5 space-y-2.5 shadow-xs"
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-amber-900 font-bold text-xs">
-              <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
-              <span>Automated Account Repair Utility</span>
+      {/* Super Admin Security Tool: Purge Stored Passwords (Dry Run + Apply) */}
+      {isSuperAdmin && showPasswordPurgeModal && (
+        <div className="bg-slate-900 text-slate-100 rounded-xl border border-amber-500/40 p-4 space-y-3 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-amber-400 font-bold text-xs">
+              <KeyRound className="w-4 h-4" />
+              <span>One-Time Security Tool: Purge Legacy Plaintext Passwords</span>
             </div>
-            <button
-              onClick={handleBulkRepair}
-              disabled={loading}
-              className="flex items-center gap-1 text-[11px] font-bold bg-amber-200 text-amber-900 px-2.5 py-1 rounded-lg hover:bg-amber-300 transition uppercase tracking-wider disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
-              Bulk Audit
-            </button>
-          </div>
-          <p className="text-[11px] text-amber-800 leading-relaxed">
-            Resolves mismatches between Authentication credentials and Firestore profiles.
-          </p>
-          
-          <form onSubmit={handleRepairAccount} className="flex flex-col sm:flex-row items-end gap-2 pt-0.5">
-            <div className="flex-1 w-full space-y-1">
-              <label className="text-[10px] font-bold text-amber-900 uppercase">Email Address to Fix</label>
-              <input
-                type="email"
-                value={repairEmail}
-                onChange={(e) => setRepairEmail(e.target.value)}
-                placeholder="operator@example.com"
-                className="w-full px-2.5 py-1 bg-white border border-amber-300 rounded-lg text-xs text-slate-800 focus:outline-hidden"
-              />
-            </div>
-            <div className="flex gap-1.5 w-full sm:w-auto">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowRepairTool(false)}
-                className="px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100 rounded-lg transition cursor-pointer"
+                disabled={purgeRunning}
+                onClick={() => void handleRunPasswordPurge('dry_run')}
+                className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-700 transition cursor-pointer disabled:opacity-50"
               >
-                Cancel
+                {purgeRunning ? 'Scanning...' : 'Scan (Dry Run)'}
               </button>
               <button
-                type="submit"
-                disabled={loading}
-                className="px-3 py-1 bg-amber-600 text-white text-xs font-bold rounded-lg hover:bg-amber-700 transition disabled:opacity-50 shadow-2xs cursor-pointer"
+                type="button"
+                disabled={purgeRunning || !purgeResult || purgeResult.affectedDocs === 0}
+                onClick={() => void handleRunPasswordPurge('apply')}
+                className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white transition cursor-pointer disabled:opacity-40"
               >
-                {loading ? 'Scanning...' : 'Repair'}
+                Apply Purge
               </button>
             </div>
-          </form>
-        </motion.div>
+          </div>
+          <p className="text-[11px] text-slate-300 leading-relaxed">
+            Scans Firestore users, private profiles, notifications, and audit logs for legacy plaintext password fields (customPassword, tempPassword, initialPassword, password) without ever reading or logging values.
+          </p>
+          {purgeResult && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-950/70 p-3 rounded-lg border border-slate-800 text-xs">
+              <div>
+                <span className="text-[10px] text-slate-400 uppercase block">Mode</span>
+                <span className="font-mono font-bold text-amber-300">{purgeResult.mode.toUpperCase()}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-400 uppercase block">Docs Scanned</span>
+                <span className="font-mono font-bold">{purgeResult.scannedDocs}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-400 uppercase block">Affected Docs</span>
+                <span className={`font-mono font-bold ${purgeResult.affectedDocs > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                  {purgeResult.affectedDocs} ({purgeResult.fieldsFoundOrRemoved} fields)
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-400 uppercase block">Field Keys</span>
+                <span className="font-mono text-[11px]">{purgeResult.fieldNames.join(', ') || 'None'}</span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* One-time transient credential handoff notice (memory-only; never persisted) */}
+      {createdCredentialNotice && (
+        <div className="bg-amber-50 border border-amber-300 text-amber-950 px-4 py-3 rounded-xl text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <p className="font-bold flex items-center gap-1.5">
+              <KeyRound size={14} className="text-amber-700" />
+              One-Time Account Handoff for {createdCredentialNotice.name} ({createdCredentialNotice.email})
+            </p>
+            <p className="text-[11px] text-amber-800">
+              Temporary password (held in memory only — not stored in Firestore):{' '}
+              <span className="font-mono font-bold bg-white px-2 py-0.5 rounded border border-amber-300 select-all">
+                {createdCredentialNotice.tempPassword}
+              </span>
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(createdCredentialNotice.tempPassword);
+                setCopiedCredential(true);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold hover:bg-amber-700 transition cursor-pointer"
+            >
+              <Copy size={12} />
+              <span>{copiedCredential ? 'Copied' : 'Copy Password'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCreatedCredentialNotice(null)}
+              className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold hover:bg-amber-100 transition cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Notifications */}
@@ -1502,15 +1545,9 @@ export default function UserManagement({
                   </div>
 
                   <div className="flex flex-col justify-center gap-2 pt-1">
-                    <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={sendEmail}
-                        onChange={(e) => setSendEmail(e.target.checked)}
-                        className="w-4 h-4 rounded border-slate-300 text-amber-500 focus:ring-amber-500"
-                      />
-                      <span>Dispatch Credentials via Email</span>
-                    </label>
+                    <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                      Automated credential email delivery is disabled (no EmailJS credentials template configured). Copy and share the temporary password securely after creation.
+                    </div>
 
                     <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
                       <input

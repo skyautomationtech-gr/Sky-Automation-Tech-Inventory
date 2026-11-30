@@ -4,6 +4,7 @@ import { CompanySettings, PreOrder, PreOrderPayment, SubBrand } from '../../type
 import { getCompanySettings } from '../../firebase/db';
 import { getSubBrandCompanyInfo } from '../../utils/brandLogos';
 import { formatBrandBadgeMeta } from '../../utils/subBrands';
+import { sanitizeClonedDomForHtml2Canvas } from '../../utils/html2canvasColorSanitize';
 import {
   formatBDT,
   formatPreOrderProductLabel,
@@ -154,20 +155,7 @@ export const PreOrderPaymentReceiptModal: React.FC<PreOrderPaymentReceiptModalPr
         logging: false,
         windowWidth: 794,
         onclone: (clonedDoc) => {
-          // Strip any global oklch() declarations in cloned style sheets to avoid html2canvas CSS parser errors
-          const styleElements = clonedDoc.querySelectorAll('style');
-          styleElements.forEach((style) => {
-            if (style.innerHTML && style.innerHTML.includes('oklch')) {
-              style.innerHTML = style.innerHTML.replace(/oklch\([^)]+\)/gi, 'rgba(0, 0, 0, 0)');
-            }
-          });
-          const allInlineOklch = clonedDoc.querySelectorAll('[style*="oklch"]');
-          allInlineOklch.forEach((el) => {
-            const s = el.getAttribute('style');
-            if (s) {
-              el.setAttribute('style', s.replace(/oklch\([^)]+\)/gi, 'rgba(0, 0, 0, 0)'));
-            }
-          });
+          sanitizeClonedDomForHtml2Canvas(clonedDoc, 'preorder-receipt-print-area');
         },
       });
 

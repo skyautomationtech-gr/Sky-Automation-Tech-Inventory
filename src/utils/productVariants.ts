@@ -289,3 +289,30 @@ export function canViewProductCost(
   if (!user) return false;
   return hasPermission(user, rolePermissions, 'viewProductCost');
 }
+
+export function getVariantAvailableStock(
+  variant: Pick<Variant, 'stock' | 'reservedQty'> | undefined | null
+): number {
+  if (!variant) return 0;
+  return Math.max(0, (Number(variant.stock) || 0) - Math.max(0, Number(variant.reservedQty) || 0));
+}
+
+export function getProductAvailableStock(
+  product: Pick<Product, 'totalStock' | 'variants' | 'reservedQty'> | undefined | null,
+  variantId?: string
+): number {
+  if (!product) return 0;
+  if (variantId) {
+    const v = (product.variants || []).find((item) => item.id === variantId);
+    return getVariantAvailableStock(v);
+  }
+  const totalStock =
+    Array.isArray(product.variants) && product.variants.length > 0
+      ? product.variants.reduce((acc, v) => acc + (Number(v.stock) || 0), 0)
+      : Number(product.totalStock) || 0;
+  const variantReservedSum = Array.isArray(product.variants)
+    ? product.variants.reduce((acc, v) => acc + Math.max(0, Number(v.reservedQty) || 0), 0)
+    : 0;
+  const reservedQty = Math.max(Number(product.reservedQty) || 0, variantReservedSum);
+  return Math.max(0, totalStock - reservedQty);
+}

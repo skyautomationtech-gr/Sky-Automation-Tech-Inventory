@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { UserProfile, Product, CompanySettings, RolePermissionsMap } from '../types';
 import NotificationCenter from './NotificationCenter';
+import { LiveClockWidget } from './LiveClockWidget';
 import { ThemeToggle } from '../design-system/ThemeToggle';
 import { TAB_DIRECTORY } from './Breadcrumbs';
 import { auth } from '../firebase/config';
@@ -64,15 +65,8 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [currentTime, setCurrentTime] = useState<Date>(new Date());
   
   const userMenuRef = useRef<HTMLDivElement>(null);
-
-  // Real-time clock tick for date/time widget (tabular-nums)
-  useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   // Close user menu on click outside
   useEffect(() => {
@@ -85,31 +79,20 @@ export const TopBar: React.FC<TopBarProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Global keyboard shortcut events and search/escape handler
+  // Global keyboard shortcut events forwarded from App.tsx
   useEffect(() => {
-    const handleOpenSearch = () => setIsSearchOpen(true);
+    const handleToggleSearch = () => setIsSearchOpen(prev => !prev);
     const handleCloseModals = () => {
       setIsSearchOpen(false);
       setIsUserMenuOpen(false);
     };
 
-    window.addEventListener('open-global-search', handleOpenSearch);
+    window.addEventListener('open-global-search', handleToggleSearch);
     window.addEventListener('close-all-modals', handleCloseModals);
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setIsSearchOpen(prev => !prev);
-      } else if (e.key === 'Escape') {
-        setIsSearchOpen(false);
-        setIsUserMenuOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
     return () => {
-      window.removeEventListener('open-global-search', handleOpenSearch);
+      window.removeEventListener('open-global-search', handleToggleSearch);
       window.removeEventListener('close-all-modals', handleCloseModals);
-      window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
 
@@ -141,17 +124,6 @@ export const TopBar: React.FC<TopBarProps> = ({
         return 'bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-500/30';
     }
   };
-
-  // Clock formatters
-  const hours = currentTime.getHours();
-  const minutes = currentTime.getMinutes();
-  const ampm = hours >= 12 ? 'PM' : 'AM';
-  const displayHours = hours % 12 || 12;
-  const formattedTime = `${String(displayHours).padStart(2, '0')}:${String(minutes).padStart(2, '0')} ${ampm}`;
-  
-  const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const shortDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const formattedDate = `${shortDays[currentTime.getDay()]}, ${String(currentTime.getDate()).padStart(2, '0')} ${shortMonths[currentTime.getMonth()]} ${currentTime.getFullYear()}`;
 
   return (
     <>
@@ -235,16 +207,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span>{isCheckedIn ? 'Checked In' : 'Checked Out'}</span>
           </button>
 
-          {/* Date/Time Widget */}
-          <div className="hidden sm:flex h-10 px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs items-center gap-2 shrink-0 whitespace-nowrap text-slate-800 dark:text-slate-200 shadow-2xs">
-            <Clock size={15} className="text-[#D4AF37] shrink-0" />
-            <span className="font-mono font-bold tracking-tight tabular-nums">
-              {formattedTime}
-            </span>
-            <span className="hidden 2xl:inline text-slate-400 dark:text-slate-500 text-[11px] font-medium border-l border-slate-200 dark:border-slate-700 pl-2">
-              {formattedDate}
-            </span>
-          </div>
+          {/* Date/Time Widget (isolated interval prevents TopBar/NotificationCenter re-renders) */}
+          <LiveClockWidget variant="topbar" />
 
           {/* Notification Center (40x40 wrapper) */}
           {user && auth?.currentUser && (

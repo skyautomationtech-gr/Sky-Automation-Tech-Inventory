@@ -7,7 +7,7 @@ import {
   findUserProfileByEmail,
   isPermanentSuperAdminEmail,
   ensurePermanentSuperAdminProfile
-} from '../firebase/db';
+} from '../firebase/sessionProfile';
 import { 
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword, 
@@ -420,22 +420,35 @@ export default function SplashAndAuth({
       } catch {}
 
       // Step 1: Real Firebase Auth sign-in is mandatory
+      let firestoreUnreachable = false;
       try {
         const userCredential = await signInWithEmailAndPassword(firebaseAuth, cleanEmail, cleanPassword);
         userId = userCredential.user.uid;
         isPasswordValid = true;
         resetLoginFailures();
-        profile =
-          (await getUserProfile(userId, { strictFirestore: true }).catch(() => null)) ||
-          (await findUserProfileByEmail(cleanEmail));
+        try {
+          profile = await getUserProfile(userId, { strictFirestore: true });
+        } catch (profileErr) {
+          console.warn('SplashAndAuth: getUserProfile failed:', profileErr);
+          firestoreUnreachable = true;
+        }
+        if (!profile && !firestoreUnreachable) {
+          profile = await findUserProfileByEmail(cleanEmail);
+        }
         if (isPermanentSuperAdminEmail(cleanEmail)) {
-          const ensured = await ensurePermanentSuperAdminProfile(
-            userId,
-            cleanEmail,
-            userCredential.user.displayName || profile?.name
-          );
-          if (ensured) {
-            profile = ensured;
+          try {
+            const ensured = await ensurePermanentSuperAdminProfile(
+              userId,
+              cleanEmail,
+              userCredential.user.displayName || profile?.name
+            );
+            if (ensured) {
+              profile = ensured;
+              firestoreUnreachable = false;
+            }
+          } catch (ensureErr) {
+            console.warn('SplashAndAuth: ensurePermanentSuperAdminProfile failed:', ensureErr);
+            if (!profile) firestoreUnreachable = true;
           }
         }
         verifiedProfileRef.current = profile;
@@ -458,6 +471,12 @@ export default function SplashAndAuth({
             setError('Invalid email or password. Please verify your credentials or use "Forgot Password?".');
           }
         }
+        setLoading(false);
+        return;
+      }
+
+      if (isPasswordValid && firestoreUnreachable && !profile) {
+        setError('Unable to load your operator profile from Firestore right now. Please check your connection and retry.');
         setLoading(false);
         return;
       }
@@ -643,7 +662,7 @@ export default function SplashAndAuth({
           (verifiedProfileRef.current.id === resolvedLookupId ||
             (email && verifiedProfileRef.current.email?.toLowerCase() === email.toLowerCase().trim()))
             ? verifiedProfileRef.current
-            : await getUserProfile(resolvedLookupId, { strictFirestore: true }).catch(() => null);
+            : await getUserProfile(resolvedLookupId, { strictFirestore: true });
         if (!profile && currentUser?.email) {
           profile = await findUserProfileByEmail(currentUser.email);
         }

@@ -134,20 +134,3 @@ export async function sendWelcomeEmail(
     return { success: false, error: err?.message || 'Network error' };
   }
 }
-
-// Kept for compatibility if imported elsewhere, but delegates to mock/no-op per instructions (Rejection handled in-app without email)
-export async function sendCredentialsEmail(
-  email: string, 
-  password: string, 
-  name: string = "User"
-): Promise<boolean> {
-  return true;
-}
-
-export async function sendRejectionEmail(
-  email: string,
-  reason: string,
-  name: string = "Applicant"
-): Promise<boolean> {
-  return true;
-}

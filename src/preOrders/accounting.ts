@@ -22,6 +22,7 @@ import {
   toPaisa,
 } from './calculations';
 import { computeItemCostMap, normalizePreOrderItems } from './constants';
+import { getDhakaIsoDate, getDhakaMonthPrefix } from '../utils/dhakaDate';
 
 export interface PostingActorContext {
   actorId: string;
@@ -515,9 +516,8 @@ export function summarizePreOrderAccounting(
   cutoffTimestamp: number = 0,
   referenceNow: Date = new Date()
 ): PreOrderAccountingSummary {
-  const todayStr = referenceNow.toISOString().split('T')[0];
-  const curYear = referenceNow.getFullYear();
-  const curMonth = referenceNow.getMonth();
+  const todayStr = getDhakaIsoDate(referenceNow);
+  const currentMonthPrefix = getDhakaMonthPrefix(referenceNow);
 
   let postCutoffCashPaisa = 0;
   let postCutoffBankPaisa = 0;
@@ -562,11 +562,10 @@ export function summarizePreOrderAccounting(
       postCutoffOtherIncomePaisa += otherIncP;
 
       if (otherIncP !== 0) {
-        const d = new Date(ts);
-        if (d.toISOString().split('T')[0] === todayStr || d.toDateString() === referenceNow.toDateString()) {
+        if (getDhakaIsoDate(ts) === todayStr) {
           todayOtherIncomePaisa += otherIncP;
         }
-        if (d.getFullYear() === curYear && d.getMonth() === curMonth) {
+        if (getDhakaMonthPrefix(ts) === currentMonthPrefix) {
           monthOtherIncomePaisa += otherIncP;
         }
       }

@@ -1,11 +1,4 @@
-import {
-  ref,
-  uploadBytesResumable,
-  uploadBytes,
-  getDownloadURL,
-  deleteObject,
-} from 'firebase/storage';
-import { auth, authPersistenceReady, storage } from '../firebase/config';
+import { auth, authPersistenceReady, getFirebaseStorage } from '../firebase/config';
 import { ImageHostingProvider, ImageHostingSettings } from '../types';
 import {
   DEFAULT_CLOUDINARY_CLOUD_NAME,
@@ -736,8 +729,19 @@ async function uploadBlobResumableWithStallWatchdog(
   onProgress?: (pct: number) => void,
   signal?: AbortSignal
 ): Promise<string> {
-  const storageRef = ref(storage, storagePath);
-  const task = uploadBytesResumable(storageRef, blob, {
+  const [storage, storageSdk] = await Promise.all([
+    getFirebaseStorage(),
+    import('firebase/storage'),
+  ]);
+  if (!storage) {
+    throw new MediaUploadError(
+      'storage/bucket-not-found',
+      'Firebase Storage bucket was not found.',
+      true
+    );
+  }
+  const storageRef = storageSdk.ref(storage, storagePath);
+  const task = storageSdk.uploadBytesResumable(storageRef, blob, {
     contentType,
     cacheControl: 'public,max-age=31536000',
   });
@@ -827,7 +831,7 @@ async function uploadBlobResumableWithStallWatchdog(
       async () => {
         if (settled) return;
         try {
-          const url = await getDownloadURL(task.snapshot.ref);
+          const url = await storageSdk.getDownloadURL(task.snapshot.ref);
           settled = true;
           cleanup();
           resolve(url);
@@ -879,24 +883,35 @@ async function uploadBlobNonResumableWithTimeout(
   if (signal?.aborted) {
     throw new MediaUploadError('storage/canceled', 'Upload cancelled.');
   }
-  const storageRef = ref(storage, storagePath);
+  const [storage, storageSdk] = await Promise.all([
+    getFirebaseStorage(),
+    import('firebase/storage'),
+  ]);
+  if (!storage) {
+    throw new MediaUploadError(
+      'storage/bucket-not-found',
+      'Firebase Storage bucket was not found.',
+      true
+    );
+  }
+  const storageRef = storageSdk.ref(storage, storagePath);
   let timer: ReturnType<typeof setTimeout> | null = null;
   let onAbortRef: (() => void) | null = null;
 
   try {
     return await Promise.race([
       (async () => {
-        const snap = await uploadBytes(storageRef, blob, {
+        const snap = await storageSdk.uploadBytes(storageRef, blob, {
           contentType,
           cacheControl: 'public,max-age=31536000',
         });
         if (signal?.aborted) {
           try {
-            await deleteObject(snap.ref);
+            await storageSdk.deleteObject(snap.ref);
           } catch {}
           throw new MediaUploadError('storage/canceled', 'Upload cancelled.');
         }
-        return getDownloadURL(snap.ref);
+        return storageSdk.getDownloadURL(snap.ref);
       })(),
       new Promise<string>((_, reject) => {
         const onAbort = () => {
@@ -978,7 +993,6 @@ async function uploadWithRetriesAndFallback(params: {
       if (!testAdapterOverrides) {
         console.error(`[MediaUpload] Attempt ${attempt}/${maxAttempts} failed (${classified.code}):`, {
           path: storagePath,
-          bucket: storage?.app?.options?.storageBucket,
           message: classified.message,
           err,
         });
@@ -1465,6 +1479,7 @@ export async function uploadImage(
       };
     }
 
+    const storage = await getFirebaseStorage();
     if (!storage) {
       const compact = compactFallback || main;
       options.onProgress?.(100);
@@ -1629,6 +1644,7 @@ export async function uploadDocumentAsset(
   options?.onPhase?.('uploading');
   options?.onProgress?.(15);
 
+  const storage = await getFirebaseStorage();
   if (!storage) {
     throw new MediaUploadError(
       'storage/bucket-not-found',
@@ -1678,18 +1694,27 @@ export async function deleteMediaObject(
     await Promise.all(ops);
     return;
   }
+  const hasDeletablePath =
+    (storagePath && !storagePath.startsWith('data:')) ||
+    (thumbStoragePath && !thumbStoragePath.startsWith('data:'));
+  if (!hasDeletablePath) return;
+
+  const [storage, storageSdk] = await Promise.all([
+    getFirebaseStorage(),
+    import('firebase/storage'),
+  ]);
   if (!storage) return;
   const tasks: Promise<void>[] = [];
   if (storagePath && !storagePath.startsWith('data:')) {
     tasks.push(
-      deleteObject(ref(storage, storagePath)).catch((err) => {
+      storageSdk.deleteObject(storageSdk.ref(storage, storagePath)).catch((err) => {
         console.warn('[MediaUpload] Cleanup deleteObject warning:', storagePath, err?.code || err);
       })
     );
   }
   if (thumbStoragePath && !thumbStoragePath.startsWith('data:')) {
     tasks.push(
-      deleteObject(ref(storage, thumbStoragePath)).catch((err) => {
+      storageSdk.deleteObject(storageSdk.ref(storage, thumbStoragePath)).catch((err) => {
         console.warn('[MediaUpload] Cleanup thumb deleteObject warning:', thumbStoragePath, err?.code || err);
       })
     );

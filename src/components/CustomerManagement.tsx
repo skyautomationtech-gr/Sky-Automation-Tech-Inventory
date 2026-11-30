@@ -21,15 +21,18 @@ import {
   MessageCircle,
   ExternalLink
 } from 'lucide-react';
+import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import { CompanySettings, Customer, Order, PreOrder, SubBrand, UserProfile } from '../types';
 import { 
-  getCustomers, 
+  getCustomersPage,
+  getCollectionCount,
   addCustomer, 
   updateCustomer, 
   deleteCustomer, 
   getOrdersByCustomer,
   localStore
 } from '../firebase/db';
+import { useVirtualRows } from '../hooks/useVirtualRows';
 import { getPreOrdersByCustomer } from '../firebase/preOrderDb';
 import { formatBDT, formatPreOrderProductLabel, normalizeBdPhone } from '../preOrders/constants';
 import {
@@ -70,11 +73,13 @@ export default function CustomerManagement({
     const cached = localStore.get<Customer[]>('customers');
     return !(cached && cached.length > 0);
   });
-  const [customerLimit, setCustomerLimit] = useState(200);
+  const [lastCustomerDoc, setLastCustomerDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [totalCustomersCount, setTotalCustomersCount] = useState<number>(0);
   const [hasMoreCustomers, setHasMoreCustomers] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 25;
+  const [pageSizeChoice, setPageSizeChoice] = useState<'25' | '100' | 'all'>('25');
+  const pageSize = pageSizeChoice === 'all' ? Math.max(25, customers.length) : Number(pageSizeChoice);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
@@ -148,13 +153,17 @@ export default function CustomerManagement({
     setCurrentPage(1);
   }, [debouncedSearch, selectedSubBrandFilter, sortBy, sortOrder]);
 
-  const fetchData = async (limitVal: number = customerLimit) => {
+  const fetchData = async () => {
     if (customers.length === 0) setLoading(true);
     try {
-      const customersData = await getCustomers({ limitCount: limitVal });
-      const list = customersData || [];
-      setCustomers(list);
-      setHasMoreCustomers(list.length >= limitVal);
+      const [pageRes, totalCount] = await Promise.all([
+        getCustomersPage({ pageSize: 200 }),
+        getCollectionCount('customers').catch(() => 0),
+      ]);
+      setCustomers(pageRes.items || []);
+      setLastCustomerDoc(pageRes.lastDoc);
+      setHasMoreCustomers(pageRes.hasMore);
+      if (totalCount > 0) setTotalCustomersCount(totalCount);
     } catch (err: any) {
       console.error('CustomerManagement: Error fetching data:', err);
       setError('Could not retrieve customer logs. Please verify connection.');
@@ -164,17 +173,17 @@ export default function CustomerManagement({
   };
 
   useEffect(() => {
-    fetchData(200);
+    fetchData();
   }, []);
 
   const handleLoadMoreCustomers = async () => {
-    const nextLimit = customerLimit + 200;
-    setCustomerLimit(nextLimit);
+    if (!lastCustomerDoc || loadingMore) return;
     setLoadingMore(true);
     try {
-      const list = await getCustomers({ limitCount: nextLimit });
-      setCustomers(list || []);
-      setHasMoreCustomers((list || []).length >= nextLimit);
+      const pageRes = await getCustomersPage({ pageSize: 200, cursor: lastCustomerDoc });
+      setCustomers((prev) => [...prev, ...(pageRes.items || [])]);
+      setLastCustomerDoc(pageRes.lastDoc);
+      setHasMoreCustomers(pageRes.hasMore);
     } catch (err) {
       console.error('CustomerManagement: Load more failed:', err);
     } finally {
@@ -453,12 +462,23 @@ export default function CustomerManagement({
     });
   }, [filteredCustomers, sortBy, sortOrder]);
 
-  const totalPages = Math.max(1, Math.ceil(sortedCustomers.length / pageSize));
+  const totalPages = pageSizeChoice === 'all' ? 1 : Math.max(1, Math.ceil(sortedCustomers.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
   const paginatedCustomers = useMemo(() => {
+    if (pageSizeChoice === 'all') return sortedCustomers;
     const start = (safePage - 1) * pageSize;
     return sortedCustomers.slice(start, start + pageSize);
-  }, [sortedCustomers, safePage]);
+  }, [sortedCustomers, safePage, pageSize, pageSizeChoice]);
+
+  const vCustomers = useVirtualRows({
+    itemCount: paginatedCustomers.length,
+    rowHeight: 54,
+    overscan: 8,
+    threshold: 80,
+  });
+  const renderedCustomers = vCustomers.isVirtualized
+    ? paginatedCustomers.slice(vCustomers.startIndex, vCustomers.endIndex)
+    : paginatedCustomers;
 
   const toggleSort = (field: typeof sortBy) => {
     if (sortBy === field) {
@@ -737,7 +757,11 @@ export default function CustomerManagement({
             </div>
 
             {/* 2. Desktop Table Layout (100% full-width fixed columns, strictly no horizontal scrolling) */}
-            <div className="hidden md:block bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-hidden w-full">
+            <div
+              ref={vCustomers.containerRef}
+              onScroll={vCustomers.onScroll}
+              className={`hidden md:block bg-white rounded-xl border border-slate-200/80 shadow-xs w-full ${vCustomers.isVirtualized ? 'max-h-[620px] overflow-y-auto overflow-x-hidden' : 'overflow-hidden'}`}
+            >
               <table className="w-full table-fixed border-collapse text-left">
                 <colgroup>
                   <col className="w-[26%]" />
@@ -749,7 +773,7 @@ export default function CustomerManagement({
                   <col className="w-[9%]" />
                   <col className="w-[85px]" />
                 </colgroup>
-                <thead>
+                <thead className="sticky top-0 z-10 bg-slate-50">
                   <tr className="bg-slate-50/70 border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     <th className="py-2.5 px-3.5">
                       <button onClick={() => toggleSort('name')} className="flex items-center gap-1 hover:text-slate-900 cursor-pointer">
@@ -782,7 +806,12 @@ export default function CustomerManagement({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
-                  {paginatedCustomers.map((customer) => (
+                  {vCustomers.isVirtualized && vCustomers.topSpacerPx > 0 && (
+                    <tr>
+                      <td colSpan={8} style={{ height: `${vCustomers.topSpacerPx}px`, padding: 0, border: 0 }} />
+                    </tr>
+                  )}
+                  {renderedCustomers.map((customer) => (
                     <tr 
                       key={customer.id}
                       className="hover:bg-slate-50/70 transition-colors cursor-pointer"
@@ -911,33 +940,55 @@ export default function CustomerManagement({
                       </td>
                     </tr>
                   ))}
+                  {vCustomers.isVirtualized && vCustomers.bottomSpacerPx > 0 && (
+                    <tr>
+                      <td colSpan={8} style={{ height: `${vCustomers.bottomSpacerPx}px`, padding: 0, border: 0 }} />
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
 
-            {(sortedCustomers.length > pageSize || hasMoreCustomers) && (
+            {(sortedCustomers.length > 0 || hasMoreCustomers) && (
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 bg-white rounded-xl border border-slate-200/80 text-xs text-slate-600 mt-2">
                 <span>
-                  Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, sortedCustomers.length)} of {sortedCustomers.length} customers
+                  Showing {pageSizeChoice === 'all' ? `1–${sortedCustomers.length}` : `${(safePage - 1) * pageSize + 1}–${Math.min(safePage * pageSize, sortedCustomers.length)}`} of {sortedCustomers.length} loaded
+                  {totalCustomersCount > customers.length ? ` (${totalCustomersCount} total)` : ''}
                 </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={safePage <= 1}
-                    onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={pageSizeChoice}
+                    onChange={(e) => {
+                      setPageSizeChoice(e.target.value as '25' | '100' | 'all');
+                      setCurrentPage(1);
+                    }}
+                    className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold cursor-pointer"
                   >
-                    Prev
-                  </button>
-                  <span className="font-mono font-bold">Page {safePage}/{totalPages}</span>
-                  <button
-                    type="button"
-                    disabled={safePage >= totalPages}
-                    onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
-                  >
-                    Next
-                  </button>
+                    <option value="25">25 / page</option>
+                    <option value="100">100 / page</option>
+                    <option value="all">All loaded</option>
+                  </select>
+                  {pageSizeChoice !== 'all' && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+                      >
+                        Prev
+                      </button>
+                      <span className="font-mono font-bold">Page {safePage}/{totalPages}</span>
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+                      >
+                        Next
+                      </button>
+                    </>
+                  )}
                   {hasMoreCustomers && (
                     <button
                       type="button"

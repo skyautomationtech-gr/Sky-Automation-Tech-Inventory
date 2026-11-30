@@ -1,30 +1,22 @@
 import React, { Suspense, lazy, useState, useEffect, useMemo } from 'react';
-import { onAuthStateChanged, signOut, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
+import { onAuthStateChanged, signOut, EmailAuthProvider, reauthenticateWithCredential, type User } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from './firebase/config';
 import {
   getUserProfile,
   findUserProfileByEmail,
   createUserProfile,
   getCompanySettings,
-  getProducts,
-  getCategories,
-  getBrands,
-  getProductColors,
-  getProductModels,
-  getProductAvailableStock,
   getPendingApprovalUsers,
-  subscribeToProducts,
   saveCompanySettings,
   isPermanentSuperAdminEmail,
   ensurePermanentSuperAdminProfile,
-  clearSampleData,
-  migrateProductBarcodes,
-  migrateExistingCustomerIds,
-  migrateExistingInvoices,
   addLoginHistory,
   localStore,
   dbCache,
-} from './firebase/db';
+} from './firebase/sessionProfile';
+import { getProductAvailableStock } from './utils/productVariants';
+import { formatDhakaDateTime, getDhakaIsoDate } from './utils/dhakaDate';
+import type { ProductBadgeCounts } from './firebase/db';
 import type {
   UserProfile,
   Product,
@@ -78,7 +70,9 @@ import {
 import type { ProductSubTab } from './components/ProductManagement';
 import ErrorBoundary from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { ThemeProvider, ToastProvider, ConfirmDialog, useToast } from './design-system';
+import { ThemeProvider } from './design-system/ThemeContext';
+import { ToastProvider, useToast } from './design-system/Toast';
+import { ConfirmDialog, DialogProvider } from './design-system/Modal';
 
 // Lazy-loaded chrome & standalone portals (keeps initial login shell ultra-small)
 const SplashAndAuth = lazy(() => import('./components/SplashAndAuth'));
@@ -227,11 +221,14 @@ const clearCachedAuthSession = () => {
   } catch {}
 };
 
-export default function App() {
+function AppContent() {
+  const { showToast } = useToast();
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authChecking, setAuthChecking] = useState<boolean>(true);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [profileLoaded, setProfileLoaded] = useState<boolean>(false);
+  const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
+  const [retryingProfile, setRetryingProfile] = useState<boolean>(false);
   const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string>('');
   const [isQuotaExceeded, setIsQuotaExceeded] = useState(false);
 
@@ -274,6 +271,12 @@ export default function App() {
   // Applet Data States (instant hydration from localStore)
   const [products, setProducts] = useState<Product[]>(
     () => localStore.get<Product[]>('products_archived') || localStore.get<Product[]>('products_active') || []
+  );
+  const [hasFullCatalog, setHasFullCatalog] = useState<boolean>(() =>
+    Boolean(localStore.get<Product[]>('products_archived'))
+  );
+  const [productBadgeCounts, setProductBadgeCounts] = useState<ProductBadgeCounts | null>(() =>
+    localStore.get<ProductBadgeCounts>('products_badge_counts')
   );
   const [categories, setCategories] = useState<Category[]>(
     () => localStore.get<Category[]>('categories') || []
@@ -385,6 +388,7 @@ export default function App() {
     setIsMigratingCustomerIds(true);
     setCustomerIdMigrationResult(null);
     try {
+      const { migrateExistingCustomerIds } = await import('./firebase/db');
       const res = await migrateExistingCustomerIds();
       if (res) {
         setCustomerIdMigrationResult(`Successfully assigned Customer IDs to ${res.totalMigrated} existing customer(s). Next counter is at CUS-${String(res.nextCounter + 1).padStart(4, '0')}.`);
@@ -406,6 +410,7 @@ export default function App() {
     setIsMigratingInvoices(true);
     setInvoiceMigrationResult(null);
     try {
+      const { migrateExistingInvoices } = await import('./firebase/db');
       const res = await migrateExistingInvoices();
       if (res && res.totalMigrated > 0) {
         setInvoiceMigrationResult(`Successfully updated ${res.totalMigrated} legacy invoice(s) with required fields.`);
@@ -471,6 +476,222 @@ export default function App() {
     token: string;
   }>(() => parsePublicTrackingRoute());
 
+  const resolveAuthenticatedProfile = async (
+    firebaseUser: User,
+    isMountedRef: { current: boolean }
+  ) => {
+    setFirebaseAuthed(true);
+    setAuthReady(true);
+    setProfileLoadError(null);
+
+    let profile: UserProfile | null = null;
+    let firestoreError: any = null;
+
+    try {
+      profile = await getUserProfile(firebaseUser.uid, { strictFirestore: true });
+    } catch (profileErr: any) {
+      if (checkIfQuotaError(profileErr)) {
+        setIsQuotaExceeded(true);
+      }
+      firestoreError = profileErr;
+      console.warn('App: Strict UID profile lookup failed:', profileErr);
+    }
+
+    // Fallback: Resolve legacy/migrated profile by email only when strict lookup succeeded with null
+    if (!profile && !firestoreError && firebaseUser.email) {
+      try {
+        profile = await findUserProfileByEmail(firebaseUser.email);
+        if (profile && profile.id !== firebaseUser.uid) {
+          const healedProfile = { ...profile, id: firebaseUser.uid };
+          try {
+            await createUserProfile(firebaseUser.uid, healedProfile);
+            profile = (await getUserProfile(firebaseUser.uid, { strictFirestore: true })) || healedProfile;
+          } catch (e) {
+            console.warn('Could not self-heal profile UID:', e);
+          }
+        }
+      } catch (emailErr: any) {
+        if (checkIfQuotaError(emailErr)) {
+          setIsQuotaExceeded(true);
+        }
+        firestoreError = emailErr;
+      }
+    }
+
+    if (!firestoreError && isPermanentSuperAdminEmail(firebaseUser.email)) {
+      if (!profile || profile.role !== 'superadmin' || profile.active !== true || profile.status !== 'approved') {
+        try {
+          const ensured = await ensurePermanentSuperAdminProfile(
+            firebaseUser.uid,
+            firebaseUser.email,
+            firebaseUser.displayName || profile?.name
+          );
+          if (ensured) {
+            profile = ensured;
+          }
+        } catch (superErr: any) {
+          if (checkIfQuotaError(superErr)) {
+            setIsQuotaExceeded(true);
+          }
+          firestoreError = superErr;
+        }
+      }
+    }
+
+    if (!isMountedRef.current) return;
+
+    // Fail closed if Firestore is unreachable: NEVER assume any role or grant access
+    if (firestoreError && !profile) {
+      setUser(null);
+      setProfileLoaded(false);
+      setProfileLoadError(
+        checkIfQuotaError(firestoreError)
+          ? 'Firestore quota limit exceeded. Please retry in a moment or check Firebase billing.'
+          : firestoreError?.message || 'Unable to verify your user profile from Firestore. Please check your connection and retry.'
+      );
+      return;
+    }
+
+    if (!profile) {
+      console.warn('App: Firebase Auth user has no Firestore profile document. Signing out cleanly.');
+      const hadCache = hasCachedUserSession();
+      clearCachedAuthSession();
+      dbCache.clearAll();
+      try { await signOut(auth); } catch {}
+      if (!isMountedRef.current) return;
+      setUser(null);
+      setFirebaseAuthed(false);
+      setProfileLoaded(false);
+      setProfileLoadError(null);
+      setCompanySettings(null);
+      setIsOnboarding(false);
+      if (hadCache) {
+        setSessionExpiredMessage('Session expired, please log in again');
+      }
+      return;
+    }
+
+    // Safety Check: Suspended Account
+    if (profile.active === false && profile.role !== 'superadmin') {
+      console.warn('App: Attempted access by suspended account:', profile.email);
+      await handleLogout();
+      return;
+    }
+
+    // Additional Check: OTP verified marker bound to this device/UID (never replaces Firebase Auth)
+    let isOtpVerified = false;
+    try {
+      const otpFlag =
+        sessionStorage.getItem('sat_otp_verified') === 'true' ||
+        localStorage.getItem('sat_otp_verified') === 'true';
+      const verifiedUid = localStorage.getItem('sat_active_uid');
+      isOtpVerified = otpFlag && (!verifiedUid || verifiedUid === firebaseUser.uid);
+    } catch {}
+
+    if (!isOtpVerified) {
+      setUser(null);
+      setProfileLoaded(false);
+      setProfileLoadError(null);
+      setAuthChecking(false);
+      return;
+    }
+
+    // Validate session revocation ONLY when this browser recorded a prior session start timestamp
+    try {
+      const startedAtRaw = localStorage.getItem('sat_session_started_at');
+      const startedAt = startedAtRaw ? Number(startedAtRaw) : 0;
+      if (
+        typeof profile.sessionsRevokedAt === 'number' &&
+        Number.isFinite(profile.sessionsRevokedAt) &&
+        startedAt > 0 &&
+        startedAt < profile.sessionsRevokedAt
+      ) {
+        console.warn('App: Session was revoked from another device. Signing out.');
+        clearCachedAuthSession();
+        dbCache.clearAll();
+        try { await signOut(auth); } catch {}
+        if (!isMountedRef.current) return;
+        setUser(null);
+        setFirebaseAuthed(false);
+        setProfileLoaded(false);
+        setProfileLoadError(null);
+        setCompanySettings(null);
+        setIsOnboarding(false);
+        setSessionExpiredMessage('Session expired, please log in again');
+        return;
+      }
+      if (!startedAtRaw) {
+        localStorage.setItem('sat_session_started_at', String(Date.now()));
+      }
+    } catch {}
+
+    try {
+      sessionStorage.setItem('sat_otp_verified', 'true');
+      localStorage.setItem('sat_otp_verified', 'true');
+      localStorage.setItem('sat_active_uid', firebaseUser.uid);
+      localStorage.setItem('sat_user_session', JSON.stringify(profile));
+    } catch {}
+
+    if (!isMountedRef.current) return;
+    setSessionExpiredMessage('');
+    setProfileLoadError(null);
+    setUser(profile);
+    setProfileLoaded(true);
+
+    const cachedSettings = localStore.get<CompanySettings>('company_settings');
+    if (cachedSettings?.imageHosting) {
+      setActiveImageHostingSettings(cachedSettings.imageHosting);
+    }
+    if (cachedSettings?.onboarded) {
+      setCompanySettings(cachedSettings);
+      setIsOnboarding(false);
+      setAuthChecking(false);
+      // SWR refresh settings in background without blocking dashboard render
+      getCompanySettings()
+        .then((settings) => {
+          if (!isMountedRef.current || !settings) return;
+          setCompanySettings(settings);
+          setIsOnboarding(!settings.onboarded);
+        })
+        .catch((settingsErr: any) => {
+          if (checkIfQuotaError(settingsErr)) {
+            setIsQuotaExceeded(true);
+          }
+        });
+    } else {
+      try {
+        const settings = await getCompanySettings();
+        if (!isMountedRef.current) return;
+        if (settings && settings.onboarded) {
+          setCompanySettings(settings);
+          setIsOnboarding(false);
+        } else {
+          setIsOnboarding(true);
+        }
+      } catch (settingsErr: any) {
+        if (checkIfQuotaError(settingsErr)) {
+          setIsQuotaExceeded(true);
+        }
+        throw settingsErr;
+      }
+    }
+  };
+
+  const handleRetryProfileLoad = async () => {
+    if (!auth?.currentUser) {
+      setProfileLoadError(null);
+      return;
+    }
+    setRetryingProfile(true);
+    try {
+      await resolveAuthenticatedProfile(auth.currentUser, { current: true });
+    } catch (err: any) {
+      setProfileLoadError(err?.message || 'Unable to load your profile. Please check your connection and retry.');
+    } finally {
+      setRetryingProfile(false);
+    }
+  };
+
   useEffect(() => {
     // Public customer tracking route /track/:token executes ZERO auth listeners or ERP fetches
     if (publicTrackingRoute.isTrackingRoute) {
@@ -478,7 +699,7 @@ export default function App() {
       return;
     }
 
-    let isMounted = true;
+    const isMountedRef = { current: true };
     
     if (!isFirebaseConfigured) {
       clearCachedAuthSession();
@@ -487,174 +708,14 @@ export default function App() {
     }
 
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (!isMounted) return;
+      if (!isMountedRef.current) return;
 
       try {
         if (firebaseUser) {
-          setFirebaseAuthed(true);
-          setAuthReady(true);
-
-          // Fetch real Firestore user profile first (never restore session from cache alone)
-          let profile: UserProfile | null = null;
-          try {
-            profile = await getUserProfile(firebaseUser.uid, { strictFirestore: true });
-          } catch (profileErr: any) {
-            if (checkIfQuotaError(profileErr)) {
-              setIsQuotaExceeded(true);
-              return;
-            }
-            console.warn('App: Strict UID profile lookup failed:', profileErr);
-          }
-
-          // Fallback: Resolve legacy/migrated profile by email when authenticated
-          if (!profile && firebaseUser.email) {
-            profile = await findUserProfileByEmail(firebaseUser.email);
-            if (profile && profile.id !== firebaseUser.uid) {
-              const healedProfile = { ...profile, id: firebaseUser.uid };
-              try {
-                await createUserProfile(firebaseUser.uid, healedProfile);
-                profile = (await getUserProfile(firebaseUser.uid, { strictFirestore: true })) || healedProfile;
-              } catch (e) {
-                console.warn('Could not self-heal profile UID:', e);
-              }
-            }
-          }
-
-          if (isPermanentSuperAdminEmail(firebaseUser.email)) {
-            if (!profile || profile.role !== 'superadmin' || profile.active !== true || profile.status !== 'approved') {
-              const ensured = await ensurePermanentSuperAdminProfile(
-                firebaseUser.uid,
-                firebaseUser.email,
-                firebaseUser.displayName || profile?.name
-              );
-              if (ensured) {
-                profile = ensured;
-              }
-            }
-          }
-
-          if (!profile) {
-            console.warn('App: Firebase Auth user has no Firestore profile document. Signing out cleanly.');
-            const hadCache = hasCachedUserSession();
-            clearCachedAuthSession();
-            dbCache.clearAll();
-            try { await signOut(auth); } catch {}
-            if (!isMounted) return;
-            setUser(null);
-            setFirebaseAuthed(false);
-            setProfileLoaded(false);
-            setCompanySettings(null);
-            setIsOnboarding(false);
-            if (hadCache) {
-              setSessionExpiredMessage('Session expired, please log in again');
-            }
-            return;
-          }
-
-          // Safety Check: Suspended Account
-          if (profile.active === false && profile.role !== 'superadmin') {
-            console.warn('App: Attempted access by suspended account:', profile.email);
-            await handleLogout();
-            return;
-          }
-
-          // Additional Check: OTP verified marker bound to this device/UID (never replaces Firebase Auth)
-          let isOtpVerified = false;
-          try {
-            const otpFlag =
-              sessionStorage.getItem('sat_otp_verified') === 'true' ||
-              localStorage.getItem('sat_otp_verified') === 'true';
-            const verifiedUid = localStorage.getItem('sat_active_uid');
-            isOtpVerified = otpFlag && (!verifiedUid || verifiedUid === firebaseUser.uid);
-          } catch {}
-
-          if (!isOtpVerified) {
-            setUser(null);
-            setProfileLoaded(false);
-            setAuthChecking(false);
-            return;
-          }
-
-          // Validate session revocation ONLY when this browser recorded a prior session start timestamp
-          try {
-            const startedAtRaw = localStorage.getItem('sat_session_started_at');
-            const startedAt = startedAtRaw ? Number(startedAtRaw) : 0;
-            if (
-              typeof profile.sessionsRevokedAt === 'number' &&
-              Number.isFinite(profile.sessionsRevokedAt) &&
-              startedAt > 0 &&
-              startedAt < profile.sessionsRevokedAt
-            ) {
-              console.warn('App: Session was revoked from another device. Signing out.');
-              clearCachedAuthSession();
-              dbCache.clearAll();
-              try { await signOut(auth); } catch {}
-              if (!isMounted) return;
-              setUser(null);
-              setFirebaseAuthed(false);
-              setProfileLoaded(false);
-              setCompanySettings(null);
-              setIsOnboarding(false);
-              setSessionExpiredMessage('Session expired, please log in again');
-              return;
-            }
-            if (!startedAtRaw) {
-              localStorage.setItem('sat_session_started_at', String(Date.now()));
-            }
-          } catch {}
-
-          try {
-            sessionStorage.setItem('sat_otp_verified', 'true');
-            localStorage.setItem('sat_otp_verified', 'true');
-            localStorage.setItem('sat_active_uid', firebaseUser.uid);
-            localStorage.setItem('sat_user_session', JSON.stringify(profile));
-          } catch {}
-
-          if (!isMounted) return;
-          setSessionExpiredMessage('');
-          setUser(profile);
-          setProfileLoaded(true);
-
-          const cachedSettings = localStore.get<CompanySettings>('company_settings');
-          if (cachedSettings?.imageHosting) {
-            setActiveImageHostingSettings(cachedSettings.imageHosting);
-          }
-          if (cachedSettings?.onboarded) {
-            setCompanySettings(cachedSettings);
-            setIsOnboarding(false);
-            setAuthChecking(false);
-            // SWR refresh settings in background without blocking dashboard render
-            getCompanySettings()
-              .then((settings) => {
-                if (!isMounted || !settings) return;
-                setCompanySettings(settings);
-                setIsOnboarding(!settings.onboarded);
-              })
-              .catch((settingsErr: any) => {
-                if (checkIfQuotaError(settingsErr)) {
-                  setIsQuotaExceeded(true);
-                }
-              });
-          } else {
-            try {
-              const settings = await getCompanySettings();
-              if (!isMounted) return;
-              if (settings && settings.onboarded) {
-                setCompanySettings(settings);
-                setIsOnboarding(false);
-              } else {
-                setIsOnboarding(true);
-              }
-            } catch (settingsErr: any) {
-              if (checkIfQuotaError(settingsErr)) {
-                setIsQuotaExceeded(true);
-              }
-              throw settingsErr;
-            }
-          }
+          await resolveAuthenticatedProfile(firebaseUser, isMountedRef);
         } else {
           // Firebase Auth user is null: NEVER restore a cached local session without auth.currentUser.
-          if (!isMounted) return;
+          if (!isMountedRef.current) return;
           const hadCachedSession = hasCachedUserSession();
           if (hadCachedSession) {
             console.warn('App: Cached session found while Firebase Auth user is null. Clearing stale cache.');
@@ -663,6 +724,7 @@ export default function App() {
           dbCache.clearAll();
           setFirebaseAuthed(false);
           setProfileLoaded(false);
+          setProfileLoadError(null);
           setAuthReady(true);
           setUser(null);
           setCompanySettings(null);
@@ -680,24 +742,31 @@ export default function App() {
         if (checkIfQuotaError(err)) {
           console.warn('Info: Quota Exceeded in onAuthStateChanged:', err);
           setIsQuotaExceeded(true);
+          if (auth?.currentUser && isMountedRef.current) {
+            setProfileLoadError('Firestore quota limit exceeded. Please try again shortly.');
+          }
         } else {
           console.error('Error in onAuthStateChanged:', err);
-          const hadCache = hasCachedUserSession();
-          clearCachedAuthSession();
-          dbCache.clearAll();
-          if (!isMounted) return;
-          setFirebaseAuthed(false);
-          setProfileLoaded(false);
-          setAuthReady(true);
-          setUser(null);
-          setCompanySettings(null);
-          setIsOnboarding(false);
-          if (hadCache) {
-            setSessionExpiredMessage('Session expired, please log in again');
+          if (auth?.currentUser && isMountedRef.current) {
+            setProfileLoadError(err?.message || 'Database unreachable while verifying your session.');
+          } else {
+            const hadCache = hasCachedUserSession();
+            clearCachedAuthSession();
+            dbCache.clearAll();
+            if (!isMountedRef.current) return;
+            setFirebaseAuthed(false);
+            setProfileLoaded(false);
+            setAuthReady(true);
+            setUser(null);
+            setCompanySettings(null);
+            setIsOnboarding(false);
+            if (hadCache) {
+              setSessionExpiredMessage('Session expired, please log in again');
+            }
           }
         }
       } finally {
-        if (isMounted) {
+        if (isMountedRef.current) {
           setAuthReady(true);
           setAuthChecking(false);
         }
@@ -705,7 +774,7 @@ export default function App() {
     });
 
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
       unsubscribe();
     };
   }, [publicTrackingRoute.isTrackingRoute]);
@@ -714,16 +783,23 @@ export default function App() {
   const refreshApplicationData = async () => {
     setDataLoading(true);
     try {
+      const dbMod = await import('./firebase/db');
+      const includeArchived = currentTab === 'products';
       // Parallelize non-blocking reads to minimize latency & network round-trips
-      const [prodsList, catsList, brandsList, colorsList, modelsList] = await Promise.all([
-        getProducts(true),
-        getCategories(),
-        getBrands(),
-        getProductColors(),
-        getProductModels()
+      const [prodsList, badgeCountsRes, catsList, brandsList, colorsList, modelsList] = await Promise.all([
+        dbMod.getProducts(includeArchived, true),
+        dbMod.getProductBadgeCounts(true).catch(() => null),
+        dbMod.getCategories(),
+        dbMod.getBrands(),
+        dbMod.getProductColors(),
+        dbMod.getProductModels()
       ]);
 
-      if (prodsList && prodsList.length > 0) setProducts(prodsList);
+      if (prodsList && prodsList.length > 0) {
+        setProducts(prodsList);
+        if (includeArchived) setHasFullCatalog(true);
+      }
+      if (badgeCountsRes) setProductBadgeCounts(badgeCountsRes);
       if (catsList && catsList.length > 0) setCategories(catsList);
       if (brandsList && brandsList.length > 0) setBrands(brandsList);
       if (colorsList && colorsList.length > 0) setProductColors(colorsList);
@@ -842,31 +918,43 @@ export default function App() {
   useEffect(() => {
     if (!publicTrackingRoute.isTrackingRoute && authReady && user && firebaseAuthed && profileLoaded && !isOnboarding) {
       perfMarkDashboardVisible();
+      let cancelled = false;
 
-      // Load static lookup tables in one parallel batch (uses in-memory/local cache, 0 extra real-time listeners)
-      Promise.all([
-        getRolePermissions(),
-        getCategories(),
-        getBrands(),
-        getProductColors(),
-        getProductModels(),
-      ])
-        .then(([perms, cats, brs, cols, mods]) => {
-          setRolePermissions(perms);
-          setRolePermissionsLoaded(true);
-          if (cats?.length) setCategories(cats);
-          if (brs?.length) setBrands(brs);
-          if (cols?.length) setProductColors(cols);
-          if (mods?.length) setProductModels(mods);
+      // Dynamically load heavy catalog DB module only after authenticated workspace mounts
+      import('./firebase/db')
+        .then((dbMod) => {
+          if (cancelled) return;
+          // Load static lookup tables + cached active catalog + count badges in one parallel batch (0 persistent startup listeners)
+          Promise.all([
+            getRolePermissions(),
+            dbMod.getCategories(),
+            dbMod.getBrands(),
+            dbMod.getProductColors(),
+            dbMod.getProductModels(),
+            dbMod.getProducts(false),
+            dbMod.getProductBadgeCounts().catch(() => null),
+          ])
+            .then(([perms, cats, brs, cols, mods, activeProds, badgeCountsRes]) => {
+              if (cancelled) return;
+              setRolePermissions(perms);
+              setRolePermissionsLoaded(true);
+              if (cats?.length) setCategories(cats);
+              if (brs?.length) setBrands(brs);
+              if (cols?.length) setProductColors(cols);
+              if (mods?.length) setProductModels(mods);
+              if (activeProds) {
+                setProducts(activeProds);
+                setHasFullCatalog(false);
+              }
+              if (badgeCountsRes) setProductBadgeCounts(badgeCountsRes);
+            })
+            .catch(() => {
+              if (!cancelled) setRolePermissionsLoaded(true);
+            });
         })
         .catch(() => {
-          setRolePermissionsLoaded(true);
+          if (!cancelled) setRolePermissionsLoaded(true);
         });
-
-      // Keep ONE shared real-time listener for catalog products
-      const unsubProducts = subscribeToProducts((prods) => {
-        if (prods) setProducts(prods);
-      }, true);
 
       // Defer secondary startup checks until after dashboard settles
       const deferredTimer = window.setTimeout(() => {
@@ -885,7 +973,7 @@ export default function App() {
             .catch(() => {});
 
           // Once-per-day background pre-order reminder sync (only loads preOrderDb on idle)
-          const todayIso = new Date().toISOString().split('T')[0];
+          const todayIso = getDhakaIsoDate();
           const syncKey = `sat_reminder_sync_${user.id}_${todayIso}`;
           const isAdminUser =
             user.role === 'superadmin' || user.role === 'admin' || (user.role as string) === 'super_admin';
@@ -917,11 +1005,47 @@ export default function App() {
       }, 1200);
 
       return () => {
+        cancelled = true;
         window.clearTimeout(deferredTimer);
-        unsubProducts();
       };
     }
-  }, [publicTrackingRoute.isTrackingRoute, authReady, user, firebaseAuthed, profileLoaded, isOnboarding]);
+  }, [publicTrackingRoute.isTrackingRoute, authReady, user?.id, firebaseAuthed, profileLoaded, isOnboarding]);
+
+  // Attach real-time products listener ONLY while viewing catalog/stock pages
+  useEffect(() => {
+    const needsLiveCatalog = currentTab === 'products' || currentTab === 'stock';
+    if (
+      !needsLiveCatalog ||
+      publicTrackingRoute.isTrackingRoute ||
+      !authReady ||
+      !user ||
+      !firebaseAuthed ||
+      !profileLoaded ||
+      isOnboarding
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    let unsubProducts: () => void = () => {};
+    const includeArchived = currentTab === 'products';
+
+    import('./firebase/db')
+      .then((dbMod) => {
+        if (cancelled) return;
+        unsubProducts = dbMod.subscribeToProducts((prods) => {
+          if (cancelled || !prods) return;
+          setProducts(prods);
+          if (includeArchived) setHasFullCatalog(true);
+        }, includeArchived);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      unsubProducts();
+    };
+  }, [currentTab, publicTrackingRoute.isTrackingRoute, authReady, user?.id, firebaseAuthed, profileLoaded, isOnboarding]);
 
   // Handle Auth success from Login Screen
   const handleAuthSuccess = async (profile: UserProfile) => {
@@ -1047,13 +1171,18 @@ export default function App() {
     const outOfStockCount = products.filter(
       (p) => !p.archived && (p.stockStatus === 'out_of_stock' || getProductAvailableStock(p) <= 0)
     ).length;
-    const archiveCount = products.filter((p) => p.archived).length;
+    const archiveCount = hasFullCatalog
+      ? products.filter((p) => p.archived).length
+      : (productBadgeCounts?.archiveCount ?? products.filter((p) => p.archived).length);
     const pendingProductsCount = products.filter(
       (p) => !p.archived && p.status === 'pending_review'
     ).length;
-    const deletionRequestsCount = products.filter(
-      (p) => p.deletionStatus === 'pending_approval'
-    ).length;
+    const deletionRequestsCount = hasFullCatalog
+      ? products.filter((p) => p.deletionStatus === 'pending_approval').length
+      : Math.max(
+          productBadgeCounts?.deletionRequestsCount ?? 0,
+          products.filter((p) => p.deletionStatus === 'pending_approval').length
+        );
     return {
       outOfStockCount,
       archiveCount,
@@ -1062,7 +1191,7 @@ export default function App() {
       pendingPreOrderVerificationsCount,
       pendingUsersCount,
     };
-  }, [products, pendingPreOrderVerificationsCount, pendingUsersCount]);
+  }, [products, hasFullCatalog, productBadgeCounts, pendingPreOrderVerificationsCount, pendingUsersCount]);
 
   useEffect(() => {
     if (user && !isUserSuperAdmin && SUPERADMIN_ONLY_TABS.has(currentTab)) {
@@ -1181,6 +1310,7 @@ export default function App() {
     setIsMigratingBarcodes(true);
     setMigrationResult(null);
     try {
+      const { migrateProductBarcodes } = await import('./firebase/db');
       const result = await migrateProductBarcodes();
       setMigrationResult(`${result.updated} products updated, ${result.total - result.updated} products already had valid barcodes.`);
       await refreshApplicationData();
@@ -1200,7 +1330,7 @@ export default function App() {
     setExportMessage(null);
     try {
       await perfTimeAsync(`Excel Export (${typeName})`, loaderFn);
-      const nowStr = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const nowStr = formatDhakaDateTime();
       setLastExportTime(nowStr);
       localStorage.setItem('last_backup_time', nowStr);
       setExportMessage(`Successfully exported ${typeName} to Excel (.xlsx).`);
@@ -1329,6 +1459,7 @@ export default function App() {
       
       // Step 4: Execute Permanent Data Deletion
       setDataLoading(true);
+      const { clearSampleData } = await import('./firebase/db');
       await clearSampleData();
       await refreshApplicationData();
       
@@ -1336,7 +1467,10 @@ export default function App() {
       setClearDataPassword('');
       setClearDataOtp('');
       setGeneratedClearDataOtp(null);
-      alert('Sample data has been permanently cleared after Dual-Factor (Password + OTP) verification.');
+      showToast(
+        'Sample data has been permanently cleared after Dual-Factor (Password + OTP) verification.',
+        'success'
+      );
     } catch (error: any) {
       console.warn('Clear data failed:', error.message || error);
       if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
@@ -1352,7 +1486,7 @@ export default function App() {
 
   // Action Locking Guard
   const requireCheckIn = () => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = getDhakaIsoDate();
     
     if (user?.currentSessionStatus !== 'checked_in') {
       setShowCheckInModal(true);
@@ -1361,7 +1495,7 @@ export default function App() {
     
     // Cross-day check: If they are checked in but from a previous day
     if (user?.currentSessionDate && user.currentSessionDate !== today) {
-      alert("You have an active session from a previous day. Please Check Out first.");
+      showToast('You have an active session from a previous day. Please Check Out first.', 'warning');
       setCurrentTab('dashboard'); // Force them to dashboard
       return false;
     }
@@ -1424,6 +1558,44 @@ export default function App() {
     );
   }
 
+  // Fail-closed Firestore unreachable screen (never assumes any role)
+  if (firebaseAuthed && auth?.currentUser && profileLoadError && !user) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center p-6 text-center">
+        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-xl">
+          <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto">
+            <AlertTriangle size={24} />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-lg font-bold text-white">Unable to Verify Profile</h2>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              {profileLoadError}
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={handleRetryProfileLoad}
+              disabled={retryingProfile}
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={retryingProfile ? 'animate-spin' : ''} />
+              {retryingProfile ? 'Retrying...' : 'Retry Loading Profile'}
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={retryingProfile}
+              className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // Auth Guard: Wait until both Firebase Auth user and Firestore profile doc are loaded
   if (!user || !profileLoaded || !firebaseAuthed) {
     return (
@@ -1448,9 +1620,8 @@ export default function App() {
 
   return (
     <ThemeProvider userId={user.id} initialUserPreference={user.themePreference}>
-      <ToastProvider>
-        <TrackingSyncWarningBridge />
-        <div className="h-screen w-full max-w-full bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col lg:flex-row transition-colors">
+      <TrackingSyncWarningBridge />
+      <div className="h-screen w-full max-w-full bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col lg:flex-row transition-colors">
           
           {/* Sidebar Navigation */}
           <Suspense fallback={<aside className="hidden lg:block w-64 shrink-0 bg-slate-900" />}>
@@ -1837,19 +2008,21 @@ export default function App() {
         {/* Tab Financials: Income & Expense Financial Overview View (Super Admin Only) */}
         {currentTab === 'financials' && (
           isUserSuperAdmin ? (
-            <FinancialOverview 
-              user={user} 
-              products={products} 
-              onRefreshData={refreshApplicationData} 
-              initialTab={financialsSubTab}
-              onTabChange={(tab) => {
-                setFinancialsSubTab(tab);
-                setCurrentSubAction(tab);
-              }}
-              subBrands={subBrands}
-              companySettings={companySettings}
-              globalBrandFilter={globalBrandFilter}
-            />
+            <ErrorBoundary fallbackTitle="Financial Overview encountered an issue">
+              <FinancialOverview 
+                user={user} 
+                products={products} 
+                onRefreshData={refreshApplicationData} 
+                initialTab={financialsSubTab}
+                onTabChange={(tab) => {
+                  setFinancialsSubTab(tab);
+                  setCurrentSubAction(tab);
+                }}
+                subBrands={subBrands}
+                companySettings={companySettings}
+                globalBrandFilter={globalBrandFilter}
+              />
+            </ErrorBoundary>
           ) : (
             <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
               <div className="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center mx-auto text-red-600">
@@ -1900,29 +2073,35 @@ export default function App() {
 
         {/* Tab Attendance: Attendance Log View */}
         {currentTab === 'attendance' && (
-          <AttendanceLog user={user} />
+          <ErrorBoundary fallbackTitle="Attendance Log encountered an issue">
+            <AttendanceLog user={user} />
+          </ErrorBoundary>
         )}
 
         {/* Tab Suppliers: Supplier Management View */}
         {currentTab === 'suppliers' && (
-          <SupplierManagement
-            user={user}
-            rolePermissions={rolePermissions || {}}
-            subBrands={subBrands}
-            companySettings={companySettings}
-            globalBrandFilter={globalBrandFilter}
-          />
+          <ErrorBoundary fallbackTitle="Supplier Management encountered an issue">
+            <SupplierManagement
+              user={user}
+              rolePermissions={rolePermissions || {}}
+              subBrands={subBrands}
+              companySettings={companySettings}
+              globalBrandFilter={globalBrandFilter}
+            />
+          </ErrorBoundary>
         )}
 
         {/* Tab Reports: Reports & Analytics View (Super Admin Only) */}
         {currentTab === 'reports' && (
           isUserSuperAdmin ? (
-            <ReportsAnalytics
-              user={user}
-              subBrands={subBrands}
-              companySettings={companySettings}
-              globalBrandFilter={globalBrandFilter}
-            />
+            <ErrorBoundary fallbackTitle="Reports & Analytics encountered an issue">
+              <ReportsAnalytics
+                user={user}
+                subBrands={subBrands}
+                companySettings={companySettings}
+                globalBrandFilter={globalBrandFilter}
+              />
+            </ErrorBoundary>
           ) : (
             <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
               <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
@@ -1936,7 +2115,9 @@ export default function App() {
         {/* Tab Audit Logs: Audit Log View (Super Admin Only) */}
         {currentTab === 'audit_logs' && (
           isUserSuperAdmin ? (
-            <AuditLogView user={user} />
+            <ErrorBoundary fallbackTitle="Audit Logs encountered an issue">
+              <AuditLogView user={user} />
+            </ErrorBoundary>
           ) : (
             <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
               <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
@@ -2456,7 +2637,16 @@ export default function App() {
       />
       </div>
     </div>
-      </ToastProvider>
     </ThemeProvider>
+  );
+}
+
+export default function App() {
+  return (
+    <ToastProvider>
+      <DialogProvider>
+        <AppContent />
+      </DialogProvider>
+    </ToastProvider>
   );
 }
