@@ -189,7 +189,13 @@ export default function NotificationCenter({
         .filter(
           (n) =>
             !n.dismissedBy?.includes(user.id || '') &&
-            (isSuperAdmin || n.type !== 'pending_approval') &&
+            (isSuperAdmin ||
+              ![
+                'pending_approval',
+                'attendance_late',
+                'attendance_missed_checkout',
+                'attendance_review',
+              ].includes(n.type)) &&
             (!n.targetUserId || n.targetUserId === user.id)
         )
         .forEach((n) => {
@@ -649,6 +655,12 @@ export default function NotificationCenter({
         return <Clock size={16} className="text-rose-500" />;
       case 'pending_approval':
         return <UserCheck size={16} className="text-teal-500" />;
+      case 'attendance_late':
+        return <Clock size={16} className="text-amber-500" />;
+      case 'attendance_missed_checkout':
+        return <AlertTriangle size={16} className="text-rose-500" />;
+      case 'attendance_review':
+        return <CheckCircle2 size={16} className="text-indigo-500" />;
       case 'product_review':
         return item.title.toLowerCase().includes('reject') ? (
           <XCircle size={16} className="text-rose-500" />

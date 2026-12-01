@@ -41,6 +41,7 @@ import {
   UserX, 
   Mail, 
   User as UserIcon, 
+  Users,
   PlusCircle, 
   Lock, 
   Check, 
@@ -210,10 +211,14 @@ export default function UserManagement({
   // Form states - Status
   const [isActiveAccount, setIsActiveAccount] = useState(true);
 
+  // Role & Employment
+  const [attendanceExempt, setAttendanceExempt] = useState(false);
+
   // Editing state
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editRole, setEditRole] = useState<UserRole>('staff');
   const [editBrandAccess, setEditBrandAccess] = useState<string[]>([]);
+  const [editAttendanceExempt, setEditAttendanceExempt] = useState(false);
 
   // Search & Filters
   const [searchTerm, setSearchTerm] = useState('');
@@ -569,6 +574,7 @@ export default function UserManagement({
         active: isActiveAccount,
         subBrandAccess: effectiveNewUserBrands.length > 0 ? effectiveNewUserBrands : allSellingBrandIds,
         permissionOverrides: permissionOverrides,
+        attendanceExempt: selectedRole === 'reseller' ? true : attendanceExempt,
         phone: phoneNumber.trim(),
         photoUrl: photoUrl || undefined,
         employeeId,
@@ -612,6 +618,7 @@ export default function UserManagement({
       setPhotoError(undefined);
       setPhotoBytes(undefined);
       setSelectedRole('staff');
+      setAttendanceExempt(false);
       setBrandAccess(allSellingBrandIds.length > 0 ? allSellingBrandIds : ['GZ', 'RTX']);
       setPermissionOverrides({});
       setDesignation('');
@@ -755,6 +762,7 @@ export default function UserManagement({
     }
     setEditingUserId(targetUser.id);
     setEditRole(targetUser.role || 'staff');
+    setEditAttendanceExempt(Boolean(targetUser.attendanceExempt));
     const cleaned = (targetUser.subBrandAccess || [])
       .map((b) => normalizeSubBrandCode(b))
       .filter((b) => Boolean(b) && !isLegacySatCode(b));
@@ -781,6 +789,8 @@ export default function UserManagement({
       await updateUserProfile(targetUserId, {
         role: editRole,
         subBrandAccess: finalEditBrands.length > 0 ? finalEditBrands : allSellingBrandIds,
+        attendanceExempt:
+          editRole === 'superadmin' || editRole === 'reseller' ? true : editAttendanceExempt,
       });
       setSuccess('Operator authority and access scope updated.');
       setEditingUserId(null);
@@ -1252,31 +1262,57 @@ export default function UserManagement({
                     <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
                       Authority Role
                     </label>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <button
                         type="button"
                         onClick={() => setSelectedRole('staff')}
-                        className={`py-2 px-3 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                        className={`py-2 px-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 ${
                           selectedRole === 'staff'
                             ? 'bg-slate-900 border-slate-900 text-amber-400 shadow-2xs'
                             : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
                         }`}
                       >
-                        <UserIcon size={14} />
+                        <UserIcon size={13} />
                         <span>Staff</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRole('manager')}
+                        className={`py-2 px-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 ${
+                          selectedRole === 'manager'
+                            ? 'bg-slate-900 border-slate-900 text-amber-400 shadow-2xs'
+                            : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                        }`}
+                      >
+                        <Briefcase size={13} />
+                        <span>Manager</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRole('reseller')}
+                        className={`py-2 px-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 ${
+                          selectedRole === 'reseller'
+                            ? 'bg-slate-900 border-slate-900 text-amber-400 shadow-2xs'
+                            : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                        }`}
+                      >
+                        <Users size={13} />
+                        <span>Reseller</span>
                       </button>
 
                       <button
                         type="button"
                         disabled={!isSuperAdmin}
                         onClick={() => setSelectedRole('admin')}
-                        className={`py-2 px-3 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                        className={`py-2 px-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 ${
                           selectedRole === 'admin'
                             ? 'bg-slate-900 border-slate-900 text-amber-400 shadow-2xs'
                             : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300 disabled:opacity-40'
                         }`}
                       >
-                        <Shield size={14} />
+                        <Shield size={13} />
                         <span>Admin</span>
                       </button>
                     </div>
@@ -1315,6 +1351,27 @@ export default function UserManagement({
                     )}
                   </div>
                 </div>
+
+                {/* Strict Attendance Exemption Toggle */}
+                <label className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs cursor-pointer">
+                  <div>
+                    <span className="font-bold text-slate-800 block">
+                      Exempt from Mandatory Daily Check-In
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      {selectedRole === 'reseller'
+                        ? 'Resellers are always exempt from mandatory check-in.'
+                        : 'If enabled, this user will bypass the Check-In lock screen.'}
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    disabled={selectedRole === 'reseller'}
+                    checked={selectedRole === 'reseller' ? true : attendanceExempt}
+                    onChange={(e) => setAttendanceExempt(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-amber-500"
+                  />
+                </label>
 
                 {/* Overrides Toggle */}
                 <div className="bg-slate-50 rounded-xl border border-slate-200/80 overflow-hidden">
@@ -1638,7 +1695,9 @@ export default function UserManagement({
                   <option value="all">All Roles</option>
                   <option value="superadmin">Super Admin</option>
                   <option value="admin">Admin</option>
+                  <option value="manager">Manager</option>
                   <option value="staff">Staff</option>
+                  <option value="reseller">Reseller</option>
                 </select>
 
                 <select
@@ -1717,23 +1776,60 @@ export default function UserManagement({
                           {/* Role Column */}
                           <td className="py-2 px-3">
                             {isCurrentEditing ? (
-                              <select
-                                value={editRole}
-                                onChange={(e) => setEditRole(e.target.value as UserRole)}
-                                className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs font-bold focus:outline-hidden"
-                              >
-                                <option value="staff">Staff</option>
-                                <option value="admin">Admin</option>
-                                <option value="superadmin">Super Admin</option>
-                              </select>
+                              <div className="space-y-1.5">
+                                <select
+                                  value={editRole}
+                                  onChange={(e) => setEditRole(e.target.value as UserRole)}
+                                  className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs font-bold focus:outline-hidden"
+                                >
+                                  <option value="staff">Staff</option>
+                                  <option value="manager">Manager</option>
+                                  <option value="reseller">Reseller</option>
+                                  <option value="admin">Admin</option>
+                                  <option value="superadmin">Super Admin</option>
+                                </select>
+                                {editRole !== 'superadmin' && editRole !== 'reseller' && (
+                                  <label className="flex items-center gap-1 text-[10px] font-semibold text-slate-600 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={editAttendanceExempt}
+                                      onChange={(e) => setEditAttendanceExempt(e.target.checked)}
+                                      className="w-3 h-3 rounded border-slate-300 text-amber-500"
+                                    />
+                                    <span>Check-In Exempt</span>
+                                  </label>
+                                )}
+                              </div>
                             ) : (
-                              <span className={`inline-flex items-center gap-1 py-0.5 px-2 rounded-full font-bold text-[10px] ${
-                                u.role === 'superadmin' ? 'bg-amber-100 text-amber-800 border border-amber-200' :
-                                u.role === 'admin' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' : 'bg-slate-100 text-slate-600'
-                              }`}>
-                                <Shield size={10} />
-                                {u.role === 'superadmin' ? 'Super Admin' : u.role === 'admin' ? 'Admin' : 'Staff'}
-                              </span>
+                              <div className="flex flex-col items-start gap-1">
+                                <span className={`inline-flex items-center gap-1 py-0.5 px-2 rounded-full font-bold text-[10px] ${
+                                  u.role === 'superadmin' ? 'bg-amber-100 text-amber-800 border border-amber-200' :
+                                  u.role === 'admin' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' :
+                                  u.role === 'manager' ? 'bg-purple-50 text-purple-700 border border-purple-200' :
+                                  u.role === 'reseller' ? 'bg-teal-50 text-teal-700 border border-teal-200' :
+                                  'bg-slate-100 text-slate-600'
+                                }`}>
+                                  <Shield size={10} />
+                                  {u.role === 'superadmin'
+                                    ? 'Super Admin'
+                                    : u.role === 'admin'
+                                    ? 'Admin'
+                                    : u.role === 'manager'
+                                    ? 'Manager'
+                                    : u.role === 'reseller'
+                                    ? 'Reseller'
+                                    : 'Staff'}
+                                </span>
+                                {(u.role === 'superadmin' || u.role === 'reseller') ? (
+                                  <span className="text-[9px] font-semibold text-slate-400">
+                                    Always Check-In Exempt
+                                  </span>
+                                ) : u.attendanceExempt ? (
+                                  <span className="text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.2 rounded">
+                                    Check-In Exempt
+                                  </span>
+                                ) : null}
+                              </div>
                             )}
                           </td>
 

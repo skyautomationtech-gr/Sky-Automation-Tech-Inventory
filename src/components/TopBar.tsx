@@ -18,13 +18,14 @@ import {
   Calendar,
   ChevronDown
 } from 'lucide-react';
-import { UserProfile, Product, CompanySettings, RolePermissionsMap } from '../types';
+import { UserProfile, Product, CompanySettings, RolePermissionsMap, PresenceRecord } from '../types';
 import NotificationCenter from './NotificationCenter';
 import { LiveClockWidget } from './LiveClockWidget';
 import { ThemeToggle } from '../design-system/ThemeToggle';
 import { TAB_DIRECTORY } from './Breadcrumbs';
 import { auth } from '../firebase/config';
 import { buildSidebarGroups, findActiveNavigationMatch } from '../navigation/sidebarConfig';
+import { formatDhakaTime12h } from '../utils/attendanceLogic';
 
 const GlobalSearchPalette = React.lazy(() =>
   import('./GlobalSearchPalette').then((m) => ({ default: m.GlobalSearchPalette }))
@@ -45,6 +46,9 @@ interface TopBarProps {
   onOpenMobileSidebar: () => void;
   dataLoading?: boolean;
   onToggleTheme?: () => void;
+  presence?: PresenceRecord | null;
+  attendanceRequired?: boolean;
+  onRequestCheckOut?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -62,6 +66,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenMobileSidebar,
   dataLoading = false,
   onToggleTheme,
+  presence = null,
+  attendanceRequired = false,
+  onRequestCheckOut,
 }) => {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
@@ -96,7 +103,13 @@ export const TopBar: React.FC<TopBarProps> = ({
     };
   }, []);
 
-  const isCheckedIn = user?.currentSessionStatus === 'checked_in';
+  const isCheckedIn = Boolean(
+    presence ? presence.checkedIn : user?.currentSessionStatus === 'checked_in'
+  );
+  const checkedInTimeLabel =
+    isCheckedIn && presence?.checkedInAt
+      ? formatDhakaTime12h(presence.checkedInAt)
+      : null;
   const navGroups = React.useMemo(
     () => buildSidebarGroups({ user, rolePermissions }),
     [user, rolePermissions]
@@ -190,13 +203,25 @@ export const TopBar: React.FC<TopBarProps> = ({
           {/* Check-In / Check-Out Chip */}
           <button
             type="button"
-            onClick={() => onNavigate('dashboard')}
+            onClick={() => {
+              if (isCheckedIn && onRequestCheckOut) {
+                onRequestCheckOut();
+              } else {
+                onNavigate('dashboard');
+              }
+            }}
             className={`h-10 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer shadow-2xs flex items-center gap-2 shrink-0 whitespace-nowrap ${
               isCheckedIn
                 ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-950/70'
                 : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-950/70'
             }`}
-            title={isCheckedIn ? 'Operator active: Click to view Check Out desk' : 'Operator inactive: Click to Check In'}
+            title={
+              isCheckedIn
+                ? 'Checked In — click to Check Out'
+                : attendanceRequired
+                ? 'Check In required'
+                : 'Not Checked In (Optional) — click to open Dashboard'
+            }
           >
             <span className="relative flex h-2 w-2 shrink-0">
               {isCheckedIn && (
@@ -204,7 +229,16 @@ export const TopBar: React.FC<TopBarProps> = ({
               )}
               <span className={`relative inline-flex rounded-full h-2 w-2 ${isCheckedIn ? 'bg-emerald-500' : 'bg-amber-500'}`} />
             </span>
-            <span>{isCheckedIn ? 'Checked In' : 'Checked Out'}</span>
+            <span className="hidden sm:inline">
+              {isCheckedIn
+                ? checkedInTimeLabel
+                  ? `Checked In · ${checkedInTimeLabel} · Check Out`
+                  : 'Checked In · Check Out'
+                : 'Checked Out'}
+            </span>
+            <span className="sm:hidden">
+              {isCheckedIn ? 'Check Out' : 'Checked Out'}
+            </span>
           </button>
 
           {/* Date/Time Widget (isolated interval prevents TopBar/NotificationCenter re-renders) */}

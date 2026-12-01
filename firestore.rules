@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // ==========================================
-    // CORE AUTH & ROLE / PERMISSION HELPERS
+    // CORE AUTH & ROLE / PERMISSION / GATE HELPERS
     // ==========================================
     function isValidId(id) {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
@@ -46,6 +46,47 @@ service cloud.firestore {
       return isOwnerEmailSuperAdmin() || (isActiveUser() && userRole() in ['superadmin', 'super_admin', 'admin']);
     }
 
+    function hasCompanySettingsDoc() {
+      return exists(/databases/$(database)/documents/settings/company);
+    }
+
+    function companySettingsData() {
+      return get(/databases/$(database)/documents/settings/company).data;
+    }
+
+    function isRoleRequiredToCheckIn(role) {
+      return !(role in ['superadmin', 'super_admin', 'reseller']) && (
+        (hasCompanySettingsDoc() &&
+         companySettingsData().keys().hasAny(['attendance']) &&
+         companySettingsData().attendance is map &&
+         companySettingsData().attendance.keys().hasAny(['requiredRoles']) &&
+         companySettingsData().attendance.requiredRoles is list)
+          ? (role in companySettingsData().attendance.requiredRoles)
+          : (role in ['admin', 'manager', 'staff'])
+      );
+    }
+
+    function isCurrentlyCheckedIn() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/presence/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/presence/$(request.auth.uid)).data.get('checkedIn', false) == true;
+    }
+
+    // Strict Attendance Gate: business reads/writes require active check-in unless exempt
+    function isWorkingOrExempt() {
+      return isOwnerEmailSuperAdmin() || (
+        isActiveUser() && (
+          userData().get('attendanceExempt', false) == true ||
+          !isRoleRequiredToCheckIn(userRole()) ||
+          isCurrentlyCheckedIn()
+        )
+      );
+    }
+
+    function isAdminWorking() {
+      return isWorkingOrExempt() && isAdmin();
+    }
+
     function hasRolePermsDoc() {
       return exists(/databases/$(database)/documents/settings/rolePermissions);
     }
@@ -56,7 +97,7 @@ service cloud.firestore {
 
     function hasPreOrderPerm(permKey) {
       return isSuperAdmin() || (
-        isActiveUser() && (
+        isWorkingOrExempt() && (
           (userData().keys().hasAny(['permissionOverrides']) &&
            userData().permissionOverrides is map &&
            userData().permissionOverrides.keys().hasAny([permKey]))
@@ -214,7 +255,7 @@ service cloud.firestore {
     }
 
     function isAdminLegacyItemsMigration() {
-      return isAdmin() &&
+      return isAdminWorking() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'items', 'itemCount', 'totalQty', 'searchKeywords', 'updatedAt', 'updatedBy'
         ]) &&
@@ -225,7 +266,7 @@ service cloud.firestore {
     }
 
     function isReceiptItemsProgressUpdate() {
-      return (hasPreOrderPerm('preOrderReceiveStock') || isAdmin()) &&
+      return (hasPreOrderPerm('preOrderReceiveStock') || isAdminWorking()) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'items', 'linkedProductId', 'linkedVariantId',
           'stockReceivedQty', 'damagedQty', 'stockReceived', 'stockReceivedAt',
@@ -234,7 +275,7 @@ service cloud.firestore {
     }
 
     function isConvertItemsProgressUpdate() {
-      return (hasPreOrderPerm('preOrderConvertSale') || isAdmin()) &&
+      return (hasPreOrderPerm('preOrderConvertSale') || isAdminWorking()) &&
         resource.data.get('convertedSaleId', '') == '' &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'items', 'convertedOrderId', 'convertedSaleId', 'convertedInvoiceId',
@@ -244,7 +285,7 @@ service cloud.firestore {
     }
 
     // ==========================================
-    // USERS, PRIVATE EMPLOYMENT, LOGIN HISTORY & ATTENDANCE
+    // USERS, PRIVATE EMPLOYMENT, LOGIN HISTORY, PRESENCE & ATTENDANCE
     // ==========================================
     function isProtectedOwnerDoc(data) {
       return ('email' in data) &&
@@ -259,9 +300,57 @@ service cloud.firestore {
       ]);
     }
 
+    function isValidPresenceWrite(data, userId) {
+      return data.keys().hasOnly([
+          'userId', 'userName', 'role', 'checkedIn', 'status', 'sessionId', 'sessionDate',
+          'checkedInAt', 'lastSeenAt', 'lastSeenAtMs', 'deviceId', 'deviceLabel',
+          'activeMinutes', 'idleMinutes', 'clockProbeAt', 'updatedAt'
+        ]) &&
+        data.userId == userId &&
+        data.checkedIn is bool &&
+        data.status in ['active', 'idle', 'locked', 'checked_out'] &&
+        (!('userName' in data) || (data.userName is string && data.userName.size() <= 160)) &&
+        (!('role' in data) || (data.role is string && data.role.size() <= 40)) &&
+        (!('sessionId' in data) || data.sessionId == null || (data.sessionId is string && data.sessionId.size() <= 128)) &&
+        (!('sessionDate' in data) || data.sessionDate == null || (data.sessionDate is string && data.sessionDate.size() <= 20)) &&
+        (!('checkedInAt' in data) || data.checkedInAt == null || data.checkedInAt is number) &&
+        (!('lastSeenAtMs' in data) || data.lastSeenAtMs == null || data.lastSeenAtMs is number) &&
+        (!('deviceId' in data) || data.deviceId == null || (data.deviceId is string && data.deviceId.size() <= 128)) &&
+        (!('deviceLabel' in data) || data.deviceLabel == null || (data.deviceLabel is string && data.deviceLabel.size() <= 120)) &&
+        (!('activeMinutes' in data) || (data.activeMinutes is number && data.activeMinutes >= 0 && data.activeMinutes <= 100000)) &&
+        (!('idleMinutes' in data) || (data.idleMinutes is number && data.idleMinutes >= 0 && data.idleMinutes <= 100000));
+    }
+
+    function isValidAttendanceCreate(data) {
+      return data.keys().hasAll(['userId', 'userName', 'role', 'checkInTime', 'date']) &&
+        data.keys().hasOnly([
+          'userId', 'userName', 'role', 'subBrand', 'checkInTime', 'checkOutTime',
+          'date', 'durationMinutes', 'activeMinutes', 'idleMinutes', 'status',
+          'isLate', 'lateMinutes', 'autoClosed', 'estimated', 'reviewStatus',
+          'deviceId', 'deviceLabel', 'lastSeenAtMs', 'serverCheckInAt',
+          'isManualEntry', 'checkedInBy'
+        ]) &&
+        data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+        data.userName is string && data.userName.size() > 0 && data.userName.size() <= 160 &&
+        data.role is string && data.role.size() > 0 && data.role.size() <= 40 &&
+        data.checkInTime is number &&
+        data.checkOutTime == null &&
+        data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isAllowedAttendanceReviewMutation(newData, oldData) {
+      return isSuperAdmin() || (
+        !newData.diff(oldData).affectedKeys().hasAny([
+          'reviewedBy', 'reviewedByName', 'reviewedAt', 'reviewNote', 'isManualEntry', 'checkedInBy', 'checkedOutBy'
+        ]) &&
+        newData.get('reviewStatus', 'pending_review') == 'pending_review'
+      );
+    }
+
     match /users/{userId} {
-      allow read: if isSignedIn() && (isOwner(userId) || isAdmin());
-      allow create: if !hasForbiddenPasswordKeys(request.resource.data) && (
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && !hasForbiddenPasswordKeys(request.resource.data) && (
         (
           isOwnerEmailSuperAdmin() &&
           isOwner(userId) &&
@@ -274,7 +363,7 @@ service cloud.firestore {
         )
       );
       // Self-update allowed fields only; permanent owner stays superadmin/active/approved
-      allow update: if !hasForbiddenPasswordKeys(request.resource.data) && (
+      allow update: if isValidId(userId) && !hasForbiddenPasswordKeys(request.resource.data) && (
         (isSignedIn() && isOwner(userId) && (
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'phone', 'address', 'dob', 'gender', 'photoUrl',
@@ -300,28 +389,56 @@ service cloud.firestore {
           )
         ))
       );
-      allow delete: if isSuperAdmin() && !isProtectedOwnerDoc(resource.data);
+      allow delete: if isValidId(userId) && isSuperAdmin() && !isProtectedOwnerDoc(resource.data);
     }
 
     match /users/{userId}/loginHistory/{loginId} {
       allow read: if isSignedIn() && (isOwner(userId) || isSuperAdmin());
-      allow create: if isSignedIn() && (isOwner(userId) || isOwnerEmailSuperAdmin());
+      allow create: if isSignedIn() && isValidId(loginId) && (isOwner(userId) || isOwnerEmailSuperAdmin());
     }
 
     match /users/{userId}/private/{docId} {
       allow read: if isSignedIn() && (isOwner(userId) || isSuperAdmin());
-      allow write: if isSuperAdmin() && !hasForbiddenPasswordKeys(request.resource.data);
+      allow write: if isValidId(docId) && isSuperAdmin() && !hasForbiddenPasswordKeys(request.resource.data);
+    }
+
+    match /presence/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn() &&
+        isValidId(userId) &&
+        isActiveUser() &&
+        (isOwner(userId) || isAdmin()) &&
+        isValidPresenceWrite(request.resource.data, userId);
+      allow delete: if isValidId(userId) && isSuperAdmin();
     }
 
     match /attendance/{attendanceId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn();
-      allow delete: if isAdmin();
+      allow get: if isValidId(attendanceId) && isActiveUser() && (
+        isAdmin() || (resource != null && resource.data.userId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isActiveUser() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(attendanceId) &&
+        isActiveUser() &&
+        (isAdmin() || request.resource.data.userId == request.auth.uid) &&
+        isValidAttendanceCreate(request.resource.data);
+      allow update: if isValidId(attendanceId) &&
+        isActiveUser() &&
+        (
+          isAdmin() ||
+          (
+            resource.data.userId == request.auth.uid &&
+            request.resource.data.userId == resource.data.userId &&
+            resource.data.get('checkOutTime', null) == null
+          )
+        ) &&
+        isAllowedAttendanceReviewMutation(request.resource.data, resource.data);
+      allow delete: if isValidId(attendanceId) && isAdmin();
     }
 
     match /liveLoginCodes/{codeId} {
       allow read: if isSuperAdmin();
-      allow create, update: if isSuperAdmin() || (
+      allow create, update: if isValidId(codeId) && (isSuperAdmin() || (
         isSignedIn() &&
         isOwner(codeId) &&
         request.resource.data.keys().hasOnly([
@@ -334,8 +451,8 @@ service cloud.firestore {
         request.resource.data.expiresAt is number &&
         request.resource.data.expiresAt > request.resource.data.generatedAt &&
         request.resource.data.expiresAt <= request.resource.data.generatedAt + 300000
-      );
-      allow delete: if isSuperAdmin() || (isSignedIn() && isOwner(codeId));
+      ));
+      allow delete: if isValidId(codeId) && (isSuperAdmin() || (isSignedIn() && isOwner(codeId)));
     }
 
     // ==========================================
@@ -347,32 +464,32 @@ service cloud.firestore {
     }
 
     match /settings/preOrderCounter {
-      allow read: if hasPreOrderPerm('preOrderView') || hasPreOrderPerm('preOrderCreate');
-      allow create, update: if hasPreOrderPerm('preOrderCreate');
+      allow read: if isWorkingOrExempt() && (hasPreOrderPerm('preOrderView') || hasPreOrderPerm('preOrderCreate'));
+      allow create, update: if isWorkingOrExempt() && hasPreOrderPerm('preOrderCreate');
       allow delete: if false;
     }
 
     match /settings/customerCounter {
-      allow read: if isSignedIn();
-      allow create, update: if isAdmin() || hasPreOrderPerm('preOrderCreate');
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isWorkingOrExempt() && (isAdminWorking() || hasPreOrderPerm('preOrderCreate'));
       allow delete: if false;
     }
 
     match /settings/supplierCounter {
-      allow read: if isSignedIn();
-      allow create, update: if isAdmin() || hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderSupplier');
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isWorkingOrExempt() && (isAdminWorking() || hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderSupplier'));
       allow delete: if false;
     }
 
     match /settings/invoiceCounters {
-      allow read: if isSignedIn();
-      allow create, update: if isAdmin() || hasPreOrderPerm('preOrderConvertSale');
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isWorkingOrExempt() && (isAdminWorking() || hasPreOrderPerm('preOrderConvertSale'));
       allow delete: if false;
     }
 
     match /settings/preOrderSettings {
-      allow read: if isSignedIn();
-      allow create, update: if isAdmin() || (isActiveUser() && userRole() == 'manager');
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isWorkingOrExempt() && (isAdminWorking() || (isActiveUser() && userRole() == 'manager'));
       allow delete: if false;
     }
 
@@ -401,41 +518,66 @@ service cloud.firestore {
       );
     }
 
+    function isValidCompanyAttendance(data) {
+      return !('attendance' in data) || (
+        data.attendance is map &&
+        data.attendance.keys().hasOnly([
+          'requiredRoles', 'workHours', 'perRole', 'idleTimeoutMinutes', 'autoCheckOutAfterIdleMinutes'
+        ]) &&
+        (!('requiredRoles' in data.attendance) || (
+          data.attendance.requiredRoles is list &&
+          data.attendance.requiredRoles.size() <= 5 &&
+          data.attendance.requiredRoles.hasOnly(['admin', 'manager', 'staff'])
+        )) &&
+        (!('idleTimeoutMinutes' in data.attendance) || (
+          data.attendance.idleTimeoutMinutes is number &&
+          data.attendance.idleTimeoutMinutes >= 1 &&
+          data.attendance.idleTimeoutMinutes <= 240
+        )) &&
+        (!('autoCheckOutAfterIdleMinutes' in data.attendance) || (
+          data.attendance.autoCheckOutAfterIdleMinutes is number &&
+          data.attendance.autoCheckOutAfterIdleMinutes >= 0 &&
+          data.attendance.autoCheckOutAfterIdleMinutes <= 480
+        ))
+      );
+    }
+
     match /settings/company {
       allow read: if isSignedIn();
-      allow create, update: if isSuperAdmin() && isValidCompanyImageHosting(request.resource.data);
+      allow create, update: if isSuperAdmin() &&
+        isValidCompanyImageHosting(request.resource.data) &&
+        isValidCompanyAttendance(request.resource.data);
       allow delete: if false;
     }
 
     match /subBrands/{brandId} {
-      allow read: if isSignedIn();
-      allow create, update: if isAdmin() && isValidSubBrand(request.resource.data, brandId);
-      allow delete: if isSuperAdmin();
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isAdminWorking() && isValidSubBrand(request.resource.data, brandId);
+      allow delete: if isValidId(brandId) && isSuperAdmin();
     }
 
     match /settings/{settingId} {
-      allow read: if isSignedIn() && !(settingId in ['rolePermissions', 'preOrderCounter', 'customerCounter', 'supplierCounter', 'invoiceCounters', 'preOrderSettings', 'accountingBaseline', 'cashBalance', 'company']);
-      allow write: if isAdmin() && !(settingId in ['rolePermissions', 'preOrderCounter', 'customerCounter', 'supplierCounter', 'invoiceCounters', 'preOrderSettings', 'accountingBaseline', 'cashBalance', 'company']);
+      allow read: if isWorkingOrExempt() && !(settingId in ['rolePermissions', 'preOrderCounter', 'customerCounter', 'supplierCounter', 'invoiceCounters', 'preOrderSettings', 'accountingBaseline', 'cashBalance', 'company']);
+      allow write: if isAdminWorking() && isValidId(settingId) && !(settingId in ['rolePermissions', 'preOrderCounter', 'customerCounter', 'supplierCounter', 'invoiceCounters', 'preOrderSettings', 'accountingBaseline', 'cashBalance', 'company']);
     }
 
     // ==========================================
     // PRE-ORDER MANAGEMENT SYSTEM
     // ==========================================
-    // Required for collectionGroup(db, 'payments') global Payment Management queries
     match /{path=**}/payments/{paymentId} {
-      allow read: if hasPreOrderPerm('preOrderView');
+      allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
     }
 
     match /preOrders/{preOrderId} {
-      allow read: if hasPreOrderPerm('preOrderView');
+      allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
 
-      // Restricted fields (chinaUnitCost, expectedProfit, internalNotes, supplierUnitCost, shippingCost, shippingExpenses breakdown)
-      // MUST live in preOrders/{id}/private/cost so unauthorized roles cannot read them.
-      allow create: if hasPreOrderPerm('preOrderCreate') &&
+      allow create: if isWorkingOrExempt() &&
+        hasPreOrderPerm('preOrderCreate') &&
         isValidId(preOrderId) &&
         isValidPreOrderCreate(request.resource.data);
 
-      allow update: if isValidId(preOrderId) &&
+      allow update: if isWorkingOrExempt() &&
+        isValidId(preOrderId) &&
         isValidPreOrderUpdate(request.resource.data) && (
           isAdminLegacyItemsMigration() ||
           (
@@ -461,7 +603,7 @@ service cloud.firestore {
                   'updatedAt', 'updatedBy', 'updatedByName',
                   'lastStatusChangeAt', 'lastStatusNote'
                 ])) ||
-              ((hasPreOrderPerm('preOrderManageTracking') || isAdmin()) &&
+              ((hasPreOrderPerm('preOrderManageTracking') || isAdminWorking()) &&
                 request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                   'trackingToken', 'trackingTokenId', 'trackingEnabled',
                   'trackingCreatedAt', 'trackingCreatedBy', 'trackingLastRegeneratedAt',
@@ -469,7 +611,6 @@ service cloud.firestore {
                   'updatedAt', 'updatedBy'
                 ]))
             ) &&
-            // Lock converted Sale/Invoice financial fields & items list after conversion
             (
               resource.data.get('convertedSaleId', '') == '' ||
               (
@@ -483,12 +624,12 @@ service cloud.firestore {
             (
               request.resource.data.status == resource.data.status ||
               (
-                (request.resource.data.status != 'Delivered' || request.resource.data.dueAmount <= 0 || isAdmin()) &&
-                (request.resource.data.status != 'Cancelled' || resource.data.get('advancePaid', 0) <= 0 || isAdmin())
+                (request.resource.data.status != 'Delivered' || request.resource.data.dueAmount <= 0 || isAdminWorking()) &&
+                (request.resource.data.status != 'Cancelled' || resource.data.get('advancePaid', 0) <= 0 || isAdminWorking())
               )
             ) &&
             (
-              isAdmin() ||
+              isAdminWorking() ||
               !(
                 (resource.data.get('paymentCount', 0) > 0 ||
                  resource.data.get('advancePaid', 0) > 0 ||
@@ -511,23 +652,24 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // Restricted Cost / Profit / Shipping Expense Breakdown / Internal Notes Subdocument
       match /private/cost {
-        allow read: if hasPreOrderPerm('preOrderSupplier') || hasPreOrderPerm('preOrderViewProfit');
-        allow create: if (hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderSupplier') || hasPreOrderPerm('preOrderViewProfit')) &&
+        allow read: if isWorkingOrExempt() && (hasPreOrderPerm('preOrderSupplier') || hasPreOrderPerm('preOrderViewProfit'));
+        allow create: if isWorkingOrExempt() &&
+          (hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderSupplier') || hasPreOrderPerm('preOrderViewProfit')) &&
           (!('itemCosts' in request.resource.data) ||
             (request.resource.data.itemCosts is list && request.resource.data.itemCosts.size() <= 50));
-        allow update: if (hasPreOrderPerm('preOrderSupplier') || hasPreOrderPerm('preOrderViewProfit')) &&
-          (hasPreOrderPerm('preOrderEdit') || hasPreOrderPerm('preOrderManageTracking') || hasPreOrderPerm('preOrderSupplier') || isAdmin()) &&
+        allow update: if isWorkingOrExempt() &&
+          (hasPreOrderPerm('preOrderSupplier') || hasPreOrderPerm('preOrderViewProfit')) &&
+          (hasPreOrderPerm('preOrderEdit') || hasPreOrderPerm('preOrderManageTracking') || hasPreOrderPerm('preOrderSupplier') || isAdminWorking()) &&
           (!('itemCosts' in request.resource.data) ||
             (request.resource.data.itemCosts is list && request.resource.data.itemCosts.size() <= 50));
         allow delete: if false;
       }
 
-      // Append-Only Payments Ledger (only pending -> verified/rejected allowed on update; cannot self-verify)
       match /payments/{paymentId} {
-        allow read: if hasPreOrderPerm('preOrderView');
-        allow create: if isValidId(paymentId) &&
+        allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+        allow create: if isWorkingOrExempt() &&
+          isValidId(paymentId) &&
           request.resource.data.amount is number &&
           request.resource.data.amount > 0 &&
           request.resource.data.idempotencyKey is string &&
@@ -537,7 +679,7 @@ service cloud.firestore {
               hasPreOrderPerm('preOrderRefund') &&
               request.resource.data.status == 'verified') ||
             (request.resource.data.type == 'reversal' &&
-              isAdmin() &&
+              isAdminWorking() &&
               request.resource.data.status == 'verified' &&
               request.resource.data.reversesPaymentId is string) ||
             (request.resource.data.type in ['advance', 'installment', 'additional'] &&
@@ -545,10 +687,11 @@ service cloud.firestore {
               (request.resource.data.status == 'pending' ||
                (request.resource.data.status == 'verified' &&
                 request.resource.data.method == 'Cash' &&
-                isAdmin())))
+                isAdminWorking())))
           );
 
-        allow update: if isValidId(paymentId) &&
+        allow update: if isWorkingOrExempt() &&
+          isValidId(paymentId) &&
           hasPreOrderPerm('preOrderVerifyPayment') &&
           resource.data.status == 'pending' &&
           request.resource.data.status in ['verified', 'rejected'] &&
@@ -572,32 +715,32 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Append-Only Status History
       match /statusHistory/{historyId} {
-        allow read: if hasPreOrderPerm('preOrderView');
-        allow create: if isValidId(historyId) && (hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderUpdateStatus'));
+        allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+        allow create: if isWorkingOrExempt() && isValidId(historyId) && (hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderUpdateStatus'));
         allow update, delete: if false;
       }
 
-      // Shipment Details Subdocument (logistics only — cost/expense fields forbidden)
       match /shipment/{docId} {
-        allow read: if hasPreOrderPerm('preOrderView');
-        allow create, update: if isValidId(docId) &&
+        allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+        allow create, update: if isWorkingOrExempt() &&
+          isValidId(docId) &&
           (hasPreOrderPerm('preOrderManageTracking') || hasPreOrderPerm('preOrderUpdateStatus')) &&
           !hasForbiddenCostFields(request.resource.data);
         allow delete: if false;
       }
 
-      // Shipment Documents Subcollection (Admin-only soft delete, no hard delete)
       match /shipmentDocs/{docId} {
-        allow read: if hasPreOrderPerm('preOrderView');
-        allow create: if isValidId(docId) &&
+        allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+        allow create: if isWorkingOrExempt() &&
+          isValidId(docId) &&
           hasPreOrderPerm('preOrderManageTracking') &&
           request.resource.data.fileUrl is string &&
           request.resource.data.fileName is string &&
           request.resource.data.get('isDeleted', false) == false;
-        allow update: if isValidId(docId) &&
-          isAdmin() &&
+        allow update: if isWorkingOrExempt() &&
+          isValidId(docId) &&
+          isAdminWorking() &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'isDeleted', 'deletedBy', 'deletedByName', 'deletedAt', 'deleteReason'
           ]) &&
@@ -605,10 +748,10 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Append-Only Shipment Events Log
       match /shipmentEvents/{eventId} {
-        allow read: if hasPreOrderPerm('preOrderView');
-        allow create: if isValidId(eventId) &&
+        allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+        allow create: if isWorkingOrExempt() &&
+          isValidId(eventId) &&
           request.resource.data.id == eventId &&
           request.resource.data.preOrderId == preOrderId &&
           request.resource.data.staffId is string &&
@@ -626,11 +769,11 @@ service cloud.firestore {
           request.resource.data.get('source', 'manual') in ['auto', 'manual'] &&
           (
             request.resource.data.showToCustomer == false ||
-            isAdmin() ||
+            isAdminWorking() ||
             hasPreOrderPerm('preOrderManageTracking')
           ) &&
           (
-            isAdmin() ||
+            isAdminWorking() ||
             hasPreOrderPerm('preOrderManageTracking') ||
             hasPreOrderPerm('preOrderUpdateStatus') ||
             (
@@ -645,15 +788,15 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // Append-Only Warehouse Stock Receipts (damagedQty > 0 restricted to Admin/Super Admin)
       match /receipts/{receiptId} {
-        allow read: if hasPreOrderPerm('preOrderView');
-        allow create: if isValidId(receiptId) &&
-          (hasPreOrderPerm('preOrderReceiveStock') || isAdmin()) &&
+        allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+        allow create: if isWorkingOrExempt() &&
+          isValidId(receiptId) &&
+          (hasPreOrderPerm('preOrderReceiveStock') || isAdminWorking()) &&
           request.resource.data.receivedQty is number &&
           request.resource.data.receivedQty >= 0 &&
           request.resource.data.get('damagedQty', 0) >= 0 &&
-          (request.resource.data.get('damagedQty', 0) == 0 || isAdmin()) &&
+          (request.resource.data.get('damagedQty', 0) == 0 || isAdminWorking()) &&
           (!('itemsBreakdown' in request.resource.data) || (
             request.resource.data.itemsBreakdown is list &&
             request.resource.data.itemsBreakdown.size() >= 1 &&
@@ -663,12 +806,12 @@ service cloud.firestore {
       }
     }
 
-    // Append-Only Pre-Order Supplier Payments (Strictly restricted to preOrderSupplier or Admin)
     match /preOrderSupplierPayments/{paymentId} {
-      allow read: if hasPreOrderPerm('preOrderSupplier') || isAdmin();
-      allow create: if isValidId(paymentId) && (
+      allow read: if isWorkingOrExempt() && (hasPreOrderPerm('preOrderSupplier') || isAdminWorking());
+      allow create: if isWorkingOrExempt() &&
+        isValidId(paymentId) && (
           (request.resource.data.get('type', 'payment') == 'reversal' &&
-            isAdmin() &&
+            isAdminWorking() &&
             request.resource.data.reversesPaymentId is string &&
             request.resource.data.reversesPaymentId.size() > 0) ||
           (request.resource.data.get('type', 'payment') == 'payment' &&
@@ -710,48 +853,47 @@ service cloud.firestore {
         (!('items' in data) || (data.items is list && data.items.size() <= 50));
     }
 
-    // Public Customer Tracking Links:
-    // Unauthenticated single-doc GET ONLY when enabled == true (NO list/query, NO disabled reads, NO unprivileged writes)
+    // Public Customer Tracking Links (unauthenticated single-doc GET when enabled == true)
     match /publicTracking/{token} {
       allow get: if resource != null && resource.data.enabled == true;
       allow list: if false;
-      allow create, update: if isSignedIn() &&
+      allow create, update: if isWorkingOrExempt() &&
         isValidId(token) &&
         (hasPreOrderPerm('preOrderManageTracking') || isSuperAdmin()) &&
         isValidPublicTrackingDoc(request.resource.data);
-      allow delete: if isSignedIn() &&
+      allow delete: if isWorkingOrExempt() &&
         isValidId(token) &&
         (hasPreOrderPerm('preOrderManageTracking') || isSuperAdmin());
     }
 
-    // Append-Only Pre-Order Audit Log
     match /preOrderAudit/{auditId} {
-      allow read: if hasPreOrderPerm('preOrderReports') || isAdmin();
-      allow create: if hasPreOrderPerm('preOrderView') || hasPreOrderPerm('preOrderCreate');
+      allow read: if isWorkingOrExempt() && (hasPreOrderPerm('preOrderReports') || isAdminWorking());
+      allow create: if isWorkingOrExempt() && (hasPreOrderPerm('preOrderView') || hasPreOrderPerm('preOrderCreate'));
       allow update, delete: if false;
     }
 
-    // Pre-Order Notifications & Daily Reminders
     match /preOrderNotifications/{notificationId} {
-      allow read: if hasPreOrderPerm('preOrderView');
-      allow create: if (hasPreOrderPerm('preOrderView') || hasPreOrderPerm('preOrderCreate')) &&
+      allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+      allow create: if isWorkingOrExempt() &&
+        (hasPreOrderPerm('preOrderView') || hasPreOrderPerm('preOrderCreate')) &&
         request.resource.data.id == notificationId &&
         request.resource.data.type is string &&
         request.resource.data.title is string &&
         request.resource.data.createdAt is number;
-      allow update: if hasPreOrderPerm('preOrderView') &&
+      allow update: if isWorkingOrExempt() &&
+        hasPreOrderPerm('preOrderView') &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy', 'snoozedUntilBy']);
       allow delete: if isSuperAdmin();
     }
 
-    // Pre-Order KPI Summary Rollup (Quota-friendly Overview Dashboard)
     match /preOrderStats/{docId} {
-      allow read: if hasPreOrderPerm('preOrderView');
-      allow create, update: if docId == 'summary' &&
+      allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+      allow create, update: if isWorkingOrExempt() &&
+        docId == 'summary' &&
         request.resource.data.id == 'summary' &&
         request.resource.data.totalOrders is number &&
         (
-          isAdmin() ||
+          isAdminWorking() ||
           hasPreOrderPerm('preOrderCreate') ||
           hasPreOrderPerm('preOrderEdit') ||
           hasPreOrderPerm('preOrderUpdateStatus') ||
@@ -765,14 +907,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Immutable Append-Only Pre-Order Accounting Postings Ledger
     match /accountingPostings/{postingId} {
-      allow read: if hasPreOrderPerm('preOrderView') || hasPreOrderPerm('preOrderReports') || isAdmin();
-      allow create: if isSignedIn() &&
+      allow read: if isWorkingOrExempt() && (hasPreOrderPerm('preOrderView') || hasPreOrderPerm('preOrderReports') || isAdminWorking());
+      allow create: if isWorkingOrExempt() &&
         request.resource.data.preOrderId is string &&
         request.resource.data.type is string &&
         (
-          isAdmin() ||
+          isAdminWorking() ||
           hasPreOrderPerm('preOrderCollectPayment') ||
           hasPreOrderPerm('preOrderVerifyPayment') ||
           hasPreOrderPerm('preOrderReceiveStock') ||
@@ -784,65 +925,67 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Idempotency Lock Docs for Pre-Order -> Sale Conversion
     match /preOrderConversions/{preOrderId} {
-      allow read: if hasPreOrderPerm('preOrderView') || isAdmin();
-      allow create: if (hasPreOrderPerm('preOrderConvertSale') || isAdmin()) &&
+      allow read: if isWorkingOrExempt() && (hasPreOrderPerm('preOrderView') || isAdminWorking());
+      allow create: if isWorkingOrExempt() &&
+        (hasPreOrderPerm('preOrderConvertSale') || isAdminWorking()) &&
         request.resource.data.preOrderId == preOrderId &&
         request.resource.data.orderId is string;
       allow update, delete: if false;
     }
 
-    // Global Non-Cash Payment Transaction ID Uniqueness Locks
     match /payments_txn_locks/{lockId} {
-      allow read: if hasPreOrderPerm('preOrderView') ||
+      allow read: if isWorkingOrExempt() && (
+        hasPreOrderPerm('preOrderView') ||
         hasPreOrderPerm('preOrderCreate') ||
         hasPreOrderPerm('preOrderCollectPayment') ||
         hasPreOrderPerm('preOrderVerifyPayment') ||
-        isAdmin();
-      allow create: if isValidId(lockId) &&
-        (hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderCollectPayment') || hasPreOrderPerm('preOrderVerifyPayment') || isAdmin()) &&
+        isAdminWorking()
+      );
+      allow create: if isWorkingOrExempt() &&
+        isValidId(lockId) &&
+        (hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderCollectPayment') || hasPreOrderPerm('preOrderVerifyPayment') || isAdminWorking()) &&
         request.resource.data.id == lockId &&
         request.resource.data.method is string &&
         request.resource.data.normalizedReferenceNo is string &&
         request.resource.data.paymentId is string &&
         request.resource.data.status in ['pending', 'verified'];
-      allow update: if isValidId(lockId) &&
+      allow update: if isWorkingOrExempt() &&
+        isValidId(lockId) &&
         request.resource.data.id == lockId &&
         request.resource.data.paymentId is string &&
         request.resource.data.status in ['pending', 'verified'] &&
         (resource.data.status != 'verified' || request.resource.data.paymentId == resource.data.paymentId) &&
         (
           hasPreOrderPerm('preOrderVerifyPayment') ||
-          isAdmin() ||
+          isAdminWorking() ||
           ((hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderCollectPayment')) && resource.data.status == 'rejected')
         );
-      allow delete: if isValidId(lockId) &&
-        (hasPreOrderPerm('preOrderVerifyPayment') || isAdmin());
+      allow delete: if isWorkingOrExempt() &&
+        isValidId(lockId) &&
+        (hasPreOrderPerm('preOrderVerifyPayment') || isAdminWorking());
     }
 
     // ==========================================
-    // EXISTING PLATFORM COLLECTIONS
+    // OPERATIONAL & REPORTING COLLECTIONS (GATE-ENFORCED)
     // ==========================================
     match /products/{docId} {
-      allow read: if isSignedIn();
-      allow create: if hasValidProductVariants(request.resource.data) && (
-        isAdmin() || (
-          isActiveUser() &&
+      allow read: if isWorkingOrExempt();
+      allow create: if isWorkingOrExempt() && hasValidProductVariants(request.resource.data) && (
+        isAdminWorking() || (
           request.resource.data.status == 'pending_review' &&
           !request.resource.data.get('archived', false)
         )
       );
-      allow update: if (
+      allow update: if isWorkingOrExempt() && (
         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['variants']) ||
         hasValidProductVariants(request.resource.data)
       ) && (
-        isAdmin() ||
+        isAdminWorking() ||
         hasPreOrderPerm('preOrderReceiveStock') ||
         hasPreOrderPerm('preOrderConvertSale') ||
         hasPreOrderPerm('preOrderUpdateStatus') ||
         (
-          isActiveUser() &&
           resource.data.status == 'pending_review' &&
           request.resource.data.status == 'pending_review' &&
           !request.resource.data.get('archived', false) &&
@@ -855,89 +998,91 @@ service cloud.firestore {
           )
         )
       );
-      allow delete: if isAdmin();
+      allow delete: if isAdminWorking();
     }
-    match /categories/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
-    match /brands/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /categories/{docId} { allow read: if isWorkingOrExempt(); allow write: if isAdminWorking(); }
+    match /brands/{docId} { allow read: if isWorkingOrExempt(); allow write: if isAdminWorking(); }
     match /productColors/{docId} {
-      allow read: if isSignedIn();
-      allow create: if (isAdmin() || isActiveUser()) && isValidProductColorCreate(request.resource.data);
-      allow update, delete: if isAdmin();
+      allow read: if isWorkingOrExempt();
+      allow create: if isWorkingOrExempt() && isValidProductColorCreate(request.resource.data);
+      allow update, delete: if isAdminWorking();
     }
     match /productModels/{docId} {
-      allow read: if isSignedIn();
-      allow create: if (isAdmin() || isActiveUser()) && isValidProductModelCreate(request.resource.data);
-      allow update, delete: if isAdmin();
+      allow read: if isWorkingOrExempt();
+      allow create: if isWorkingOrExempt() && isValidProductModelCreate(request.resource.data);
+      allow update, delete: if isAdminWorking();
     }
     match /orders/{docId} {
-      allow read: if isSignedIn();
-      allow create, update: if isAdmin() || hasPreOrderPerm('preOrderConvertSale');
-      allow delete: if isAdmin();
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isAdminWorking() || hasPreOrderPerm('preOrderConvertSale');
+      allow delete: if isAdminWorking();
     }
     match /invoices/{docId} {
-      allow read: if isSignedIn();
-      allow create, update: if isAdmin() || hasPreOrderPerm('preOrderConvertSale');
-      allow delete: if isAdmin();
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isAdminWorking() || hasPreOrderPerm('preOrderConvertSale');
+      allow delete: if isAdminWorking();
     }
     match /customers/{docId} {
-      allow read: if isSignedIn();
-      allow create, update: if isAdmin() || hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderEdit');
-      allow delete: if isAdmin();
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isAdminWorking() || hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderEdit');
+      allow delete: if isAdminWorking();
     }
     match /customerPhones/{phone} {
-      allow read: if isSignedIn();
-      allow create, update: if isAdmin() || hasPreOrderPerm('preOrderCreate');
-      allow delete: if isAdmin();
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isAdminWorking() || hasPreOrderPerm('preOrderCreate');
+      allow delete: if isAdminWorking();
     }
     match /suppliers/{docId} {
-      allow read: if isSignedIn();
-      allow create: if isAdmin() || hasPreOrderPerm('preOrderSupplier') || hasPreOrderPerm('preOrderCreate');
-      allow update, delete: if isAdmin() || hasPreOrderPerm('preOrderSupplier');
+      allow read: if isWorkingOrExempt();
+      allow create: if isAdminWorking() || hasPreOrderPerm('preOrderSupplier') || hasPreOrderPerm('preOrderCreate');
+      allow update, delete: if isAdminWorking() || hasPreOrderPerm('preOrderSupplier');
     }
-    match /supplierPayments/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /supplierPayments/{docId} { allow read: if isWorkingOrExempt(); allow write: if isAdminWorking(); }
     match /stockLogs/{docId} {
-      allow read: if isSignedIn();
-      allow create: if isAdmin() || hasPreOrderPerm('preOrderReceiveStock') || hasPreOrderPerm('preOrderConvertSale') || hasPreOrderPerm('preOrderUpdateStatus');
-      allow update, delete: if isAdmin();
+      allow read: if isWorkingOrExempt();
+      allow create: if isAdminWorking() || hasPreOrderPerm('preOrderReceiveStock') || hasPreOrderPerm('preOrderConvertSale') || hasPreOrderPerm('preOrderUpdateStatus');
+      allow update, delete: if isAdminWorking();
     }
-    match /stockPurchases/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /stockPurchases/{docId} { allow read: if isWorkingOrExempt(); allow write: if isAdminWorking(); }
     match /expenses/{docId} { allow read, write: if isSuperAdmin(); }
     match /incomes/{docId} { allow read, write: if isSuperAdmin(); }
     match /notifications/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isWorkingOrExempt();
       allow create: if !hasForbiddenPasswordKeys(request.resource.data) && (
-        isAdmin() || (
+        isAdminWorking() || (
           isActiveUser() &&
-          request.resource.data.type == 'pending_approval'
+          request.resource.data.type in [
+            'pending_approval', 'attendance_late', 'attendance_missed_checkout', 'attendance_review'
+          ]
         )
       );
-      allow delete: if isAdmin();
+      allow delete: if isAdminWorking();
       allow update: if !hasForbiddenPasswordKeys(request.resource.data) && (
-        isAdmin() || (
-          isActiveUser() &&
+        isAdminWorking() || (
+          isWorkingOrExempt() &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readBy', 'dismissedBy'])
         )
       );
     }
-    match /branches/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /branches/{docId} { allow read: if isWorkingOrExempt(); allow write: if isAdminWorking(); }
     match /auditLogs/{docId} {
       allow read: if isSuperAdmin();
-      allow create: if isSignedIn() && !hasForbiddenPasswordKeys(request.resource.data);
+      allow create: if isActiveUser() && !hasForbiddenPasswordKeys(request.resource.data);
       allow update: if isSuperAdmin() && !hasForbiddenPasswordKeys(request.resource.data);
       allow delete: if isSuperAdmin();
     }
     match /investments/{docId} { allow read, write: if isSuperAdmin(); }
     match /companyPurchases/{docId} { allow read, write: if isSuperAdmin(); }
     match /companyLosses/{docId} {
-      allow read: if isSignedIn();
-      allow create: if isAdmin() || hasPreOrderPerm('preOrderReceiveStock') || hasPreOrderPerm('preOrderUpdateStatus') || hasPreOrderPerm('preOrderRefund');
-      allow update, delete: if isAdmin();
+      allow read: if isWorkingOrExempt();
+      allow create: if isAdminWorking() || hasPreOrderPerm('preOrderReceiveStock') || hasPreOrderPerm('preOrderUpdateStatus') || hasPreOrderPerm('preOrderRefund');
+      allow update, delete: if isAdminWorking();
     }
     match /cashReconciliations/{docId} { allow read, write: if isSuperAdmin(); }
     match /otherReceivables/{docId} {
-      allow read: if isSignedIn();
-      allow create: if isAdmin() || hasPreOrderPerm('preOrderUpdateStatus') || hasPreOrderPerm('preOrderRefund') || hasPreOrderPerm('preOrderSupplier');
-      allow update, delete: if isAdmin();
+      allow read: if isWorkingOrExempt();
+      allow create: if isAdminWorking() || hasPreOrderPerm('preOrderUpdateStatus') || hasPreOrderPerm('preOrderRefund') || hasPreOrderPerm('preOrderSupplier');
+      allow update, delete: if isAdminWorking();
     }
     match /paymentPlatformLedger/{docId} { allow read, write: if isSuperAdmin(); }
     match /importShippingCosts/{docId} { allow read, write: if isSuperAdmin(); }

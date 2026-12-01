@@ -1,7 +1,12 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
-import { CompanySettings, ImageHostingProvider, Product, SubBrand, UserProfile } from '../types';
+import { AttendanceSettings, CompanySettings, ImageHostingProvider, Product, SubBrand, UserProfile } from '../types';
 import { db } from '../firebase/config';
+import {
+  DEFAULT_ATTENDANCE_SETTINGS,
+  formatHHmmTo12h,
+  normalizeAttendanceSettings,
+} from '../utils/attendanceLogic';
 import {
   deleteMediaObject,
   formatBytesCompact,
@@ -63,6 +68,7 @@ import {
   Play,
   Pause,
   ExternalLink,
+  Clock,
 } from 'lucide-react';
 import {
   getAccountingBaselineSettings,
@@ -176,7 +182,7 @@ export default function CompanySettingsView({
 
   // Active Tab
   const [activeTab, setActiveTab] = useState<
-    'main' | 'subbrands' | 'invoice' | 'inventory' | 'integrations' | 'tracking' | 'preview' | 'accounting'
+    'main' | 'subbrands' | 'invoice' | 'inventory' | 'integrations' | 'tracking' | 'accounting' | 'attendance' | 'preview'
   >('main');
 
   // Dynamic Sub-Brands Registry State
@@ -217,6 +223,11 @@ export default function CompanySettingsView({
   );
   const [baselineNote, setBaselineNote] = useState<string>('Accounting baseline initialized.');
   const [isSavingBaseline, setIsSavingBaseline] = useState(false);
+
+  // Strict Attendance & Shifts Config
+  const [attendanceConfig, setAttendanceConfig] = useState<AttendanceSettings>(() =>
+    normalizeAttendanceSettings(companySettings?.attendance)
+  );
 
   // Main Parent Company Form State
   const [companyName, setCompanyName] = useState('');
@@ -487,6 +498,7 @@ export default function CompanySettingsView({
       setTrackingTemplateBn(
         companySettings.trackingShareTemplates?.bn || DEFAULT_TRACKING_SHARE_TEMPLATE_BN
       );
+      setAttendanceConfig(normalizeAttendanceSettings(companySettings.attendance));
     }
   }, [companySettings]);
 
@@ -1396,6 +1408,7 @@ export default function CompanySettingsView({
           en: trackingTemplateEn.trim() || DEFAULT_TRACKING_SHARE_TEMPLATE_EN,
           bn: trackingTemplateBn.trim() || DEFAULT_TRACKING_SHARE_TEMPLATE_BN,
         },
+        attendance: normalizeAttendanceSettings(attendanceConfig),
       };
 
       await onSave(payload);
@@ -1598,7 +1611,8 @@ export default function CompanySettingsView({
             { id: 'integrations', label: 'EmailJS Notifications', num: '05', icon: Bell },
             { id: 'tracking', label: 'Public Tracking Portal', num: '06', icon: Link2 },
             { id: 'accounting', label: 'Accounting Baseline', num: '07', icon: Calculator },
-            { id: 'preview', label: 'Live Invoice Preview', num: '08', icon: Eye },
+            { id: 'attendance', label: 'Attendance & Shifts', num: '08', icon: Clock },
+            { id: 'preview', label: 'Live Invoice Preview', num: '09', icon: Eye },
           ].map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -3172,14 +3186,324 @@ export default function CompanySettingsView({
             )}
 
             {/* ========================================================================= */}
-            {/* PART 8: LIVE SELLING BRAND INVOICE PREVIEW (HEX-ONLY) */}
+            {/* PART 8: STRICT ATTENDANCE, WORK HOURS & IDLE SETTINGS */}
+            {/* ========================================================================= */}
+            {activeTab === 'attendance' && (
+              <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-5 animate-in fade-in duration-150">
+                <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
+                      SECTION 8
+                    </span>
+                    <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
+                      <Clock size={16} className="text-amber-500" />
+                      Strict Attendance, Work Hours &amp; Idle Monitor (Asia/Dhaka)
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAttendanceConfig(normalizeAttendanceSettings(DEFAULT_ATTENDANCE_SETTINGS))}
+                    disabled={!isSuperAdmin}
+                    className="text-[11px] font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer disabled:opacity-50"
+                  >
+                    Reset Defaults
+                  </button>
+                </div>
+
+                {/* Honest Web Limitation Note */}
+                <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5 leading-relaxed">
+                  <Info size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">How Strict Attendance Works in a Web Browser</p>
+                    <p className="text-[11px] mt-0.5 text-amber-800 dark:text-amber-300">
+                      A web app cannot physically prevent closing a laptop lid or browser tab. Instead, required staff stay locked on the Check-In screen until checked in, see a leave warning while checked in, send a 5-minute active heartbeat, and get flagged for Super Admin review if they forget to check out.
+                    </p>
+                  </div>
+                </div>
+
+                {/* 1. Roles that must check in */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      Roles That Must Check In Before Working
+                    </label>
+                    <span className="text-[11px] text-slate-500">
+                      Super Admin and Reseller are always exempt. Per-user exemptions live in User Management.
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {(['admin', 'manager', 'staff'] as const).map((roleKey) => {
+                      const checked = attendanceConfig.requiredRoles.includes(roleKey);
+                      return (
+                        <label
+                          key={roleKey}
+                          className={`flex items-center justify-between p-3 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                            checked
+                              ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                              : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          <span className="capitalize">{roleKey}</span>
+                          <input
+                            type="checkbox"
+                            disabled={!isSuperAdmin}
+                            checked={checked}
+                            onChange={(e) => {
+                              const nextChecked = e.target.checked;
+                              setAttendanceConfig((prev) => {
+                                const set = new Set(prev.requiredRoles);
+                                if (nextChecked) set.add(roleKey);
+                                else set.delete(roleKey);
+                                return { ...prev, requiredRoles: Array.from(set) as ('admin' | 'manager' | 'staff')[] };
+                              });
+                            }}
+                            className="w-4 h-4 rounded border-slate-300 text-emerald-600"
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. Default Shift Schedule */}
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                      Default Work Hours (Asia/Dhaka)
+                    </h4>
+                    <span className="text-[11px] font-mono text-slate-500">
+                      {formatHHmmTo12h(attendanceConfig.workHours.start)} – {formatHHmmTo12h(attendanceConfig.workHours.end)} &bull; {attendanceConfig.workHours.graceMinutes}m grace
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                        Shift Start Time
+                      </label>
+                      <input
+                        type="time"
+                        disabled={!isSuperAdmin}
+                        value={attendanceConfig.workHours.start}
+                        onChange={(e) =>
+                          setAttendanceConfig((prev) => ({
+                            ...prev,
+                            workHours: { ...prev.workHours, start: e.target.value || '10:00' },
+                          }))
+                        }
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                        Shift End Time
+                      </label>
+                      <input
+                        type="time"
+                        disabled={!isSuperAdmin}
+                        value={attendanceConfig.workHours.end}
+                        onChange={(e) =>
+                          setAttendanceConfig((prev) => ({
+                            ...prev,
+                            workHours: { ...prev.workHours, end: e.target.value || '19:00' },
+                          }))
+                        }
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                        Late Grace Period (minutes)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={180}
+                        disabled={!isSuperAdmin}
+                        value={attendanceConfig.workHours.graceMinutes}
+                        onChange={(e) =>
+                          setAttendanceConfig((prev) => ({
+                            ...prev,
+                            workHours: {
+                              ...prev.workHours,
+                              graceMinutes: Math.max(0, Math.min(180, Number(e.target.value) || 0)),
+                            },
+                          }))
+                        }
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Optional Per-Role Shift Overrides */}
+                <div className="space-y-2.5">
+                  <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                    Optional Per-Role Schedule Overrides
+                  </h4>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {(['admin', 'manager', 'staff'] as const).map((roleKey) => {
+                      const override = attendanceConfig.perRole?.[roleKey];
+                      return (
+                        <div
+                          key={roleKey}
+                          className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-800/30 border border-slate-200 dark:border-slate-700 space-y-2"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold capitalize text-slate-800 dark:text-slate-200">
+                              {roleKey}
+                            </span>
+                            {override ? (
+                              <button
+                                type="button"
+                                disabled={!isSuperAdmin}
+                                onClick={() =>
+                                  setAttendanceConfig((prev) => {
+                                    const nextPer = { ...(prev.perRole || {}) };
+                                    delete nextPer[roleKey];
+                                    return { ...prev, perRole: nextPer };
+                                  })
+                                }
+                                className="text-[10px] font-bold text-rose-600 hover:underline cursor-pointer"
+                              >
+                                Use Default
+                              </button>
+                            ) : (
+                              <span className="text-[10px] text-slate-400">Using default</span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                            <input
+                              type="time"
+                              disabled={!isSuperAdmin}
+                              value={override?.start || ''}
+                              placeholder={attendanceConfig.workHours.start}
+                              onChange={(e) =>
+                                setAttendanceConfig((prev) => ({
+                                  ...prev,
+                                  perRole: {
+                                    ...(prev.perRole || {}),
+                                    [roleKey]: {
+                                      ...(prev.perRole?.[roleKey] || {}),
+                                      start: e.target.value || undefined,
+                                    },
+                                  },
+                                }))
+                              }
+                              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-mono"
+                              title="Override shift start"
+                            />
+                            <input
+                              type="time"
+                              disabled={!isSuperAdmin}
+                              value={override?.end || ''}
+                              placeholder={attendanceConfig.workHours.end}
+                              onChange={(e) =>
+                                setAttendanceConfig((prev) => ({
+                                  ...prev,
+                                  perRole: {
+                                    ...(prev.perRole || {}),
+                                    [roleKey]: {
+                                      ...(prev.perRole?.[roleKey] || {}),
+                                      end: e.target.value || undefined,
+                                    },
+                                  },
+                                }))
+                              }
+                              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-mono"
+                              title="Override shift end"
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              max={180}
+                              disabled={!isSuperAdmin}
+                              value={override?.graceMinutes ?? ''}
+                              placeholder={`${attendanceConfig.workHours.graceMinutes}m`}
+                              onChange={(e) =>
+                                setAttendanceConfig((prev) => ({
+                                  ...prev,
+                                  perRole: {
+                                    ...(prev.perRole || {}),
+                                    [roleKey]: {
+                                      ...(prev.perRole?.[roleKey] || {}),
+                                      graceMinutes:
+                                        e.target.value === ''
+                                          ? undefined
+                                          : Math.max(0, Math.min(180, Number(e.target.value) || 0)),
+                                    },
+                                  },
+                                }))
+                              }
+                              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-mono"
+                              title="Override grace minutes"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 4. Idle Monitoring & Auto-Check-Out */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+                      Idle Lock Timeout (minutes)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={240}
+                      disabled={!isSuperAdmin}
+                      value={attendanceConfig.idleTimeoutMinutes}
+                      onChange={(e) =>
+                        setAttendanceConfig((prev) => ({
+                          ...prev,
+                          idleTimeoutMinutes: Math.max(1, Math.min(240, Number(e.target.value) || 20)),
+                        }))
+                      }
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                    <p className="text-[11px] text-slate-500">
+                      Default: 20 min. Shows a 60s &ldquo;Are you still working?&rdquo; prompt, then pauses active time until resumed.
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+                      Auto Check-Out After Idle Lock (minutes, 0 = Off)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={480}
+                      disabled={!isSuperAdmin}
+                      value={attendanceConfig.autoCheckOutAfterIdleMinutes || 0}
+                      onChange={(e) =>
+                        setAttendanceConfig((prev) => ({
+                          ...prev,
+                          autoCheckOutAfterIdleMinutes: Math.max(0, Math.min(480, Number(e.target.value) || 0)),
+                        }))
+                      }
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                    <p className="text-[11px] text-slate-500">
+                      Optional. Set to 0 to keep the lock screen open until the operator resumes or checks out manually. Click &ldquo;Save All Settings&rdquo; above to publish.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ========================================================================= */}
+            {/* PART 9: LIVE SELLING BRAND INVOICE PREVIEW (HEX-ONLY) */}
             {/* ========================================================================= */}
             {activeTab === 'preview' && previewBrand && (
               <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4 animate-in fade-in duration-150">
                 <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
-                      SECTION 8
+                      SECTION 9
                     </span>
                     <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
                       <Eye size={16} className="text-amber-500" />

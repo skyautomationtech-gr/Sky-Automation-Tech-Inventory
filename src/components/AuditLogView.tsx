@@ -52,6 +52,15 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ user }) => {
         return <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-purple-100 text-purple-800">STOCK</span>;
       case 'STATUS_CHANGE':
         return <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800">STATUS</span>;
+      case 'ATTENDANCE_CHECK_IN':
+        return <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">CHECK IN</span>;
+      case 'ATTENDANCE_CHECK_OUT':
+        return <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-sky-100 text-sky-800">CHECK OUT</span>;
+      case 'ATTENDANCE_MISSED_CLOSE':
+      case 'ATTENDANCE_AUTO_CLOSE':
+        return <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">AUTO CLOSE</span>;
+      case 'ATTENDANCE_REVIEW':
+        return <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-violet-100 text-violet-800">ATTENDANCE REVIEW</span>;
       default:
         return <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-800">{action}</span>;
     }
@@ -105,6 +114,11 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ user }) => {
             <option value="PRICE_CHANGE">Price Change</option>
             <option value="STOCK_ADJUSTMENT">Stock Adjustment</option>
             <option value="STATUS_CHANGE">Status Change</option>
+            <option value="ATTENDANCE_CHECK_IN">Attendance Check In</option>
+            <option value="ATTENDANCE_CHECK_OUT">Attendance Check Out</option>
+            <option value="ATTENDANCE_MISSED_CLOSE">Missed Check-Out</option>
+            <option value="ATTENDANCE_AUTO_CLOSE">Stale Auto-Close</option>
+            <option value="ATTENDANCE_REVIEW">Attendance Review</option>
           </select>
         </div>
       </div>

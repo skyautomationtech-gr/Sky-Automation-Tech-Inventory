@@ -1,4 +1,4 @@
-export type UserRole = 'superadmin' | 'admin' | 'manager' | 'staff';
+export type UserRole = 'superadmin' | 'admin' | 'manager' | 'staff' | 'reseller';
 
 export interface PermissionOverrides {
   [key: string]: boolean;
@@ -58,6 +58,7 @@ export interface UserProfile {
   permissionOverrides?: PermissionOverrides;
 
   // Attendance
+  attendanceExempt?: boolean;
   currentSessionStatus?: 'checked_in' | 'checked_out';
   currentSessionId?: string | null;
   currentSessionDate?: string | null;
@@ -85,6 +86,53 @@ export interface PrivateEmploymentInfo {
   updatedAt: number;
 }
 
+export type PresenceStatus = 'active' | 'idle' | 'locked' | 'checked_out';
+export type AttendanceReviewStatus = 'pending_review' | 'approved' | 'edited';
+
+export interface WorkHoursSchedule {
+  start: string; // "HH:mm" in Asia/Dhaka, e.g. "10:00"
+  end: string; // "HH:mm" in Asia/Dhaka, e.g. "19:00"
+  graceMinutes: number; // default 15
+}
+
+export interface AttendanceSettings {
+  requiredRoles: Array<'admin' | 'manager' | 'staff'>; // default ['admin', 'manager', 'staff']; superadmin & reseller always exempt
+  workHours: WorkHoursSchedule;
+  perRole?: Partial<Record<'admin' | 'manager' | 'staff', Partial<WorkHoursSchedule>>>;
+  idleTimeoutMinutes: number; // default 20
+  autoCheckOutAfterIdleMinutes: number; // default 0 (OFF)
+}
+
+export interface PresenceRecord {
+  userId: string;
+  userName?: string;
+  role?: string;
+  checkedIn: boolean;
+  status: PresenceStatus;
+  sessionId?: string | null;
+  sessionDate?: string | null;
+  checkedInAt?: number | null;
+  lastSeenAt?: any;
+  lastSeenAtMs?: number | null;
+  deviceId?: string | null;
+  deviceLabel?: string | null;
+  activeMinutes?: number;
+  idleMinutes?: number;
+  clockProbeAt?: any;
+  updatedAt?: any;
+}
+
+export interface AttendanceCheckOutSummary {
+  sessionId: string;
+  date: string;
+  checkInTime: number;
+  checkOutTime: number;
+  totalMinutes: number;
+  activeMinutes: number;
+  idleMinutes: number;
+  isAutoIdle?: boolean;
+}
+
 export interface AttendanceRecord {
   id: string;
   userId: string;
@@ -93,8 +141,26 @@ export interface AttendanceRecord {
   subBrand: string;
   checkInTime: number;
   checkOutTime: number | null;
-  date: string; // YYYY-MM-DD
+  date: string; // YYYY-MM-DD (Asia/Dhaka)
   durationMinutes: number | null;
+  activeMinutes?: number;
+  idleMinutes?: number;
+  status?: PresenceStatus;
+  isLate?: boolean;
+  lateMinutes?: number;
+  autoClosed?: boolean;
+  estimated?: boolean;
+  reviewStatus?: AttendanceReviewStatus;
+  reviewedBy?: string;
+  reviewedByName?: string;
+  reviewedAt?: number;
+  reviewNote?: string;
+  checkOutReason?: string;
+  deviceId?: string;
+  deviceLabel?: string;
+  lastSeenAtMs?: number;
+  serverCheckInAt?: any;
+  serverCheckOutAt?: any;
   checkedInBy?: string;
   checkedOutBy?: string;
   isManualEntry?: boolean;
@@ -356,6 +422,9 @@ export interface CompanySettings {
   // Image Hosting Integration (public unsigned config only — NO secrets)
   imageHosting?: ImageHostingSettings;
 
+  // Strict Attendance & Shift Enforcement
+  attendance?: AttendanceSettings;
+
   // Part 5: Customer Public Tracking Portal Settings
   publicAppUrl?: string; // e.g. https://sat-erp.vercel.app
   trackingAutoExpiryEnabled?: boolean;
@@ -420,7 +489,15 @@ export interface SupplierPayment {
   createdAt: number;
 }
 
-export type NotificationType = 'low_stock' | 'order_status' | 'due_payment' | 'pending_approval' | 'product_review';
+export type NotificationType =
+  | 'low_stock'
+  | 'order_status'
+  | 'due_payment'
+  | 'pending_approval'
+  | 'product_review'
+  | 'attendance_late'
+  | 'attendance_missed_checkout'
+  | 'attendance_review';
 
 export interface AppNotification {
   id: string;
@@ -633,8 +710,19 @@ export interface Income {
 
 export interface AuditLog {
   id: string;
-  action: 'CREATE' | 'UPDATE' | 'DELETE' | 'PRICE_CHANGE' | 'STOCK_ADJUSTMENT' | 'STATUS_CHANGE';
-  targetType: 'Product' | 'Order' | 'Customer' | 'Supplier' | 'User' | 'Expense' | 'Income';
+  action:
+    | 'CREATE'
+    | 'UPDATE'
+    | 'DELETE'
+    | 'PRICE_CHANGE'
+    | 'STOCK_ADJUSTMENT'
+    | 'STATUS_CHANGE'
+    | 'ATTENDANCE_CHECK_IN'
+    | 'ATTENDANCE_CHECK_OUT'
+    | 'ATTENDANCE_MISSED_CLOSE'
+    | 'ATTENDANCE_AUTO_CLOSE'
+    | 'ATTENDANCE_REVIEW';
+  targetType: 'Product' | 'Order' | 'Customer' | 'Supplier' | 'User' | 'Expense' | 'Income' | 'Attendance';
   targetId: string;
   targetName: string;
   details: string;

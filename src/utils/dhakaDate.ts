@@ -74,6 +74,13 @@ export function getDhakaIsoDate(dateInput: Date | number | string = new Date()):
 }
 
 /**
+ * Alias for getDhakaIsoDate: returns YYYY-MM-DD in Asia/Dhaka (UTC+6) timezone.
+ */
+export function getDhakaTodayString(dateInput: Date | number | string = new Date()): string {
+  return getDhakaIsoDate(dateInput);
+}
+
+/**
  * Returns YYYY-MM in Asia/Dhaka timezone.
  */
 export function getDhakaMonthPrefix(dateInput: Date | number | string = new Date()): string {
@@ -157,6 +164,13 @@ export function getDhakaWeekRange(dateInput: Date | number | string = new Date()
   };
 }
 
+/**
+ * Returns the YYYY-MM-DD start of the business week (Saturday) in Asia/Dhaka.
+ */
+export function getDhakaWeekStart(dateInput: Date | number | string = new Date()): string {
+  return getDhakaWeekRange(dateInput).startIso;
+}
+
 export function getDhakaMonthRange(dateInput: Date | number | string = new Date()): DhakaDateRange {
   const parts = getDhakaParts(dateInput);
   const startIso = `${parts.year}-${pad2(parts.month)}-01`;
@@ -170,6 +184,20 @@ export function getDhakaMonthRange(dateInput: Date | number | string = new Date(
     startMs: getDhakaDayStartMs(startIso),
     endMs: getDhakaDayEndMs(endIso),
   };
+}
+
+/**
+ * Returns YYYY-MM-01 for the month in Asia/Dhaka.
+ */
+export function getDhakaMonthStart(dateInput: Date | number | string = new Date()): string {
+  return getDhakaMonthRange(dateInput).startIso;
+}
+
+/**
+ * Returns YYYY-MM-DD for the last day of the month in Asia/Dhaka.
+ */
+export function getDhakaMonthEnd(dateInput: Date | number | string = new Date()): string {
+  return getDhakaMonthRange(dateInput).endIso;
 }
 
 export function getDhakaLastMonthRange(dateInput: Date | number | string = new Date()): DhakaDateRange {

@@ -18,7 +18,11 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { collection, onSnapshot, query } from 'firebase/firestore';
-import type { Product, UserProfile, Order, Customer, Invoice, SubBrand } from '../types';
+import type { Product, UserProfile, Order, Customer, Invoice, SubBrand, PresenceRecord } from '../types';
+import {
+  formatDhakaTime12h,
+  formatDurationCompact,
+} from '../utils/attendanceLogic';
 import {
   checkInUser,
   checkOutUser,
@@ -59,6 +63,11 @@ interface DashboardViewProps {
   onUserUpdate: () => void;
   subBrands?: SubBrand[];
   globalBrandFilter?: string;
+  presence?: PresenceRecord | null;
+  liveActiveMinutes?: number;
+  pendingAttendanceReviewCount?: number;
+  onRequestCheckIn?: () => void;
+  onRequestCheckOut?: () => void;
 }
 
 export default function DashboardView({
@@ -68,6 +77,11 @@ export default function DashboardView({
   onUserUpdate,
   subBrands = [],
   globalBrandFilter = 'ALL',
+  presence = null,
+  liveActiveMinutes = 0,
+  pendingAttendanceReviewCount = 0,
+  onRequestCheckIn,
+  onRequestCheckOut,
 }: DashboardViewProps) {
   const { showToast } = useToast();
   const isAdminOrSuperAdmin = user?.role === 'admin' || user?.role === 'superadmin';
@@ -230,7 +244,15 @@ export default function DashboardView({
     }
   };
 
+  const isCheckedIn = Boolean(
+    presence ? presence.checkedIn : user?.currentSessionStatus === 'checked_in'
+  );
+
   const handleCheckIn = async () => {
+    if (onRequestCheckIn) {
+      onRequestCheckIn();
+      return;
+    }
     if (!user || processingAttendance || isCheckedIn) return;
     setProcessingAttendance(true);
     try {
@@ -246,6 +268,10 @@ export default function DashboardView({
   };
 
   const handleCheckOut = async () => {
+    if (onRequestCheckOut) {
+      onRequestCheckOut();
+      return;
+    }
     if (!user || processingAttendance || !isCheckedIn) return;
     setProcessingAttendance(true);
     try {
@@ -258,8 +284,6 @@ export default function DashboardView({
       setProcessingAttendance(false);
     }
   };
-
-  const isCheckedIn = user?.currentSessionStatus === 'checked_in';
 
   const sellingBrandsList = useMemo(
     () => getSellingSubBrands(subBrands, { includeInactive: false }),
@@ -695,12 +719,28 @@ export default function DashboardView({
             <span className={`w-2.5 h-2.5 rounded-full ${isCheckedIn ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300 dark:bg-slate-700'}`} />
           </div>
           <div className="mt-2">
-            <div className="text-sm font-bold text-slate-900 dark:text-white">
+            <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
               {user?.name || 'Staff User'}
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {isCheckedIn ? 'Shift Active' : 'Not Checked In'}
+              {isCheckedIn ? (
+                <span>
+                  Checked in{presence?.checkedInAt ? ` · ${formatDhakaTime12h(presence.checkedInAt)}` : ''}
+                  {liveActiveMinutes > 0 ? ` (${formatDurationCompact(liveActiveMinutes)} active)` : ''}
+                </span>
+              ) : (
+                'Not Checked In'
+              )}
             </div>
+            {user?.role === 'superadmin' && pendingAttendanceReviewCount > 0 && (
+              <button
+                type="button"
+                onClick={() => onNavigateToTab('attendance')}
+                className="mt-1.5 text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer block"
+              >
+                {pendingAttendanceReviewCount} missed check-out pending review →
+              </button>
+            )}
           </div>
           <div className="mt-3">
             {isCheckedIn ? (

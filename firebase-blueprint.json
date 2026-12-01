@@ -23,6 +23,10 @@
         "sessionsRevokedAt": { "type": "number" },
         "requirePasswordChange": { "type": "boolean" },
         "permissionOverrides": { "type": "object" },
+        "attendanceExempt": { "type": "boolean" },
+        "currentSessionStatus": { "type": "string" },
+        "currentSessionId": { "type": "string" },
+        "currentSessionDate": { "type": "string" },
         "active": { "type": "boolean" },
         "createdBy": { "type": "string" },
         "createdAt": { "type": "number" }
@@ -69,7 +73,8 @@
         "defaultShowCourierTracking": { "type": "boolean" },
         "showDeliveryAddressOnTracking": { "type": "boolean" },
         "showMaskedPhoneOnTracking": { "type": "boolean" },
-        "trackingShareTemplates": { "type": "object" }
+        "trackingShareTemplates": { "type": "object" },
+        "attendance": { "type": "object", "description": "Strict attendance & Asia/Dhaka shift settings" }
       }
     },
     "SubBrand": {
@@ -869,6 +874,63 @@
         "verifiedAt": { "type": "number" }
       },
       "required": ["id", "method", "normalizedReferenceNo", "paymentId", "status", "createdAt"]
+    },
+    "PresenceRecord": {
+      "title": "PresenceRecord",
+      "description": "Single-session work presence document keyed by userId",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "role": { "type": "string" },
+        "checkedIn": { "type": "boolean" },
+        "status": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "sessionDate": { "type": "string" },
+        "checkedInAt": { "type": "number" },
+        "lastSeenAt": { "type": "object" },
+        "lastSeenAtMs": { "type": "number" },
+        "deviceId": { "type": "string" },
+        "deviceLabel": { "type": "string" },
+        "activeMinutes": { "type": "number" },
+        "idleMinutes": { "type": "number" },
+        "clockProbeAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["userId", "checkedIn", "status"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Strict shift attendance record with Dhaka date, active/idle tracking, late flags, and missed-checkout review",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "role": { "type": "string" },
+        "subBrand": { "type": "string" },
+        "checkInTime": { "type": "number" },
+        "checkOutTime": { "type": "number" },
+        "date": { "type": "string" },
+        "durationMinutes": { "type": "number" },
+        "activeMinutes": { "type": "number" },
+        "idleMinutes": { "type": "number" },
+        "status": { "type": "string" },
+        "isLate": { "type": "boolean" },
+        "lateMinutes": { "type": "number" },
+        "autoClosed": { "type": "boolean" },
+        "estimated": { "type": "boolean" },
+        "reviewStatus": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "reviewedByName": { "type": "string" },
+        "reviewedAt": { "type": "number" },
+        "reviewNote": { "type": "string" },
+        "checkOutReason": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "deviceLabel": { "type": "string" },
+        "lastSeenAtMs": { "type": "number" },
+        "isManualEntry": { "type": "boolean" }
+      },
+      "required": ["userId", "userName", "role", "checkInTime", "date"]
     }
   },
   "firestore": {
@@ -1043,6 +1105,14 @@
     "/payments_txn_locks/{lockId}": {
       "schema": "PaymentTxnLock",
       "description": "Global non-cash (method + normalized transactionId) uniqueness lock collection"
+    },
+    "/presence/{userId}": {
+      "schema": "PresenceRecord",
+      "description": "Live single-session check-in presence document per user"
+    },
+    "/attendance/{attendanceId}": {
+      "schema": "AttendanceRecord",
+      "description": "Staff & admin attendance sessions with Dhaka dates, late flags, and missed check-out review status"
     }
   }
 }

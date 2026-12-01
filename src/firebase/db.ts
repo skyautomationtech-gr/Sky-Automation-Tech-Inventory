@@ -1708,17 +1708,52 @@ export async function checkInOnBehalf(
       checkOutTime: null,
       date: dateStr,
       durationMinutes: null,
+      activeMinutes: 0,
+      idleMinutes: 0,
+      status: 'active',
+      lastSeenAtMs: checkInTime,
+      serverCheckInAt: serverTimestamp(),
       isManualEntry: true,
       checkedInBy: adminName
     });
 
-    // 3. Update user profile
+    // 3. Sync user profile + presence doc
     const userDocRef = doc(db, 'users', targetUserId);
     await updateDoc(userDocRef, {
       currentSessionStatus: 'checked_in',
       currentSessionId: docRef.id,
       currentSessionDate: dateStr
     });
+
+    await setDoc(
+      doc(db, 'presence', targetUserId),
+      sanitizeData({
+        userId: targetUserId,
+        userName: targetUser.name,
+        role: targetUser.role,
+        checkedIn: true,
+        status: 'active',
+        sessionId: docRef.id,
+        sessionDate: dateStr,
+        checkedInAt: checkInTime,
+        lastSeenAt: serverTimestamp(),
+        lastSeenAtMs: checkInTime,
+        deviceLabel: `Manual by ${adminName}`,
+        activeMinutes: 0,
+        idleMinutes: 0,
+        updatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+
+    void logAuditAction(
+      'ATTENDANCE_CHECK_IN',
+      'Attendance',
+      docRef.id,
+      targetUser.name,
+      `Manual Check-In on behalf of ${targetUser.name} by ${adminName} (${dateStr})`,
+      { id: adminUserId, name: adminName, role: 'superadmin' } as UserProfile
+    );
 
     return docRef.id;
   } catch (error) {
@@ -1746,35 +1781,80 @@ export async function checkOutOnBehalf(
     const openSnap = await getDocs(qOpen);
 
     if (openSnap.empty) {
-      // If no open session found, just reset the status to be safe
+      // If no open session found, just reset the status + presence to be safe
       const userDocRef = doc(db, 'users', targetUserId);
       await updateDoc(userDocRef, {
         currentSessionStatus: 'checked_out',
         currentSessionId: null,
         currentSessionDate: null
       });
+      await setDoc(
+        doc(db, 'presence', targetUserId),
+        {
+          userId: targetUserId,
+          checkedIn: false,
+          status: 'checked_out',
+          sessionId: null,
+          sessionDate: null,
+          checkedInAt: null,
+          lastSeenAt: serverTimestamp(),
+          lastSeenAtMs: checkOutTime,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
       return;
     }
 
     // Close all open sessions (usually there's only 1)
+    let lastClosedId = '';
     for (const d of openSnap.docs) {
+      lastClosedId = d.id;
       const checkInTime = d.data().checkInTime;
       const durationMinutes = Math.max(1, Math.round((checkOutTime - checkInTime) / (1000 * 60)));
       await updateDoc(doc(db, 'attendance', d.id), {
         checkOutTime,
         durationMinutes,
+        status: 'checked_out',
+        serverCheckOutAt: serverTimestamp(),
         isManualEntry: true,
         checkedOutBy: adminName
       });
     }
 
-    // Reset user profile status
+    // Reset user profile status + presence
     const userDocRef = doc(db, 'users', targetUserId);
     await updateDoc(userDocRef, {
       currentSessionStatus: 'checked_out',
       currentSessionId: null,
       currentSessionDate: null
     });
+    await setDoc(
+      doc(db, 'presence', targetUserId),
+      {
+        userId: targetUserId,
+        userName: targetUser.name,
+        role: targetUser.role,
+        checkedIn: false,
+        status: 'checked_out',
+        sessionId: null,
+        sessionDate: null,
+        checkedInAt: null,
+        lastSeenAt: serverTimestamp(),
+        lastSeenAtMs: checkOutTime,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    void logAuditAction(
+      'ATTENDANCE_CHECK_OUT',
+      'Attendance',
+      lastClosedId || targetUserId,
+      targetUser.name,
+      `Manual Check-Out on behalf of ${targetUser.name} by ${adminName}`,
+      { id: adminUserId, name: adminName, role: 'superadmin' } as UserProfile
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `attendance/behalf_checkout/${targetUserId}`);
   }
@@ -1796,7 +1876,9 @@ export async function checkOutUser(userId: string, sessionId: string | null): Pr
 
         await updateDoc(docRef, {
           checkOutTime: now,
-          durationMinutes
+          durationMinutes: durationMinutes > 0 ? durationMinutes : 1,
+          status: 'checked_out',
+          serverCheckOutAt: serverTimestamp(),
         });
       }
     } catch (e) {
@@ -1818,18 +1900,35 @@ export async function checkOutUser(userId: string, sessionId: string | null): Pr
       const durationMinutes = Math.round((now - checkInTime) / (1000 * 60));
       await updateDoc(doc(db, 'attendance', d.id), {
         checkOutTime: now,
-        durationMinutes: durationMinutes > 0 ? durationMinutes : 1
+        durationMinutes: durationMinutes > 0 ? durationMinutes : 1,
+        status: 'checked_out',
+        serverCheckOutAt: serverTimestamp(),
       });
     }
   }
 
-  // Always reset user profile status
+  // Always reset user profile status + presence
   const userDocRef = doc(db, 'users', userId);
   await updateDoc(userDocRef, {
     currentSessionStatus: 'checked_out',
     currentSessionId: null,
     currentSessionDate: null
   });
+  await setDoc(
+    doc(db, 'presence', userId),
+    {
+      userId,
+      checkedIn: false,
+      status: 'checked_out',
+      sessionId: null,
+      sessionDate: null,
+      checkedInAt: null,
+      lastSeenAt: serverTimestamp(),
+      lastSeenAtMs: now,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  ).catch(() => {});
 }
 
 export async function getTodayAttendance(userId: string): Promise<any[]> {
@@ -1856,7 +1955,7 @@ export async function deleteAttendanceRecord(id: string): Promise<void> {
     // Delete the record
     await deleteDoc(docRef);
     
-    // If this was the user's active session, reset their profile status
+    // If this was the user's active session, reset their profile status + presence
     const userDocRef = doc(db, 'users', userId);
     const userSnap = await getDoc(userDocRef);
     if (userSnap.exists()) {
@@ -1867,6 +1966,19 @@ export async function deleteAttendanceRecord(id: string): Promise<void> {
           currentSessionId: null,
           currentSessionDate: null
         });
+        await setDoc(
+          doc(db, 'presence', userId),
+          {
+            userId,
+            checkedIn: false,
+            status: 'checked_out',
+            sessionId: null,
+            sessionDate: null,
+            checkedInAt: null,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        ).catch(() => {});
       }
     }
   }
@@ -1907,6 +2019,10 @@ export async function cleanupDuplicateSessions(): Promise<number> {
           await updateDoc(doc(db, 'attendance', session.id), {
             checkOutTime,
             durationMinutes: 5,
+            status: 'checked_out',
+            autoClosed: true,
+            estimated: true,
+            reviewStatus: 'pending_review',
             cleanupFlag: 'auto-closed-duplicate'
           });
           closedCount++;
