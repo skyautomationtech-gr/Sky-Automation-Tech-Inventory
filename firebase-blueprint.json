@@ -810,6 +810,8 @@
         "otherIncomeDelta": { "type": "number" },
         "receivableDelta": { "type": "number" },
         "lossDelta": { "type": "number" },
+        "taggedBy": { "type": "string" },
+        "updatedAt": { "type": "number" },
         "timestamp": { "type": "number" }
       }
     },
@@ -931,6 +933,56 @@
         "isManualEntry": { "type": "boolean" }
       },
       "required": ["userId", "userName", "role", "checkInTime", "date"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Operating expense entry tagged with selling brand or parent/shared",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string" },
+        "amount": { "type": "number" },
+        "date": { "type": "string" },
+        "notes": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "subBrand": { "type": "string" },
+        "subBrandId": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["category", "amount", "date", "subBrand"]
+    },
+    "Income": {
+      "title": "Income",
+      "description": "Income entry tagged with selling brand or parent/shared",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string" },
+        "amount": { "type": "number" },
+        "date": { "type": "string" },
+        "notes": { "type": "string" },
+        "source": { "type": "string" },
+        "orderId": { "type": "string" },
+        "subBrand": { "type": "string" },
+        "subBrandId": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["category", "amount", "date", "subBrand"]
+    },
+    "AccountingAllocationSettings": {
+      "title": "AccountingAllocationSettings",
+      "description": "Parent/shared overhead allocation rules (default basis, per-category overrides, locked historical YYYY-MM snapshots)",
+      "type": "object",
+      "properties": {
+        "defaultRule": { "type": "object" },
+        "categoryRules": { "type": "object" },
+        "monthlySnapshots": { "type": "object" },
+        "updatedAt": { "type": "number" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["defaultRule"]
     }
   },
   "firestore": {
@@ -1113,6 +1165,18 @@
     "/attendance/{attendanceId}": {
       "schema": "AttendanceRecord",
       "description": "Staff & admin attendance sessions with Dhaka dates, late flags, and missed check-out review status"
+    },
+    "/expenses/{expenseId}": {
+      "schema": "Expense",
+      "description": "Brand-tagged operating expenses collection"
+    },
+    "/incomes/{incomeId}": {
+      "schema": "Income",
+      "description": "Brand-tagged income ledger collection"
+    },
+    "/settings/accountingAllocation": {
+      "schema": "AccountingAllocationSettings",
+      "description": "Shared overhead cost allocation rules and frozen monthly historical snapshots (Super Admin write)"
     }
   }
 }

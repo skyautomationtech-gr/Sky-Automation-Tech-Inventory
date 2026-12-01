@@ -1,18 +1,28 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2, CreditCard, Edit2, CheckCircle2, AlertTriangle, X } from 'lucide-react';
-import { UserProfile, PaymentPlatformLedger } from '../../types';
+import { UserProfile, PaymentPlatformLedger, SubBrand, CompanySettings } from '../../types';
 import { 
   getPaymentPlatformLedger, 
   addPaymentPlatformEntry, 
   updatePaymentPlatformEntry, 
   deletePaymentPlatformEntry 
 } from '../../firebase/db';
+import { AccountingBrandSelect } from './AccountingBrandSelect';
+import { SubBrandBadge } from '../PreOrders/PreOrderStatusBadge';
+import { getAccountingDefaultBrand } from '../../utils/brandAccounting';
 
 interface PaymentPlatformTabProps {
   user: UserProfile;
+  subBrands?: SubBrand[];
+  companySettings?: CompanySettings | null;
+  globalBrandFilter?: string;
 }
 
-export const PaymentPlatformTab: React.FC<PaymentPlatformTabProps> = ({ user }) => {
+export const PaymentPlatformTab: React.FC<PaymentPlatformTabProps> = ({ user, subBrands, companySettings, globalBrandFilter }) => {
+  const defaultBrand = React.useMemo(
+    () => getAccountingDefaultBrand(globalBrandFilter, subBrands, companySettings),
+    [globalBrandFilter, subBrands, companySettings]
+  );
   const [platforms, setPlatforms] = useState<PaymentPlatformLedger[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -21,10 +31,15 @@ export const PaymentPlatformTab: React.FC<PaymentPlatformTabProps> = ({ user }) 
   const [currentBalance, setCurrentBalance] = useState('');
   const [pendingSettlement, setPendingSettlement] = useState('');
   const [feePercentage, setFeePercentage] = useState('1.5');
+  const [subBrand, setSubBrand] = useState<string>(defaultBrand);
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  useEffect(() => {
+    if (!editingId) setSubBrand(defaultBrand);
+  }, [defaultBrand, editingId]);
 
   const loadPlatforms = useCallback(async () => {
     const list = await getPaymentPlatformLedger();
@@ -45,6 +60,7 @@ export const PaymentPlatformTab: React.FC<PaymentPlatformTabProps> = ({ user }) 
     setCurrentBalance(String(item.currentBalance ?? ''));
     setPendingSettlement(String(item.pendingSettlement ?? ''));
     setFeePercentage(String(item.feePercentage ?? '1.5'));
+    setSubBrand(item.subBrand || defaultBrand);
     setNotes(item.notes || '');
     setShowForm(true);
   };
@@ -55,6 +71,7 @@ export const PaymentPlatformTab: React.FC<PaymentPlatformTabProps> = ({ user }) 
     setAccountNo('');
     setCurrentBalance('');
     setPendingSettlement('');
+    setSubBrand(defaultBrand);
     setNotes('');
   };
 
@@ -63,6 +80,11 @@ export const PaymentPlatformTab: React.FC<PaymentPlatformTabProps> = ({ user }) 
     const bal = parseFloat(currentBalance) || 0;
     const pend = parseFloat(pendingSettlement) || 0;
     const fee = parseFloat(feePercentage) || 0;
+
+    if (!subBrand || !subBrand.trim()) {
+      setNotification({ type: 'error', message: 'ব্র্যান্ড বা Shared (all brands) নির্বাচন করুন' });
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -73,6 +95,8 @@ export const PaymentPlatformTab: React.FC<PaymentPlatformTabProps> = ({ user }) 
           currentBalance: bal,
           pendingSettlement: pend,
           feePercentage: fee,
+          subBrand: subBrand.trim(),
+          subBrandId: subBrand.trim(),
           lastUpdated: Date.now(),
           notes: notes.trim(),
         });
@@ -84,6 +108,8 @@ export const PaymentPlatformTab: React.FC<PaymentPlatformTabProps> = ({ user }) 
           currentBalance: bal,
           pendingSettlement: pend,
           feePercentage: fee,
+          subBrand: subBrand.trim(),
+          subBrandId: subBrand.trim(),
           lastUpdated: Date.now(),
           notes: notes.trim(),
           createdAt: Date.now()
@@ -283,7 +309,14 @@ export const PaymentPlatformTab: React.FC<PaymentPlatformTabProps> = ({ user }) 
               />
             </div>
 
-            <div>
+            <AccountingBrandSelect
+              value={subBrand}
+              onChange={setSubBrand}
+              subBrands={subBrands}
+              companySettings={companySettings}
+            />
+
+            <div className="sm:col-span-2">
               <label className="block text-[11px] font-bold text-slate-700 mb-1">নোট / বিবরণ</label>
               <input 
                 type="text"
@@ -326,6 +359,7 @@ export const PaymentPlatformTab: React.FC<PaymentPlatformTabProps> = ({ user }) 
               <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-b border-slate-200">
                 <tr>
                   <th className="px-4 py-3">প্ল্যাটফর্ম নাম</th>
+                  <th className="px-4 py-3">ব্র্যান্ড</th>
                   <th className="px-4 py-3">অ্যাকাউন্ট নং</th>
                   <th className="px-4 py-3 text-right">বর্তমান ব্যালেন্স (৳)</th>
                   <th className="px-4 py-3 text-right">পেন্ডিং সেটেলমেন্ট (৳)</th>
@@ -338,11 +372,14 @@ export const PaymentPlatformTab: React.FC<PaymentPlatformTabProps> = ({ user }) 
                 {platforms.map((p) => (
                   <tr key={p?.id} className="hover:bg-slate-50/80 transition">
                     <td className="px-4 py-3 font-bold text-slate-900">{p?.platform || '-'}</td>
+                    <td className="px-4 py-3">
+                      <SubBrandBadge subBrand={p?.subBrand} subBrands={subBrands} />
+                    </td>
                     <td className="px-4 py-3 font-mono text-slate-600">{p?.accountNo || '-'}</td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-blue-700">
+                    <td className="px-4 py-3 text-right font-mono font-bold text-blue-700 tabular-nums">
                       ৳{(Number(p?.currentBalance) || 0).toLocaleString()}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono font-medium text-amber-700">
+                    <td className="px-4 py-3 text-right font-mono font-medium text-amber-700 tabular-nums">
                       ৳{(Number(p?.pendingSettlement) || 0).toLocaleString()}
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-slate-500">{p?.feePercentage || 0}%</td>

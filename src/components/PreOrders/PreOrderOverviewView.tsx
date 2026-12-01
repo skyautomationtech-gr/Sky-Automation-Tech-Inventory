@@ -287,27 +287,77 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
     subBrandFilter !== 'ALL' ||
     Boolean(allowedSubBrands && allowedSubBrands.length > 0);
 
+  const orderBrandById = useMemo(() => {
+    const map = new Map<string, string>();
+    (data?.orders || []).forEach((po) => {
+      if (po?.id) map.set(po.id, po.subBrand || '');
+    });
+    return map;
+  }, [data?.orders]);
+
   const scopedOrders = useMemo(() => {
     if (!data) return [];
     return data.orders.filter((po) => {
+      if (!isAdmin && allowedSubBrands && allowedSubBrands.length > 0 && !allowedSubBrands.includes(po.subBrand || '')) {
+        return false;
+      }
       if (subBrandFilter !== 'ALL' && !matchesGlobalBrandFilter(po.subBrand, subBrandFilter)) return false;
       const day = getPreOrderDay(po);
       if (resolvedWindow.from && day < resolvedWindow.from) return false;
       if (resolvedWindow.to && day > resolvedWindow.to) return false;
       return true;
     });
-  }, [data, subBrandFilter, resolvedWindow]);
+  }, [data, subBrandFilter, resolvedWindow, isAdmin, allowedSubBrands]);
+
+  const scopedOrderIds = useMemo(
+    () => new Set(scopedOrders.map((po) => po.id)),
+    [scopedOrders]
+  );
 
   const scopedPayments = useMemo(() => {
     if (!data) return [];
     return data.payments.filter((p) => {
-      if (subBrandFilter !== 'ALL' && p.subBrand && !matchesGlobalBrandFilter(p.subBrand, subBrandFilter)) return false;
+      const effectiveBrand = p.subBrand || orderBrandById.get(p.preOrderId) || '';
+      if (!isAdmin && allowedSubBrands && allowedSubBrands.length > 0 && !allowedSubBrands.includes(effectiveBrand)) {
+        return false;
+      }
+      if (subBrandFilter !== 'ALL' && !matchesGlobalBrandFilter(effectiveBrand, subBrandFilter)) return false;
       const day = toIsoDayFromTimestamp(p.receivedAt || p.createdAt);
       if (resolvedWindow.from && day < resolvedWindow.from) return false;
       if (resolvedWindow.to && day > resolvedWindow.to) return false;
       return true;
     });
-  }, [data, subBrandFilter, resolvedWindow]);
+  }, [data, orderBrandById, subBrandFilter, resolvedWindow, isAdmin, allowedSubBrands]);
+
+  const scopedSupplierPayments = useMemo(() => {
+    if (!data) return [];
+    if (!isFilteredScope) return data.supplierPayments;
+    return data.supplierPayments.filter((sp) => {
+      if (sp.preOrderId && scopedOrderIds.has(sp.preOrderId)) return true;
+      if (Array.isArray(sp.preOrderIds) && sp.preOrderIds.some((id) => scopedOrderIds.has(id))) return true;
+      if (Array.isArray(sp.allocations) && sp.allocations.some((a) => scopedOrderIds.has(a.preOrderId))) return true;
+      return false;
+    });
+  }, [data, isFilteredScope, scopedOrderIds]);
+
+  const scopedPostings = useMemo(() => {
+    if (!data) return [];
+    if (!isFilteredScope) return data.postings;
+    return data.postings.filter((pst) => {
+      if (pst.preOrderId) {
+        return scopedOrderIds.has(pst.preOrderId);
+      }
+      const effectiveBrand = pst.subBrand || '';
+      if (!isAdmin && allowedSubBrands && allowedSubBrands.length > 0 && !allowedSubBrands.includes(effectiveBrand)) {
+        return false;
+      }
+      if (subBrandFilter !== 'ALL' && !matchesGlobalBrandFilter(effectiveBrand, subBrandFilter)) return false;
+      const day = toIsoDayFromTimestamp(pst.timestamp);
+      if (resolvedWindow.from && day < resolvedWindow.from) return false;
+      if (resolvedWindow.to && day > resolvedWindow.to) return false;
+      return true;
+    });
+  }, [data, isFilteredScope, scopedOrderIds, isAdmin, allowedSubBrands, subBrandFilter, resolvedWindow]);
 
   // Use preOrderStats/summary directly when viewing full unfiltered brand scope (1-doc read accuracy),
   // and recompute dynamically when user slices by sub-brand or date range.
@@ -319,11 +369,11 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
     return computePreOrderStatsFromData({
       preOrders: scopedOrders,
       pendingPayments: scopedPayments.filter((p) => p.status === 'pending'),
-      supplierPayments: data.supplierPayments,
+      supplierPayments: scopedSupplierPayments,
       privateCostsByOrder: data.privateCostsByOrder,
-      postings: data.postings,
+      postings: scopedPostings,
     });
-  }, [data, isFilteredScope, scopedOrders, scopedPayments]);
+  }, [data, isFilteredScope, scopedOrders, scopedPayments, scopedSupplierPayments, scopedPostings]);
 
   const needsAttention = useMemo(
     () =>

@@ -5,29 +5,48 @@ import { getCompanyLosses, addCompanyLoss, deleteCompanyLoss } from '../../fireb
 import { SHARED_ACCOUNTING_TAG, getSellingSubBrands } from '../../utils/subBrands';
 import { SubBrandBadge } from '../PreOrders/PreOrderStatusBadge';
 import { getDhakaIsoDate } from '../../utils/dhakaDate';
+import { AccountingBrandSelect } from './AccountingBrandSelect';
+import { classifyAccountingBrand, getAccountingDefaultBrand, UNASSIGNED_LEGACY_TAG } from '../../utils/brandAccounting';
 
 interface CompanyLossesTabProps {
   user: UserProfile;
   subBrands?: SubBrand[];
   companySettings?: CompanySettings | null;
+  globalBrandFilter?: string;
 }
 
-export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({ user, subBrands, companySettings }) => {
-  const activeSellingBrands = React.useMemo(
-    () => getSellingSubBrands(subBrands, { includeInactive: false, companySettings }),
+export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({ user, subBrands, companySettings, globalBrandFilter }) => {
+  const defaultBrand = React.useMemo(
+    () => getAccountingDefaultBrand(globalBrandFilter, subBrands, companySettings),
+    [globalBrandFilter, subBrands, companySettings]
+  );
+  const sellingBrands = React.useMemo(
+    () => getSellingSubBrands(subBrands, { includeInactive: true, companySettings }),
     [subBrands, companySettings]
   );
   const [losses, setLosses] = useState<CompanyLoss[]>([]);
+  const [brandFilter, setBrandFilter] = useState<string>('ALL');
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState('');
   const [reason, setReason] = useState('Product Damage');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(() => getDhakaIsoDate());
-  const [subBrand, setSubBrand] = useState<string>(SHARED_ACCOUNTING_TAG);
+  const [subBrand, setSubBrand] = useState<string>(defaultBrand);
   const [note, setNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  useEffect(() => {
+    setSubBrand(defaultBrand);
+    if (globalBrandFilter && globalBrandFilter !== 'ALL' && globalBrandFilter !== 'LEGACY_SAT') {
+      setBrandFilter(globalBrandFilter);
+    } else if (globalBrandFilter === 'LEGACY_SAT') {
+      setBrandFilter(UNASSIGNED_LEGACY_TAG);
+    } else {
+      setBrandFilter('ALL');
+    }
+  }, [defaultBrand, globalBrandFilter]);
 
   const loadLosses = async () => {
     const list = await getCompanyLosses().catch(() => []);
@@ -38,7 +57,12 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({ user, subBra
     loadLosses();
   }, []);
 
-  const totalLoss = (losses || []).reduce((s, l) => s + (Number(l?.amount) || 0), 0);
+  const filteredLosses = (losses || []).filter((l) => {
+    if (brandFilter === 'ALL') return true;
+    return classifyAccountingBrand(l?.subBrand, subBrands, companySettings) === brandFilter;
+  });
+
+  const totalLoss = filteredLosses.reduce((s, l) => s + (Number(l?.amount) || 0), 0);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,6 +75,10 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({ user, subBra
       setNotification({ type: 'error', message: 'ক্ষতির বিবরণ বা আইটেমের নাম দিন' });
       return;
     }
+    if (!subBrand || !subBrand.trim()) {
+      setNotification({ type: 'error', message: 'ব্র্যান্ড বা Shared (all brands) নির্বাচন করুন' });
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -59,7 +87,8 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({ user, subBra
         reason,
         amount: num,
         date,
-        subBrand,
+        subBrand: subBrand.trim(),
+        subBrandId: subBrand.trim(),
         note: note.trim(),
         recordedBy: user?.name || 'Admin',
         createdAt: Date.now()
@@ -67,7 +96,7 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({ user, subBra
       setTitle('');
       setAmount('');
       setNote('');
-      setSubBrand(SHARED_ACCOUNTING_TAG);
+      setSubBrand(defaultBrand);
       setShowForm(false);
       setNotification({ type: 'success', message: 'ক্ষতি ও অপচয়ের রেকর্ড সফলভাবে সংরক্ষিত হয়েছে।' });
       setTimeout(() => setNotification(null), 4000);
@@ -159,13 +188,27 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({ user, subBra
       </div>
 
       {/* Summary Card */}
-      <div className="bg-rose-50/50 border border-rose-200/80 p-4 rounded-xl flex items-center justify-between">
+      <div className="bg-rose-50/50 border border-rose-200/80 p-4 rounded-xl flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-xs font-semibold text-rose-800">মোট ক্ষতি ও অপচয় (Total Loss)</div>
-          <div className="text-2xl font-black font-mono text-rose-700 mt-0.5">৳{totalLoss.toLocaleString()}</div>
+          <div className="text-2xl font-black font-mono text-rose-700 mt-0.5 tabular-nums">৳{totalLoss.toLocaleString()}</div>
         </div>
-        <div className="text-xs font-bold text-rose-900 bg-rose-200/60 px-2.5 py-1 rounded-lg">
-          {(losses || []).length} টি এন্ট্রি
+        <div className="flex items-center gap-2">
+          <select
+            value={brandFilter}
+            onChange={(e) => setBrandFilter(e.target.value)}
+            className="px-2.5 py-1.5 bg-white border border-rose-200 rounded-xl text-xs font-semibold text-slate-700"
+          >
+            <option value="ALL">All Brands</option>
+            {sellingBrands.map((sb) => (
+              <option key={sb.shortCode} value={sb.shortCode}>{sb.name} ({sb.shortCode})</option>
+            ))}
+            <option value={SHARED_ACCOUNTING_TAG}>Shared (All Brands)</option>
+            <option value={UNASSIGNED_LEGACY_TAG}>Unassigned (Legacy)</option>
+          </select>
+          <div className="text-xs font-bold text-rose-900 bg-rose-200/60 px-2.5 py-1 rounded-lg">
+            {filteredLosses.length} টি এন্ট্রি
+          </div>
         </div>
       </div>
 
@@ -227,21 +270,13 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({ user, subBra
               />
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">সাব-ব্র্যান্ড / খাত</label>
-              <select
-                value={subBrand}
-                onChange={e => setSubBrand(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-rose-500"
-              >
-                <option value={SHARED_ACCOUNTING_TAG}>Parent / Shared (Sky Automation Tech)</option>
-                {activeSellingBrands.map((sb) => (
-                  <option key={sb.shortCode} value={sb.shortCode}>
-                    {sb.name} ({sb.shortCode})
-                  </option>
-                ))}
-              </select>
-            </div>
+            <AccountingBrandSelect
+              value={subBrand}
+              onChange={setSubBrand}
+              subBrands={subBrands}
+              companySettings={companySettings}
+              label="সাব-ব্র্যান্ড / খাত *"
+            />
 
             <div>
               <label className="block text-[11px] font-bold text-slate-700 mb-1">নোট / বিস্তারিত</label>
@@ -276,7 +311,7 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({ user, subBra
 
       {/* Table */}
       <div className="border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
-        {(!losses || losses.length === 0) ? (
+        {(filteredLosses.length === 0) ? (
           <div className="text-center py-12 text-xs text-slate-400 bg-slate-50/50">
             কোনো ক্ষতির রেকর্ড নেই (০ টি এন্ট্রি)
           </div>
@@ -295,7 +330,7 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({ user, subBra
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
-                {losses.map((l) => (
+                {filteredLosses.map((l) => (
                   <tr key={l?.id} className="hover:bg-slate-50/80 transition">
                     <td className="px-4 py-3 font-medium text-slate-700">{l?.date || '-'}</td>
                     <td className="px-4 py-3 font-bold text-slate-900">{l?.title || '-'}</td>
@@ -305,9 +340,9 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({ user, subBra
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <SubBrandBadge subBrand={l?.subBrand || SHARED_ACCOUNTING_TAG} subBrands={subBrands} />
+                      <SubBrandBadge subBrand={l?.subBrand} subBrands={subBrands} />
                     </td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-rose-700">
+                    <td className="px-4 py-3 text-right font-mono font-bold text-rose-700 tabular-nums">
                       ৳{(Number(l?.amount) || 0).toLocaleString()}
                     </td>
                     <td className="px-4 py-3 text-slate-500">{l?.note || '-'}</td>

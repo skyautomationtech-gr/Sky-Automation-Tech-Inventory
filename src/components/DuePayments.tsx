@@ -190,16 +190,29 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
     [isAdminOrSuper, allSellingSubBrands, allowedBrandIds]
   );
 
-  // Search and filter logic (memoized + debounced)
-  const filteredOrders = useMemo(() => orders.filter(o => {
-    if (!o) return false;
-    if (!isAdminOrSuper && o.subBrand && !allowedBrandIds.includes(o.subBrand)) {
-      return false;
+  // Base brand-scoped orders (RBAC + global brand switcher + local brand filter)
+  const brandScopedOrders = useMemo(() => orders.filter(o => {
+    if (!o || o.status === 'Returned/Cancelled') return false;
+    if (!isAdminOrSuper) {
+      if (!o.subBrand || isLegacySatCode(o.subBrand) || !allowedBrandIds.includes(o.subBrand)) {
+        return false;
+      }
     }
     if (!matchesGlobalBrandFilter(o.subBrand, globalBrandFilter)) {
       return false;
     }
+    if (subBrandFilter !== '') {
+      if (subBrandFilter === 'LEGACY_SAT') {
+        if (!(!o.subBrand || isLegacySatCode(o.subBrand))) return false;
+      } else if (o.subBrand !== subBrandFilter) {
+        return false;
+      }
+    }
+    return true;
+  }), [orders, globalBrandFilter, subBrandFilter, isAdminOrSuper, allowedBrandIds]);
 
+  // Search and filter logic (memoized + debounced)
+  const filteredOrders = useMemo(() => brandScopedOrders.filter(o => {
     const queryLower = (debouncedSearch || '').toLowerCase().trim();
     const custName = (o.customerName || '').toLowerCase();
     const custPhone = o.customerPhone || '';
@@ -212,17 +225,10 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
       ordId.includes(queryLower) ||
       invId.includes(queryLower);
 
-    const matchesBrand =
-      subBrandFilter === ''
-        ? true
-        : subBrandFilter === 'LEGACY_SAT'
-        ? isLegacySatCode(o.subBrand)
-        : o.subBrand === subBrandFilter;
     const matchesStatus = paymentStatusFilter === '' || o.paymentStatus === paymentStatusFilter;
-    
     const matchesTab = activeTab === 'still_due' ? o.amountDue > 0 : o.amountDue === 0;
 
-    return matchesSearch && matchesBrand && matchesStatus && matchesTab;
+    return matchesSearch && matchesStatus && matchesTab;
   }).sort((a, b) => {
     if (activeTab === 'recently_settled') {
       const aLastPayment = a.paymentHistory && a.paymentHistory.length > 0 ? a.paymentHistory[a.paymentHistory.length - 1].date : a.createdAt;
@@ -230,7 +236,7 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
       return bLastPayment - aLastPayment;
     }
     return b.createdAt - a.createdAt;
-  }), [orders, debouncedSearch, subBrandFilter, paymentStatusFilter, activeTab, globalBrandFilter, isAdminOrSuper, allowedBrandIds]);
+  }), [brandScopedOrders, debouncedSearch, paymentStatusFilter, activeTab]);
 
   const totalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
@@ -239,7 +245,7 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
     return filteredOrders.slice(start, start + pageSize);
   }, [filteredOrders, safePage]);
 
-  // Calculate metrics (only based on still due orders)
+  // Calculate metrics (only based on brand-scoped still due orders)
   const {
     stillDueOrders,
     totalReceivable,
@@ -250,7 +256,7 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
     due30to60Amt,
     due60PlusAmt
   } = useMemo(() => {
-    const due = orders.filter(o => o.amountDue > 0);
+    const due = brandScopedOrders.filter(o => o.amountDue > 0);
     const a0: Order[] = [];
     const a30: Order[] = [];
     const a60: Order[] = [];
@@ -272,7 +278,7 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
       due30to60Amt: d30,
       due60PlusAmt: d60
     };
-  }, [orders]);
+  }, [brandScopedOrders]);
 
   return (
     <div className="space-y-6 w-full max-w-[1920px] mx-auto pb-10">

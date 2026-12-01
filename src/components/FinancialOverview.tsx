@@ -100,6 +100,12 @@ import {
   getDhakaWeekRange,
   getDhakaYearRange,
 } from '../utils/dhakaDate';
+import {
+  classifyAccountingBrand,
+  getAccountingDefaultBrand,
+  UNASSIGNED_LEGACY_TAG,
+} from '../utils/brandAccounting';
+import { AccountingBrandSelect } from './Accounting/AccountingBrandSelect';
 import { useToast } from '../design-system';
 import { useVirtualRows } from '../hooks/useVirtualRows';
 
@@ -504,21 +510,21 @@ export default function FinancialOverview({
     (recordSubBrand?: string | null, filterVal?: string): boolean => {
       const filter = (filterVal || 'All').trim();
       if (!filter || filter === 'All' || filter === 'ALL') return true;
+      const classified = classifyAccountingBrand(recordSubBrand, allSellingSubBrands, companySettings);
+      if (filter === UNASSIGNED_LEGACY_TAG) {
+        return classified === UNASSIGNED_LEGACY_TAG;
+      }
       const upper = filter.toUpperCase();
       if (upper === 'LEGACY_SAT' || upper === 'SAT') {
         return isLegacySatCode(recordSubBrand);
       }
       if (upper === 'SHARED' || filter === SHARED_ACCOUNTING_TAG) {
-        return !recordSubBrand || isSharedAccountingTag(recordSubBrand);
+        return classified === SHARED_ACCOUNTING_TAG;
       }
-      // Specific selling brand: match exact brand or shared/unallocated overhead entries
-      return (
-        normalizeSubBrandCode(recordSubBrand) === normalizeSubBrandCode(filter) ||
-        !recordSubBrand ||
-        isSharedAccountingTag(recordSubBrand)
-      );
+      // Specific selling brand: match strictly (do NOT lump shared overhead or untagged entries into a single brand)
+      return classified === normalizeSubBrandCode(filter);
     },
-    []
+    [allSellingSubBrands, companySettings]
   );
 
   // Recalculated values based on filters (applied to metrics)
@@ -809,7 +815,7 @@ export default function FinancialOverview({
     setExpenseFormSupplierName('');
     setExpenseFormReference('');
     setExpenseFormInvoiceNo('');
-    setExpenseFormSubBrand(SHARED_ACCOUNTING_TAG);
+    setExpenseFormSubBrand(getAccountingDefaultBrand(globalBrandFilter, activeSellingSubBrands, companySettings));
     setExpenseFormNotes('');
     setExpenseReceiptFile(null);
     setExpenseReceiptUrl('');
@@ -829,7 +835,7 @@ export default function FinancialOverview({
     setIncomeFormCustomerName('');
     setIncomeFormInvoiceNo('');
     setIncomeFormReference('');
-    setIncomeFormSubBrand(SHARED_ACCOUNTING_TAG);
+    setIncomeFormSubBrand(getAccountingDefaultBrand(globalBrandFilter, activeSellingSubBrands, companySettings));
     setIncomeFormNotes('');
     setShowAddIncomeModal(true);
   };
@@ -837,6 +843,7 @@ export default function FinancialOverview({
   // Handle Edit Income
   const handleEditIncomeClick = (income: Income) => {
     if (!canManageFinances || income.source === 'order_sale') return;
+    const classified = classifyAccountingBrand(income.subBrand, activeSellingSubBrands, companySettings);
     setEditingIncome(income);
     setIncomeFormId(income.incomeId || generateIncomeId());
     setIncomeFormCategory(income.category);
@@ -847,7 +854,11 @@ export default function FinancialOverview({
     setIncomeFormCustomerName(income.customerName || '');
     setIncomeFormInvoiceNo(income.invoiceNo || '');
     setIncomeFormReference(income.reference || '');
-    setIncomeFormSubBrand(income.subBrand || SHARED_ACCOUNTING_TAG);
+    setIncomeFormSubBrand(
+      classified === UNASSIGNED_LEGACY_TAG
+        ? getAccountingDefaultBrand(globalBrandFilter, activeSellingSubBrands, companySettings)
+        : classified
+    );
     setIncomeFormNotes(income.notes || '');
     setShowAddIncomeModal(true);
   };
@@ -890,6 +901,11 @@ export default function FinancialOverview({
       return;
     }
 
+    if (!incomeFormSubBrand || !incomeFormSubBrand.trim()) {
+      setErrorMsg("Please select a brand or Shared (all brands) tag");
+      return;
+    }
+
     setIsSubmittingIncome(true);
     setErrorMsg('');
     setSuccessMsg('');
@@ -906,7 +922,7 @@ export default function FinancialOverview({
         customerName: incomeFormCustomerName.trim() || undefined,
         invoiceNo: incomeFormInvoiceNo.trim() || undefined,
         reference: incomeFormReference.trim() || undefined,
-        subBrand: incomeFormSubBrand || undefined,
+        subBrand: incomeFormSubBrand.trim(),
         notes: incomeFormNotes.trim() || undefined,
         addedBy: user.name || user.email || 'Admin',
         createdAt: editingIncome ? (editingIncome.createdAt || Date.now()) : Date.now(),
@@ -1030,7 +1046,7 @@ export default function FinancialOverview({
           customerName: 'Dhaka Recyclers Ltd',
           reference: 'BANK-TRF-55201',
           notes: 'Sale of old cartons, scrap plastic & warehouse waste packaging',
-          subBrand: '',
+          subBrand: SHARED_ACCOUNTING_TAG,
           addedBy: user.name || user.email || 'Admin',
           createdAt: Date.now(),
           source: 'manual'
@@ -1119,7 +1135,7 @@ export default function FinancialOverview({
           supplierName: 'Chawkbazar Poly & Bubble Store',
           reference: 'BK-TRX-19482',
           invoiceNo: 'CB-9942',
-          subBrand: '',
+          subBrand: SHARED_ACCOUNTING_TAG,
           notes: 'Bubble wrap rolls, custom printed security poly bags, barcode label stickers',
           createdBy: user.name || user.email || 'Admin',
           addedBy: user.name || user.email || 'Admin',
@@ -1151,7 +1167,7 @@ export default function FinancialOverview({
           supplierName: 'Store Staff & Dispatch Team',
           reference: 'SALARY-2026-AUG',
           invoiceNo: 'PAYROLL-08',
-          subBrand: '',
+          subBrand: SHARED_ACCOUNTING_TAG,
           notes: 'Monthly salary for packing staff, customer care & dispatch team',
           createdBy: user.name || user.email || 'Admin',
           addedBy: user.name || user.email || 'Admin',
@@ -1167,7 +1183,7 @@ export default function FinancialOverview({
           supplierName: 'Motijheel Commercial Complex',
           reference: 'RENT-REC-08',
           invoiceNo: 'RENT-AUG-2026',
-          subBrand: '',
+          subBrand: SHARED_ACCOUNTING_TAG,
           notes: 'Central fulfillment inventory warehouse monthly rental payment',
           createdBy: user.name || user.email || 'Admin',
           addedBy: user.name || user.email || 'Admin',
@@ -1183,7 +1199,7 @@ export default function FinancialOverview({
           supplierName: 'Steadfast Courier Line',
           reference: 'NG-TRX-55102',
           invoiceNo: 'ST-INV-4410',
-          subBrand: '',
+          subBrand: SHARED_ACCOUNTING_TAG,
           notes: 'Weekly courier freight and return parcel handling charges',
           createdBy: user.name || user.email || 'Admin',
           addedBy: user.name || user.email || 'Admin',
@@ -1313,6 +1329,7 @@ export default function FinancialOverview({
   // Handle Edit Expense Action
   const handleEditExpenseClick = (expense: Expense) => {
     if (!canManageFinances) return;
+    const classified = classifyAccountingBrand(expense.subBrand, activeSellingSubBrands, companySettings);
     setEditingExpense(expense);
     setExpenseFormId(expense.expenseId || generateExpenseId());
     setExpenseFormCategory(expense.category);
@@ -1323,7 +1340,11 @@ export default function FinancialOverview({
     setExpenseFormSupplierName(expense.supplierName || '');
     setExpenseFormReference(expense.reference || '');
     setExpenseFormInvoiceNo(expense.invoiceNo || '');
-    setExpenseFormSubBrand(expense.subBrand || SHARED_ACCOUNTING_TAG);
+    setExpenseFormSubBrand(
+      classified === UNASSIGNED_LEGACY_TAG
+        ? getAccountingDefaultBrand(globalBrandFilter, activeSellingSubBrands, companySettings)
+        : classified
+    );
     setExpenseFormNotes(expense.notes || '');
     setExpenseReceiptUrl(expense.receiptUrl || '');
     cleanupExpenseReceipt(true);
@@ -1445,6 +1466,11 @@ export default function FinancialOverview({
       return;
     }
 
+    if (!expenseFormSubBrand || !expenseFormSubBrand.trim()) {
+      setErrorMsg('Please select a brand or Shared (all brands) tag.');
+      return;
+    }
+
     setIsSubmittingExpense(true);
     setExpenseSubmitText('');
     setErrorMsg('');
@@ -1481,7 +1507,7 @@ export default function FinancialOverview({
         supplierName: expenseFormSupplierName.trim() || undefined,
         reference: expenseFormReference.trim() || undefined,
         invoiceNo: expenseFormInvoiceNo.trim() || undefined,
-        subBrand: expenseFormSubBrand || undefined,
+        subBrand: expenseFormSubBrand.trim(),
         notes: expenseFormNotes.trim() || undefined,
         receiptUrl: finalReceiptUrl || undefined,
         createdBy: user.name || user.email || 'Admin',
@@ -1882,14 +1908,14 @@ export default function FinancialOverview({
               onChange={(e) => setSubBrandFilter(e.target.value)}
               className="w-full bg-slate-50 border border-slate-100 rounded-xl py-2 px-2.5 text-xs text-slate-700 font-semibold focus:outline-hidden"
             >
-              <option value="All">All Brands</option>
-              <option value="SHARED">Parent / Shared ({PARENT_COMPANY_NAME})</option>
+              <option value="All">All Brands (Consolidated)</option>
+              <option value={SHARED_ACCOUNTING_TAG}>Shared (all brands) — {PARENT_COMPANY_NAME}</option>
               {allSellingSubBrands.map((sb) => (
                 <option key={sb.shortCode} value={sb.shortCode}>
                   {sb.name} ({sb.shortCode})
                 </option>
               ))}
-              <option value="LEGACY_SAT">Legacy (SAT)</option>
+              <option value={UNASSIGNED_LEGACY_TAG}>Unassigned (Legacy)</option>
             </select>
           </div>
 
@@ -3222,24 +3248,13 @@ export default function FinancialOverview({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-tight mb-1">
-                    Allocate to Sub-Brand / Cost Center
-                  </label>
-                  <select
+                  <AccountingBrandSelect
                     value={expenseFormSubBrand}
-                    onChange={(e) => setExpenseFormSubBrand(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs text-slate-800 font-semibold focus:outline-hidden focus:border-amber-500 focus:bg-white"
-                  >
-                    <option value={SHARED_ACCOUNTING_TAG}>Parent / Shared ({PARENT_COMPANY_NAME})</option>
-                    {activeSellingSubBrands.map((sb) => (
-                      <option key={sb.shortCode} value={sb.shortCode}>
-                        {sb.name} ({sb.shortCode})
-                      </option>
-                    ))}
-                    {isLegacySatCode(expenseFormSubBrand) && (
-                      <option value="SAT" disabled>Legacy (SAT) — reassign to Shared or a selling brand</option>
-                    )}
-                  </select>
+                    onChange={setExpenseFormSubBrand}
+                    subBrands={subBrands}
+                    companySettings={companySettings}
+                    label="Allocate to Brand / Cost Center *"
+                  />
                 </div>
               </div>
 
@@ -3586,24 +3601,13 @@ export default function FinancialOverview({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-tight mb-1">
-                    Allocate to Sub-Brand / Cost Center
-                  </label>
-                  <select
+                  <AccountingBrandSelect
                     value={incomeFormSubBrand}
-                    onChange={(e) => setIncomeFormSubBrand(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs text-slate-800 font-semibold focus:outline-hidden focus:border-emerald-500 focus:bg-white"
-                  >
-                    <option value={SHARED_ACCOUNTING_TAG}>Parent / Shared ({PARENT_COMPANY_NAME})</option>
-                    {activeSellingSubBrands.map((sb) => (
-                      <option key={sb.shortCode} value={sb.shortCode}>
-                        {sb.name} ({sb.shortCode})
-                      </option>
-                    ))}
-                    {isLegacySatCode(incomeFormSubBrand) && (
-                      <option value="SAT" disabled>Legacy (SAT) — reassign to Shared or a selling brand</option>
-                    )}
-                  </select>
+                    onChange={setIncomeFormSubBrand}
+                    subBrands={subBrands}
+                    companySettings={companySettings}
+                    label="Allocate to Brand / Cost Center *"
+                  />
                 </div>
               </div>
 

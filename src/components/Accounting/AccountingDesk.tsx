@@ -113,16 +113,32 @@ export const AccountingDesk: React.FC<AccountingDeskProps> = ({
               onSelectTab={(t) => handleSelectTab(t)}
               subBrands={subBrands}
               companySettings={companySettings}
+              globalBrandFilter={globalBrandFilter}
             />
           )}
           {activeTab === 'investments' && (
-            <InvestmentsTab user={user} subBrands={subBrands} companySettings={companySettings} />
+            <InvestmentsTab
+              user={user}
+              subBrands={subBrands}
+              companySettings={companySettings}
+              globalBrandFilter={globalBrandFilter}
+            />
           )}
           {activeTab === 'purchases' && (
-            <CompanyPurchasesTab user={user} />
+            <CompanyPurchasesTab
+              user={user}
+              subBrands={subBrands}
+              companySettings={companySettings}
+              globalBrandFilter={globalBrandFilter}
+            />
           )}
           {activeTab === 'losses' && (
-            <CompanyLossesTab user={user} subBrands={subBrands} companySettings={companySettings} />
+            <CompanyLossesTab
+              user={user}
+              subBrands={subBrands}
+              companySettings={companySettings}
+              globalBrandFilter={globalBrandFilter}
+            />
           )}
           {activeTab === 'loss_orders' && (
             <LossMakingOrdersTab
@@ -132,13 +148,28 @@ export const AccountingDesk: React.FC<AccountingDeskProps> = ({
             />
           )}
           {activeTab === 'platforms' && (
-            <PaymentPlatformTab user={user} />
+            <PaymentPlatformTab
+              user={user}
+              subBrands={subBrands}
+              companySettings={companySettings}
+              globalBrandFilter={globalBrandFilter}
+            />
           )}
           {activeTab === 'receivables' && (
-            <OtherReceivablesTab user={user} />
+            <OtherReceivablesTab
+              user={user}
+              subBrands={subBrands}
+              companySettings={companySettings}
+              globalBrandFilter={globalBrandFilter}
+            />
           )}
           {activeTab === 'expenses' && (
-            <ExpensesTab user={user} />
+            <ExpensesTab
+              user={user}
+              subBrands={subBrands}
+              companySettings={companySettings}
+              globalBrandFilter={globalBrandFilter}
+            />
           )}
         </ErrorBoundary>
       </div>

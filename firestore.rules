@@ -497,6 +497,24 @@ service cloud.firestore {
       allow read, write: if isSuperAdmin();
     }
 
+    function isValidAccountingAllocationSettings(data) {
+      return data.keys().hasAll(['defaultRule']) &&
+        data.keys().hasOnly(['defaultRule', 'categoryRules', 'monthlySnapshots', 'updatedAt', 'updatedBy']) &&
+        data.defaultRule is map &&
+        data.defaultRule.keys().hasAny(['basis']) &&
+        data.defaultRule.basis in ['revenue', 'cogs', 'equal', 'custom'] &&
+        (!('categoryRules' in data) || data.categoryRules is map) &&
+        (!('monthlySnapshots' in data) || data.monthlySnapshots is map) &&
+        (!('updatedAt' in data) || data.updatedAt is number) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 160));
+    }
+
+    match /settings/accountingAllocation {
+      allow read: if isSuperAdmin() || isAdminWorking() || (isWorkingOrExempt() && hasPreOrderPerm('preOrderReports'));
+      allow create, update: if isSuperAdmin() && isValidAccountingAllocationSettings(request.resource.data);
+      allow delete: if false;
+    }
+
     match /settings/cashBalance {
       allow read, write: if isSuperAdmin();
     }
@@ -557,8 +575,8 @@ service cloud.firestore {
     }
 
     match /settings/{settingId} {
-      allow read: if isWorkingOrExempt() && !(settingId in ['rolePermissions', 'preOrderCounter', 'customerCounter', 'supplierCounter', 'invoiceCounters', 'preOrderSettings', 'accountingBaseline', 'cashBalance', 'company']);
-      allow write: if isAdminWorking() && isValidId(settingId) && !(settingId in ['rolePermissions', 'preOrderCounter', 'customerCounter', 'supplierCounter', 'invoiceCounters', 'preOrderSettings', 'accountingBaseline', 'cashBalance', 'company']);
+      allow read: if isWorkingOrExempt() && !(settingId in ['rolePermissions', 'preOrderCounter', 'customerCounter', 'supplierCounter', 'invoiceCounters', 'preOrderSettings', 'accountingBaseline', 'accountingAllocation', 'cashBalance', 'company']);
+      allow write: if isAdminWorking() && isValidId(settingId) && !(settingId in ['rolePermissions', 'preOrderCounter', 'customerCounter', 'supplierCounter', 'invoiceCounters', 'preOrderSettings', 'accountingBaseline', 'accountingAllocation', 'cashBalance', 'company']);
     }
 
     // ==========================================
@@ -922,7 +940,17 @@ service cloud.firestore {
           hasPreOrderPerm('preOrderRefund') ||
           hasPreOrderPerm('preOrderUpdateStatus')
         );
-      allow update, delete: if false;
+      allow update: if isSuperAdmin() &&
+        isValidId(postingId) &&
+        resource.data.get('subBrand', '') in ['', 'SAT'] &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['subBrand', 'updatedAt', 'taggedBy']) &&
+        request.resource.data.subBrand is string &&
+        request.resource.data.subBrand.size() >= 2 &&
+        request.resource.data.subBrand.size() <= 32 &&
+        request.resource.data.subBrand != 'SAT' &&
+        (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is number) &&
+        (!('taggedBy' in request.resource.data) || (request.resource.data.taggedBy is string && request.resource.data.taggedBy.size() <= 160));
+      allow delete: if false;
     }
 
     match /preOrderConversions/{preOrderId} {

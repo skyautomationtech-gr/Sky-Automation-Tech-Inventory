@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2, Coins, CheckCircle, CheckCircle2, AlertTriangle, X } from 'lucide-react';
-import { UserProfile, OtherReceivable } from '../../types';
+import { UserProfile, OtherReceivable, SubBrand, CompanySettings } from '../../types';
 import { 
   getOtherReceivables, 
   addOtherReceivable, 
@@ -8,19 +8,36 @@ import {
   deleteOtherReceivable 
 } from '../../firebase/db';
 import { getDhakaIsoDate } from '../../utils/dhakaDate';
+import { AccountingBrandSelect } from './AccountingBrandSelect';
+import { SubBrandBadge } from '../PreOrders/PreOrderStatusBadge';
+import { classifyAccountingBrand, getAccountingDefaultBrand, UNASSIGNED_LEGACY_TAG } from '../../utils/brandAccounting';
+import { SHARED_ACCOUNTING_TAG, getSellingSubBrands } from '../../utils/subBrands';
 
 interface OtherReceivablesTabProps {
   user: UserProfile;
+  subBrands?: SubBrand[];
+  companySettings?: CompanySettings | null;
+  globalBrandFilter?: string;
 }
 
-export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user }) => {
+export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user, subBrands, companySettings, globalBrandFilter }) => {
+  const defaultBrand = React.useMemo(
+    () => getAccountingDefaultBrand(globalBrandFilter, subBrands, companySettings),
+    [globalBrandFilter, subBrands, companySettings]
+  );
+  const sellingBrands = React.useMemo(
+    () => getSellingSubBrands(subBrands, { includeInactive: true, companySettings }),
+    [subBrands, companySettings]
+  );
   const [receivables, setReceivables] = useState<OtherReceivable[]>([]);
+  const [brandFilter, setBrandFilter] = useState<string>('ALL');
   const [showForm, setShowForm] = useState(false);
   const [borrowerName, setBorrowerName] = useState('');
   const [phone, setPhone] = useState('');
   const [type, setType] = useState<'Advance Salary' | 'Loan Given' | 'Security Deposit' | 'Supplier Advance' | 'Other'>('Advance Salary');
   const [amount, setAmount] = useState('');
   const [paidDate, setPaidDate] = useState(() => getDhakaIsoDate());
+  const [subBrand, setSubBrand] = useState<string>(defaultBrand);
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   
@@ -29,6 +46,17 @@ export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user }
   const [recoveryAmountInput, setRecoveryAmountInput] = useState('');
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  useEffect(() => {
+    setSubBrand(defaultBrand);
+    if (globalBrandFilter && globalBrandFilter !== 'ALL' && globalBrandFilter !== 'LEGACY_SAT') {
+      setBrandFilter(globalBrandFilter);
+    } else if (globalBrandFilter === 'LEGACY_SAT') {
+      setBrandFilter(UNASSIGNED_LEGACY_TAG);
+    } else {
+      setBrandFilter('ALL');
+    }
+  }, [defaultBrand, globalBrandFilter]);
 
   const loadReceivables = useCallback(async () => {
     const list = await getOtherReceivables();
@@ -39,8 +67,13 @@ export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user }
     loadReceivables();
   }, [loadReceivables]);
 
-  const totalGiven = (receivables || []).reduce((s, r) => s + (Number(r?.amount) || 0), 0);
-  const totalRecovered = (receivables || []).reduce((s, r) => s + (Number(r?.recoveredAmount) || 0), 0);
+  const filteredReceivables = (receivables || []).filter((r) => {
+    if (brandFilter === 'ALL') return true;
+    return classifyAccountingBrand(r?.subBrand, subBrands, companySettings) === brandFilter;
+  });
+
+  const totalGiven = filteredReceivables.reduce((s, r) => s + (Number(r?.amount) || 0), 0);
+  const totalRecovered = filteredReceivables.reduce((s, r) => s + (Number(r?.recoveredAmount) || 0), 0);
   const totalDue = totalGiven - totalRecovered;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -54,6 +87,10 @@ export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user }
       setNotification({ type: 'error', message: 'গ্রহীতার নাম লিখুন' });
       return;
     }
+    if (!subBrand || !subBrand.trim()) {
+      setNotification({ type: 'error', message: 'ব্র্যান্ড বা Shared (all brands) নির্বাচন করুন' });
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -65,6 +102,8 @@ export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user }
         paidDate,
         status: 'Pending',
         recoveredAmount: 0,
+        subBrand: subBrand.trim(),
+        subBrandId: subBrand.trim(),
         notes: notes.trim(),
         createdAt: Date.now()
       });
@@ -72,6 +111,7 @@ export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user }
       setPhone('');
       setAmount('');
       setNotes('');
+      setSubBrand(defaultBrand);
       setShowForm(false);
       await loadReceivables();
       setNotification({ type: 'success', message: 'পাওনা / অগ্রিম রেকর্ড যুক্ত করা হয়েছে।' });
@@ -232,12 +272,26 @@ export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user }
           <p className="text-xs text-slate-500 mt-0.5">স্টাফদের অগ্রিম বেতন, দেওয়া ঋণ, জামানত ও অন্যান্য পাওনা</p>
         </div>
 
-        <button
-          onClick={() => setShowForm(!showForm)}
-          className="self-start sm:self-auto px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl transition cursor-pointer flex items-center gap-2 shadow-xs"
-        >
-          <Plus size={15} /> + পাওনা / অগ্রিম এন্ট্রি
-        </button>
+        <div className="flex items-center gap-2">
+          <select
+            value={brandFilter}
+            onChange={(e) => setBrandFilter(e.target.value)}
+            className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700"
+          >
+            <option value="ALL">All Brands</option>
+            {sellingBrands.map((sb) => (
+              <option key={sb.shortCode} value={sb.shortCode}>{sb.name} ({sb.shortCode})</option>
+            ))}
+            <option value={SHARED_ACCOUNTING_TAG}>Shared (All Brands)</option>
+            <option value={UNASSIGNED_LEGACY_TAG}>Unassigned (Legacy)</option>
+          </select>
+          <button
+            onClick={() => setShowForm(!showForm)}
+            className="self-start sm:self-auto px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl transition cursor-pointer flex items-center gap-2 shadow-xs"
+          >
+            <Plus size={15} /> + পাওনা / অগ্রিম এন্ট্রি
+          </button>
+        </div>
       </div>
 
       {/* Summary Cards */}
@@ -326,7 +380,14 @@ export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user }
               />
             </div>
 
-            <div>
+            <AccountingBrandSelect
+              value={subBrand}
+              onChange={setSubBrand}
+              subBrands={subBrands}
+              companySettings={companySettings}
+            />
+
+            <div className="sm:col-span-2">
               <label className="block text-[11px] font-bold text-slate-700 mb-1">নোট / বিবরণ</label>
               <input 
                 type="text"
@@ -359,7 +420,7 @@ export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user }
 
       {/* Table */}
       <div className="border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
-        {(!receivables || receivables.length === 0) ? (
+        {(filteredReceivables.length === 0) ? (
           <div className="text-center py-12 text-xs text-slate-400 bg-slate-50/50">
             কোনো পাওনা বা অগ্রিম রেকর্ড নেই (০ টি)
           </div>
@@ -370,6 +431,7 @@ export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user }
                 <tr>
                   <th className="px-4 py-3">তারিখ</th>
                   <th className="px-4 py-3">গ্রহীতার নাম ও ফোন</th>
+                  <th className="px-4 py-3">ব্র্যান্ড</th>
                   <th className="px-4 py-3">পাওনার ধরন</th>
                   <th className="px-4 py-3 text-right">মূল পাওনা (৳)</th>
                   <th className="px-4 py-3 text-right">আদায় হয়েছে (৳)</th>
@@ -379,7 +441,7 @@ export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user }
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
-                {receivables.map((r) => {
+                {filteredReceivables.map((r) => {
                   const due = Math.max(0, (Number(r?.amount) || 0) - (Number(r?.recoveredAmount) || 0));
                   return (
                     <tr key={r?.id} className="hover:bg-slate-50/80 transition">
@@ -389,17 +451,20 @@ export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user }
                         {r?.phone && <div className="text-[11px] text-slate-500">{r.phone}</div>}
                       </td>
                       <td className="px-4 py-3">
+                        <SubBrandBadge subBrand={r?.subBrand} subBrands={subBrands} />
+                      </td>
+                      <td className="px-4 py-3">
                         <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200/60">
                           {r?.type || 'Advance'}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-medium text-slate-700">
+                      <td className="px-4 py-3 text-right font-mono font-medium text-slate-700 tabular-nums">
                         ৳{(Number(r?.amount) || 0).toLocaleString()}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">
+                      <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700 tabular-nums">
                         ৳{(Number(r?.recoveredAmount) || 0).toLocaleString()}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-bold text-rose-700">
+                      <td className="px-4 py-3 text-right font-mono font-bold text-rose-700 tabular-nums">
                         ৳{due.toLocaleString()}
                       </td>
                       <td className="px-4 py-3">

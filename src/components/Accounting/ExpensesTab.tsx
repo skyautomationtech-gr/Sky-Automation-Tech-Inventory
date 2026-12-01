@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Trash2, TrendingDown, Search, CheckCircle2, AlertTriangle, X } from 'lucide-react';
 import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
-import { UserProfile, Expense, ExpenseCategory, ExpensePaymentMethod } from '../../types';
+import { UserProfile, Expense, ExpenseCategory, ExpensePaymentMethod, SubBrand, CompanySettings } from '../../types';
 import {
   getExpensesPage,
   getExpensesSummaryAggregate,
@@ -10,12 +10,27 @@ import {
 } from '../../firebase/db';
 import { getDhakaIsoDate } from '../../utils/dhakaDate';
 import { useVirtualRows } from '../../hooks/useVirtualRows';
+import { AccountingBrandSelect } from './AccountingBrandSelect';
+import { SubBrandBadge } from '../PreOrders/PreOrderStatusBadge';
+import { classifyAccountingBrand, getAccountingDefaultBrand, UNASSIGNED_LEGACY_TAG } from '../../utils/brandAccounting';
+import { SHARED_ACCOUNTING_TAG, getSellingSubBrands } from '../../utils/subBrands';
 
 interface ExpensesTabProps {
   user: UserProfile;
+  subBrands?: SubBrand[];
+  companySettings?: CompanySettings | null;
+  globalBrandFilter?: string;
 }
 
-export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
+export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user, subBrands, companySettings, globalBrandFilter }) => {
+  const defaultBrand = React.useMemo(
+    () => getAccountingDefaultBrand(globalBrandFilter, subBrands, companySettings),
+    [globalBrandFilter, subBrands, companySettings]
+  );
+  const sellingBrands = React.useMemo(
+    () => getSellingSubBrands(subBrands, { includeInactive: true, companySettings }),
+    [subBrands, companySettings]
+  );
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [lastExpenseDoc, setLastExpenseDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [hasMoreExpenses, setHasMoreExpenses] = useState(false);
@@ -26,18 +41,31 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
   });
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [brandFilter, setBrandFilter] = useState<string>('ALL');
 
   const [showForm, setShowForm] = useState(false);
   const [category, setCategory] = useState<ExpenseCategory>('Warehouse/Rent');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(() => getDhakaIsoDate());
   const [paymentMethod, setPaymentMethod] = useState<ExpensePaymentMethod>('Cash');
+  const [subBrand, setSubBrand] = useState<string>(defaultBrand);
   const [supplierName, setSupplierName] = useState('');
   const [notes, setNotes] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  useEffect(() => {
+    setSubBrand(defaultBrand);
+    if (globalBrandFilter && globalBrandFilter !== 'ALL' && globalBrandFilter !== 'LEGACY_SAT') {
+      setBrandFilter(globalBrandFilter);
+    } else if (globalBrandFilter === 'LEGACY_SAT') {
+      setBrandFilter(UNASSIGNED_LEGACY_TAG);
+    } else {
+      setBrandFilter('ALL');
+    }
+  }, [defaultBrand, globalBrandFilter]);
 
   const loadExpenses = async () => {
     const [pageRes, aggRes] = await Promise.all([
@@ -87,14 +115,21 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
       : (expenses || []).reduce((s, e) => s + (Number(e?.amount) || 0), 0);
 
   const filtered = (expenses || []).filter(e => {
+    if (brandFilter !== 'ALL') {
+      const cls = classifyAccountingBrand(e?.subBrand, subBrands, companySettings);
+      if (cls !== brandFilter) return false;
+    }
     if (!searchTerm) return true;
     const q = searchTerm.toLowerCase();
     return (
       (e?.category || '').toLowerCase().includes(q) ||
       (e?.notes || '').toLowerCase().includes(q) ||
-      (e?.supplierName || '').toLowerCase().includes(q)
+      (e?.supplierName || '').toLowerCase().includes(q) ||
+      (e?.subBrand || '').toLowerCase().includes(q)
     );
   });
+
+  const filteredTotalAmount = filtered.reduce((s, e) => s + (Number(e?.amount) || 0), 0);
 
   const vExpenses = useVirtualRows({
     itemCount: filtered.length,
@@ -113,6 +148,10 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
       setNotification({ type: 'error', message: 'সঠিক খরচের পরিমাণ দিন' });
       return;
     }
+    if (!subBrand || !subBrand.trim()) {
+      setNotification({ type: 'error', message: 'ব্র্যান্ড বা Shared (all brands) নির্বাচন করুন' });
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -121,6 +160,8 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
         amount: num,
         date,
         paymentMethod,
+        subBrand: subBrand.trim(),
+        subBrandId: subBrand.trim(),
         supplierName: supplierName.trim(),
         notes: notes.trim(),
         createdBy: user?.name || 'Admin',
@@ -129,6 +170,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
       setAmount('');
       setSupplierName('');
       setNotes('');
+      setSubBrand(defaultBrand);
       setShowForm(false);
       setNotification({ type: 'success', message: 'খরচের হিসাব সফলভাবে সংরক্ষিত হয়েছে।' });
       setTimeout(() => setNotification(null), 4000);
@@ -223,12 +265,29 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-emerald-50/50 border border-emerald-200/80 p-4 rounded-xl">
         <div>
           <div className="text-xs font-semibold text-emerald-800">
-            মোট পরিচালন খরচ (Total Expense){summaryStats.totalCount > 0 ? ` • ${summaryStats.totalCount} টি রেকর্ড` : ''}
+            {brandFilter === 'ALL' ? 'মোট পরিচালন খরচ (Total Expense)' : `ফিল্টারকৃত খরচ (${brandFilter === UNASSIGNED_LEGACY_TAG ? 'Unassigned' : brandFilter})`}
+            {brandFilter === 'ALL' && summaryStats.totalCount > 0 ? ` • ${summaryStats.totalCount} টি রেকর্ড` : ` • ${filtered.length} টি`}
           </div>
-          <div className="text-2xl font-black font-mono text-emerald-700 mt-0.5">৳{totalExpense.toLocaleString()}</div>
+          <div className="text-2xl font-black font-mono text-emerald-700 mt-0.5 tabular-nums">
+            ৳{(brandFilter === 'ALL' ? totalExpense : filteredTotalAmount).toLocaleString()}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-end">
+          <select
+            value={brandFilter}
+            onChange={(e) => setBrandFilter(e.target.value)}
+            className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          >
+            <option value="ALL">All Brands</option>
+            {sellingBrands.map((sb) => (
+              <option key={sb.shortCode} value={sb.shortCode}>
+                {sb.name} ({sb.shortCode})
+              </option>
+            ))}
+            <option value={SHARED_ACCOUNTING_TAG}>Shared (All Brands)</option>
+            <option value={UNASSIGNED_LEGACY_TAG}>Unassigned (Legacy)</option>
+          </select>
           <div className="flex items-center gap-1.5">
             <input
               type="date"
@@ -258,7 +317,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
               </button>
             )}
           </div>
-          <div className="relative w-full sm:w-64">
+          <div className="relative w-full sm:w-56">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input 
               type="text"
@@ -334,6 +393,13 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
               </select>
             </div>
 
+            <AccountingBrandSelect
+              value={subBrand}
+              onChange={setSubBrand}
+              subBrands={subBrands}
+              companySettings={companySettings}
+            />
+
             <div>
               <label className="block text-[11px] font-bold text-slate-700 mb-1">প্রাপক / ব্যক্তি / ভেন্ডর</label>
               <input 
@@ -345,7 +411,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
               />
             </div>
 
-            <div>
+            <div className="sm:col-span-2 lg:col-span-3">
               <label className="block text-[11px] font-bold text-slate-700 mb-1">নোট / বিবরণ</label>
               <input 
                 type="text"
@@ -394,6 +460,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
                   <tr>
                     <th className="px-4 py-3">তারিখ</th>
                     <th className="px-4 py-3">ক্যাটাগরি</th>
+                    <th className="px-4 py-3">ব্র্যান্ড</th>
                     <th className="px-4 py-3">পেমেন্ট মাধ্যম</th>
                     <th className="px-4 py-3 text-right">টাকার পরিমাণ (৳)</th>
                     <th className="px-4 py-3">প্রাপক / ভেন্ডর</th>
@@ -404,7 +471,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {vExpenses.isVirtualized && vExpenses.topSpacerPx > 0 && (
                     <tr>
-                      <td colSpan={7} style={{ height: `${vExpenses.topSpacerPx}px`, padding: 0, border: 0 }} />
+                      <td colSpan={8} style={{ height: `${vExpenses.topSpacerPx}px`, padding: 0, border: 0 }} />
                     </tr>
                   )}
                   {visibleExpenses.map((e) => (
@@ -415,8 +482,11 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
                           {e?.category || 'Expense'}
                         </span>
                       </td>
+                      <td className="px-4 py-3">
+                        <SubBrandBadge subBrand={e?.subBrand} subBrands={subBrands} />
+                      </td>
                       <td className="px-4 py-3 text-slate-600 font-medium">{e?.paymentMethod || 'Cash'}</td>
-                      <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">
+                      <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700 tabular-nums">
                         ৳{(Number(e?.amount) || 0).toLocaleString()}
                       </td>
                       <td className="px-4 py-3 text-slate-700 font-medium">{e?.supplierName || '-'}</td>
@@ -434,7 +504,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({ user }) => {
                   ))}
                   {vExpenses.isVirtualized && vExpenses.bottomSpacerPx > 0 && (
                     <tr>
-                      <td colSpan={7} style={{ height: `${vExpenses.bottomSpacerPx}px`, padding: 0, border: 0 }} />
+                      <td colSpan={8} style={{ height: `${vExpenses.bottomSpacerPx}px`, padding: 0, border: 0 }} />
                     </tr>
                   )}
                 </tbody>

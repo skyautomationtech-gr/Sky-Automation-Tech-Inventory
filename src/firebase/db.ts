@@ -144,7 +144,9 @@ import {
   PaymentPlatformLedger,
   ImportShippingCost,
   ChartOfAccount,
-  AccountingVoucher
+  AccountingVoucher,
+  AccountingAllocationSettings,
+  AccountingBulkTagCollection
 } from '../types';
 
 // (Core session/profile helpers extracted to ./sessionProfile and re-exported above)
@@ -5590,7 +5592,178 @@ export async function deleteAccountingVoucher(id: string): Promise<void> {
   }
 }
 
+// --- 10. Per-Brand Shared Cost Allocation Settings & Bulk Legacy Brand Tagging ---
+export const DEFAULT_ACCOUNTING_ALLOCATION: AccountingAllocationSettings = {
+  defaultRule: { basis: 'revenue' },
+  categoryRules: {},
+  monthlySnapshots: {},
+  updatedAt: 0,
+  updatedBy: 'system',
+};
 
+const ALLOCATION_STORAGE_KEY = 'sat_accounting_allocation_settings';
 
+export async function getAccountingAllocationSettings(): Promise<AccountingAllocationSettings> {
+  if (!auth?.currentUser) {
+    try {
+      const local = localStorage.getItem(ALLOCATION_STORAGE_KEY);
+      if (local) return { ...DEFAULT_ACCOUNTING_ALLOCATION, ...JSON.parse(local) };
+    } catch {}
+    return DEFAULT_ACCOUNTING_ALLOCATION;
+  }
+  try {
+    const docRef = doc(db, 'settings', 'accountingAllocation');
+    const docSnap = await getDoc(docRef);
+    perfTrackRead('settings/accountingAllocation', 1);
+    if (docSnap.exists()) {
+      const merged = {
+        ...DEFAULT_ACCOUNTING_ALLOCATION,
+        ...(docSnap.data() as Partial<AccountingAllocationSettings>),
+      };
+      try { localStorage.setItem(ALLOCATION_STORAGE_KEY, JSON.stringify(merged)); } catch {}
+      return merged;
+    }
+    try {
+      const local = localStorage.getItem(ALLOCATION_STORAGE_KEY);
+      if (local) return { ...DEFAULT_ACCOUNTING_ALLOCATION, ...JSON.parse(local) };
+    } catch {}
+    return DEFAULT_ACCOUNTING_ALLOCATION;
+  } catch (error) {
+    console.warn('Failed to fetch accountingAllocation settings:', error);
+    try {
+      const local = localStorage.getItem(ALLOCATION_STORAGE_KEY);
+      if (local) return { ...DEFAULT_ACCOUNTING_ALLOCATION, ...JSON.parse(local) };
+    } catch {}
+    return DEFAULT_ACCOUNTING_ALLOCATION;
+  }
+}
+
+export function subscribeToAccountingAllocationSettings(
+  callback: (settings: AccountingAllocationSettings) => void
+): Unsubscribe {
+  if (!auth?.currentUser) return () => {};
+  const docRef = doc(db, 'settings', 'accountingAllocation');
+  const unsub = onSnapshot(
+    docRef,
+    (docSnap) => {
+      if (docSnap.exists()) {
+        const merged: AccountingAllocationSettings = {
+          ...DEFAULT_ACCOUNTING_ALLOCATION,
+          ...(docSnap.data() as Partial<AccountingAllocationSettings>),
+        };
+        try { localStorage.setItem(ALLOCATION_STORAGE_KEY, JSON.stringify(merged)); } catch {}
+        callback(merged);
+      } else {
+        callback(DEFAULT_ACCOUNTING_ALLOCATION);
+      }
+    },
+    (error) => {
+      console.warn('Accounting allocation subscription warning:', error);
+      callback(DEFAULT_ACCOUNTING_ALLOCATION);
+    }
+  );
+  const releaseListener = perfTrackListener('settings/accountingAllocation');
+  return () => {
+    releaseListener();
+    unsub();
+  };
+}
+
+export async function saveAccountingAllocationSettings(
+  settings: Partial<AccountingAllocationSettings>,
+  user?: UserProfile | null
+): Promise<AccountingAllocationSettings> {
+  const payload: AccountingAllocationSettings = {
+    ...DEFAULT_ACCOUNTING_ALLOCATION,
+    ...settings,
+    updatedAt: Date.now(),
+    updatedBy: settings.updatedBy || user?.name || 'Super Admin',
+  };
+  try { localStorage.setItem(ALLOCATION_STORAGE_KEY, JSON.stringify(payload)); } catch {}
+  try {
+    const docRef = doc(db, 'settings', 'accountingAllocation');
+    await setDoc(docRef, sanitizeData(payload), { merge: true });
+    perfTrackWrite('settings/accountingAllocation', 1);
+    if (user) {
+      void logAuditAction(
+        'UPDATE',
+        'Accounting',
+        'accountingAllocation',
+        'Shared Cost Allocation Rules',
+        `Updated default allocation basis (${payload.defaultRule.basis}); locked months: ${Object.values(payload.monthlySnapshots || {}).filter((s) => s.locked).map((s) => s.month).join(', ') || 'none'}`,
+        user
+      );
+    }
+    return payload;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'settings/accountingAllocation');
+  }
+}
+
+export async function bulkAssignAccountingSubBrand(
+  targets: Array<{ collection: AccountingBulkTagCollection; id: string }>,
+  targetSubBrand: string,
+  user: UserProfile | null
+): Promise<{ updatedCount: number }> {
+  const cleanTarget = (targetSubBrand || '').trim();
+  if (!cleanTarget) {
+    throw new Error('Target brand or parent/shared tag is required.');
+  }
+  if (!targets || targets.length === 0) {
+    return { updatedCount: 0 };
+  }
+
+  const now = Date.now();
+  const CHUNK_SIZE = 350;
+  let updatedCount = 0;
+
+  try {
+    for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
+      const slice = targets.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const item of slice) {
+        if (!item?.id || !item?.collection) continue;
+        const docRef = doc(db, item.collection, item.id);
+        if (item.collection === 'accountingPostings') {
+          batch.update(docRef, {
+            subBrand: cleanTarget,
+            updatedAt: now,
+            taggedBy: user?.id || user?.name || 'superadmin',
+          });
+        } else {
+          batch.update(docRef, {
+            subBrand: cleanTarget,
+            subBrandId: cleanTarget,
+            updatedAt: now,
+          });
+        }
+        updatedCount += 1;
+      }
+      await batch.commit();
+      perfTrackWrite('accounting/bulkTagSubBrand', slice.length);
+    }
+
+    const colSummary = targets.reduce<Record<string, number>>((acc, t) => {
+      acc[t.collection] = (acc[t.collection] || 0) + 1;
+      return acc;
+    }, {});
+
+    await logAuditAction(
+      'UPDATE',
+      'Accounting',
+      `BULK_TAG_${cleanTarget}`,
+      `Bulk Brand Tagging -> ${cleanTarget}`,
+      `Tagged ${updatedCount} legacy accounting record(s) to "${cleanTarget}" (${Object.entries(colSummary)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join(', ')})`,
+      user
+    );
+
+    return { updatedCount };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'accounting/bulkTagSubBrand');
+  }
+}
 
 // (Login history and session revocation helpers extracted to ./sessionProfile and re-exported above)
+

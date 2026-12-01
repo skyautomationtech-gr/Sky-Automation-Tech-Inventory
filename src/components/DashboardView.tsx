@@ -179,6 +179,18 @@ export default function DashboardView({
     return () => clearTimeout(timer);
   }, [searchQuery, allOrders, allCustomers, products]);
 
+  const allowedBrandIds = useMemo(
+    () => getUserAllowedSubBrandIds(user, subBrands, { includeInactive: true }),
+    [user, subBrands]
+  );
+
+  const canAccessBrandRecord = (rawBrand?: string | null): boolean => {
+    if (isAdminOrSuperAdmin) return true;
+    const code = normalizeSubBrandCode(rawBrand);
+    if (!code || isLegacySatCode(code)) return false;
+    return allowedBrandIds.includes(code);
+  };
+
   const performSearch = (query: string) => {
     setIsSearching(true);
     const q = (query || '').toLowerCase().trim();
@@ -192,6 +204,7 @@ export default function DashboardView({
     // Search Products
     products.forEach(p => {
       if (!p) return;
+      if (!canAccessBrandRecord(p.subBrand) || !matchesGlobalBrandFilter(p.subBrand, globalBrandFilter)) return;
       const pName = (p.name || '').toLowerCase();
       const pSku = (p.sku || '').toLowerCase();
       if (!p.archived && (pName.includes(q) || pSku.includes(q))) {
@@ -202,6 +215,7 @@ export default function DashboardView({
     // Search Orders
     allOrders.forEach(o => {
       if (!o) return;
+      if (!canAccessBrandRecord(o.subBrand) || !matchesGlobalBrandFilter(o.subBrand, globalBrandFilter)) return;
       const oId = (o.id || '').toLowerCase();
       const invId = (o.invoiceId || '').toLowerCase();
       const cName = (o.customerName || '').toLowerCase();
@@ -297,14 +311,14 @@ export default function DashboardView({
   }, [globalBrandFilter, subBrands]);
   
   const dashboardMetrics = useMemo(() => {
-    const scopedProducts = products.filter((p) =>
-      matchesGlobalBrandFilter(p.subBrand, globalBrandFilter)
+    const scopedProducts = products.filter(
+      (p) => canAccessBrandRecord(p.subBrand) && matchesGlobalBrandFilter(p.subBrand, globalBrandFilter)
     );
-    const scopedOrders = allOrders.filter((o) =>
-      matchesGlobalBrandFilter(o.subBrand, globalBrandFilter)
+    const scopedOrders = allOrders.filter(
+      (o) => canAccessBrandRecord(o.subBrand) && matchesGlobalBrandFilter(o.subBrand, globalBrandFilter)
     );
-    const scopedInvoices = allInvoices.filter((inv) =>
-      matchesGlobalBrandFilter(inv.subBrand, globalBrandFilter)
+    const scopedInvoices = allInvoices.filter(
+      (inv) => canAccessBrandRecord(inv.subBrand) && matchesGlobalBrandFilter(inv.subBrand, globalBrandFilter)
     );
 
     const approvedProducts = scopedProducts.filter(
@@ -348,6 +362,17 @@ export default function DashboardView({
     const todaySales = todayOrders.reduce((sum, o) => sum + o.totalAmount, 0);
     const todayOrdersCount = todayOrders.length;
 
+    const todayBrandSplit: Record<string, number> = {};
+    sellingBrandsList.forEach((sb) => {
+      todayBrandSplit[sb.shortCode] = 0;
+    });
+    todayOrders.forEach((o) => {
+      const code = normalizeSubBrandCode(o.subBrand);
+      if (code && !isLegacySatCode(code)) {
+        todayBrandSplit[code] = (todayBrandSplit[code] || 0) + (Number(o.totalAmount) || 0);
+      }
+    });
+
     const yesterdayOrders = scopedOrders.filter(
       (o) => isSameDay(o.createdAt, yesterday) && o.status !== 'Returned/Cancelled'
     );
@@ -367,6 +392,17 @@ export default function DashboardView({
         o.amountDue > 0
     );
     const totalDue = dueOrders.reduce((sum, o) => sum + o.amountDue, 0);
+
+    const dueBrandSplit: Record<string, number> = {};
+    sellingBrandsList.forEach((sb) => {
+      dueBrandSplit[sb.shortCode] = 0;
+    });
+    dueOrders.forEach((o) => {
+      const code = normalizeSubBrandCode(o.subBrand);
+      if (code && !isLegacySatCode(code)) {
+        dueBrandSplit[code] = (dueBrandSplit[code] || 0) + (Number(o.amountDue) || 0);
+      }
+    });
 
     const activeOrders = scopedOrders.filter((o) => o.status !== 'Returned/Cancelled');
     const activePaidSum = activeOrders.reduce((sum, o) => sum + o.amountPaid, 0);
@@ -389,8 +425,12 @@ export default function DashboardView({
       (o) => o.createdAt >= monthStartMs && o.status !== 'Returned/Cancelled'
     );
 
+    const visibleBrandRows = isAdminOrSuperAdmin
+      ? sellingBrandsList
+      : sellingBrandsList.filter((sb) => allowedBrandIds.includes(sb.shortCode));
+
     const subBrandSales: Record<string, { code: string; name: string; accentColor: string; revenue: number; orders: number; isLegacySat?: boolean }> = {};
-    sellingBrandsList.forEach((sb) => {
+    visibleBrandRows.forEach((sb) => {
       subBrandSales[sb.shortCode] = {
         code: sb.shortCode,
         name: sb.name,
@@ -444,7 +484,7 @@ export default function DashboardView({
     });
 
     const subBrandSalesRows = Object.values(subBrandSales);
-    if (legacySatOrders > 0 || legacySatRevenue > 0 || globalBrandFilter === 'LEGACY_SAT') {
+    if (isAdminOrSuperAdmin && (legacySatOrders > 0 || legacySatRevenue > 0 || globalBrandFilter === 'LEGACY_SAT')) {
       subBrandSalesRows.push({
         code: 'Legacy (SAT)',
         name: 'Legacy (SAT)',
@@ -507,8 +547,10 @@ export default function DashboardView({
       lowStockCount,
       todaySales,
       todayOrdersCount,
+      todayBrandSplit,
       vsYesterdayPercent,
       totalDue,
+      dueBrandSplit,
       collectionRate,
       pendingProductsCount,
       pendingUsersCount,
@@ -521,7 +563,7 @@ export default function DashboardView({
       recentOrders,
       recentInvoices,
     };
-  }, [products, allOrders, allInvoices, allUsers, globalBrandFilter, sellingBrandsList, subBrands]);
+  }, [products, allOrders, allInvoices, allUsers, globalBrandFilter, sellingBrandsList, subBrands, isAdminOrSuperAdmin, allowedBrandIds]);
 
   const {
     totalStockUnits,
@@ -529,8 +571,10 @@ export default function DashboardView({
     lowStockCount,
     todaySales,
     todayOrdersCount,
+    todayBrandSplit,
     vsYesterdayPercent,
     totalDue,
+    dueBrandSplit,
     collectionRate,
     pendingProductsCount,
     pendingUsersCount,
@@ -647,23 +691,42 @@ export default function DashboardView({
               </span>
               <span className="text-slate-400">vs yesterday ({todayOrdersCount} orders)</span>
             </div>
+            {user?.role === 'superadmin' && (!globalBrandFilter || globalBrandFilter === 'ALL') && sellingBrandsList.length > 0 && (
+              <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-x-2.5 gap-y-1 text-[10px]">
+                {sellingBrandsList.map((sb) => (
+                  <span key={sb.shortCode} className="font-mono text-slate-600 dark:text-slate-300">
+                    <strong style={{ color: sb.accentColor }}>{sb.shortCode}</strong>: ৳{(todayBrandSplit[sb.shortCode] || 0).toLocaleString()}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* KPI 2: Inventory Stock Value */}
+        {/* KPI 2: Inventory Stock Value (Cost-basis gated to Admin/Super Admin) */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-5 shadow-sm transition-all hover:shadow-md">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Inventory Valuation</span>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {isAdminOrSuperAdmin ? 'Inventory Valuation' : 'Catalog Stock Units'}
+            </span>
             <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               <Package size={18} />
             </div>
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">
-              ৳ {totalStockValue.toLocaleString()}
+              {isAdminOrSuperAdmin
+                ? `৳ ${totalStockValue.toLocaleString()}`
+                : `${totalStockUnits.toLocaleString()} Units`}
             </div>
             <div className="flex items-center gap-2 mt-2 text-xs text-slate-500 dark:text-slate-400">
-              <span className="font-semibold text-slate-700 dark:text-slate-300 tabular-nums">{totalStockUnits.toLocaleString()}</span> units across catalog
+              {isAdminOrSuperAdmin ? (
+                <>
+                  <span className="font-semibold text-slate-700 dark:text-slate-300 tabular-nums">{totalStockUnits.toLocaleString()}</span> units across catalog
+                </>
+              ) : (
+                <span>Across {categoryStockData.length} categories in brand scope</span>
+              )}
             </div>
           </div>
         </div>
@@ -709,6 +772,15 @@ export default function DashboardView({
               <span className="font-semibold text-emerald-600 dark:text-emerald-400">{collectionRate}%</span>
               <span className="text-slate-400">collection rate</span>
             </div>
+            {user?.role === 'superadmin' && (!globalBrandFilter || globalBrandFilter === 'ALL') && sellingBrandsList.length > 0 && (
+              <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-x-2.5 gap-y-1 text-[10px]">
+                {sellingBrandsList.map((sb) => (
+                  <span key={sb.shortCode} className="font-mono text-slate-600 dark:text-slate-300">
+                    <strong style={{ color: sb.accentColor }}>{sb.shortCode}</strong>: ৳{(dueBrandSplit[sb.shortCode] || 0).toLocaleString()}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

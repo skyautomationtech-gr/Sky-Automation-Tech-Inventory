@@ -722,7 +722,7 @@ export interface AuditLog {
     | 'ATTENDANCE_MISSED_CLOSE'
     | 'ATTENDANCE_AUTO_CLOSE'
     | 'ATTENDANCE_REVIEW';
-  targetType: 'Product' | 'Order' | 'Customer' | 'Supplier' | 'User' | 'Expense' | 'Income' | 'Attendance';
+  targetType: 'Product' | 'Order' | 'Customer' | 'Supplier' | 'User' | 'Expense' | 'Income' | 'Attendance' | 'Accounting';
   targetId: string;
   targetName: string;
   details: string;
@@ -1764,3 +1764,86 @@ export interface PreOrderListFilterPreset {
   label?: string;
 }
 
+// ==========================================
+// PART 2: PER-BRAND ACCOUNTING & SHARED COST ALLOCATION TYPES
+// ==========================================
+
+export type AllocationBasis = 'revenue' | 'cogs' | 'equal' | 'custom';
+
+export interface SharedAllocationRule {
+  basis: AllocationBasis;
+  /** Map of selling brand shortCode (e.g. GZ, RTX) -> percentage 0..100 when basis === 'custom' */
+  customPercentages?: Record<string, number>;
+}
+
+export interface MonthlyAllocationSnapshot {
+  month: string; // YYYY-MM (Asia/Dhaka)
+  locked: boolean;
+  frozenAt: number;
+  frozenBy?: string;
+  defaultRule: SharedAllocationRule;
+  categoryRules: Record<string, SharedAllocationRule>;
+  /** Computed weight snapshot by category (and '__DEFAULT__') when locked so historical months never shift */
+  frozenSharesByRuleKey?: Record<string, Record<string, number>>;
+}
+
+export interface AccountingAllocationSettings {
+  defaultRule: SharedAllocationRule;
+  categoryRules: Record<string, SharedAllocationRule>;
+  monthlySnapshots: Record<string, MonthlyAllocationSnapshot>;
+  updatedAt: number;
+  updatedBy?: string;
+}
+
+export type BrandAccountingViewMode = 'CONSOLIDATED' | 'SHARED' | 'UNASSIGNED' | string;
+
+export interface AllocatedCostBreakdownItem {
+  category: string;
+  sourceType: 'expense' | 'loss';
+  basis: AllocationBasis;
+  sharedTotal: number;
+  allocatedAmount: number;
+  sharePct: number;
+}
+
+export interface BrandPnLRow {
+  code: string; // Selling brand code, 'parent/shared', or '__UNASSIGNED_LEGACY__'
+  label: string;
+  accentColor: string;
+  kind: 'selling' | 'shared' | 'unassigned';
+  ordersCount: number;
+  preOrdersCount: number;
+  salesRevenue: number;
+  manualIncome: number;
+  preOrderOtherIncome: number;
+  totalRevenue: number;
+  cogs: number;
+  grossProfit: number;
+  directExpenses: number;
+  directLosses: number;
+  profitBeforeAllocation: number;
+  allocatedSharedExpenses: number;
+  allocatedSharedLosses: number;
+  allocatedSharedTotal: number;
+  allocationBreakdown: AllocatedCostBreakdownItem[];
+  netProfitAfterAllocation: number;
+  customerDueReceivables: number;
+  otherReceivablesPending: number;
+  customerAdvancesLiability: number;
+  warehouseInventoryValue: number;
+  warehouseStockUnits: number;
+  inventoryInTransit: number;
+  fixedAssetPurchases: number;
+  investmentsTotal: number;
+}
+
+export type AccountingBulkTagCollection =
+  | 'expenses'
+  | 'incomes'
+  | 'companyPurchases'
+  | 'companyLosses'
+  | 'otherReceivables'
+  | 'paymentPlatformLedger'
+  | 'importShippingCosts'
+  | 'investments'
+  | 'accountingPostings';
