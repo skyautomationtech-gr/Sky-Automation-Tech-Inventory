@@ -328,9 +328,10 @@ export async function strictCheckIn(params: {
       }
     }
 
+    const safeUserName = (user.name || user.email || 'Operator').trim();
     const attPayload: Omit<AttendanceRecord, 'id'> = {
       userId: user.id,
-      userName: user.name,
+      userName: safeUserName,
       role: user.role,
       subBrand: resolvedSubBrand,
       checkInTime: effectiveNowMs,
@@ -353,7 +354,7 @@ export async function strictCheckIn(params: {
       presenceRef,
       sanitizeData({
         userId: user.id,
-        userName: user.name,
+        userName: safeUserName,
         role: user.role,
         checkedIn: true,
         status: 'active' as PresenceStatus,

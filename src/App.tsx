@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from 'react';
 import { onAuthStateChanged, signOut, EmailAuthProvider, reauthenticateWithCredential, type User } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from './firebase/config';
 import {
@@ -46,17 +46,12 @@ import {
   updatePresenceStatusOnly,
 } from './firebase/attendance';
 import {
-  HEARTBEAT_INTERVAL_MS,
   isPresenceStale,
   isUserAttendanceRequired,
   normalizeAttendanceSettings,
-  STALE_SESSION_MS,
+  HEARTBEAT_INTERVAL_MS,
   toEpochMs,
 } from './utils/attendanceLogic';
-import { CheckInGate } from './components/Attendance/CheckInGate';
-import { CheckOutConfirmModal, CheckOutSummaryModal } from './components/Attendance/CheckOutModals';
-import { IdleMonitorModal } from './components/Attendance/IdleMonitorModal';
-import { ShiftEndBanner } from './components/Attendance/ShiftEndBanner';
 import {
   getCachedRolePermissionsSync,
   getPreOrderStatsSummary,
@@ -102,6 +97,10 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { ThemeProvider } from './design-system/ThemeContext';
 import { ToastProvider, useToast } from './design-system/Toast';
 import { ConfirmDialog, DialogProvider } from './design-system/Modal';
+import { CheckInGate } from './components/Attendance/CheckInGate';
+import { CheckOutConfirmModal, CheckOutSummaryModal } from './components/Attendance/CheckOutModals';
+import { IdleMonitorModal } from './components/Attendance/IdleMonitorModal';
+import { ShiftEndBanner } from './components/Attendance/ShiftEndBanner';
 
 // Lazy-loaded chrome & standalone portals (keeps initial login shell ultra-small)
 const SplashAndAuth = lazy(() => import('./components/SplashAndAuth'));
@@ -133,6 +132,7 @@ const OrderManagement = lazy(() => import('./components/OrderManagement'));
 const InvoiceManagement = lazy(() => import('./components/InvoiceManagement'));
 const DuePayments = lazy(() => import('./components/DuePayments'));
 const FinancialOverview = lazy(() => import('./components/FinancialOverview'));
+const FinanceSummaryView = lazy(() => import('./components/FinanceSummaryView'));
 const AccountingDesk = lazy(() =>
   import('./components/Accounting').then((m) => ({ default: m.AccountingDesk }))
 );
@@ -327,29 +327,6 @@ function AppContent() {
   );
   const [firebaseAuthed, setFirebaseAuthed] = useState<boolean>(() => Boolean(auth?.currentUser));
   const [dataLoading, setDataLoading] = useState(false);
-  const [showCheckInModal, setShowCheckInModal] = useState(false);
-
-  // Strict Attendance & Live Presence States
-  const [presence, setPresence] = useState<PresenceRecord | null>(null);
-  const [presenceLoaded, setPresenceLoaded] = useState<boolean>(false);
-  const [serverOffsetMs, setServerOffsetMs] = useState<number>(0);
-  const [pendingMissedSession, setPendingMissedSession] = useState<AttendanceRecord | null>(null);
-  const [missedLastActiveMs, setMissedLastActiveMs] = useState<number | null>(null);
-  const [checkingIn, setCheckingIn] = useState<boolean>(false);
-  const [checkInError, setCheckInError] = useState<string | null>(null);
-  const [resolvingMissed, setResolvingMissed] = useState<boolean>(false);
-  const [checkOutConfirmOpen, setCheckOutConfirmOpen] = useState<boolean>(false);
-  const [checkingOut, setCheckingOut] = useState<boolean>(false);
-  const [lastCheckOutSummary, setLastCheckOutSummary] = useState<AttendanceCheckOutSummary | null>(null);
-  const [liveActiveMinutes, setLiveActiveMinutes] = useState<number>(0);
-  const [liveIdleMinutes, setLiveIdleMinutes] = useState<number>(0);
-  const [pendingAttendanceReviewCount, setPendingAttendanceReviewCount] = useState<number>(0);
-
-  const liveActiveRef = useRef<number>(0);
-  const liveIdleRef = useRef<number>(0);
-  const presenceStatusRef = useRef<PresenceStatus>('active');
-  const lastHeartbeatSentAtRef = useRef<number>(0);
-  const staleSweepDoneRef = useRef<string | null>(null);
 
   // Dynamic Sub-Brands Registry & Global Brand Scope Filter
   const [subBrands, setSubBrands] = useState<SubBrand[]>(() =>
@@ -402,6 +379,36 @@ function AppContent() {
   const [financialsSubTab, setFinancialsSubTab] = useState<'overview' | 'income' | 'expenses'>('overview');
   const [pendingUsersCount, setPendingUsersCount] = useState<number>(0);
   const [pendingPreOrderVerificationsCount, setPendingPreOrderVerificationsCount] = useState<number>(0);
+
+  // Strict Attendance & Presence State
+  const [presence, setPresence] = useState<PresenceRecord | null>(null);
+  const [presenceLoaded, setPresenceLoaded] = useState(false);
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
+  const [missedCheckDone, setMissedCheckDone] = useState(false);
+  const [pendingMissedSession, setPendingMissedSession] = useState<AttendanceRecord | null>(null);
+  const [missedLastActiveMs, setMissedLastActiveMs] = useState<number | null>(null);
+  const [checkInError, setCheckInError] = useState<string | null>(null);
+  const [checkingIn, setCheckingIn] = useState(false);
+  const [resolvingMissed, setResolvingMissed] = useState(false);
+  const [showCheckOutConfirm, setShowCheckOutConfirm] = useState(false);
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [lastCheckOutSummary, setLastCheckOutSummary] = useState<AttendanceCheckOutSummary | null>(null);
+  const [idleStatus, setIdleStatus] = useState<PresenceStatus>('active');
+  const [liveActiveMinutes, setLiveActiveMinutes] = useState(0);
+  const [liveIdleMinutes, setLiveIdleMinutes] = useState(0);
+  const [pendingAttendanceReviewCount, setPendingAttendanceReviewCount] = useState(0);
+
+  const presenceRef = useRef<PresenceRecord | null>(null);
+  presenceRef.current = presence;
+  const idleStatusRef = useRef<PresenceStatus>('active');
+  idleStatusRef.current = idleStatus;
+  const activeMinutesRef = useRef(0);
+  activeMinutesRef.current = liveActiveMinutes;
+  const idleMinutesRef = useRef(0);
+  idleMinutesRef.current = liveIdleMinutes;
+  const serverOffsetMsRef = useRef(0);
+  serverOffsetMsRef.current = serverOffsetMs;
+  const missedCheckUserIdRef = useRef<string | null>(null);
 
   const [showClearDataModal, setShowClearDataModal] = useState(false);
   const [clearDataPassword, setClearDataPassword] = useState('');
@@ -903,207 +910,181 @@ function AppContent() {
     }
   };
 
-  const effectiveAttendanceSettings = useMemo(
-    () => normalizeAttendanceSettings(companySettings?.attendance),
-    [companySettings?.attendance]
-  );
-
-  const isAttendanceRequired = useMemo(
-    () => Boolean(user && isUserAttendanceRequired(user, companySettings)),
-    [user, companySettings]
-  );
-
-  const isCheckedInEffective = useMemo(() => {
-    if (!presence?.checkedIn) return false;
-    const nowMs = Date.now() + serverOffsetMs;
-    const lastSeen =
-      toEpochMs(presence.lastSeenAt) ??
-      presence.lastSeenAtMs ??
-      presence.checkedInAt ??
-      null;
-    if (isPresenceStale(lastSeen, nowMs, STALE_SESSION_MS)) {
-      return false;
-    }
-    return true;
-  }, [presence, serverOffsetMs]);
-
-  // Zero-business-read lock: business listeners and startup reads stay paused until gate clears
-  const isAttendanceGateCleared = Boolean(
+  const isWorkspaceReady = Boolean(
     !publicTrackingRoute.isTrackingRoute &&
       authReady &&
       user &&
       firebaseAuthed &&
       profileLoaded &&
-      !isOnboarding &&
-      (!isAttendanceRequired || (presenceLoaded && isCheckedInEffective && !pendingMissedSession))
+      !isOnboarding
   );
 
-  // Subscribe ONLY to own presence/{uid}, probe server clock offset, and detect missed/stale open sessions
+  const attendanceSettings = useMemo(
+    () => normalizeAttendanceSettings(companySettings?.attendance),
+    [companySettings?.attendance]
+  );
+
+  const attendanceRequired = useMemo(
+    () => isUserAttendanceRequired(user, companySettings),
+    [user, companySettings]
+  );
+
+  // Mandatory strict attendance gate: ZERO business listeners or fetches may run until cleared
+  const isAttendanceGateCleared = Boolean(
+    isWorkspaceReady &&
+      (!attendanceRequired ||
+        (presenceLoaded &&
+          missedCheckDone &&
+          presence?.checkedIn === true &&
+          !pendingMissedSession))
+  );
+
+  // 1. Subscribe to own presence + probe server clock offset once authenticated workspace is ready
   useEffect(() => {
-    if (
-      publicTrackingRoute.isTrackingRoute ||
-      !authReady ||
-      !user?.id ||
-      !firebaseAuthed ||
-      !profileLoaded ||
-      isOnboarding
-    ) {
+    if (!isWorkspaceReady || !user?.id) {
       setPresence(null);
       setPresenceLoaded(false);
+      setMissedCheckDone(false);
       setPendingMissedSession(null);
       setMissedLastActiveMs(null);
+      missedCheckUserIdRef.current = null;
       return;
     }
 
-    let mounted = true;
-    let latestOffset = serverOffsetMs;
+    let cancelled = false;
+    void probeServerClockOffset(user.id).then((offset) => {
+      if (!cancelled) setServerOffsetMs(offset);
+    });
 
-    probeServerClockOffset(user.id)
-      .then((offset) => {
-        if (!mounted) return;
-        latestOffset = offset;
-        setServerOffsetMs(offset);
-      })
-      .catch(() => {});
+    const unsub = subscribeToOwnPresence(user.id, (nextPresence) => {
+      if (cancelled) return;
+      setPresence(nextPresence);
+      setPresenceLoaded(true);
+      if (nextPresence?.checkedIn) {
+        setLiveActiveMinutes((prev) => Math.max(prev, Number(nextPresence.activeMinutes || 0)));
+        setLiveIdleMinutes((prev) => Math.max(prev, Number(nextPresence.idleMinutes || 0)));
+      } else {
+        setIdleStatus('active');
+        setLiveActiveMinutes(0);
+        setLiveIdleMinutes(0);
+      }
+    });
 
-    const inspectOpenSession = async (p: PresenceRecord | null) => {
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [isWorkspaceReady, user?.id]);
+
+  // 2. Once presence is loaded per session, detect unclosed/stale sessions & Super Admin pending reviews
+  useEffect(() => {
+    if (!isWorkspaceReady || !user?.id || !presenceLoaded) return;
+    if (missedCheckUserIdRef.current === user.id) return;
+    missedCheckUserIdRef.current = user.id;
+
+    let cancelled = false;
+    const isAdminOrSuperAdmin =
+      user.role === 'superadmin' || (user.role as string) === 'super_admin' || user.role === 'admin';
+
+    const runChecks = async () => {
       try {
-        const nowMs = Date.now() + latestOffset;
-        const todayIso = getDhakaIsoDate(nowMs);
-        const pLastSeen =
-          toEpochMs(p?.lastSeenAt) ?? p?.lastSeenAtMs ?? p?.checkedInAt ?? null;
-        const pNeedsClose = Boolean(
-          p?.checkedIn &&
-            (isPresenceStale(pLastSeen, nowMs, STALE_SESSION_MS) ||
-              (p.sessionDate && p.sessionDate !== todayIso))
-        );
-
-        if (p?.checkedIn && !pNeedsClose) {
-          if (!mounted) return;
-          setPendingMissedSession(null);
-          setMissedLastActiveMs(null);
-          return;
+        // Only admins/superadmins can list presence collection to sweep stale >45m sessions
+        if (isAdminOrSuperAdmin) {
+          await closeStaleAttendanceSessions({
+            actor: user,
+            serverOffsetMs: serverOffsetMsRef.current,
+          }).catch(() => {});
         }
 
         const openSession = await findOpenUnclosedSessionForUser(user.id);
-        if (!mounted) return;
-        if (!openSession) {
-          setPendingMissedSession(null);
-          setMissedLastActiveMs(null);
-          return;
-        }
+        if (cancelled) return;
 
-        const openLastSeen =
-          pLastSeen && (!p?.sessionId || p.sessionId === openSession.id)
-            ? pLastSeen
-            : openSession.lastSeenAtMs || openSession.checkInTime;
+        if (openSession) {
+          const effNow = Date.now() + serverOffsetMsRef.current;
+          const todayDhaka = getDhakaIsoDate(effNow);
+          const curP = presenceRef.current;
+          const pLastSeen = curP ? (toEpochMs(curP.lastSeenAt) ?? curP.lastSeenAtMs) : null;
+          const lastActive = Math.max(
+            openSession.checkInTime + 60000,
+            pLastSeen || openSession.lastSeenAtMs || openSession.checkInTime
+          );
+          const staleOrPreviousDay =
+            openSession.date !== todayDhaka ||
+            isPresenceStale(lastActive, effNow) ||
+            curP?.checkedIn !== true;
 
-        const isOrphanOrMissed =
-          pNeedsClose ||
-          !p?.checkedIn ||
-          openSession.date !== todayIso ||
-          isPresenceStale(openLastSeen, nowMs, STALE_SESSION_MS);
-
-        if (isOrphanOrMissed) {
-          setPendingMissedSession(openSession);
-          setMissedLastActiveMs(openLastSeen || openSession.checkInTime);
+          if (staleOrPreviousDay) {
+            setPendingMissedSession(openSession);
+            setMissedLastActiveMs(lastActive);
+          } else {
+            setPendingMissedSession(null);
+            setMissedLastActiveMs(null);
+          }
         } else {
           setPendingMissedSession(null);
           setMissedLastActiveMs(null);
         }
-      } catch {
-        // Non-fatal
+
+        if (user.role === 'superadmin' || (user.role as string) === 'super_admin') {
+          const pendingReviews = await getPendingReviewAttendanceRecords().catch(() => []);
+          if (!cancelled) setPendingAttendanceReviewCount(pendingReviews.length);
+        }
+      } finally {
+        if (!cancelled) setMissedCheckDone(true);
       }
     };
 
-    const unsubPresence = subscribeToOwnPresence(
-      user.id,
-      (p) => {
-        if (!mounted) return;
-        setPresence(p);
-        setPresenceLoaded(true);
-        if (p?.checkedIn) {
-          const nextActive = Math.max(liveActiveRef.current, Number(p.activeMinutes || 0));
-          const nextIdle = Math.max(liveIdleRef.current, Number(p.idleMinutes || 0));
-          liveActiveRef.current = nextActive;
-          liveIdleRef.current = nextIdle;
-          setLiveActiveMinutes(nextActive);
-          setLiveIdleMinutes(nextIdle);
-        } else {
-          liveActiveRef.current = 0;
-          liveIdleRef.current = 0;
-          setLiveActiveMinutes(0);
-          setLiveIdleMinutes(0);
-        }
-        void inspectOpenSession(p);
-      },
-      () => {
-        if (!mounted) return;
-        setPresenceLoaded(true);
-      }
-    );
+    void runChecks();
 
     return () => {
-      mounted = false;
-      unsubPresence();
+      cancelled = true;
     };
-  }, [publicTrackingRoute.isTrackingRoute, authReady, user?.id, firebaseAuthed, profileLoaded, isOnboarding]);
+  }, [isWorkspaceReady, user?.id, user?.role, presenceLoaded]);
 
-  // 5-minute visibility-aware heartbeat while checked in
+  // 3. Visible-tab 5-minute heartbeat (skips when tab is hidden)
   useEffect(() => {
-    if (!isCheckedInEffective || pendingMissedSession || !user?.id || !firebaseAuthed) {
-      return;
-    }
+    if (!isWorkspaceReady || !user?.id || !presence?.checkedIn) return;
 
-    const emitHeartbeatIfDue = (force = false) => {
+    const sendIfVisible = () => {
       if (document.visibilityState !== 'visible') return;
-      const now = Date.now();
-      if (!force && now - lastHeartbeatSentAtRef.current < HEARTBEAT_INTERVAL_MS) return;
-      lastHeartbeatSentAtRef.current = now;
+      const curP = presenceRef.current;
+      if (!curP?.checkedIn) return;
       void sendPresenceHeartbeat({
         uid: user.id,
-        sessionId: presence?.sessionId || user.currentSessionId || null,
-        status: presenceStatusRef.current,
-        activeMinutes: liveActiveRef.current,
-        idleMinutes: liveIdleRef.current,
-        serverOffsetMs,
+        sessionId: curP.sessionId || null,
+        status: idleStatusRef.current,
+        activeMinutes: activeMinutesRef.current,
+        idleMinutes: idleMinutesRef.current,
+        serverOffsetMs: serverOffsetMsRef.current,
       });
     };
 
-    const initialDelay = window.setTimeout(() => {
-      emitHeartbeatIfDue(false);
-    }, 10000);
-
-    const intervalId = window.setInterval(() => {
-      emitHeartbeatIfDue(false);
-    }, 60000);
-
+    const intervalId = window.setInterval(sendIfVisible, HEARTBEAT_INTERVAL_MS);
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        emitHeartbeatIfDue(false);
+        sendIfVisible();
       }
     };
-
     document.addEventListener('visibilitychange', handleVisibility);
+
     return () => {
-      window.clearTimeout(initialDelay);
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [isCheckedInEffective, pendingMissedSession, user?.id, user?.currentSessionId, presence?.sessionId, firebaseAuthed, serverOffsetMs]);
+  }, [isWorkspaceReady, user?.id, presence?.checkedIn, presence?.sessionId]);
 
-  // Leave-page warning while checked in (honest browser protection)
+  // 4. Warn user before closing tab/browser while checked in
   useEffect(() => {
-    if (!user || !firebaseAuthed || !isCheckedInEffective) return;
+    if (!isWorkspaceReady || !presence?.checkedIn) return;
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = '';
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [user?.id, firebaseAuthed, isCheckedInEffective]);
+  }, [isWorkspaceReady, presence?.checkedIn]);
 
-  // Seed & subscribe to dynamic subBrands registry ONLY after check-in gate clears
+  // Seed & subscribe to dynamic subBrands registry ONLY after attendance gate clears
   useEffect(() => {
     if (!isAttendanceGateCleared || !user) {
       return;
@@ -1171,7 +1152,7 @@ function AppContent() {
       perfMarkDashboardVisible();
       let cancelled = false;
 
-      // Dynamically load heavy catalog DB module only after gate clears
+      // Dynamically load heavy catalog DB module once workspace is ready
       import('./firebase/db')
         .then((dbMod) => {
           if (cancelled) return;
@@ -1213,20 +1194,8 @@ function AppContent() {
           getPendingApprovalUsers(25)
             .then((pendingUsers) => setPendingUsersCount(pendingUsers.length))
             .catch(() => {});
-          getPendingReviewAttendanceRecords()
-            .then((pendingAtt) => setPendingAttendanceReviewCount(pendingAtt.length))
-            .catch(() => {});
         } else {
           setPendingUsersCount(0);
-          setPendingAttendanceReviewCount(0);
-        }
-
-        if (
-          (user.role === 'superadmin' || (user.role as string) === 'super_admin' || user.role === 'admin') &&
-          staleSweepDoneRef.current !== user.id
-        ) {
-          staleSweepDoneRef.current = user.id;
-          void closeStaleAttendanceSessions({ actor: user, serverOffsetMs });
         }
 
         const effectivePerms = rolePermissions || getCachedRolePermissionsSync();
@@ -1236,7 +1205,7 @@ function AppContent() {
             .catch(() => {});
 
           // Once-per-day background pre-order reminder sync (only loads preOrderDb on idle)
-          const todayIso = getDhakaIsoDate(Date.now() + serverOffsetMs);
+          const todayIso = getDhakaIsoDate(Date.now());
           const syncKey = `sat_reminder_sync_${user.id}_${todayIso}`;
           const isAdminUser =
             user.role === 'superadmin' || user.role === 'admin' || (user.role as string) === 'super_admin';
@@ -1274,7 +1243,7 @@ function AppContent() {
     }
   }, [isAttendanceGateCleared, user?.id]);
 
-  // Attach real-time products listener ONLY while viewing catalog/stock pages and after attendance gate clears
+  // Attach real-time products listener ONLY while viewing catalog/stock pages after check-in gate clears
   useEffect(() => {
     const needsLiveCatalog = currentTab === 'products' || currentTab === 'stock';
     if (!needsLiveCatalog || !isAttendanceGateCleared || !user) {
@@ -1418,22 +1387,24 @@ function AppContent() {
     setPendingPreOrderVerificationsCount(0);
     setPresence(null);
     setPresenceLoaded(false);
+    setMissedCheckDone(false);
     setPendingMissedSession(null);
     setMissedLastActiveMs(null);
-    setCheckInError(null);
-    setCheckOutConfirmOpen(false);
     setLastCheckOutSummary(null);
-    setPendingAttendanceReviewCount(0);
-    liveActiveRef.current = 0;
-    liveIdleRef.current = 0;
+    setShowCheckOutConfirm(false);
+    setCheckInError(null);
+    setIdleStatus('active');
     setLiveActiveMinutes(0);
     setLiveIdleMinutes(0);
-    staleSweepDoneRef.current = null;
+    missedCheckUserIdRef.current = null;
   };
 
   const SUPERADMIN_ONLY_TABS = new Set(['accounting', 'financials', 'reports', 'audit_logs', 'settings']);
   const isUserSuperAdmin = user?.role === 'superadmin' || (user?.role as string) === 'super_admin';
   const isUserStaff = user?.role === 'staff';
+  const canViewFinanceSummary =
+    isUserSuperAdmin ||
+    (user?.role === 'admin' && hasPermission(user, rolePermissions, 'viewFinanceSummary'));
 
   const sidebarBadges: SidebarBadgeCounts = useMemo(() => {
     const outOfStockCount = products.filter(
@@ -1462,16 +1433,25 @@ function AppContent() {
   }, [products, hasFullCatalog, productBadgeCounts, pendingPreOrderVerificationsCount, pendingUsersCount]);
 
   useEffect(() => {
-    if (user && !isUserSuperAdmin && SUPERADMIN_ONLY_TABS.has(currentTab)) {
+    if (!user) return;
+    if (!isUserSuperAdmin && SUPERADMIN_ONLY_TABS.has(currentTab)) {
+      setCurrentTab('dashboard');
+      setCurrentSubAction(undefined);
+    } else if (currentTab === 'finance_summary' && !canViewFinanceSummary) {
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
     }
-  }, [user, isUserSuperAdmin, currentTab]);
+  }, [user, isUserSuperAdmin, canViewFinanceSummary, currentTab]);
 
   // Execute navigation immediately (after any dirty confirmation)
   const performNavigate = (tab: string, subAction?: string, initialId?: string | null) => {
     const resolvedTab = tab === 'due_payments' ? 'receivables' : tab;
     if (SUPERADMIN_ONLY_TABS.has(resolvedTab) && !isUserSuperAdmin) {
+      setCurrentTab('dashboard');
+      setCurrentSubAction(undefined);
+      return;
+    }
+    if (resolvedTab === 'finance_summary' && !canViewFinanceSummary) {
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
       return;
@@ -1757,28 +1737,29 @@ function AppContent() {
     setCheckingIn(true);
     setCheckInError(null);
     try {
-      await strictCheckIn({
+      const allowedBrand =
+        getUserAllowedSubBrandIds(user, subBrands, { companySettings })[0] || 'GZ';
+      const res = await strictCheckIn({
         user,
-        attendanceSettings: effectiveAttendanceSettings,
-        serverOffsetMs,
-        subBrand:
-          globalBrandFilter && globalBrandFilter !== 'ALL' && globalBrandFilter !== 'LEGACY_SAT'
-            ? globalBrandFilter
-            : undefined,
+        attendanceSettings,
+        subBrand: allowedBrand,
+        serverOffsetMs: serverOffsetMsRef.current,
       });
-      lastHeartbeatSentAtRef.current = Date.now();
-      liveActiveRef.current = 0;
-      liveIdleRef.current = 0;
+      setLastCheckOutSummary(null);
       setLiveActiveMinutes(0);
       setLiveIdleMinutes(0);
-      setLastCheckOutSummary(null);
-      showToast('Checked in successfully. Work session started!', 'success');
-      void refreshUserProfile();
+      setIdleStatus('active');
+      showToast(
+        res.isLate
+          ? `Checked in (${res.lateMinutes}m late) — have a productive shift!`
+          : 'Checked in on time — workspace unlocked!',
+        res.isLate ? 'warning' : 'success'
+      );
     } catch (err: any) {
-      if (err instanceof AlreadyCheckedInError) {
+      if (err instanceof AlreadyCheckedInError || err?.name === 'AlreadyCheckedInError') {
         setCheckInError(err.message);
       } else {
-        setCheckInError(err?.message || 'Failed to check in. Please try again.');
+        setCheckInError(err?.message || 'Unable to check in. Please try again.');
       }
     } finally {
       setCheckingIn(false);
@@ -1792,6 +1773,7 @@ function AppContent() {
   }) => {
     if (!user || !pendingMissedSession || resolvingMissed) return;
     setResolvingMissed(true);
+    setCheckInError(null);
     try {
       await resolveMissedCheckOut({
         user,
@@ -1799,36 +1781,38 @@ function AppContent() {
         mode: params.mode,
         manualCheckOutMs: params.manualCheckOutMs,
         reason: params.reason,
-        serverOffsetMs,
+        serverOffsetMs: serverOffsetMsRef.current,
       });
       setPendingMissedSession(null);
       setMissedLastActiveMs(null);
-      showToast('Missed session closed and flagged for Super Admin review. Please Check In.', 'info');
-      void refreshUserProfile();
+      showToast('Previous shift closed and sent for Super Admin review. Please check in to start today.', 'info');
     } finally {
       setResolvingMissed(false);
     }
   };
 
-  const handleConfirmStrictCheckOut = async () => {
+  const handleConfirmCheckOut = async (options?: { isAutoIdle?: boolean; reason?: string; activeMins?: number; idleMins?: number }) => {
     if (!user || checkingOut) return;
     setCheckingOut(true);
     try {
       const summary = await strictCheckOut({
         user,
-        sessionId: presence?.sessionId || user.currentSessionId || null,
-        activeMinutes: liveActiveRef.current,
-        idleMinutes: liveIdleRef.current,
-        serverOffsetMs,
+        sessionId: presenceRef.current?.sessionId || user.currentSessionId || null,
+        activeMinutes: options?.activeMins ?? activeMinutesRef.current,
+        idleMinutes: options?.idleMins ?? idleMinutesRef.current,
+        serverOffsetMs: serverOffsetMsRef.current,
+        isAutoIdle: options?.isAutoIdle,
+        reason: options?.reason,
       });
-      setCheckOutConfirmOpen(false);
+      setShowCheckOutConfirm(false);
       setLastCheckOutSummary(summary);
-      liveActiveRef.current = 0;
-      liveIdleRef.current = 0;
+      setIdleStatus('active');
       setLiveActiveMinutes(0);
       setLiveIdleMinutes(0);
-      showToast('Checked out successfully.', 'success');
-      void refreshUserProfile();
+      showToast(
+        options?.isAutoIdle ? 'Auto checked out due to extended idle time.' : 'Checked out successfully.',
+        'info'
+      );
     } catch (err: any) {
       showToast(err?.message || 'Failed to check out. Please try again.', 'error');
     } finally {
@@ -1836,50 +1820,27 @@ function AppContent() {
     }
   };
 
-  const handleAutoIdleCheckOut = useCallback(
-    async (activeMin: number, idleMin: number) => {
-      if (!user) return;
-      try {
-        const summary = await strictCheckOut({
-          user,
-          sessionId: presence?.sessionId || user.currentSessionId || null,
-          activeMinutes: activeMin,
-          idleMinutes: idleMin,
-          serverOffsetMs,
-          isAutoIdle: true,
-          reason: 'Auto checked out after exceeding maximum idle time.',
-        });
-        setLastCheckOutSummary(summary);
-        liveActiveRef.current = 0;
-        liveIdleRef.current = 0;
-        setLiveActiveMinutes(0);
-        setLiveIdleMinutes(0);
-        showToast('Automatically checked out due to extended inactivity.', 'warning');
-        void refreshUserProfile();
-      } catch (err) {
-        console.warn('Auto idle checkout failed:', err);
-      }
-    },
-    [user, presence?.sessionId, serverOffsetMs]
-  );
+  const handleIdleStatusChange = (status: PresenceStatus, activeMins: number, idleMins: number) => {
+    setIdleStatus(status);
+    setLiveActiveMinutes(activeMins);
+    setLiveIdleMinutes(idleMins);
+    if (user?.id && presenceRef.current?.checkedIn) {
+      void updatePresenceStatusOnly({
+        uid: user.id,
+        sessionId: presenceRef.current.sessionId || null,
+        status,
+        activeMinutes: activeMins,
+        idleMinutes: idleMins,
+      });
+    }
+  };
 
-  // Action Locking Guard
+  // Real runtime check-in guard for mutation components (backed by Firestore rules)
   const requireCheckIn = () => {
-    if (!isAttendanceRequired) return true;
-    const nowMs = Date.now() + serverOffsetMs;
-    const today = getDhakaIsoDate(nowMs);
-
-    if (!isCheckedInEffective) {
-      setShowCheckInModal(true);
+    if (attendanceRequired && !presenceRef.current?.checkedIn) {
+      showToast('You must check in before performing business operations.', 'warning');
       return false;
     }
-
-    if (presence?.sessionDate && presence.sessionDate !== today) {
-      showToast('You have an active session from a previous day. Please Check Out first.', 'warning');
-      setCheckOutConfirmOpen(true);
-      return false;
-    }
-
     return true;
   };
 
@@ -1998,31 +1959,32 @@ function AppContent() {
     );
   }
 
-  // Strict Attendance Gate (locks workspace cleanly before any business reads)
-  if (isAttendanceRequired && !presenceLoaded) {
-    return <FullScreenLoader label="Verifying Attendance Session..." />;
-  }
-
-  if (isAttendanceRequired && (!isCheckedInEffective || Boolean(pendingMissedSession))) {
-    return (
-      <ThemeProvider userId={user.id} initialUserPreference={user.themePreference}>
-        <CheckInGate
-          user={user}
-          companySettings={companySettings}
-          serverOffsetMs={serverOffsetMs}
-          pendingMissedSession={pendingMissedSession}
-          missedLastActiveMs={missedLastActiveMs}
-          checkInError={checkInError}
-          checkingIn={checkingIn}
-          resolvingMissed={resolvingMissed}
-          lastCheckOutSummary={lastCheckOutSummary}
-          onDismissSummary={() => setLastCheckOutSummary(null)}
-          onCheckIn={handleStrictCheckIn}
-          onResolveMissed={handleResolveMissedSession}
-          onLogout={handleLogout}
-        />
-      </ThemeProvider>
-    );
+  // Strict Attendance Gate (zero sidebar, zero topbar, zero business queries until checked in)
+  if (attendanceRequired) {
+    if (!presenceLoaded || !missedCheckDone) {
+      return <FullScreenLoader label="Verifying Shift Status..." />;
+    }
+    if (!presence?.checkedIn || Boolean(pendingMissedSession)) {
+      return (
+        <ThemeProvider userId={user.id} initialUserPreference={user.themePreference}>
+          <CheckInGate
+            user={user}
+            companySettings={companySettings}
+            serverOffsetMs={serverOffsetMs}
+            pendingMissedSession={pendingMissedSession}
+            missedLastActiveMs={missedLastActiveMs}
+            checkInError={checkInError}
+            checkingIn={checkingIn}
+            resolvingMissed={resolvingMissed}
+            lastCheckOutSummary={lastCheckOutSummary}
+            onDismissSummary={() => setLastCheckOutSummary(null)}
+            onCheckIn={handleStrictCheckIn}
+            onResolveMissed={handleResolveMissedSession}
+            onLogout={handleLogout}
+          />
+        </ThemeProvider>
+      );
+    }
   }
 
   return (
@@ -2082,18 +2044,18 @@ function AppContent() {
               onOpenMobileSidebar={() => setIsSidebarOpen(true)}
               dataLoading={dataLoading}
               presence={presence}
-              attendanceRequired={isAttendanceRequired}
-              onRequestCheckOut={() => setCheckOutConfirmOpen(true)}
+              attendanceRequired={attendanceRequired}
+              onRequestCheckOut={() => setShowCheckOutConfirm(true)}
             />
             </Suspense>
 
             {/* Shift-End Reminder Banner (Asia/Dhaka) */}
             <ShiftEndBanner
-              checkedIn={isCheckedInEffective}
+              checkedIn={Boolean(presence?.checkedIn)}
               userRole={user.role}
-              attendanceSettings={effectiveAttendanceSettings}
+              attendanceSettings={attendanceSettings}
               serverOffsetMs={serverOffsetMs}
-              onRequestCheckOut={() => setCheckOutConfirmOpen(true)}
+              onRequestCheckOut={() => setShowCheckOutConfirm(true)}
             />
 
             {/* Scrollable Main Workspace */}
@@ -2135,8 +2097,8 @@ function AppContent() {
             presence={presence}
             liveActiveMinutes={liveActiveMinutes}
             pendingAttendanceReviewCount={pendingAttendanceReviewCount}
-            onRequestCheckIn={() => void handleStrictCheckIn()}
-            onRequestCheckOut={() => setCheckOutConfirmOpen(true)}
+            onRequestCheckIn={handleStrictCheckIn}
+            onRequestCheckOut={() => setShowCheckOutConfirm(true)}
           />
         )}
 
@@ -2455,6 +2417,28 @@ function AppContent() {
               <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
               <p className="text-sm text-red-600 leading-relaxed">
                 This module is restricted to Super Admin only. Your current role is not authorized to access this area.
+              </p>
+            </div>
+          )
+        )}
+
+        {/* Tab Finance Summary: Consolidated & Brand-Filtered Executive Summary (Super Admin or Permitted Admin) */}
+        {currentTab === 'finance_summary' && (
+          canViewFinanceSummary ? (
+            <ErrorBoundary fallbackTitle="Finance Summary encountered an issue">
+              <FinanceSummaryView
+                user={user}
+                products={products}
+                subBrands={subBrands}
+                companySettings={companySettings}
+                globalBrandFilter={globalBrandFilter}
+              />
+            </ErrorBoundary>
+          ) : (
+            <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
+              <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
+              <p className="text-sm text-red-600 leading-relaxed">
+                Finance Summary is restricted to Super Admin or Admins with explicit View Finance Summary permission.
               </p>
             </div>
           )
@@ -2827,38 +2811,6 @@ function AppContent() {
               </Suspense>
       </main>
 
-      {/* Check In Guard Modal */}
-      {showCheckInModal && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-xl max-w-sm w-full p-8 text-center border border-slate-100">
-            <div className="w-16 h-16 bg-red-50 text-red-500 rounded-2xl flex items-center justify-center mx-auto mb-4">
-              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            </div>
-            <h3 className="text-xl font-bold text-slate-900 mb-2">Check In Required</h3>
-            <p className="text-sm text-slate-500 mb-8 leading-relaxed">
-              You must Check In before performing this action. This helps us accurately log stock updates and work sessions.
-            </p>
-            <div className="flex flex-col gap-3">
-              <button
-                onClick={() => {
-                  setShowCheckInModal(false);
-                  setCurrentTab('dashboard'); // take them to dashboard to check in
-                }}
-                className="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3.5 px-4 rounded-xl transition-colors cursor-pointer"
-              >
-                Go to Dashboard to Check In
-              </button>
-              <button
-                onClick={() => setShowCheckInModal(false)}
-                className="w-full bg-slate-50 hover:bg-slate-100 text-slate-600 font-bold py-3.5 px-4 rounded-xl transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Danger Zone Dual-Factor Confirmation Modal (Password + OTP Protected) */}
       {showClearDataModal && (
         <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
@@ -3039,53 +2991,6 @@ function AppContent() {
         </Suspense>
       )}
 
-      {/* Strict Attendance Idle Monitor */}
-      <IdleMonitorModal
-        enabled={isCheckedInEffective && !pendingMissedSession}
-        idleTimeoutMinutes={effectiveAttendanceSettings.idleTimeoutMinutes}
-        autoCheckOutAfterIdleMinutes={effectiveAttendanceSettings.autoCheckOutAfterIdleMinutes}
-        initialActiveMinutes={presence?.activeMinutes || 0}
-        initialIdleMinutes={presence?.idleMinutes || 0}
-        onStatusChange={(status, activeMin, idleMin) => {
-          presenceStatusRef.current = status;
-          liveActiveRef.current = activeMin;
-          liveIdleRef.current = idleMin;
-          setLiveActiveMinutes(activeMin);
-          setLiveIdleMinutes(idleMin);
-          if (user?.id) {
-            void updatePresenceStatusOnly({
-              uid: user.id,
-              sessionId: presence?.sessionId || user.currentSessionId || null,
-              status,
-              activeMinutes: activeMin,
-              idleMinutes: idleMin,
-            });
-          }
-        }}
-        onCountersUpdate={(activeMin, idleMin) => {
-          liveActiveRef.current = activeMin;
-          liveIdleRef.current = idleMin;
-          setLiveActiveMinutes(activeMin);
-          setLiveIdleMinutes(idleMin);
-        }}
-        onAutoCheckOut={handleAutoIdleCheckOut}
-      />
-
-      {/* Check Out Confirmation & Summary Modals */}
-      <CheckOutConfirmModal
-        isOpen={checkOutConfirmOpen}
-        checkedInAt={presence?.checkedInAt || null}
-        activeMinutes={liveActiveMinutes}
-        idleMinutes={liveIdleMinutes}
-        submitting={checkingOut}
-        onCancel={() => setCheckOutConfirmOpen(false)}
-        onConfirm={handleConfirmStrictCheckOut}
-      />
-      <CheckOutSummaryModal
-        summary={lastCheckOutSummary}
-        onClose={() => setLastCheckOutSummary(null)}
-      />
-
       {/* Unsaved Pre-Order Navigation Guard */}
       <ConfirmDialog
         isOpen={Boolean(pendingNavigation)}
@@ -3103,6 +3008,47 @@ function AppContent() {
         confirmLabel="Discard & Leave"
         cancelLabel="Stay Here"
         variant="warning"
+      />
+
+      {/* Strict Attendance Check-Out Confirm Modal */}
+      <CheckOutConfirmModal
+        isOpen={showCheckOutConfirm}
+        checkedInAt={presence?.checkedInAt ?? null}
+        activeMinutes={liveActiveMinutes}
+        idleMinutes={liveIdleMinutes}
+        submitting={checkingOut}
+        onCancel={() => setShowCheckOutConfirm(false)}
+        onConfirm={() => handleConfirmCheckOut()}
+      />
+
+      {/* Check-Out Summary Modal for Exempt Users Who Voluntarily Check Out */}
+      {lastCheckOutSummary && !attendanceRequired && (
+        <CheckOutSummaryModal
+          summary={lastCheckOutSummary}
+          onClose={() => setLastCheckOutSummary(null)}
+        />
+      )}
+
+      {/* Idle Inactivity Monitor & Lock Screen */}
+      <IdleMonitorModal
+        enabled={Boolean(presence?.checkedIn && attendanceSettings.idleTimeoutMinutes > 0)}
+        idleTimeoutMinutes={attendanceSettings.idleTimeoutMinutes}
+        autoCheckOutAfterIdleMinutes={attendanceSettings.autoCheckOutAfterIdleMinutes}
+        initialActiveMinutes={Number(presence?.activeMinutes || 0)}
+        initialIdleMinutes={Number(presence?.idleMinutes || 0)}
+        onStatusChange={handleIdleStatusChange}
+        onCountersUpdate={(activeMins, idleMins) => {
+          setLiveActiveMinutes(activeMins);
+          setLiveIdleMinutes(idleMins);
+        }}
+        onAutoCheckOut={async (activeMins, idleMins) => {
+          await handleConfirmCheckOut({
+            isAutoIdle: true,
+            reason: `Auto checked out after ${attendanceSettings.autoCheckOutAfterIdleMinutes} minutes of inactivity.`,
+            activeMins,
+            idleMins,
+          });
+        }}
       />
       </div>
     </div>

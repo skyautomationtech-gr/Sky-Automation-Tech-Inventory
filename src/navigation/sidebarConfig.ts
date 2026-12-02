@@ -123,6 +123,9 @@ export function buildSidebarGroups({
   const isSuperAdmin = user?.role === 'superadmin';
   const isPrivileged = isSuperAdmin || user?.role === 'admin';
   const canViewPreOrders = hasPermission(user, rolePermissions, 'preOrderView');
+  const canViewFinanceSummary =
+    isSuperAdmin ||
+    (user?.role === 'admin' && hasPermission(user, rolePermissions, 'viewFinanceSummary'));
 
   const visiblePreOrderSubItems = canViewPreOrders
     ? PRE_ORDER_NAV_ITEMS.filter((item) =>
@@ -360,7 +363,7 @@ export function buildSidebarGroups({
           : []),
       ],
     },
-    ...(isSuperAdmin
+    ...(isSuperAdmin || canViewFinanceSummary
       ? [
           {
             id: 'finance',
@@ -368,88 +371,102 @@ export function buildSidebarGroups({
             icon: DollarSign,
             items: [
               {
-                id: 'finance_income_expense',
-                label: 'Income & Expense',
-                tab: 'financials',
-                keywords: 'financials income expense profit ledger',
+                id: 'finance_summary',
+                label: 'Finance Summary',
+                tab: 'finance_summary',
+                keywords: 'finance summary kpi cogs cash profit inventory pre-order',
               },
-              {
-                id: 'finance_acc_overview',
-                label: 'Accounting: Overview',
-                tab: 'accounting',
-                subAction: 'overview',
-                keywords: 'accounting desk cash p&l overview',
-              },
-              {
-                id: 'finance_acc_investments',
-                label: 'Accounting: Investments',
-                tab: 'accounting',
-                subAction: 'investments',
-                keywords: 'accounting capital investments equity',
-              },
-              {
-                id: 'finance_acc_purchases',
-                label: 'Accounting: Purchases',
-                tab: 'accounting',
-                subAction: 'purchases',
-                keywords: 'accounting company assets purchases',
-              },
-              {
-                id: 'finance_acc_losses',
-                label: 'Accounting: Company Losses',
-                tab: 'accounting',
-                subAction: 'losses',
-                keywords: 'accounting company losses damage',
-              },
-              {
-                id: 'finance_acc_loss_orders',
-                label: 'Accounting: Loss Orders',
-                tab: 'accounting',
-                subAction: 'loss_orders',
-                keywords: 'accounting loss making orders',
-              },
-              {
-                id: 'finance_acc_platforms',
-                label: 'Accounting: Payment Platform',
-                tab: 'accounting',
-                subAction: 'platforms',
-                keywords: 'accounting payment gateway bkash nagad ssl',
-              },
-              {
-                id: 'finance_acc_receivables',
-                label: 'Accounting: Receivables',
-                tab: 'accounting',
-                subAction: 'receivables',
-                keywords: 'accounting other receivables advances',
-              },
-              {
-                id: 'finance_acc_expenses',
-                label: 'Accounting: Expenses',
-                tab: 'accounting',
-                subAction: 'expenses',
-                keywords: 'accounting daily expenses',
-              },
-              {
-                id: 'finance_reports',
-                label: 'Reports & Analytics',
-                tab: 'reports',
-                keywords: 'reports analytics sales profit sub-brand channels',
-              },
+              ...(isSuperAdmin
+                ? [
+                    {
+                      id: 'finance_income_expense',
+                      label: 'Income & Expense',
+                      tab: 'financials',
+                      keywords: 'financials income expense profit ledger',
+                    },
+                    {
+                      id: 'finance_acc_overview',
+                      label: 'Accounting: Overview',
+                      tab: 'accounting',
+                      subAction: 'overview',
+                      keywords: 'accounting desk cash p&l overview',
+                    },
+                    {
+                      id: 'finance_acc_investments',
+                      label: 'Accounting: Investments',
+                      tab: 'accounting',
+                      subAction: 'investments',
+                      keywords: 'accounting capital investments equity',
+                    },
+                    {
+                      id: 'finance_acc_purchases',
+                      label: 'Accounting: Purchases',
+                      tab: 'accounting',
+                      subAction: 'purchases',
+                      keywords: 'accounting company assets purchases',
+                    },
+                    {
+                      id: 'finance_acc_losses',
+                      label: 'Accounting: Company Losses',
+                      tab: 'accounting',
+                      subAction: 'losses',
+                      keywords: 'accounting company losses damage',
+                    },
+                    {
+                      id: 'finance_acc_loss_orders',
+                      label: 'Accounting: Loss Orders',
+                      tab: 'accounting',
+                      subAction: 'loss_orders',
+                      keywords: 'accounting loss making orders',
+                    },
+                    {
+                      id: 'finance_acc_platforms',
+                      label: 'Accounting: Payment Platform',
+                      tab: 'accounting',
+                      subAction: 'platforms',
+                      keywords: 'accounting payment gateway bkash nagad ssl',
+                    },
+                    {
+                      id: 'finance_acc_receivables',
+                      label: 'Accounting: Receivables',
+                      tab: 'accounting',
+                      subAction: 'receivables',
+                      keywords: 'accounting other receivables advances',
+                    },
+                    {
+                      id: 'finance_acc_expenses',
+                      label: 'Accounting: Expenses',
+                      tab: 'accounting',
+                      subAction: 'expenses',
+                      keywords: 'accounting daily expenses',
+                    },
+                    {
+                      id: 'finance_reports',
+                      label: 'Reports & Analytics',
+                      tab: 'reports',
+                      keywords: 'reports analytics sales profit sub-brand channels',
+                    },
+                  ]
+                : []),
             ],
           },
-          {
-            id: 'intelligence',
-            title: 'Intelligence & Audit',
-            icon: Activity,
-            items: [
-              {
-                id: 'intel_audit_logs',
-                label: 'Audit Logs',
-                tab: 'audit_logs',
-                keywords: 'audit logs security history activity',
-              },
-            ],
-          },
+          ...(isSuperAdmin
+            ? [
+                {
+                  id: 'intelligence',
+                  title: 'Intelligence & Audit',
+                  icon: Activity,
+                  items: [
+                    {
+                      id: 'intel_audit_logs',
+                      label: 'Audit Logs',
+                      tab: 'audit_logs',
+                      keywords: 'audit logs security history activity',
+                    },
+                  ],
+                },
+              ]
+            : []),
         ]
       : []),
     {

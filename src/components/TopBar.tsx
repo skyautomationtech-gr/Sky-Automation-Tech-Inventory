@@ -67,7 +67,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   dataLoading = false,
   onToggleTheme,
   presence = null,
-  attendanceRequired = false,
   onRequestCheckOut,
 }) => {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -103,13 +102,6 @@ export const TopBar: React.FC<TopBarProps> = ({
     };
   }, []);
 
-  const isCheckedIn = Boolean(
-    presence ? presence.checkedIn : user?.currentSessionStatus === 'checked_in'
-  );
-  const checkedInTimeLabel =
-    isCheckedIn && presence?.checkedInAt
-      ? formatDhakaTime12h(presence.checkedInAt)
-      : null;
   const navGroups = React.useMemo(
     () => buildSidebarGroups({ user, rolePermissions }),
     [user, rolePermissions]
@@ -197,49 +189,26 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         </div>
 
-        {/* Right Zone: Check-in chip, Date/Time widget, Notifications, Theme toggle */}
+        {/* Right Zone: Shift Chip, Date/Time widget, Notifications, Theme toggle */}
         <div className="flex items-center gap-2 lg:gap-3 whitespace-nowrap shrink-0">
-          
-          {/* Check-In / Check-Out Chip */}
-          <button
-            type="button"
-            onClick={() => {
-              if (isCheckedIn && onRequestCheckOut) {
-                onRequestCheckOut();
-              } else {
-                onNavigate('dashboard');
-              }
-            }}
-            className={`h-10 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer shadow-2xs flex items-center gap-2 shrink-0 whitespace-nowrap ${
-              isCheckedIn
-                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-950/70'
-                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-950/70'
-            }`}
-            title={
-              isCheckedIn
-                ? 'Checked In — click to Check Out'
-                : attendanceRequired
-                ? 'Check In required'
-                : 'Not Checked In (Optional) — click to open Dashboard'
-            }
-          >
-            <span className="relative flex h-2 w-2 shrink-0">
-              {isCheckedIn && (
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              )}
-              <span className={`relative inline-flex rounded-full h-2 w-2 ${isCheckedIn ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-            </span>
-            <span className="hidden sm:inline">
-              {isCheckedIn
-                ? checkedInTimeLabel
-                  ? `Checked In · ${checkedInTimeLabel} · Check Out`
-                  : 'Checked In · Check Out'
-                : 'Checked Out'}
-            </span>
-            <span className="sm:hidden">
-              {isCheckedIn ? 'Check Out' : 'Checked Out'}
-            </span>
-          </button>
+
+          {presence?.checkedIn && presence?.checkedInAt && onRequestCheckOut && (
+            <button
+              type="button"
+              onClick={onRequestCheckOut}
+              title="View active shift or check out"
+              className="group inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-emerald-200 dark:border-emerald-800/70 hover:border-rose-200 dark:hover:border-rose-800/70 text-emerald-700 dark:text-emerald-300 hover:text-rose-700 dark:hover:text-rose-300 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <Clock size={14} className="shrink-0 group-hover:hidden" />
+              <LogOut size={14} className="shrink-0 hidden group-hover:inline-block" />
+              <span className="tabular-nums">
+                Checked In · {formatDhakaTime12h(presence.checkedInAt)}
+              </span>
+              <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/70 border border-emerald-200/80 dark:border-emerald-700/60 group-hover:border-rose-200 dark:group-hover:border-rose-700/60">
+                Check Out
+              </span>
+            </button>
+          )}
 
           {/* Date/Time Widget (isolated interval prevents TopBar/NotificationCenter re-renders) */}
           <LiveClockWidget variant="topbar" />

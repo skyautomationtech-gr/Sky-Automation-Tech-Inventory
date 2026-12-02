@@ -59,6 +59,7 @@ export const TAB_DIRECTORY: Record<string, TabMeta> = {
   invoices: { group: 'Sales', label: 'Invoices', icon: Receipt },
   receivables: { group: 'Sales', label: 'Due Payments', icon: Coins },
   accounting: { group: 'Finance', label: 'Accounting: Overview', icon: Calculator },
+  finance_summary: { group: 'Finance', label: 'Finance Summary', icon: Calculator },
   financials: { group: 'Finance', label: 'Income & Expense', icon: DollarSign },
   suppliers: { group: 'People & CRM', label: 'Supplier Directory', icon: Truck },
   reports: { group: 'Finance', label: 'Reports & Analytics', icon: BarChart3 },

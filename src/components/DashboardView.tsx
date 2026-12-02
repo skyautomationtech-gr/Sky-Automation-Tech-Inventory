@@ -22,7 +22,9 @@ import type { Product, UserProfile, Order, Customer, Invoice, SubBrand, Presence
 import {
   formatDhakaTime12h,
   formatDurationCompact,
+  toEpochMs,
 } from '../utils/attendanceLogic';
+import { subscribeToWorkingPresence } from '../firebase/attendance';
 import {
   checkInUser,
   checkOutUser,
@@ -110,6 +112,16 @@ export default function DashboardView({
     () => !(localStore.get<Order[]>('orders')?.length)
   );
   const [liveLoginCodes, setLiveLoginCodes] = useState<any[]>([]);
+  const [workingPresence, setWorkingPresence] = useState<PresenceRecord[]>([]);
+
+  useEffect(() => {
+    if (user?.role !== 'superadmin' || !auth?.currentUser) {
+      setWorkingPresence([]);
+      return;
+    }
+    const unsub = subscribeToWorkingPresence(setWorkingPresence);
+    return () => unsub();
+  }, [user?.role]);
 
   useEffect(() => {
     if (user?.role !== 'superadmin' || !auth?.currentUser) return;
@@ -788,7 +800,7 @@ export default function DashboardView({
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-5 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Work Session</span>
-            <span className={`w-2.5 h-2.5 rounded-full ${isCheckedIn ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300 dark:bg-slate-700'}`} />
+            <span className={`w-2.5 h-2.5 rounded-full ${isCheckedIn ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'}`} />
           </div>
           <div className="mt-2">
             <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
@@ -1185,41 +1197,84 @@ export default function DashboardView({
             </div>
           )}
 
-          {/* Active Staff Sessions */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Users size={18} className="text-gold-500" />
-                  Active Staff On Duty
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{activeStaff.length} team members checked in</p>
+          {/* Working Now Live Presence (Super Admin Only) */}
+          {user?.role === 'superadmin' && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Users size={18} className="text-gold-500" />
+                    Working Now
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                    {workingPresence.length > 0 ? workingPresence.length : activeStaff.length} checked in currently
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateToTab('attendance')}
+                  className="text-xs font-semibold text-gold-600 dark:text-gold-400 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  Attendance Log <ArrowRight size={13} />
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {workingPresence.length > 0 ? (
+                  workingPresence.map((p) => {
+                    const lastSeenMs = p.lastSeenAtMs || toEpochMs(p.lastSeenAt) || p.checkedInAt;
+                    const statusLabel =
+                      p.status === 'idle' ? 'Idle' : p.status === 'locked' ? 'Locked' : 'Active';
+                    const statusBadgeCls =
+                      p.status === 'idle'
+                        ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                        : p.status === 'locked'
+                        ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                        : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400';
+                    return (
+                      <div key={p.userId} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-7 h-7 rounded-full bg-gold-500/20 text-gold-700 dark:text-gold-300 font-bold text-xs flex items-center justify-center shrink-0">
+                            {(p.userName || 'S').charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                              {p.userName || p.userId}
+                            </div>
+                            <div className="text-[10px] text-slate-400 font-mono tabular-nums truncate">
+                              <span className="capitalize">{p.role || 'staff'}</span> &middot; In {formatDhakaTime12h(p.checkedInAt)} &middot; Seen {formatDhakaTime12h(lastSeenMs)}
+                            </div>
+                          </div>
+                        </div>
+                        <span className={`px-2 py-0.5 text-[10px] font-bold rounded-md shrink-0 ${statusBadgeCls}`}>
+                          {statusLabel}
+                        </span>
+                      </div>
+                    );
+                  })
+                ) : activeStaff.length > 0 ? (
+                  activeStaff.map((staff) => (
+                    <div key={staff.id} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-7 h-7 rounded-full bg-gold-500/20 text-gold-700 dark:text-gold-300 font-bold text-xs flex items-center justify-center">
+                          {staff.name.charAt(0)}
+                        </div>
+                        <div>
+                          <div className="text-xs font-bold text-slate-900 dark:text-white">{staff.name}</div>
+                          <div className="text-[10px] text-slate-400 capitalize">{staff.role}</div>
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                        Active
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-xs text-slate-400 italic text-center py-4">No staff checked in currently</div>
+                )}
               </div>
             </div>
-
-            <div className="space-y-2">
-              {activeStaff.length > 0 ? (
-                activeStaff.map((staff) => (
-                  <div key={staff.id} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-7 h-7 rounded-full bg-gold-500/20 text-gold-700 dark:text-gold-300 font-bold text-xs flex items-center justify-center">
-                        {staff.name.charAt(0)}
-                      </div>
-                      <div>
-                        <div className="text-xs font-bold text-slate-900 dark:text-white">{staff.name}</div>
-                        <div className="text-[10px] text-slate-400 capitalize">{staff.role}</div>
-                      </div>
-                    </div>
-                    <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                      On Shift
-                    </span>
-                  </div>
-                ))
-              ) : (
-                <div className="text-xs text-slate-400 italic text-center py-4">No staff checked in currently</div>
-              )}
-            </div>
-          </div>
+          )}
 
         </div>
 

@@ -61,24 +61,30 @@ service cloud.firestore {
          companySettingsData().attendance is map &&
          companySettingsData().attendance.keys().hasAny(['requiredRoles']) &&
          companySettingsData().attendance.requiredRoles is list)
-          ? (role in companySettingsData().attendance.requiredRoles)
-          : (role in ['admin', 'manager', 'staff'])
+          ? role in companySettingsData().attendance.requiredRoles
+          : role in ['admin', 'manager', 'staff']
       );
     }
 
-    function isCurrentlyCheckedIn() {
-      return isSignedIn() &&
-        exists(/databases/$(database)/documents/presence/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/presence/$(request.auth.uid)).data.get('checkedIn', false) == true;
+    function hasPresenceDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/presence/$(request.auth.uid));
     }
 
-    // Strict Attendance Gate: business reads/writes require active check-in unless exempt
+    function isCurrentlyCheckedIn() {
+      return hasPresenceDoc() &&
+        get(/databases/$(database)/documents/presence/$(request.auth.uid)).data.get('checkedIn', false) == true &&
+        get(/databases/$(database)/documents/presence/$(request.auth.uid)).data.get('userId', '') == request.auth.uid;
+    }
+
+    // Strict Attendance Enforcement: active staff must either hold a live checked-in
+    // presence/{uid} session OR be role/per-user exempt before accessing business data.
+    // Short-circuit checks isCurrentlyCheckedIn() first to avoid extra settings reads.
     function isWorkingOrExempt() {
       return isOwnerEmailSuperAdmin() || (
         isActiveUser() && (
+          isCurrentlyCheckedIn() ||
           userData().get('attendanceExempt', false) == true ||
-          !isRoleRequiredToCheckIn(userRole()) ||
-          isCurrentlyCheckedIn()
+          !isRoleRequiredToCheckIn(userRole())
         )
       );
     }
@@ -119,6 +125,26 @@ service cloud.firestore {
                    ])))
         )
       );
+    }
+
+    // Finance Summary strict gate: ONLY Super Admin or an active checked-in/exempt Admin
+    // explicitly granted `viewFinanceSummary`. Staff, Manager, and Reseller are always denied.
+    function hasAdminFinanceSummaryPerm() {
+      return isAdminWorking() && userRole() == 'admin' && (
+        (userData().keys().hasAny(['permissionOverrides']) &&
+         userData().permissionOverrides is map &&
+         userData().permissionOverrides.keys().hasAny(['viewFinanceSummary']))
+          ? userData().permissionOverrides['viewFinanceSummary'] == true
+          : (hasRolePermsDoc() &&
+             rolePermsData().keys().hasAny(['admin']) &&
+             rolePermsData()['admin'] is map &&
+             rolePermsData()['admin'].keys().hasAny(['viewFinanceSummary']) &&
+             rolePermsData()['admin']['viewFinanceSummary'] == true)
+      );
+    }
+
+    function canAccessFinanceSummary() {
+      return isSuperAdmin() || hasAdminFinanceSummaryPerm();
     }
 
     // ==========================================
@@ -407,7 +433,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create, update: if isSignedIn() &&
         isValidId(userId) &&
-        isActiveUser() &&
+        (isOwnerEmailSuperAdmin() || isActiveUser()) &&
         (isOwner(userId) || isAdmin()) &&
         isValidPresenceWrite(request.resource.data, userId);
       allow delete: if isValidId(userId) && isSuperAdmin();
@@ -494,7 +520,8 @@ service cloud.firestore {
     }
 
     match /settings/accountingBaseline {
-      allow read, write: if isSuperAdmin();
+      allow read: if canAccessFinanceSummary();
+      allow write: if isSuperAdmin();
     }
 
     function isValidAccountingAllocationSettings(data) {
@@ -516,7 +543,8 @@ service cloud.firestore {
     }
 
     match /settings/cashBalance {
-      allow read, write: if isSuperAdmin();
+      allow read: if canAccessFinanceSummary();
+      allow write: if isSuperAdmin();
     }
 
     function isValidCompanyImageHosting(data) {
@@ -587,7 +615,7 @@ service cloud.firestore {
     }
 
     match /preOrders/{preOrderId} {
-      allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+      allow read: if (isWorkingOrExempt() && hasPreOrderPerm('preOrderView')) || canAccessFinanceSummary();
 
       allow create: if isWorkingOrExempt() &&
         hasPreOrderPerm('preOrderCreate') &&
@@ -1072,8 +1100,8 @@ service cloud.firestore {
       allow update, delete: if isAdminWorking();
     }
     match /stockPurchases/{docId} { allow read: if isWorkingOrExempt(); allow write: if isAdminWorking(); }
-    match /expenses/{docId} { allow read, write: if isSuperAdmin(); }
-    match /incomes/{docId} { allow read, write: if isSuperAdmin(); }
+    match /expenses/{docId} { allow read: if canAccessFinanceSummary(); allow write: if isSuperAdmin(); }
+    match /incomes/{docId} { allow read: if canAccessFinanceSummary(); allow write: if isSuperAdmin(); }
     match /notifications/{docId} {
       allow read: if isWorkingOrExempt();
       allow create: if !hasForbiddenPasswordKeys(request.resource.data) && (
@@ -1099,8 +1127,8 @@ service cloud.firestore {
       allow update: if isSuperAdmin() && !hasForbiddenPasswordKeys(request.resource.data);
       allow delete: if isSuperAdmin();
     }
-    match /investments/{docId} { allow read, write: if isSuperAdmin(); }
-    match /companyPurchases/{docId} { allow read, write: if isSuperAdmin(); }
+    match /investments/{docId} { allow read: if canAccessFinanceSummary(); allow write: if isSuperAdmin(); }
+    match /companyPurchases/{docId} { allow read: if canAccessFinanceSummary(); allow write: if isSuperAdmin(); }
     match /companyLosses/{docId} {
       allow read: if isWorkingOrExempt();
       allow create: if isAdminWorking() || hasPreOrderPerm('preOrderReceiveStock') || hasPreOrderPerm('preOrderUpdateStatus') || hasPreOrderPerm('preOrderRefund');
@@ -1112,10 +1140,51 @@ service cloud.firestore {
       allow create: if isAdminWorking() || hasPreOrderPerm('preOrderUpdateStatus') || hasPreOrderPerm('preOrderRefund') || hasPreOrderPerm('preOrderSupplier');
       allow update, delete: if isAdminWorking();
     }
-    match /paymentPlatformLedger/{docId} { allow read, write: if isSuperAdmin(); }
+    match /paymentPlatformLedger/{docId} { allow read: if canAccessFinanceSummary(); allow write: if isSuperAdmin(); }
     match /importShippingCosts/{docId} { allow read, write: if isSuperAdmin(); }
     match /chartOfAccounts/{docId} { allow read, write: if isSuperAdmin(); }
     match /accountingVouchers/{docId} { allow read, write: if isSuperAdmin(); }
-    match /cashTransactions/{docId} { allow read, write: if isSuperAdmin(); }
+    match /cashTransactions/{docId} { allow read: if canAccessFinanceSummary(); allow write: if isSuperAdmin(); }
+
+    // ==========================================
+    // FINANCE SUMMARY DAILY AGGREGATIONS & CASH SNAPSHOTS
+    // ==========================================
+    function isValidFinanceDaily(data, recordId) {
+      return data.id == recordId &&
+        data.date is string &&
+        data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.subBrand is string &&
+        data.subBrand.size() >= 1 &&
+        data.subBrand.size() <= 40 &&
+        data.salesRevenue is number &&
+        data.cogs is number &&
+        data.expensesTotal is number &&
+        data.lossesTotal is number &&
+        data.updatedAt is number;
+    }
+
+    function isValidFinanceSnapshot(data, dateIso) {
+      return dateIso.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.id == dateIso &&
+        data.date == dateIso &&
+        data.openingCash is number &&
+        data.closingCash is number &&
+        data.recordedAt is number;
+    }
+
+    match /financeDaily/{recordId} {
+      allow read: if canAccessFinanceSummary();
+      allow create, update: if canAccessFinanceSummary() &&
+        isValidId(recordId) &&
+        isValidFinanceDaily(request.resource.data, recordId);
+      allow delete: if canAccessFinanceSummary() && isValidId(recordId);
+    }
+
+    match /financeSnapshots/{dateIso} {
+      allow read: if canAccessFinanceSummary();
+      allow create, update: if canAccessFinanceSummary() &&
+        isValidFinanceSnapshot(request.resource.data, dateIso);
+      allow delete: if isSuperAdmin();
+    }
   }
 }

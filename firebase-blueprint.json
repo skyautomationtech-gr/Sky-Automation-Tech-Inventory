@@ -74,7 +74,8 @@
         "showDeliveryAddressOnTracking": { "type": "boolean" },
         "showMaskedPhoneOnTracking": { "type": "boolean" },
         "trackingShareTemplates": { "type": "object" },
-        "attendance": { "type": "object", "description": "Strict attendance & Asia/Dhaka shift settings" }
+        "attendance": { "type": "object", "description": "Strict attendance & Asia/Dhaka shift settings" },
+        "weekStartDay": { "type": "number", "description": "Asia/Dhaka business week start day (0=Sunday .. 6=Saturday, default 6)" }
       }
     },
     "SubBrand": {
@@ -983,6 +984,59 @@
         "updatedBy": { "type": "string" }
       },
       "required": ["defaultRule"]
+    },
+    "FinanceDaily": {
+      "title": "FinanceDaily",
+      "description": "Pre-aggregated daily financial summary keyed by YYYY-MM-DD_SUBBRAND (Asia/Dhaka)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string" },
+        "subBrand": { "type": "string" },
+        "ordersCount": { "type": "number" },
+        "salesRevenue": { "type": "number" },
+        "discountTotal": { "type": "number" },
+        "deliveryChargeTotal": { "type": "number" },
+        "salesCollected": { "type": "number" },
+        "dueCreated": { "type": "number" },
+        "orderPaymentsCollected": { "type": "number" },
+        "cogs": { "type": "number" },
+        "grossProfit": { "type": "number" },
+        "manualIncome": { "type": "number" },
+        "preOrderOtherIncome": { "type": "number" },
+        "expensesTotal": { "type": "number" },
+        "expensesByCategory": { "type": "object" },
+        "stockInPurchasesTotal": { "type": "number" },
+        "stockInUnits": { "type": "number" },
+        "fixedAssetPurchasesTotal": { "type": "number" },
+        "lossesTotal": { "type": "number" },
+        "lossesByType": { "type": "object" },
+        "lossMakingOrdersCount": { "type": "number" },
+        "lossMakingOrdersAmount": { "type": "number" },
+        "preOrderSupplierPaid": { "type": "number" },
+        "supplierPaymentsTotal": { "type": "number" },
+        "cashInflow": { "type": "number" },
+        "cashOutflow": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "rebuiltAt": { "type": "number" }
+      },
+      "required": ["id", "date", "subBrand", "salesRevenue", "cogs", "expensesTotal", "lossesTotal", "updatedAt"]
+    },
+    "FinanceCashSnapshot": {
+      "title": "FinanceCashSnapshot",
+      "description": "Daily consolidated cash opening/closing snapshot for Asia/Dhaka cash identity verification",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string" },
+        "openingCash": { "type": "number" },
+        "cashInflows": { "type": "number" },
+        "cashOutflows": { "type": "number" },
+        "closingCash": { "type": "number" },
+        "recordedAt": { "type": "number" },
+        "recordedBy": { "type": "string" }
+      },
+      "required": ["id", "date", "openingCash", "closingCash", "recordedAt"]
     }
   },
   "firestore": {
@@ -1177,6 +1231,14 @@
     "/settings/accountingAllocation": {
       "schema": "AccountingAllocationSettings",
       "description": "Shared overhead cost allocation rules and frozen monthly historical snapshots (Super Admin write)"
+    },
+    "/financeDaily/{recordId}": {
+      "schema": "FinanceDaily",
+      "description": "Daily financial summary rollups per Asia/Dhaka date and brand key (Super Admin & permitted Admin)"
+    },
+    "/financeSnapshots/{dateIso}": {
+      "schema": "FinanceCashSnapshot",
+      "description": "Daily consolidated cash snapshots for Cash Identity verification (Super Admin & permitted Admin)"
     }
   }
 }

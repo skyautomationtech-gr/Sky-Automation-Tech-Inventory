@@ -102,9 +102,8 @@ export function isUserAttendanceRequired(
   user: UserProfile | null | undefined,
   companySettings?: CompanySettings | null
 ): boolean {
-  if (!user) return false;
-  if (isUserAttendanceExempt(user)) return false;
-  const role = String(user.role || 'staff').toLowerCase().trim();
+  if (!user || isUserAttendanceExempt(user)) return false;
+  const role = String(user.role || '').toLowerCase().trim();
   const settings = normalizeAttendanceSettings(companySettings?.attendance);
   return settings.requiredRoles.includes(role as 'admin' | 'manager' | 'staff');
 }

@@ -53,8 +53,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   Edit3,
-  Radio,
-  Laptop,
 } from 'lucide-react';
 
 interface AttendanceLogProps {
@@ -73,8 +71,8 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
   const dialog = useDialog();
   const [logs, setLogs] = useState<AttendanceRecord[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
-  const [workingPresence, setWorkingPresence] = useState<PresenceRecord[]>([]);
   const [pendingReviews, setPendingReviews] = useState<AttendanceRecord[]>([]);
+  const [workingPresence, setWorkingPresence] = useState<PresenceRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [purgingOld, setPurgingOld] = useState(false);
@@ -191,10 +189,14 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
   useEffect(() => {
     if (!user?.id) return;
     void fetchLogs();
-    if (!isSuperAdmin) return;
+    if (!isSuperAdmin) {
+      setWorkingPresence([]);
+      return;
+    }
 
     void fetchUsers();
     void fetchPendingReviews();
+
     const unsubPresence = subscribeToWorkingPresence((list) => {
       setWorkingPresence(list);
     });
@@ -377,39 +379,17 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
   }, [logs, timeframeFilter, todayStr]);
 
   const activeSessionsCount = useMemo(() => {
-    if (isSuperAdmin && workingPresence.length > 0) return workingPresence.length;
+    if (workingPresence.length > 0) return workingPresence.length;
     return users.filter((u) => u.currentSessionStatus === 'checked_in').length;
-  }, [isSuperAdmin, workingPresence, users]);
-
-  const renderPresenceStatusBadge = (status?: string) => {
-    if (status === 'locked') {
-      return (
-        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-          Idle Locked
-        </span>
-      );
-    }
-    if (status === 'idle') {
-      return (
-        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-          Idle Warning
-        </span>
-      );
-    }
-    return (
-      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-        Active
-      </span>
-    );
-  };
+  }, [workingPresence, users]);
 
   return (
     <div className="w-full space-y-4 max-w-full">
       {/* Header Row */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] font-mono font-bold text-amber-500 uppercase tracking-widest bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60">
+            <span className="text-[11px] font-mono font-bold text-amber-500 uppercase tracking-widest bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-md border border-amber-200/60 dark:border-amber-800">
               {isSuperAdmin ? 'Workforce Shift Desk' : 'My Shift History'}
             </span>
             <span className="text-[11px] font-mono font-bold bg-slate-900 text-amber-400 px-2.5 py-0.5 rounded-md">
@@ -417,23 +397,23 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
             </span>
           </div>
           <div className="flex items-center gap-3 mt-1.5 flex-wrap">
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-              {isSuperAdmin ? 'Attendance Log & Live Presence' : 'My Attendance Log'}
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+              {isSuperAdmin ? 'Attendance Log & Shift History' : 'My Attendance Log'}
             </h1>
-            <span className="text-xs font-mono font-bold bg-slate-100 text-slate-800 px-2.5 py-0.5 rounded-full border border-slate-200">
+            <span className="text-xs font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 px-2.5 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 tabular-nums">
               {filteredLogs.length} Records
             </span>
             {isSuperAdmin && activeSessionsCount > 0 && (
-              <span className="text-xs font-mono font-bold bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+              <span className="text-xs font-mono font-bold bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 px-2.5 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 tabular-nums">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 {activeSessionsCount} Working Now
               </span>
             )}
           </div>
           <p className="text-xs text-slate-500 mt-1">
             {isSuperAdmin
-              ? 'Live team presence, shift check-ins/outs, idle breakdown, and missed check-out review queue.'
-              : 'Your verified personal check-in, check-out, active/idle hours, and punctuality records.'}
+              ? 'Team shift check-ins/outs, manual on-behalf entry, and attendance history.'
+              : 'Your personal check-in, check-out, and shift history records.'}
           </p>
         </div>
 
@@ -470,59 +450,56 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
       {/* Today Summary Banner */}
       {isSuperAdmin ? (
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-          <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+          <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex items-center justify-between">
             <div>
               <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">Present Today</span>
-              <span className="text-base font-black text-emerald-600 font-mono">{todaySummary.presentCount}</span>
+              <span className="text-base font-black text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">{todaySummary.presentCount}</span>
             </div>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
               <CheckCircle size={16} />
             </div>
           </div>
 
-          <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+          <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex items-center justify-between">
             <div>
               <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">Absent (Required)</span>
-              <span className="text-base font-black text-slate-900 font-mono">
-                {todaySummary.absentCount}
-                <span className="text-[11px] font-normal text-slate-400"> / {todaySummary.requiredActiveUsersCount}</span>
-              </span>
+              <span className="text-base font-black text-slate-900 dark:text-white font-mono tabular-nums">{todaySummary.absentCount}</span>
             </div>
-            <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center">
               <Users size={16} />
             </div>
           </div>
 
-          <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+          <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex items-center justify-between">
             <div>
               <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">Late Today</span>
-              <span className="text-base font-black text-amber-600 font-mono">{todaySummary.lateCount}</span>
+              <span className="text-base font-black text-amber-600 dark:text-amber-400 font-mono tabular-nums">{todaySummary.lateCount}</span>
             </div>
-            <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 flex items-center justify-center">
               <Clock size={16} />
             </div>
           </div>
 
-          <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+          <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex items-center justify-between">
             <div>
               <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">Hours Today</span>
-              <span className="text-base font-black text-slate-900 font-mono">
+              <span className="text-base font-black text-slate-900 dark:text-white font-mono tabular-nums">
                 {formatDurationCompact(todaySummary.totalMinutes)}
               </span>
             </div>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               <Calendar size={16} />
             </div>
           </div>
 
-          <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+          <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex items-center justify-between">
             <div>
               <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">Pending Review</span>
-              <span className={`text-base font-black font-mono ${pendingReviews.length > 0 ? 'text-rose-600' : 'text-slate-900'}`}>
+              <span className={`text-base font-black font-mono tabular-nums ${pendingReviews.length > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500'}`}>
                 {pendingReviews.length}
               </span>
             </div>
-            <div className="w-8 h-8 rounded-lg bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 flex items-center justify-center">
               <AlertTriangle size={16} />
             </div>
           </div>
@@ -579,76 +556,82 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
         </div>
       )}
 
-      {/* SuperAdmin: Working Now Live Presence Panel */}
+      {/* SuperAdmin: Live Working Now Panel */}
       {isSuperAdmin && (
-        <div className="bg-white rounded-2xl shadow-xs border border-slate-200/80 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xs border border-slate-200/80 dark:border-slate-800 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
             <div className="flex items-center gap-2">
-              <Radio size={15} className="text-emerald-600" />
-              <span className="text-xs font-bold text-slate-900">Working Now (Live Presence)</span>
-              <span className="text-[10px] font-mono font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md">
+              <Users size={15} className="text-emerald-600 dark:text-emerald-400" />
+              <span className="text-xs font-bold text-slate-900 dark:text-white">
+                Working Now (Live Presence)
+              </span>
+              <span className="text-[10px] font-mono font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-md tabular-nums">
                 {workingPresence.length} Online
               </span>
             </div>
-            <span className="text-[11px] text-slate-500">
-              Updates automatically on check-in, idle lock, and 5-minute heartbeat.
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              Updates from 5-minute visible heartbeats &amp; idle detection
             </span>
           </div>
 
           {workingPresence.length === 0 ? (
-            <div className="py-4 text-center text-xs text-slate-400">
+            <div className="py-4 text-center text-xs text-slate-400 italic">
               No staff members are currently checked in.
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {workingPresence.map((p) => {
-                const lastSeen = toEpochMs(p.lastSeenAt) ?? p.lastSeenAtMs;
-                return (
-                  <div
-                    key={p.userId}
-                    className="border border-slate-200 rounded-xl p-3 bg-slate-50/50 space-y-2"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-bold text-xs text-slate-900 truncate">
-                          {p.userName || p.userId}
-                        </div>
-                        <div className="text-[10px] text-slate-500 uppercase font-mono">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse min-w-[600px] text-xs">
+                <thead className="text-[10px] uppercase tracking-wider text-slate-400 font-bold border-b border-slate-100 dark:border-slate-800">
+                  <tr>
+                    <th className="py-2 pr-3">Name</th>
+                    <th className="py-2 px-3">Role</th>
+                    <th className="py-2 px-3">Checked In</th>
+                    <th className="py-2 px-3">Status</th>
+                    <th className="py-2 px-3">Last Seen</th>
+                    <th className="py-2 pl-3 text-right">Active / Idle</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {workingPresence.map((p) => {
+                    const lastSeenMs = p.lastSeenAtMs || toEpochMs(p.lastSeenAt) || p.checkedInAt;
+                    const statusLabel =
+                      p.status === 'idle' ? 'Idle' : p.status === 'locked' ? 'Locked' : 'Active';
+                    const statusCls =
+                      p.status === 'idle'
+                        ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                        : p.status === 'locked'
+                        ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                        : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800';
+                    return (
+                      <tr key={p.userId}>
+                        <td className="py-2 pr-3 font-bold text-slate-900 dark:text-white">
+                          <div>{p.userName || p.userId}</div>
+                          {p.deviceLabel && (
+                            <div className="text-[10px] font-normal text-slate-400">{p.deviceLabel}</div>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 capitalize text-slate-600 dark:text-slate-300">
                           {p.role || 'staff'}
-                        </div>
-                      </div>
-                      {renderPresenceStatusBadge(p.status)}
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-600">
-                      <div>
-                        <span className="text-slate-400 block text-[10px]">Checked In</span>
-                        <span className="font-mono font-bold text-slate-800">
+                        </td>
+                        <td className="py-2 px-3 font-mono tabular-nums text-slate-800 dark:text-slate-200">
                           {formatDhakaTime12h(p.checkedInAt)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 block text-[10px]">Last Seen</span>
-                        <span className="font-mono font-bold text-slate-800">
-                          {formatDhakaTime12h(lastSeen)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 block text-[10px]">Active / Idle</span>
-                        <span className="font-mono font-bold text-slate-800">
-                          {formatDurationCompact(p.activeMinutes)} / {formatDurationCompact(p.idleMinutes)}
-                        </span>
-                      </div>
-                      <div className="min-w-0">
-                        <span className="text-slate-400 block text-[10px]">Device</span>
-                        <span className="font-medium text-slate-700 truncate flex items-center gap-1">
-                          <Laptop size={11} className="shrink-0 text-slate-400" />
-                          <span className="truncate">{p.deviceLabel || 'Browser'}</span>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                        </td>
+                        <td className="py-2 px-3">
+                          <span className={`inline-block px-2 py-0.5 rounded-md border text-[10px] font-bold ${statusCls}`}>
+                            {statusLabel}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3 font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                          {formatDhakaTime12h(lastSeenMs)}
+                        </td>
+                        <td className="py-2 pl-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                          {formatDurationCompact(p.activeMinutes || 0)} / {formatDurationCompact(p.idleMinutes || 0)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -656,7 +639,7 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
 
       {/* SuperAdmin: Pending Review Missed Check-Outs Queue */}
       {isSuperAdmin && pendingReviews.length > 0 && (
-        <div className="bg-rose-50/40 rounded-2xl shadow-xs border border-rose-200 p-4 space-y-3">
+        <div className="bg-rose-50/40 dark:bg-rose-950/20 rounded-2xl shadow-xs border border-rose-200 dark:border-rose-800/80 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-200/70 pb-2.5">
             <div className="flex items-center gap-2">
               <AlertTriangle size={15} className="text-rose-600" />
@@ -783,7 +766,7 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
                     >
                       <span
                         className={`w-1.5 h-1.5 rounded-full ${
-                          isCheckedIn ? 'bg-emerald-500 animate-ping' : 'bg-slate-400'
+                          isCheckedIn ? 'bg-emerald-500' : 'bg-slate-400'
                         }`}
                       />
                       {isCheckedIn ? 'In' : 'Out'}
@@ -1002,7 +985,7 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
                           )}
                         </div>
                       ) : (
-                        <span className="text-amber-600 text-[10px] uppercase font-bold bg-amber-50 px-2 py-0.5 rounded border border-amber-200 animate-pulse">
+                        <span className="text-amber-700 dark:text-amber-300 text-[10px] uppercase font-bold bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800">
                           Active
                         </span>
                       )}

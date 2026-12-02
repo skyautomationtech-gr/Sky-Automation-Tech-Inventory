@@ -146,15 +146,36 @@ export function getDhakaDayRange(dateOrIso: string | Date | number = new Date())
   };
 }
 
+export const DHAKA_WEEKDAY_LABELS: ReadonlyArray<{ value: 0 | 1 | 2 | 3 | 4 | 5 | 6; label: string; short: string }> = [
+  { value: 6, label: 'Saturday', short: 'Sat' },
+  { value: 0, label: 'Sunday', short: 'Sun' },
+  { value: 1, label: 'Monday', short: 'Mon' },
+  { value: 2, label: 'Tuesday', short: 'Tue' },
+  { value: 3, label: 'Wednesday', short: 'Wed' },
+  { value: 4, label: 'Thursday', short: 'Thu' },
+  { value: 5, label: 'Friday', short: 'Fri' },
+];
+
+export function normalizeWeekStartDay(day: number | undefined | null): 0 | 1 | 2 | 3 | 4 | 5 | 6 {
+  if (typeof day === 'number' && Number.isInteger(day) && day >= 0 && day <= 6) {
+    return day as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  }
+  return 6; // Default: Saturday
+}
+
 /**
- * Business week range in Asia/Dhaka starting on Saturday (Sat..Fri).
+ * Business week range in Asia/Dhaka starting on configurable `weekStartsOn` (default 6 = Saturday: Sat..Fri).
  */
-export function getDhakaWeekRange(dateInput: Date | number | string = new Date()): DhakaDateRange {
+export function getDhakaWeekRange(
+  dateInput: Date | number | string = new Date(),
+  weekStartsOn: number = 6
+): DhakaDateRange {
   const parts = getDhakaParts(dateInput);
-  // Saturday = 6 -> 0 days back; Sunday = 0 -> 1 day back; ... Friday = 5 -> 6 days back
-  const daysSinceSaturday = (parts.dayOfWeek + 1) % 7;
-  const startIso = shiftDhakaIsoDate(-daysSinceSaturday, dateInput);
-  const endDate = new Date(Date.UTC(parts.year, parts.monthIndex, parts.day - daysSinceSaturday + 6));
+  const startDow = normalizeWeekStartDay(weekStartsOn);
+  const daysSinceStart = (parts.dayOfWeek - startDow + 7) % 7;
+  const startIso = shiftDhakaIsoDate(-daysSinceStart, dateInput);
+  const startParts = getDhakaParts(getDhakaDayStartMs(startIso));
+  const endDate = new Date(Date.UTC(startParts.year, startParts.monthIndex, startParts.day + 6));
   const endIso = `${endDate.getUTCFullYear()}-${pad2(endDate.getUTCMonth() + 1)}-${pad2(endDate.getUTCDate())}`;
   return {
     startIso,
@@ -165,10 +186,82 @@ export function getDhakaWeekRange(dateInput: Date | number | string = new Date()
 }
 
 /**
- * Returns the YYYY-MM-DD start of the business week (Saturday) in Asia/Dhaka.
+ * Returns the YYYY-MM-DD start of the business week in Asia/Dhaka (default Saturday).
  */
-export function getDhakaWeekStart(dateInput: Date | number | string = new Date()): string {
-  return getDhakaWeekRange(dateInput).startIso;
+export function getDhakaWeekStart(
+  dateInput: Date | number | string = new Date(),
+  weekStartsOn: number = 6
+): string {
+  return getDhakaWeekRange(dateInput, weekStartsOn).startIso;
+}
+
+/**
+ * Returns the previous complete business week range in Asia/Dhaka.
+ */
+export function getDhakaLastWeekRange(
+  dateInput: Date | number | string = new Date(),
+  weekStartsOn: number = 6
+): DhakaDateRange {
+  const current = getDhakaWeekRange(dateInput, weekStartsOn);
+  const prevEndIso = shiftDhakaIsoDate(-1, getDhakaDayStartMs(current.startIso));
+  const prevStartIso = shiftDhakaIsoDate(-7, getDhakaDayStartMs(current.startIso));
+  return {
+    startIso: prevStartIso,
+    endIso: prevEndIso,
+    startMs: getDhakaDayStartMs(prevStartIso),
+    endMs: getDhakaDayEndMs(prevEndIso),
+  };
+}
+
+/**
+ * Enumerates YYYY-MM-DD dates inclusively between startIso and endIso (capped safely at 1500 days).
+ */
+export function enumerateDhakaDates(startIso: string, endIso: string): string[] {
+  if (!startIso || !endIso || startIso > endIso) return [];
+  const startMs = getDhakaDayStartMs(startIso);
+  const out: string[] = [];
+  let cursor = startIso;
+  let guard = 0;
+  while (cursor <= endIso && guard < 1500) {
+    out.push(cursor);
+    guard += 1;
+    cursor = shiftDhakaIsoDate(guard, startMs);
+  }
+  return out;
+}
+
+/**
+ * Returns the immediately preceding equal-duration period [prevStartIso .. prevEndIso] for delta comparisons.
+ */
+export function getPreviousEqualDhakaRange(startIso: string, endIso: string): DhakaDateRange {
+  const safeStart = startIso <= endIso ? startIso : endIso;
+  const safeEnd = endIso >= startIso ? endIso : startIso;
+  const startDayMs = getDhakaDayStartMs(safeStart);
+  const endDayMs = getDhakaDayStartMs(safeEnd);
+  const spanDays = Math.max(1, Math.round((endDayMs - startDayMs) / (24 * 60 * 60 * 1000)) + 1);
+  const prevEndIso = shiftDhakaIsoDate(-1, startDayMs);
+  const prevStartIso = shiftDhakaIsoDate(-spanDays, startDayMs);
+  return {
+    startIso: prevStartIso,
+    endIso: prevEndIso,
+    startMs: getDhakaDayStartMs(prevStartIso),
+    endMs: getDhakaDayEndMs(prevEndIso),
+  };
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function formatDhakaDisplayDate(isoDate: string): string {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}/.test(isoDate)) return isoDate || '';
+  const [y, m, d] = isoDate.slice(0, 10).split('-').map(Number);
+  const mName = SHORT_MONTHS[(m || 1) - 1] || 'Jan';
+  return `${pad2(d)} ${mName} ${y}`;
+}
+
+export function formatDhakaRangeLabel(startIso: string, endIso: string): string {
+  if (!startIso || !endIso) return '';
+  if (startIso === endIso) return formatDhakaDisplayDate(startIso);
+  return `${formatDhakaDisplayDate(startIso)} - ${formatDhakaDisplayDate(endIso)}`;
 }
 
 export function getDhakaMonthRange(dateInput: Date | number | string = new Date()): DhakaDateRange {

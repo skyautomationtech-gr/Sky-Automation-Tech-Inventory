@@ -527,6 +527,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     manageOrders: true,
     voidInvoice: true,
     viewProductCost: true,
+    viewFinanceSummary: true,
     ...DEFAULT_PRE_ORDER_PERMISSIONS.superadmin,
   },
   admin: {
@@ -540,6 +541,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     manageOrders: true,
     voidInvoice: false,
     viewProductCost: true,
+    viewFinanceSummary: false,
     ...DEFAULT_PRE_ORDER_PERMISSIONS.admin,
   },
   manager: {
@@ -553,6 +555,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     manageOrders: true,
     voidInvoice: false,
     viewProductCost: true,
+    viewFinanceSummary: false,
     ...DEFAULT_PRE_ORDER_PERMISSIONS.manager,
   },
   staff: {
@@ -566,6 +569,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     manageOrders: false,
     voidInvoice: false,
     viewProductCost: false,
+    viewFinanceSummary: false,
     ...DEFAULT_PRE_ORDER_PERMISSIONS.staff,
   },
 };
@@ -574,8 +578,8 @@ export function mergeWithDefaultRolePermissions(raw?: RolePermissionsMap | null)
   return {
     superadmin: { ...DEFAULT_ROLE_PERMISSIONS.superadmin, ...(raw?.superadmin || {}) },
     admin: { ...DEFAULT_ROLE_PERMISSIONS.admin, ...(raw?.admin || {}) },
-    manager: { ...DEFAULT_ROLE_PERMISSIONS.manager, ...(raw?.manager || {}) },
-    staff: { ...DEFAULT_ROLE_PERMISSIONS.staff, ...(raw?.staff || {}) },
+    manager: { ...DEFAULT_ROLE_PERMISSIONS.manager, ...(raw?.manager || {}), viewFinanceSummary: false },
+    staff: { ...DEFAULT_ROLE_PERMISSIONS.staff, ...(raw?.staff || {}), viewFinanceSummary: false },
   };
 }
 
@@ -587,6 +591,11 @@ export function hasPermission(
   if (!user) return false;
   const normalizedRole = user.role === ('super_admin' as any) ? 'superadmin' : user.role;
   if (normalizedRole === 'superadmin') return true;
+
+  // Hard RBAC lock: Finance Summary is strictly Super Admin or permitted Admin only
+  if (key === 'viewFinanceSummary' && normalizedRole !== 'admin') {
+    return false;
+  }
 
   if (user.permissionOverrides && typeof user.permissionOverrides[key] === 'boolean') {
     return Boolean(user.permissionOverrides[key]);

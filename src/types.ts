@@ -411,6 +411,8 @@ export interface CompanySettings {
     bucket2MaxDays?: number; // e.g. 30
   };
   defaultReportDateRange?: 'today' | 'this_week' | 'this_month' | 'last_month' | 'this_year';
+  /** Configurable business week start day (0=Sunday .. 6=Saturday; default 6 = Saturday) */
+  weekStartDay?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
   supplierTermsNote?: string;
   emailJsConfig?: {
     serviceId?: string;
@@ -948,7 +950,8 @@ export type LegacyRolePermissionKey =
   | 'stockAdjustment'
   | 'manageOrders'
   | 'voidInvoice'
-  | 'viewProductCost';
+  | 'viewProductCost'
+  | 'viewFinanceSummary';
 
 export type AppPermissionKey = LegacyRolePermissionKey | PreOrderPermissionKey;
 
@@ -1847,3 +1850,207 @@ export type AccountingBulkTagCollection =
   | 'importShippingCosts'
   | 'investments'
   | 'accountingPostings';
+
+// ==========================================
+// PART 3A: FINANCE SUMMARY TYPES
+// ==========================================
+
+export type FinanceSummaryPeriodTab = 'today' | 'this_week' | 'this_month' | 'custom';
+
+export interface FinanceDailyRecord {
+  id: string; // `${date}_${subBrand}` e.g. `2026-11-15_GZ` or `2026-11-15_SHARED`
+  date: string; // YYYY-MM-DD (Asia/Dhaka)
+  subBrand: string; // Selling shortCode, 'SHARED', or '__UNASSIGNED_LEGACY__'
+  ordersCount: number;
+  salesRevenue: number;
+  discountTotal: number;
+  deliveryChargeTotal: number;
+  salesCollected: number; // amountPaid on orders created on date
+  dueCreated: number; // amountDue on orders created on date
+  orderPaymentsCollected: number; // Cash/Digital collections recorded on date from paymentHistory
+  cogs: number;
+  grossProfit: number; // salesRevenue - cogs
+  manualIncome: number;
+  preOrderOtherIncome: number;
+  expensesTotal: number;
+  expensesByCategory: Record<string, number>;
+  stockInPurchasesTotal: number;
+  stockInUnits: number;
+  fixedAssetPurchasesTotal: number; // companyPurchases (fixed assets, NOT resale stock)
+  lossesTotal: number; // companyLosses (incl. damaged & cancelled pre-order losses)
+  lossesByType: Record<string, number>;
+  lossMakingOrdersCount: number;
+  lossMakingOrdersAmount: number; // Memo only (cost already inside cogs)
+  preOrderSupplierPaid: number;
+  supplierPaymentsTotal: number;
+  cashInflow: number;
+  cashOutflow: number;
+  updatedAt: number;
+  rebuiltAt?: number;
+}
+
+export interface FinanceCashSnapshot {
+  id: string; // YYYY-MM-DD (Asia/Dhaka)
+  date: string;
+  openingCash: number;
+  cashInflows: number;
+  cashOutflows: number;
+  closingCash: number;
+  recordedAt: number;
+  recordedBy?: string;
+}
+
+export interface FinancePeriodMetricSet {
+  ordersCount: number;
+  salesRevenue: number;
+  discountTotal: number;
+  deliveryChargeTotal: number;
+  salesCollected: number;
+  dueCreated: number;
+  orderPaymentsCollected: number;
+  cogs: number;
+  grossProfit: number;
+  grossMarginPct: number;
+  manualIncome: number;
+  preOrderOtherIncome: number;
+  totalIncome: number; // salesRevenue + manualIncome + preOrderOtherIncome
+  expensesTotal: number;
+  expensesByCategory: Array<{ category: string; amount: number }>;
+  stockInPurchasesTotal: number;
+  stockInUnits: number;
+  fixedAssetPurchasesTotal: number;
+  lossesTotal: number;
+  lossesByType: Array<{ type: string; amount: number }>;
+  lossMakingOrdersCount: number;
+  lossMakingOrdersAmount: number;
+  allocatedSharedExpenses: number;
+  allocatedSharedLosses: number;
+  netProfit: number; // (grossProfit + manualIncome + preOrderOtherIncome) - expensesTotal - lossesTotal - allocatedShared
+  netProfitDirectOnly: number;
+  netMarginPct: number;
+  preOrderSupplierPaid: number;
+  supplierPaymentsTotal: number;
+  cashInflow: number;
+  cashOutflow: number;
+  dailySeries: Array<{
+    date: string;
+    label: string;
+    sales: number;
+    expenses: number;
+    losses: number;
+    grossProfit: number;
+    netProfit: number;
+  }>;
+}
+
+export interface FinanceInventoryNowSummary {
+  totalQty: number;
+  reservedQty: number;
+  availableQty: number;
+  totalCostValue: number;
+  totalSellingValue: number;
+  expectedMarginAmount: number;
+  expectedMarginPct: number;
+  excludedArchivedCount: number;
+  excludedPendingOrRejectedCount: number;
+  byCategory: Array<{
+    category: string;
+    qty: number;
+    reservedQty: number;
+    costValue: number;
+    sellingValue: number;
+  }>;
+  byBrand: Array<{
+    code: string;
+    label: string;
+    qty: number;
+    reservedQty: number;
+    costValue: number;
+    sellingValue: number;
+  }>;
+}
+
+export interface FinancePreOrderSourcingSummary {
+  supplierPaidInPeriod: number;
+  supplierPaidForOpenOrders: number;
+  goodsInTransitValue: number;
+  openPreOrdersCount: number;
+  qtyStillToArrive: number;
+  customerAdvancesHeld: number;
+  customerDueOnPreOrders: number;
+  nextExpectedArrivals: Array<{
+    id: string;
+    preOrderNumber: string;
+    customerName: string;
+    subBrand: string;
+    estimatedDeliveryDate: string;
+    remainingQty: number;
+    status: string;
+    advancePaid: number;
+    dueAmount: number;
+  }>;
+}
+
+export interface FinanceCashPositionSummary {
+  totalCashInHand: number;
+  customerAdvancesLiability: number;
+  ownCashInHand: number;
+  totalInvestment: number;
+  paymentAccounts: Array<{
+    id: string;
+    platform: string;
+    accountNo: string;
+    subBrand: string;
+    currentBalance: number;
+    pendingSettlement: number;
+  }>;
+  paymentAccountsTotal: number;
+  paymentAccountsPendingTotal: number;
+  customerOrderReceivables: number;
+  customerPreOrderReceivables: number;
+  otherReceivablesPending: number;
+  totalCustomerReceivables: number;
+  supplierPayables: number;
+  preOrderSupplierOpenBalance: number;
+  totalSupplierPayables: number;
+  baselineCutoffDate?: string;
+}
+
+export interface FinanceVerifyRow {
+  metric: string;
+  summaryValue: number;
+  rawValue: number;
+  referenceValue?: number;
+  referenceLabel?: string;
+  diffVsRaw: number;
+  diffVsRef?: number;
+  status: 'OK' | 'MISMATCH';
+}
+
+export interface FinanceVerificationResult {
+  monthLabel: string;
+  startIso: string;
+  endIso: string;
+  checkedAt: number;
+  allOk: boolean;
+  rows: FinanceVerifyRow[];
+  overviewCashMatch: {
+    financeSummaryCash: number;
+    overviewCash: number;
+    diff: number;
+    status: 'OK' | 'MISMATCH';
+  };
+  cashIdentity: {
+    available: boolean;
+    reason?: string;
+    openingLabel?: string;
+    openingCash?: number;
+    inflows?: number;
+    outflows?: number;
+    expectedClosing?: number;
+    actualClosing?: number;
+    diff?: number;
+    status?: 'OK' | 'MISMATCH';
+  };
+}
+

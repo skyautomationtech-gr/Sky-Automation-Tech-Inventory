@@ -90,6 +90,7 @@ const CORE_PERMISSION_KEYS: Array<{ key: keyof RolePermissionSet; label: string 
   { key: 'manageOrders', label: 'Manage Orders' },
   { key: 'voidInvoice', label: 'Void Invoice' },
   { key: 'viewProductCost', label: 'View Cost Price & Margin' },
+  { key: 'viewFinanceSummary', label: 'View Finance Summary (Admin Only)' },
 ];
 
 const DEFAULT_PERMISSIONS = DEFAULT_ROLE_PERMISSIONS;
@@ -208,10 +209,8 @@ export default function UserManagement({
   const [showPassword, setShowPassword] = useState(false);
   const [requirePasswordChange, setRequirePasswordChange] = useState(true);
 
-  // Form states - Status
+  // Form states - Status & Attendance
   const [isActiveAccount, setIsActiveAccount] = useState(true);
-
-  // Role & Employment
   const [attendanceExempt, setAttendanceExempt] = useState(false);
 
   // Editing state
@@ -574,7 +573,6 @@ export default function UserManagement({
         active: isActiveAccount,
         subBrandAccess: effectiveNewUserBrands.length > 0 ? effectiveNewUserBrands : allSellingBrandIds,
         permissionOverrides: permissionOverrides,
-        attendanceExempt: selectedRole === 'reseller' ? true : attendanceExempt,
         phone: phoneNumber.trim(),
         photoUrl: photoUrl || undefined,
         employeeId,
@@ -583,6 +581,7 @@ export default function UserManagement({
         nidNumber: nidNumber.trim() || undefined,
         presentAddress: address.trim() || undefined,
         requirePasswordChange,
+        attendanceExempt: selectedRole === 'reseller' ? false : attendanceExempt,
         status: 'approved'
       });
 
@@ -618,7 +617,6 @@ export default function UserManagement({
       setPhotoError(undefined);
       setPhotoBytes(undefined);
       setSelectedRole('staff');
-      setAttendanceExempt(false);
       setBrandAccess(allSellingBrandIds.length > 0 ? allSellingBrandIds : ['GZ', 'RTX']);
       setPermissionOverrides({});
       setDesignation('');
@@ -627,6 +625,7 @@ export default function UserManagement({
       setNidNumber('');
       setAddress('');
       setTempPassword('');
+      setAttendanceExempt(false);
       setShowAddForm(false);
       await fetchUsersList();
     } catch (err: any) {
@@ -762,7 +761,7 @@ export default function UserManagement({
     }
     setEditingUserId(targetUser.id);
     setEditRole(targetUser.role || 'staff');
-    setEditAttendanceExempt(Boolean(targetUser.attendanceExempt));
+    setEditAttendanceExempt(targetUser.attendanceExempt === true);
     const cleaned = (targetUser.subBrandAccess || [])
       .map((b) => normalizeSubBrandCode(b))
       .filter((b) => Boolean(b) && !isLegacySatCode(b));
@@ -786,11 +785,12 @@ export default function UserManagement({
         editRole === 'admin' || editRole === 'superadmin'
           ? allSellingBrandIds
           : editBrandAccess.filter((b) => !isLegacySatCode(b));
+      const canHaveManualExemption =
+        editRole === 'admin' || editRole === 'manager' || editRole === 'staff';
       await updateUserProfile(targetUserId, {
         role: editRole,
         subBrandAccess: finalEditBrands.length > 0 ? finalEditBrands : allSellingBrandIds,
-        attendanceExempt:
-          editRole === 'superadmin' || editRole === 'reseller' ? true : editAttendanceExempt,
+        attendanceExempt: canHaveManualExemption ? editAttendanceExempt : false,
       });
       setSuccess('Operator authority and access scope updated.');
       setEditingUserId(null);
@@ -1352,26 +1352,27 @@ export default function UserManagement({
                   </div>
                 </div>
 
-                {/* Strict Attendance Exemption Toggle */}
-                <label className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs cursor-pointer">
+                {/* Attendance Check-In Exemption */}
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
                   <div>
-                    <span className="font-bold text-slate-800 block">
-                      Exempt from Mandatory Daily Check-In
-                    </span>
-                    <span className="text-[11px] text-slate-500">
+                    <div className="text-xs font-bold text-slate-800">Attendance Gate Exemption</div>
+                    <div className="text-[11px] text-slate-500">
                       {selectedRole === 'reseller'
-                        ? 'Resellers are always exempt from mandatory check-in.'
-                        : 'If enabled, this user will bypass the Check-In lock screen.'}
-                    </span>
+                        ? 'Reseller accounts are always exempt from mandatory check-in.'
+                        : 'Exempt users can access the workspace without checking in.'}
+                    </div>
                   </div>
-                  <input
-                    type="checkbox"
-                    disabled={selectedRole === 'reseller'}
-                    checked={selectedRole === 'reseller' ? true : attendanceExempt}
-                    onChange={(e) => setAttendanceExempt(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 text-amber-500"
-                  />
-                </label>
+                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      disabled={selectedRole === 'reseller'}
+                      checked={selectedRole === 'reseller' ? true : attendanceExempt}
+                      onChange={(e) => setAttendanceExempt(e.target.checked)}
+                      className="w-4 h-4 rounded border-slate-300 text-amber-600"
+                    />
+                    <span>Exempt</span>
+                  </label>
+                </div>
 
                 {/* Overrides Toggle */}
                 <div className="bg-slate-50 rounded-xl border border-slate-200/80 overflow-hidden">
@@ -1393,27 +1394,40 @@ export default function UserManagement({
                         {CORE_PERMISSION_KEYS.map(({ key, label }) => {
                           const roleMap = rolePermsMatrix[selectedRole] || DEFAULT_PERMISSIONS[selectedRole] || DEFAULT_PERMISSIONS.staff;
                           const defaultVal = Boolean(roleMap?.[key]);
+                          const isFinanceRestricted =
+                            key === 'viewFinanceSummary' && selectedRole !== 'admin';
                           const override = permissionOverrides[key];
-                          const effective = override !== undefined ? override : defaultVal;
+                          const effective = isFinanceRestricted
+                            ? false
+                            : override !== undefined
+                            ? override
+                            : defaultVal;
 
                           return (
                             <label 
                               key={key}
-                              className={`p-2 rounded-lg border flex items-center justify-between text-[11px] font-medium transition cursor-pointer ${
-                                effective ? 'bg-white border-teal-200 text-teal-800' : 'bg-slate-100 border-slate-200 text-slate-400'
+                              title={isFinanceRestricted ? 'Finance Summary can only be granted to Admin role' : undefined}
+                              className={`p-2 rounded-lg border flex items-center justify-between text-[11px] font-medium transition ${
+                                isFinanceRestricted
+                                  ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-70'
+                                  : effective
+                                  ? 'bg-white border-teal-200 text-teal-800 cursor-pointer'
+                                  : 'bg-slate-100 border-slate-200 text-slate-400 cursor-pointer'
                               }`}
                             >
                               <span className="truncate mr-1">{label}</span>
                               <input 
                                 type="checkbox"
                                 checked={effective}
+                                disabled={isFinanceRestricted}
                                 onChange={(e) => {
+                                  if (isFinanceRestricted) return;
                                   setPermissionOverrides(prev => ({
                                     ...prev,
                                     [key]: e.target.checked
                                   }));
                                 }}
-                                className="w-3.5 h-3.5 rounded border-slate-300 text-teal-600"
+                                className="w-3.5 h-3.5 rounded border-slate-300 text-teal-600 disabled:opacity-50"
                               />
                             </label>
                           );
@@ -1788,17 +1802,20 @@ export default function UserManagement({
                                   <option value="admin">Admin</option>
                                   <option value="superadmin">Super Admin</option>
                                 </select>
-                                {editRole !== 'superadmin' && editRole !== 'reseller' && (
-                                  <label className="flex items-center gap-1 text-[10px] font-semibold text-slate-600 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={editAttendanceExempt}
-                                      onChange={(e) => setEditAttendanceExempt(e.target.checked)}
-                                      className="w-3 h-3 rounded border-slate-300 text-amber-500"
-                                    />
-                                    <span>Check-In Exempt</span>
-                                  </label>
-                                )}
+                                <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer select-none">
+                                  <input
+                                    type="checkbox"
+                                    disabled={editRole === 'superadmin' || editRole === 'reseller'}
+                                    checked={
+                                      editRole === 'superadmin' || editRole === 'reseller'
+                                        ? true
+                                        : editAttendanceExempt
+                                    }
+                                    onChange={(e) => setEditAttendanceExempt(e.target.checked)}
+                                    className="w-3.5 h-3.5 rounded border-slate-300 text-amber-600"
+                                  />
+                                  <span>Check-in exempt</span>
+                                </label>
                               </div>
                             ) : (
                               <div className="flex flex-col items-start gap-1">
@@ -1821,13 +1838,9 @@ export default function UserManagement({
                                     : 'Staff'}
                                 </span>
                                 {(u.role === 'superadmin' || u.role === 'reseller') ? (
-                                  <span className="text-[9px] font-semibold text-slate-400">
-                                    Always Check-In Exempt
-                                  </span>
-                                ) : u.attendanceExempt ? (
-                                  <span className="text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.2 rounded">
-                                    Check-In Exempt
-                                  </span>
+                                  <span className="text-[10px] text-slate-400">Role exempt</span>
+                                ) : u.attendanceExempt === true ? (
+                                  <span className="text-[10px] font-semibold text-amber-700">Check-in exempt</span>
                                 ) : null}
                               </div>
                             )}
@@ -2057,16 +2070,27 @@ export default function UserManagement({
                       <tr key={key} className="hover:bg-slate-50/70">
                         <td className="py-2 px-3.5 font-semibold text-slate-800">{label}</td>
                         {(['admin', 'manager', 'staff'] as const).map((roleKey) => {
-                          const checked = Boolean(rolePermsMatrix[roleKey]?.[key]);
+                          const isFinanceRestricted =
+                            key === 'viewFinanceSummary' && roleKey !== 'admin';
+                          const checked = isFinanceRestricted
+                            ? false
+                            : Boolean(rolePermsMatrix[roleKey]?.[key]);
                           return (
                             <td key={roleKey} className="py-2 px-3 text-center">
                               <input
                                 type="checkbox"
                                 checked={checked}
-                                onChange={(e) =>
-                                  handleToggleRoleMatrixPerm(roleKey, key, e.target.checked)
+                                disabled={isFinanceRestricted}
+                                title={
+                                  isFinanceRestricted
+                                    ? 'Restricted to Super Admin and permitted Admin accounts only'
+                                    : undefined
                                 }
-                                className="w-4 h-4 rounded border-slate-300 text-teal-600 cursor-pointer"
+                                onChange={(e) => {
+                                  if (isFinanceRestricted) return;
+                                  handleToggleRoleMatrixPerm(roleKey, key, e.target.checked);
+                                }}
+                                className="w-4 h-4 rounded border-slate-300 text-teal-600 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                               />
                             </td>
                           );
@@ -2254,29 +2278,43 @@ export default function UserManagement({
                       rolePermsMatrix[overrideTargetUser.role] ||
                       DEFAULT_PERMISSIONS[overrideTargetUser.role] ||
                       DEFAULT_PERMISSIONS.staff;
+                    const isFinanceRestricted =
+                      key === 'viewFinanceSummary' && overrideTargetUser.role !== 'admin';
                     const baseVal = Boolean(roleMap?.[key]);
-                    const effective =
-                      typeof overrideDraft[key] === 'boolean' ? overrideDraft[key] : baseVal;
+                    const effective = isFinanceRestricted
+                      ? false
+                      : typeof overrideDraft[key] === 'boolean'
+                      ? overrideDraft[key]
+                      : baseVal;
                     return (
                       <label
                         key={key}
-                        className={`p-2 rounded-lg border flex items-center justify-between text-xs cursor-pointer ${
-                          effective
-                            ? 'bg-teal-50/50 border-teal-300 text-slate-900'
-                            : 'bg-slate-50 border-slate-200 text-slate-500'
+                        title={
+                          isFinanceRestricted
+                            ? 'Finance Summary is strictly Super Admin or Admin only'
+                            : undefined
+                        }
+                        className={`p-2 rounded-lg border flex items-center justify-between text-xs ${
+                          isFinanceRestricted
+                            ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-70'
+                            : effective
+                            ? 'bg-teal-50/50 border-teal-300 text-slate-900 cursor-pointer'
+                            : 'bg-slate-50 border-slate-200 text-slate-500 cursor-pointer'
                         }`}
                       >
                         <span className="truncate font-semibold">{label}</span>
                         <input
                           type="checkbox"
                           checked={effective}
-                          onChange={(e) =>
+                          disabled={isFinanceRestricted}
+                          onChange={(e) => {
+                            if (isFinanceRestricted) return;
                             setOverrideDraft((prev) => ({
                               ...prev,
                               [key]: e.target.checked,
-                            }))
-                          }
-                          className="w-4 h-4 rounded border-slate-300 text-teal-600 shrink-0"
+                            }));
+                          }}
+                          className="w-4 h-4 rounded border-slate-300 text-teal-600 shrink-0 disabled:opacity-40"
                         />
                       </label>
                     );

@@ -31,6 +31,7 @@ import { normalizeProductImages } from '../utils/productImageUpload';
 import { db, auth } from './config';
 import { perfTrackRead, perfTrackWrite, perfTrackListener } from '../utils/perfLogger';
 import { triggerPublicTrackingSync } from './trackingSyncBridge';
+import { triggerFinanceSummarySync } from './financeSyncBridge';
 import { getDhakaDayEndMs, getDhakaDayStartMs, getDhakaIsoDate, getDhakaParts } from '../utils/dhakaDate';
 import {
   getRegistrySubBrandsSync,
@@ -1389,6 +1390,7 @@ export async function addStockLog(log: Omit<StockLog, 'id' | 'timestamp'>): Prom
       timestamp: Date.now()
     });
     await addDoc(logColRef, sanitizedData);
+    triggerFinanceSummarySync([Date.now()]);
   } catch (error) {
     console.error('Error logging stock transaction:', error);
     handleFirestoreError(error, OperationType.CREATE, 'stockLogs');
@@ -1643,26 +1645,48 @@ export async function checkInUser(userId: string, userName: string, role: string
       }
     }
     
-    // Ensure user profile is synced
+    // Ensure user profile + presence are synced
     const userDocRef = doc(db, 'users', userId);
     await updateDoc(userDocRef, {
       currentSessionStatus: 'checked_in',
       currentSessionId: latestSessionId,
       currentSessionDate: latestDate
     });
+    await setDoc(
+      doc(db, 'presence', userId),
+      sanitizeData({
+        userId,
+        userName: userName || 'Operator',
+        role: role || 'staff',
+        checkedIn: true,
+        status: 'active',
+        sessionId: latestSessionId,
+        sessionDate: latestDate,
+        checkedInAt: sessions[0].checkInTime || now,
+        lastSeenAt: serverTimestamp(),
+        lastSeenAtMs: now,
+        updatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    ).catch(() => {});
     
     return latestSessionId;
   }
 
   const docRef = await addDoc(colRef, {
     userId,
-    userName,
+    userName: userName || 'Operator',
     role,
     subBrand,
     checkInTime: now,
     checkOutTime: null,
     date: dateStr,
-    durationMinutes: null
+    durationMinutes: null,
+    activeMinutes: 0,
+    idleMinutes: 0,
+    status: 'active',
+    lastSeenAtMs: now,
+    serverCheckInAt: serverTimestamp(),
   });
 
   const userDocRef = doc(db, 'users', userId);
@@ -1671,6 +1695,25 @@ export async function checkInUser(userId: string, userName: string, role: string
     currentSessionId: docRef.id,
     currentSessionDate: dateStr
   });
+  await setDoc(
+    doc(db, 'presence', userId),
+    sanitizeData({
+      userId,
+      userName: userName || 'Operator',
+      role: role || 'staff',
+      checkedIn: true,
+      status: 'active',
+      sessionId: docRef.id,
+      sessionDate: dateStr,
+      checkedInAt: now,
+      lastSeenAt: serverTimestamp(),
+      lastSeenAtMs: now,
+      activeMinutes: 0,
+      idleMinutes: 0,
+      updatedAt: serverTimestamp(),
+    }),
+    { merge: true }
+  ).catch(() => {});
 
   return docRef.id;
 }
@@ -2625,6 +2668,7 @@ export async function addOrder(orderData: Omit<Order, 'id'>): Promise<string> {
     }
     const cached = localStore.get<Order[]>('orders') || [];
     localStore.set('orders', [{ id: docRef.id, ...sanitized } as Order, ...cached]);
+    triggerFinanceSummarySync([sanitized.createdAt, Date.now()]);
     return docRef.id;
   } catch (error) {
     console.warn('addOrder remote save failed, stored locally:', error);
@@ -2922,6 +2966,7 @@ export async function updateOrderAndHandleStock(
       delete sanitizedOrder.id;
       transaction.update(orderDocRef, sanitizedOrder);
     });
+    triggerFinanceSummarySync([Date.now()]);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, 'orders/' + orderId);
   }
@@ -3093,6 +3138,7 @@ export async function updateOrderFullDetails(
     dbCache.orders = null;
     dbCache.invoices = null;
     invalidateProductsCache();
+    triggerFinanceSummarySync([resultOrder?.createdAt, Date.now()]);
 
     return resultOrder!;
   } catch (error: any) {
@@ -3573,6 +3619,7 @@ export async function recordOrderPayment(
     if (linkedPreOrderId) {
       void triggerPublicTrackingSync(linkedPreOrderId).catch(() => {});
     }
+    triggerFinanceSummarySync([Date.now()]);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `orders/${orderId}/recordPayment`);
   }
@@ -3686,6 +3733,7 @@ export async function deleteOrderPayment(
     if (linkedPreOrderId) {
       void triggerPublicTrackingSync(linkedPreOrderId).catch(() => {});
     }
+    triggerFinanceSummarySync([updatedOrderResult?.createdAt, Date.now()]);
 
     return updatedOrderResult!;
   } catch (error) {
@@ -3842,6 +3890,7 @@ export async function addExpense(expenseData: Omit<Expense, 'id'>): Promise<stri
     const docRef = await addDoc(colRef, sanitized);
     const cached = localStore.get<Expense[]>('expenses') || [];
     localStore.set('expenses', [{ id: docRef.id, ...sanitized } as Expense, ...cached]);
+    triggerFinanceSummarySync([sanitized.date, sanitized.createdAt, Date.now()]);
     return docRef.id;
   } catch (error) {
     console.warn('addExpense remote save failed, stored locally:', error);
@@ -3862,8 +3911,10 @@ export async function updateExpense(id: string, updates: Partial<Expense>): Prom
     console.warn('updateExpense remote save failed, updating locally:', error);
   }
   const cached = localStore.get<Expense[]>('expenses') || [];
+  const prev = cached.find((e) => e.id === id);
   const updated = cached.map(e => e.id === id ? { ...e, ...sanitized } : e);
   localStore.set('expenses', updated);
+  triggerFinanceSummarySync([prev?.date, sanitized.date, Date.now()]);
 }
 
 export async function deleteExpense(id: string, expenseId?: string): Promise<void> {
@@ -3889,7 +3940,9 @@ export async function deleteExpense(id: string, expenseId?: string): Promise<voi
   }
 
   const cached = localStore.get<Expense[]>('expenses') || [];
+  const prev = cached.find((e) => e.id === id || e.expenseId === id || (expenseId && e.expenseId === expenseId));
   localStore.set('expenses', cached.filter(e => e.id !== id && e.expenseId !== id && (!expenseId || e.expenseId !== expenseId)));
+  triggerFinanceSummarySync([prev?.date, prev?.createdAt, Date.now()]);
 }
 
 // ==========================================
@@ -4045,6 +4098,7 @@ export async function addIncome(incomeData: Omit<Income, 'id'>): Promise<string>
     const docRef = await addDoc(colRef, sanitized);
     const cached = localStore.get<Income[]>('incomes') || [];
     localStore.set('incomes', [{ id: docRef.id, ...sanitized } as Income, ...cached]);
+    triggerFinanceSummarySync([sanitized.date, sanitized.createdAt, Date.now()]);
     return docRef.id;
   } catch (error) {
     console.warn('addIncome remote save failed, stored locally:', error);
@@ -4065,8 +4119,10 @@ export async function updateIncome(id: string, updates: Partial<Income>): Promis
     console.warn('updateIncome remote update failed, updating locally:', error);
   }
   const cached = localStore.get<Income[]>('incomes') || [];
+  const prev = cached.find((i) => i.id === id);
   const updated = cached.map(i => i.id === id ? { ...i, ...sanitized } : i);
   localStore.set('incomes', updated);
+  triggerFinanceSummarySync([prev?.date, sanitized.date, Date.now()]);
 }
 
 export async function deleteIncome(id: string, incomeId?: string): Promise<void> {
@@ -4092,7 +4148,9 @@ export async function deleteIncome(id: string, incomeId?: string): Promise<void>
   }
 
   const cached = localStore.get<Income[]>('incomes') || [];
+  const prev = cached.find((i) => i.id === id || i.incomeId === id || (incomeId && i.incomeId === incomeId));
   localStore.set('incomes', cached.filter(i => i.id !== id && i.incomeId !== id && (!incomeId || i.incomeId !== incomeId)));
+  triggerFinanceSummarySync([prev?.date, prev?.createdAt, Date.now()]);
 }
 
 // ==========================================
@@ -4488,6 +4546,7 @@ export async function addSupplierPayment(
       });
     }
 
+    triggerFinanceSummarySync([payload.createdAt, Date.now()]);
     return docRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'supplierPayments');
@@ -4883,6 +4942,7 @@ export async function addCompanyPurchase(data: Omit<CompanyPurchase, 'id'>): Pro
       ...data,
       createdAt: data.createdAt || Date.now()
     }));
+    triggerFinanceSummarySync([data.date, data.createdAt, Date.now()]);
     return docRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'companyPurchases');
@@ -4902,6 +4962,7 @@ export async function deleteCompanyPurchase(id: string): Promise<void> {
   try {
     const docRef = doc(db, 'companyPurchases', id);
     await deleteDoc(docRef);
+    triggerFinanceSummarySync([Date.now()]);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `companyPurchases/${id}`);
   }
@@ -4947,6 +5008,7 @@ export async function addCompanyLoss(data: Omit<CompanyLoss, 'id'>): Promise<str
       ...data,
       createdAt: data.createdAt || Date.now()
     }));
+    triggerFinanceSummarySync([data.date, data.createdAt, Date.now()]);
     return docRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'companyLosses');
@@ -4966,6 +5028,7 @@ export async function deleteCompanyLoss(id: string): Promise<void> {
   try {
     const docRef = doc(db, 'companyLosses', id);
     await deleteDoc(docRef);
+    triggerFinanceSummarySync([Date.now()]);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `companyLosses/${id}`);
   }
@@ -5120,6 +5183,7 @@ export async function addCashTransaction(data: Omit<CashTransaction, 'id'>): Pro
       ...data,
       timestamp: data.timestamp || Date.now()
     }));
+    triggerFinanceSummarySync([data.timestamp, Date.now()]);
     return docRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'cashTransactions');
@@ -5130,6 +5194,7 @@ export async function deleteCashTransaction(id: string): Promise<void> {
   try {
     const docRef = doc(db, 'cashTransactions', id);
     await deleteDoc(docRef);
+    triggerFinanceSummarySync([Date.now()]);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `cashTransactions/${id}`);
   }

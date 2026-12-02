@@ -348,6 +348,14 @@
         { "fieldPath": "subBrand", "order": "ASCENDING" },
         { "fieldPath": "createdAt", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "financeDaily",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "subBrand", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [
