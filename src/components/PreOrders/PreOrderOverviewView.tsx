@@ -76,6 +76,7 @@ import {
   Skeleton,
   useToast,
 } from '../../design-system';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
 export interface PreOrderOverviewViewProps {
   user: UserProfile;
@@ -162,7 +163,11 @@ const AnimatedKpiCard: React.FC<KpiCardProps> = ({
   );
 };
 
-const PreOrderOverviewCharts = React.lazy(() => import('./PreOrderOverviewCharts'));
+const PreOrderOverviewCharts = lazyWithRetry(
+  () => import('./PreOrderOverviewCharts'),
+  'src/components/PreOrders/PreOrderOverviewCharts.tsx',
+  { label: 'Pre-Order Charts' }
+);
 
 export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
   user,

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect, useMemo } from 'react';
+import React, { Suspense, useState, useEffect, useMemo } from 'react';
 import {
   DollarSign,
   Package,
@@ -50,12 +50,17 @@ import {
   isProductOrAnyVariantLowStock,
 } from '../utils/productVariants';
 import { useToast } from '../design-system';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 
-const DashboardSalesTrendChart = lazy(() =>
-  import('./DashboardCharts').then((m) => ({ default: m.DashboardSalesTrendChart }))
+const DashboardSalesTrendChart = lazyWithRetry(
+  () => import('./DashboardCharts'),
+  'src/components/DashboardCharts.tsx',
+  { exportName: 'DashboardSalesTrendChart', label: 'Sales Trend Chart' }
 );
-const DashboardCategoryStockChart = lazy(() =>
-  import('./DashboardCharts').then((m) => ({ default: m.DashboardCategoryStockChart }))
+const DashboardCategoryStockChart = lazyWithRetry(
+  () => import('./DashboardCharts'),
+  'src/components/DashboardCharts.tsx',
+  { exportName: 'DashboardCategoryStockChart', label: 'Category Stock Chart' }
 );
 
 interface DashboardViewProps {

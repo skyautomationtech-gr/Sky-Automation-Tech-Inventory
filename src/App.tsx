@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { onAuthStateChanged, signOut, EmailAuthProvider, reauthenticateWithCredential, type User } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from './firebase/config';
 import {
@@ -93,6 +93,7 @@ import {
 
 import type { ProductSubTab } from './components/ProductManagement';
 import ErrorBoundary from './components/ErrorBoundary';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ThemeProvider } from './design-system/ThemeContext';
 import { ToastProvider, useToast } from './design-system/Toast';
@@ -102,76 +103,178 @@ import { CheckOutConfirmModal, CheckOutSummaryModal } from './components/Attenda
 import { IdleMonitorModal } from './components/Attendance/IdleMonitorModal';
 import { ShiftEndBanner } from './components/Attendance/ShiftEndBanner';
 
-// Lazy-loaded chrome & standalone portals (keeps initial login shell ultra-small)
-const SplashAndAuth = lazy(() => import('./components/SplashAndAuth'));
-const OnboardingWizard = lazy(() => import('./components/OnboardingWizard'));
-const Sidebar = lazy(() => import('./components/Sidebar'));
-const TopBar = lazy(() =>
-  import('./components/TopBar').then((m) => ({ default: m.TopBar }))
+// Lazy-loaded chrome & standalone portals (keeps initial login shell ultra-small, with retry fallback)
+const SplashAndAuth = lazyWithRetry(
+  () => import('./components/SplashAndAuth'),
+  'src/components/SplashAndAuth.tsx',
+  { label: 'Sign-In Screen' }
 );
-const WelcomeTour = lazy(() =>
-  import('./components/WelcomeTour').then((m) => ({ default: m.WelcomeTour }))
+const OnboardingWizard = lazyWithRetry(
+  () => import('./components/OnboardingWizard'),
+  'src/components/OnboardingWizard.tsx',
+  { label: 'Onboarding Wizard' }
 );
-const PublicTrackingPortal = lazy(
-  () => import('./components/PreOrders/PublicTrackingPortal')
+const Sidebar = lazyWithRetry(
+  () => import('./components/Sidebar'),
+  'src/components/Sidebar.tsx',
+  { compact: true, label: 'Sidebar Navigation' }
 );
-const PublicInvoiceVerification = lazy(() =>
-  import('./components/PublicInvoiceVerification').then((m) => ({
-    default: m.PublicInvoiceVerification,
-  }))
+const TopBar = lazyWithRetry(
+  () => import('./components/TopBar'),
+  'src/components/TopBar.tsx',
+  { exportName: 'TopBar', compact: true, label: 'Top Header Bar' }
+);
+const WelcomeTour = lazyWithRetry(
+  () => import('./components/WelcomeTour'),
+  'src/components/WelcomeTour.tsx',
+  { exportName: 'WelcomeTour', compact: true, label: 'Welcome Tour' }
+);
+const PublicTrackingPortal = lazyWithRetry(
+  () => import('./components/PreOrders/PublicTrackingPortal'),
+  'src/components/PreOrders/PublicTrackingPortal.tsx',
+  { label: 'Public Tracking Portal' }
+);
+const PublicInvoiceVerification = lazyWithRetry(
+  () => import('./components/PublicInvoiceVerification'),
+  'src/components/PublicInvoiceVerification.tsx',
+  { exportName: 'PublicInvoiceVerification', label: 'Invoice Verification' }
 );
 
 // Route-level lazy views (loaded only when user opens that module)
-const DashboardView = lazy(() => import('./components/DashboardView'));
-const ProductManagement = lazy(() => import('./components/ProductManagement'));
-const StockOperations = lazy(() => import('./components/StockOperations'));
-const UserManagement = lazy(() => import('./components/UserManagement'));
-const AttendanceLog = lazy(() => import('./components/AttendanceLog'));
-const CustomerManagement = lazy(() => import('./components/CustomerManagement'));
-const OrderManagement = lazy(() => import('./components/OrderManagement'));
-const InvoiceManagement = lazy(() => import('./components/InvoiceManagement'));
-const DuePayments = lazy(() => import('./components/DuePayments'));
-const FinancialOverview = lazy(() => import('./components/FinancialOverview'));
-const FinanceSummaryView = lazy(() => import('./components/FinanceSummaryView'));
-const AccountingDesk = lazy(() =>
-  import('./components/Accounting').then((m) => ({ default: m.AccountingDesk }))
+const DashboardView = lazyWithRetry(
+  () => import('./components/DashboardView'),
+  'src/components/DashboardView.tsx',
+  { label: 'Dashboard' }
 );
-const SupplierManagement = lazy(() => import('./components/SupplierManagement'));
-const ReportsAnalytics = lazy(() => import('./components/ReportsAnalytics'));
-const AuditLogView = lazy(() =>
-  import('./components/AuditLogView').then((m) => ({ default: m.AuditLogView }))
+const ProductManagement = lazyWithRetry(
+  () => import('./components/ProductManagement'),
+  'src/components/ProductManagement.tsx',
+  { label: 'Inventory & Products' }
 );
-const CompanySettingsView = lazy(() => import('./components/CompanySettingsView'));
-const ProfileSettingsView = lazy(() => import('./components/ProfileSettingsView'));
-const PreOrderOverviewView = lazy(
-  () => import('./components/PreOrders/PreOrderOverviewView')
+const StockOperations = lazyWithRetry(
+  () => import('./components/StockOperations'),
+  'src/components/StockOperations.tsx',
+  { label: 'Stock Operations' }
 );
-const CreatePreOrderView = lazy(
-  () => import('./components/PreOrders/CreatePreOrderView')
+const UserManagement = lazyWithRetry(
+  () => import('./components/UserManagement'),
+  'src/components/UserManagement.tsx',
+  { label: 'User Management' }
 );
-const AllPreOrdersView = lazy(
-  () => import('./components/PreOrders/AllPreOrdersView')
+const AttendanceLog = lazyWithRetry(
+  () => import('./components/AttendanceLog'),
+  'src/components/AttendanceLog.tsx',
+  { label: 'Attendance Log' }
 );
-const PaymentManagementView = lazy(
-  () => import('./components/PreOrders/PaymentManagementView')
+const CustomerManagement = lazyWithRetry(
+  () => import('./components/CustomerManagement'),
+  'src/components/CustomerManagement.tsx',
+  { label: 'Customer Directory' }
 );
-const PreOrderSupplierManagementView = lazy(
-  () => import('./components/PreOrders/PreOrderSupplierManagementView')
+const OrderManagement = lazyWithRetry(
+  () => import('./components/OrderManagement'),
+  'src/components/OrderManagement.tsx',
+  { label: 'Order Desk' }
 );
-const ShipmentTrackingView = lazy(
-  () => import('./components/PreOrders/ShipmentTrackingView')
+const InvoiceManagement = lazyWithRetry(
+  () => import('./components/InvoiceManagement'),
+  'src/components/InvoiceManagement.tsx',
+  { label: 'Invoices' }
 );
-const CustomerTrackingLinksView = lazy(
-  () => import('./components/PreOrders/CustomerTrackingLinksView')
+const DuePayments = lazyWithRetry(
+  () => import('./components/DuePayments'),
+  'src/components/DuePayments.tsx',
+  { label: 'Due Payments' }
 );
-const RemindersCenterView = lazy(
-  () => import('./components/PreOrders/RemindersCenterView')
+const FinancialOverview = lazyWithRetry(
+  () => import('./components/FinancialOverview'),
+  'src/components/FinancialOverview.tsx',
+  { label: 'Income & Expense' }
 );
-const PreOrderReportsView = lazy(
-  () => import('./components/PreOrders/PreOrderReportsView')
+const FinanceSummaryView = lazyWithRetry(
+  () => import('./components/FinanceSummaryView'),
+  'src/components/FinanceSummaryView.tsx',
+  { label: 'Finance Summary' }
 );
-const PreOrderHelpView = lazy(
-  () => import('./components/PreOrders/PreOrderHelpView')
+const AccountingDesk = lazyWithRetry(
+  () => import('./components/Accounting/index'),
+  'src/components/Accounting/index.ts',
+  { exportName: 'AccountingDesk', label: 'Accounting Desk' }
+);
+const SupplierManagement = lazyWithRetry(
+  () => import('./components/SupplierManagement'),
+  'src/components/SupplierManagement.tsx',
+  { label: 'Supplier Directory' }
+);
+const ReportsAnalytics = lazyWithRetry(
+  () => import('./components/ReportsAnalytics'),
+  'src/components/ReportsAnalytics.tsx',
+  { label: 'Reports & Analytics' }
+);
+const AuditLogView = lazyWithRetry(
+  () => import('./components/AuditLogView'),
+  'src/components/AuditLogView.tsx',
+  { exportName: 'AuditLogView', label: 'Audit Logs' }
+);
+const CompanySettingsView = lazyWithRetry(
+  () => import('./components/CompanySettingsView'),
+  'src/components/CompanySettingsView.tsx',
+  { label: 'Company Settings' }
+);
+const ProfileSettingsView = lazyWithRetry(
+  () => import('./components/ProfileSettingsView'),
+  'src/components/ProfileSettingsView.tsx',
+  { label: 'Profile Settings' }
+);
+const PreOrderOverviewView = lazyWithRetry(
+  () => import('./components/PreOrders/PreOrderOverviewView'),
+  'src/components/PreOrders/PreOrderOverviewView.tsx',
+  { label: 'Pre-Order Overview' }
+);
+const CreatePreOrderView = lazyWithRetry(
+  () => import('./components/PreOrders/CreatePreOrderView'),
+  'src/components/PreOrders/CreatePreOrderView.tsx',
+  { label: 'Create Pre-Order' }
+);
+const AllPreOrdersView = lazyWithRetry(
+  () => import('./components/PreOrders/AllPreOrdersView'),
+  'src/components/PreOrders/AllPreOrdersView.tsx',
+  { label: 'All Pre-Orders' }
+);
+const PaymentManagementView = lazyWithRetry(
+  () => import('./components/PreOrders/PaymentManagementView'),
+  'src/components/PreOrders/PaymentManagementView.tsx',
+  { label: 'Pre-Order Payments' }
+);
+const PreOrderSupplierManagementView = lazyWithRetry(
+  () => import('./components/PreOrders/PreOrderSupplierManagementView'),
+  'src/components/PreOrders/PreOrderSupplierManagementView.tsx',
+  { label: 'Pre-Order Suppliers' }
+);
+const ShipmentTrackingView = lazyWithRetry(
+  () => import('./components/PreOrders/ShipmentTrackingView'),
+  'src/components/PreOrders/ShipmentTrackingView.tsx',
+  { label: 'Shipment Tracking' }
+);
+const CustomerTrackingLinksView = lazyWithRetry(
+  () => import('./components/PreOrders/CustomerTrackingLinksView'),
+  'src/components/PreOrders/CustomerTrackingLinksView.tsx',
+  { label: 'Customer Tracking Links' }
+);
+const RemindersCenterView = lazyWithRetry(
+  () => import('./components/PreOrders/RemindersCenterView'),
+  'src/components/PreOrders/RemindersCenterView.tsx',
+  { label: 'Pre-Order Reminders' }
+);
+const PreOrderReportsView = lazyWithRetry(
+  () => import('./components/PreOrders/PreOrderReportsView'),
+  'src/components/PreOrders/PreOrderReportsView.tsx',
+  { label: 'Pre-Order Reports' }
+);
+const PreOrderHelpView = lazyWithRetry(
+  () => import('./components/PreOrders/PreOrderHelpView'),
+  'src/components/PreOrders/PreOrderHelpView.tsx',
+  { label: 'Pre-Order Guide' }
 );
 
 const RouteSkeleton: React.FC = () => (
@@ -1858,27 +1961,29 @@ function AppContent() {
   // If public verification requested via QR code scan
   if (isPublicVerification) {
     return (
-      <Suspense fallback={<FullScreenLoader label="Verifying Invoice..." />}>
-        <PublicInvoiceVerification 
-          onDismiss={() => {
-            setIsPublicVerification(false);
-            try {
-              const url = new URL(window.location.href);
-              url.searchParams.delete('verify_inv');
-              url.searchParams.delete('inv');
-              url.searchParams.delete('brand');
-              url.searchParams.delete('total');
-              url.searchParams.delete('due');
-              url.searchParams.delete('paid');
-              url.searchParams.delete('phone');
-              url.searchParams.delete('name');
-              url.searchParams.delete('date');
-              url.searchParams.delete('order');
-              window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
-            } catch (e) {}
-          }}
-        />
-      </Suspense>
+      <ErrorBoundary fallbackTitle="Invoice Verification Unavailable" modulePath="src/components/PublicInvoiceVerification.tsx">
+        <Suspense fallback={<FullScreenLoader label="Verifying Invoice..." />}>
+          <PublicInvoiceVerification 
+            onDismiss={() => {
+              setIsPublicVerification(false);
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('verify_inv');
+                url.searchParams.delete('inv');
+                url.searchParams.delete('brand');
+                url.searchParams.delete('total');
+                url.searchParams.delete('due');
+                url.searchParams.delete('paid');
+                url.searchParams.delete('phone');
+                url.searchParams.delete('name');
+                url.searchParams.delete('date');
+                url.searchParams.delete('order');
+                window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+              } catch (e) {}
+            }}
+          />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
@@ -1940,22 +2045,26 @@ function AppContent() {
   // Auth Guard: Wait until both Firebase Auth user and Firestore profile doc are loaded
   if (!user || !profileLoaded || !firebaseAuthed) {
     return (
-      <Suspense fallback={<FullScreenLoader label="Loading Sign-In..." />}>
-        <SplashAndAuth
-          onAuthSuccess={handleAuthSuccess}
-          sessionExpiredMessage={sessionExpiredMessage}
-          onDismissSessionExpired={() => setSessionExpiredMessage('')}
-        />
-      </Suspense>
+      <ErrorBoundary fallbackTitle="Sign-In Screen Unavailable" modulePath="src/components/SplashAndAuth.tsx">
+        <Suspense fallback={<FullScreenLoader label="Loading Sign-In..." />}>
+          <SplashAndAuth
+            onAuthSuccess={handleAuthSuccess}
+            sessionExpiredMessage={sessionExpiredMessage}
+            onDismissSessionExpired={() => setSessionExpiredMessage('')}
+          />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
   // Onboarding Wizard Guard
   if (isOnboarding) {
     return (
-      <Suspense fallback={<FullScreenLoader label="Preparing Workspace Setup..." />}>
-        <OnboardingWizard onComplete={handleOnboardingComplete} userId={user.id} />
-      </Suspense>
+      <ErrorBoundary fallbackTitle="Workspace Setup Unavailable" modulePath="src/components/OnboardingWizard.tsx">
+        <Suspense fallback={<FullScreenLoader label="Preparing Workspace Setup..." />}>
+          <OnboardingWizard onComplete={handleOnboardingComplete} userId={user.id} />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
@@ -1993,61 +2102,65 @@ function AppContent() {
       <div className="h-screen w-full max-w-full bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col lg:flex-row transition-colors">
           
           {/* Sidebar Navigation */}
-          <Suspense fallback={<aside className="hidden lg:block w-64 shrink-0 bg-slate-900" />}>
-            <Sidebar 
-              currentTab={currentTab} 
-              currentSubAction={currentSubAction}
-              setCurrentTab={navigateToTab} 
-              onNavigate={navigateToTab}
-              user={user} 
-              rolePermissions={rolePermissions}
-              badges={sidebarBadges}
-              onLogout={handleLogout}
-              isOpen={isSidebarOpen}
-              setIsOpen={setIsSidebarOpen}
-              companyName={companySettings?.companyName || 'Sky Automation Tech'}
-              logoUrl={companySettings?.logoUrl || '/sat_logo.jpg'}
-              isCollapsed={isSidebarCollapsed}
-              setIsCollapsed={(collapsed) => {
-                setIsSidebarCollapsed(collapsed);
-                try { localStorage.setItem('sat_sidebar_collapsed', String(collapsed)); } catch {}
-              }}
-              subBrands={subBrands}
-              globalBrandFilter={globalBrandFilter}
-              onGlobalBrandFilterChange={handleGlobalBrandFilterChange}
-            />
-          </Suspense>
+          <ErrorBoundary compact fallbackTitle="Sidebar failed to load" modulePath="src/components/Sidebar.tsx">
+            <Suspense fallback={<aside className="hidden lg:block w-64 shrink-0 bg-slate-900" />}>
+              <Sidebar 
+                currentTab={currentTab} 
+                currentSubAction={currentSubAction}
+                setCurrentTab={navigateToTab} 
+                onNavigate={navigateToTab}
+                user={user} 
+                rolePermissions={rolePermissions}
+                badges={sidebarBadges}
+                onLogout={handleLogout}
+                isOpen={isSidebarOpen}
+                setIsOpen={setIsSidebarOpen}
+                companyName={companySettings?.companyName || 'Sky Automation Tech'}
+                logoUrl={companySettings?.logoUrl || '/sat_logo.jpg'}
+                isCollapsed={isSidebarCollapsed}
+                setIsCollapsed={(collapsed) => {
+                  setIsSidebarCollapsed(collapsed);
+                  try { localStorage.setItem('sat_sidebar_collapsed', String(collapsed)); } catch {}
+                }}
+                subBrands={subBrands}
+                globalBrandFilter={globalBrandFilter}
+                onGlobalBrandFilterChange={handleGlobalBrandFilterChange}
+              />
+            </Suspense>
+          </ErrorBoundary>
 
           {/* Main Content Workspace */}
           <div className="flex-1 flex flex-col h-full min-h-0 min-w-0 max-w-full bg-slate-50 dark:bg-slate-950">
             
             {/* Sticky Top Header Bar (Laptop & Mobile Glass Header) */}
-            <Suspense fallback={<div className="h-16 border-b border-slate-200 dark:border-slate-800" />}>
-              <TopBar 
-                currentTab={currentTab}
-              currentSubAction={currentSubAction}
-              onNavigate={navigateToTab}
-              user={user}
-              rolePermissions={rolePermissions}
-              rolePermissionsReady={rolePermissionsLoaded || isUserSuperAdmin}
-              products={products}
-              companySettings={companySettings}
-              onLogout={handleLogout}
-              isSidebarCollapsed={isSidebarCollapsed}
-              onToggleSidebarCollapse={() => {
-                setIsSidebarCollapsed(prev => {
-                  const next = !prev;
-                  try { localStorage.setItem('sat_sidebar_collapsed', String(next)); } catch {}
-                  return next;
-                });
-              }}
-              onOpenMobileSidebar={() => setIsSidebarOpen(true)}
-              dataLoading={dataLoading}
-              presence={presence}
-              attendanceRequired={attendanceRequired}
-              onRequestCheckOut={() => setShowCheckOutConfirm(true)}
-            />
-            </Suspense>
+            <ErrorBoundary compact fallbackTitle="Top header failed to load" modulePath="src/components/TopBar.tsx">
+              <Suspense fallback={<div className="h-16 border-b border-slate-200 dark:border-slate-800" />}>
+                <TopBar 
+                  currentTab={currentTab}
+                currentSubAction={currentSubAction}
+                onNavigate={navigateToTab}
+                user={user}
+                rolePermissions={rolePermissions}
+                rolePermissionsReady={rolePermissionsLoaded || isUserSuperAdmin}
+                products={products}
+                companySettings={companySettings}
+                onLogout={handleLogout}
+                isSidebarCollapsed={isSidebarCollapsed}
+                onToggleSidebarCollapse={() => {
+                  setIsSidebarCollapsed(prev => {
+                    const next = !prev;
+                    try { localStorage.setItem('sat_sidebar_collapsed', String(next)); } catch {}
+                    return next;
+                  });
+                }}
+                onOpenMobileSidebar={() => setIsSidebarOpen(true)}
+                dataLoading={dataLoading}
+                presence={presence}
+                attendanceRequired={attendanceRequired}
+                onRequestCheckOut={() => setShowCheckOutConfirm(true)}
+              />
+              </Suspense>
+            </ErrorBoundary>
 
             {/* Shift-End Reminder Banner (Asia/Dhaka) */}
             <ShiftEndBanner
@@ -2087,19 +2200,21 @@ function AppContent() {
 
         {/* Tab 1: Dashboard View */}
         {currentTab === 'dashboard' && (
-          <DashboardView 
-            products={products} 
-            user={user} 
-            onNavigateToTab={navigateToTab} 
-            onUserUpdate={refreshUserProfile}
-            subBrands={subBrands}
-            globalBrandFilter={globalBrandFilter}
-            presence={presence}
-            liveActiveMinutes={liveActiveMinutes}
-            pendingAttendanceReviewCount={pendingAttendanceReviewCount}
-            onRequestCheckIn={handleStrictCheckIn}
-            onRequestCheckOut={() => setShowCheckOutConfirm(true)}
-          />
+          <ErrorBoundary fallbackTitle="Dashboard encountered an issue" modulePath="src/components/DashboardView.tsx">
+            <DashboardView 
+              products={products} 
+              user={user} 
+              onNavigateToTab={navigateToTab} 
+              onUserUpdate={refreshUserProfile}
+              subBrands={subBrands}
+              globalBrandFilter={globalBrandFilter}
+              presence={presence}
+              liveActiveMinutes={liveActiveMinutes}
+              pendingAttendanceReviewCount={pendingAttendanceReviewCount}
+              onRequestCheckIn={handleStrictCheckIn}
+              onRequestCheckOut={() => setShowCheckOutConfirm(true)}
+            />
+          </ErrorBoundary>
         )}
 
         {/* Tab 2: Product Management View */}

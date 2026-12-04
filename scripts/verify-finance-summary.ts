@@ -48,6 +48,8 @@ const sellingBrands: SubBrand[] = [
     accentColor: '#0d9488',
     active: true,
     isSellingBrand: true,
+    createdAt: 1,
+    updatedAt: 1,
   },
   {
     id: 'RTX',
@@ -57,6 +59,8 @@ const sellingBrands: SubBrand[] = [
     accentColor: '#2563eb',
     active: true,
     isSellingBrand: true,
+    createdAt: 1,
+    updatedAt: 1,
   },
 ];
 
@@ -451,7 +455,7 @@ const sellingBrands: SubBrand[] = [
   };
   const allocationSettings: AccountingAllocationSettings = {
     defaultRule: { basis: 'equal' },
-    categoryRules: [],
+    categoryRules: {},
     monthlySnapshots: {},
     updatedAt: nov10Ms,
   };

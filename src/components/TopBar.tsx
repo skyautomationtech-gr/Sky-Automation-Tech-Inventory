@@ -26,9 +26,12 @@ import { TAB_DIRECTORY } from './Breadcrumbs';
 import { auth } from '../firebase/config';
 import { buildSidebarGroups, findActiveNavigationMatch } from '../navigation/sidebarConfig';
 import { formatDhakaTime12h } from '../utils/attendanceLogic';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 
-const GlobalSearchPalette = React.lazy(() =>
-  import('./GlobalSearchPalette').then((m) => ({ default: m.GlobalSearchPalette }))
+const GlobalSearchPalette = lazyWithRetry(
+  () => import('./GlobalSearchPalette'),
+  'src/components/GlobalSearchPalette.tsx',
+  { exportName: 'GlobalSearchPalette', compact: true, label: 'Global Search' }
 );
 
 interface TopBarProps {

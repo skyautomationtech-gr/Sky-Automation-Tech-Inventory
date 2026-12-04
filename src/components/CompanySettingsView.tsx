@@ -2577,10 +2577,10 @@ export default function CompanySettingsView({
                     onChange={(e) => setWeekStartDay(normalizeWeekStartDay(Number(e.target.value)))}
                     className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden disabled:opacity-60 sm:w-48"
                   >
-                    {DHAKA_WEEKDAY_LABELS.map((dayLabel, idx) => (
-                      <option key={dayLabel} value={idx}>
-                        {dayLabel}
-                        {idx === 6 ? ' (Default)' : ''}
+                    {DHAKA_WEEKDAY_LABELS.map((day) => (
+                      <option key={day.value} value={day.value}>
+                        {day.label}
+                        {day.value === 6 ? ' (Default)' : ''}
                       </option>
                     ))}
                   </select>

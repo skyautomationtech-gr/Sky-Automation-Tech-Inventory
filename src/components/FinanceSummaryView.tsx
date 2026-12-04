@@ -54,7 +54,6 @@ import type {
   UserProfile,
 } from '../types';
 import {
-  DHAKA_WEEKDAY_LABELS,
   formatDhakaDisplayDate,
   formatDhakaRangeLabel,
   getDhakaDayEndMs,
@@ -63,6 +62,7 @@ import {
   getDhakaLastMonthRange,
   getDhakaLastWeekRange,
   getDhakaMonthRange,
+  getDhakaWeekdayLabel,
   getDhakaWeekRange,
   getPreviousEqualDhakaRange,
   normalizeWeekStartDay,
@@ -599,7 +599,7 @@ export default function FinanceSummaryView({
                   Finance Summary
                 </h1>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {activeBrandLabel} • Asia/Dhaka (UTC+6) • Week starts {DHAKA_WEEKDAY_LABELS[weekStartDay]}
+                  {activeBrandLabel} • Asia/Dhaka (UTC+6) • Week starts {getDhakaWeekdayLabel(weekStartDay)}
                 </p>
               </div>
             </div>

@@ -60,7 +60,7 @@ import {
   DEFAULT_ACCOUNTING_ALLOCATION,
 } from '../../firebase/db';
 import {
-  getPreOrders,
+  getPreOrdersList,
   getPreOrderAccountingPostings,
 } from '../../firebase/preOrderDb';
 import {
@@ -221,7 +221,7 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({
         getIncomes(),
         getOrders({ limitCount: 500 }),
         getProducts(),
-        getPreOrders({ limitCount: 300 }).catch(() => [] as PreOrder[]),
+        getPreOrdersList(300).catch(() => [] as PreOrder[]),
         getPreOrderAccountingPostings(undefined, 500).catch(() => [] as AccountingPosting[]),
       ]);
       if (baseData) {
@@ -246,8 +246,8 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({
       setIncomes(incData || []);
       setOrders(ordData || []);
       setProducts(prodData || []);
-      setPreOrders(poData || []);
-      setPoPostings(postData || []);
+      setPreOrders(Array.isArray(poData) ? poData : []);
+      setPoPostings(Array.isArray(postData) ? postData : []);
     } catch (err) {
       console.error('AccountingOverview load failed:', err);
     }

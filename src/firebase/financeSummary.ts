@@ -198,7 +198,7 @@ export async function syncFinanceDailyForDates(dates: string[]): Promise<Finance
     fetchDocsSafe<PreOrderSupplierPayment>('preOrderSupplierPayments', [where('createdAt', '>=', startMs), where('createdAt', '<=', endMs)]),
     fetchDocsSafe<AccountingPosting>('accountingPostings', [where('timestamp', '>=', startMs), where('timestamp', '<=', endMs)]),
     fetchDocsSafe<CashTransaction>('cashTransactions', [where('timestamp', '>=', startMs), where('timestamp', '<=', endMs)]),
-    getSubBrands({ includeInactive: true }).catch(() => [] as SubBrand[]),
+    getSubBrands().catch(() => [] as SubBrand[]),
     getCompanySettings().catch(() => null),
     getDocs(
       query(collection(db, 'financeDaily'), where('date', '>=', minIso), where('date', '<=', maxIso))
@@ -359,7 +359,7 @@ export async function rebuildAllFinanceDaily(): Promise<{
     fetchDocsSafe<PreOrderSupplierPayment>('preOrderSupplierPayments'),
     fetchDocsSafe<AccountingPosting>('accountingPostings'),
     fetchDocsSafe<CashTransaction>('cashTransactions'),
-    getSubBrands({ includeInactive: true }).catch(() => [] as SubBrand[]),
+    getSubBrands().catch(() => [] as SubBrand[]),
     getCompanySettings().catch(() => null),
     getAccountingAllocationSettings().catch(() => null),
     getDocs(collection(db, 'financeDaily')).catch(() => null),

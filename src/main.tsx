@@ -5,20 +5,44 @@ import './index.css';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { registerSW } from 'virtual:pwa-register';
 
-// Register PWA service worker for offline support and clean updates
+// Register PWA service worker ONLY in production builds; in Vite dev mode,
+// actively unregister any stale SW so dynamic ESM imports (/src/*.tsx) are never hijacked.
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  try {
-    const updateSW = registerSW({
-      immediate: true,
-      onNeedRefresh() {
-        updateSW(true);
-      },
-      onOfflineReady() {
-        // Ready for offline app-shell load
-      },
-    });
-  } catch (e) {
-    console.debug('[PWA notice]:', e);
+  if (import.meta.env.PROD) {
+    try {
+      const updateSW = registerSW({
+        immediate: true,
+        onNeedRefresh() {
+          updateSW(true);
+        },
+        onOfflineReady() {
+          // Ready for offline app-shell load
+        },
+      });
+    } catch (e) {
+      console.debug('[PWA notice]:', e);
+    }
+  } else {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((registrations) => {
+        registrations.forEach((reg) => {
+          void reg.unregister();
+        });
+      })
+      .catch(() => {});
+    if ('caches' in window) {
+      caches
+        .keys()
+        .then((keys) => {
+          keys
+            .filter((k) => k.includes('workbox') || k.includes('app-lazy-chunks'))
+            .forEach((k) => {
+              void caches.delete(k);
+            });
+        })
+        .catch(() => {});
+    }
   }
 }
 

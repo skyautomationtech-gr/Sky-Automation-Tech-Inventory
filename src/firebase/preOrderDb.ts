@@ -1460,6 +1460,21 @@ export async function getPreOrders(
   };
 }
 
+export async function getPreOrdersList(maxCount: number = 500): Promise<PreOrder[]> {
+  if (!auth?.currentUser || maxCount <= 0) return [];
+  const all: PreOrder[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  while (all.length < maxCount) {
+    const batchSize = Math.min(100, maxCount - all.length);
+    const page = await getPreOrders({ limitCount: batchSize, cursor });
+    if (!page.items || page.items.length === 0) break;
+    all.push(...page.items);
+    if (!page.hasMore || !page.lastDoc) break;
+    cursor = page.lastDoc;
+  }
+  return all;
+}
+
 export async function getPreOrderById(preOrderId: string): Promise<PreOrder | null> {
   if (!auth?.currentUser) return null;
   const snap = await getDoc(doc(db, 'preOrders', preOrderId));

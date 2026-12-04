@@ -36,7 +36,7 @@ import {
   getOtherReceivables,
   getProducts,
 } from '../firebase/db';
-import { getPreOrderAccountingPostings, getPreOrders } from '../firebase/preOrderDb';
+import { getPreOrderAccountingPostings, getPreOrdersList } from '../firebase/preOrderDb';
 import {
   SHARED_ACCOUNTING_TAG,
   PARENT_COMPANY_NAME,
@@ -167,7 +167,7 @@ export default function ReportsAnalytics({
         getProducts(),
         getCompanyLosses(),
         getOtherReceivables(),
-        getPreOrders({ limitCount: 400 }).catch(() => [] as PreOrder[]),
+        getPreOrdersList(400).catch(() => [] as PreOrder[]),
         getPreOrderAccountingPostings(undefined, 500).catch(() => [] as AccountingPosting[]),
         getAccountingAllocationSettings(),
       ]);
@@ -177,8 +177,8 @@ export default function ReportsAnalytics({
       setProducts(pList || []);
       setLosses(lossList || []);
       setOtherReceivables(recList || []);
-      setPreOrders(poList || []);
-      setPoPostings(postList || []);
+      setPreOrders(Array.isArray(poList) ? poList : []);
+      setPoPostings(Array.isArray(postList) ? postList : []);
       if (allocData) setAllocationSettings(allocData);
     } catch (err) {
       console.error('Failed to load reports data:', err);

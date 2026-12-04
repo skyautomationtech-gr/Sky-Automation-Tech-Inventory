@@ -1,7 +1,10 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense } from 'react';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 
-const QRCodeSVGAsync = lazy(() =>
-  import('qrcode.react').then((m) => ({ default: m.QRCodeSVG }))
+const QRCodeSVGAsync = lazyWithRetry(
+  () => import('qrcode.react'),
+  'qrcode.react',
+  { exportName: 'QRCodeSVG', compact: true, label: 'QR Code' }
 );
 
 export interface LazyQRCodeSVGProps {

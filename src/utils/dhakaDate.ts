@@ -163,6 +163,11 @@ export function normalizeWeekStartDay(day: number | undefined | null): 0 | 1 | 2
   return 6; // Default: Saturday
 }
 
+export function getDhakaWeekdayLabel(day: number | undefined | null): string {
+  const norm = normalizeWeekStartDay(day);
+  return DHAKA_WEEKDAY_LABELS.find((d) => d.value === norm)?.label || 'Saturday';
+}
+
 /**
  * Business week range in Asia/Dhaka starting on configurable `weekStartsOn` (default 6 = Saturday: Sat..Fri).
  */

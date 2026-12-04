@@ -646,24 +646,30 @@ export function computePerBrandAccountingReport(params: {
   endMs?: number;
   includeInactiveBrandsIfData?: boolean;
 }): PerBrandAccountingReport {
-  const {
-    orders = [],
-    preOrders = [],
-    products = [],
-    expenses = [],
-    incomes = [],
-    purchases = [],
-    losses = [],
-    otherReceivables = [],
-    investments = [],
-    poPostings = [],
-    sellingBrands: rawSellingBrands,
-    companySettings,
-    allocationSettings,
-    startMs = 0,
-    endMs = Number.MAX_SAFE_INTEGER,
-    includeInactiveBrandsIfData = true,
-  } = params;
+  const toSafeList = <T,>(val: T[] | { items?: T[] } | null | undefined): T[] => {
+    if (Array.isArray(val)) return val;
+    if (val && typeof val === 'object' && Array.isArray((val as any).items)) {
+      return (val as any).items;
+    }
+    return [];
+  };
+
+  const orders = toSafeList(params.orders);
+  const preOrders = toSafeList(params.preOrders);
+  const products = toSafeList(params.products);
+  const expenses = toSafeList(params.expenses);
+  const incomes = toSafeList(params.incomes);
+  const purchases = toSafeList(params.purchases);
+  const losses = toSafeList(params.losses);
+  const otherReceivables = toSafeList(params.otherReceivables);
+  const investments = toSafeList(params.investments);
+  const poPostings = toSafeList(params.poPostings);
+  const rawSellingBrands = params.sellingBrands;
+  const companySettings = params.companySettings;
+  const allocationSettings = params.allocationSettings;
+  const startMs = params.startMs ?? 0;
+  const endMs = params.endMs ?? Number.MAX_SAFE_INTEGER;
+  const includeInactiveBrandsIfData = params.includeInactiveBrandsIfData ?? true;
 
   const activeSelling = getSellingSubBrands(rawSellingBrands, {
     includeInactive: false,
