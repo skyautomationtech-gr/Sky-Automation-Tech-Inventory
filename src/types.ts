@@ -783,6 +783,7 @@ export interface CompanyLoss {
   reason: 'Product Damage' | 'Courier Return Loss' | 'Theft/Missing' | 'Bad Debt' | 'Depreciation' | 'System Error' | 'Other' | string;
   amount: number;
   date: string;
+  paymentMethod?: string;
   note?: string;
   recordedBy?: string;
   createdAt: number;
@@ -801,6 +802,7 @@ export interface CashBalanceSettings {
 export interface AccountingBaselineSettings {
   baselineCash: number;
   baselineInvestment: number;
+  baselineInvestmentMigrated?: boolean;
   cutoffDate: string;
   cutoffTimestamp: number;
   note?: string;

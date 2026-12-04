@@ -249,6 +249,7 @@ export default function CompanySettingsView({
   // Accounting Baseline Form State
   const [baselineCash, setBaselineCash] = useState<number>(0);
   const [baselineInvestment, setBaselineInvestment] = useState<number>(0);
+  const [baselineInvestmentMigrated, setBaselineInvestmentMigrated] = useState<boolean>(false);
   const [baselineCutoffDate, setBaselineCutoffDate] = useState<string>(
     () => getDhakaIsoDate()
   );
@@ -570,7 +571,8 @@ export default function CompanySettingsView({
       .then((b) => {
         if (b) {
           setBaselineCash(Number(b.baselineCash) || 0);
-          setBaselineInvestment(Number(b.baselineInvestment) || 39550);
+          setBaselineInvestment(Number(b.baselineInvestment) || 0);
+          setBaselineInvestmentMigrated(Boolean(b.baselineInvestmentMigrated));
           setBaselineCutoffDate(b.cutoffDate || getDhakaIsoDate());
           setBaselineNote(b.note || '');
         }
@@ -725,7 +727,8 @@ export default function CompanySettingsView({
     try {
       await saveAccountingBaselineSettings({
         baselineCash: Number(baselineCash) || 0,
-        baselineInvestment: Number(baselineInvestment) || 39550,
+        baselineInvestment: Number(baselineInvestment) || 0,
+        baselineInvestmentMigrated,
         cutoffDate: baselineCutoffDate,
         cutoffTimestamp: getDhakaDayStartMs(baselineCutoffDate) || Date.now(),
         note: baselineNote.trim(),
@@ -3338,9 +3341,14 @@ export default function CompanySettingsView({
                         onChange={(e) => setBaselineInvestment(parseFloat(e.target.value) || 0)}
                         disabled={!isSuperAdmin}
                         className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2 pl-7 pr-3 text-sm font-mono font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 focus:outline-hidden disabled:bg-slate-100"
-                        placeholder="39550"
+                        placeholder="0"
                       />
                     </div>
+                    {baselineInvestmentMigrated && (
+                      <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
+                        Migrated to Investments ledger (kept at ৳0 here to avoid double-counting).
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-1.5 bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-100 dark:border-slate-700">

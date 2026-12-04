@@ -189,13 +189,13 @@ export const PaymentPlatformTab: React.FC<PaymentPlatformTabProps> = ({ user, su
       )}
 
       {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
         <div>
-          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+          <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <CreditCard size={18} className="text-blue-600" />
-            পেমেন্ট গেটওয়ে ও ব্যাংক লেজার (Payment Gateways & Accounts)
+            পেমেন্ট গেটওয়ে ও ব্যাংক লেজার (Payment Gateways &amp; Accounts)
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">বিকাশ মার্চেন্ট, নগদ, রকেট, ব্যাংক ও পিওএস ব্যালেন্স ট্র্যাকিং</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">বিকাশ মার্চেন্ট, নগদ, রকেট, ব্যাংক ও পিওএস ব্যালেন্স ট্র্যাকিং</p>
         </div>
 
         <button
@@ -211,22 +211,22 @@ export const PaymentPlatformTab: React.FC<PaymentPlatformTabProps> = ({ user, su
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="bg-blue-50/50 border border-blue-200/80 p-4 rounded-xl flex items-center justify-between">
+        <div className="bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/80 dark:border-blue-900/60 p-4 rounded-xl flex items-center justify-between">
           <div>
-            <div className="text-xs font-semibold text-blue-800">মোট বর্তমান ব্যালেন্স (Current Balance)</div>
-            <div className="text-2xl font-black font-mono text-blue-700 mt-0.5">৳{totalBalance.toLocaleString()}</div>
+            <div className="text-xs font-semibold text-blue-800 dark:text-blue-300">মোট বর্তমান ব্যালেন্স (Current Balance)</div>
+            <div className="text-2xl font-black font-mono text-blue-700 dark:text-blue-400 mt-0.5 tabular-nums">৳{totalBalance.toLocaleString()}</div>
           </div>
-          <div className="text-xs font-bold text-blue-900 bg-blue-200/60 px-2.5 py-1 rounded-lg">
+          <div className="text-xs font-bold text-blue-900 dark:text-blue-200 bg-blue-200/60 dark:bg-blue-900/40 px-2.5 py-1 rounded-lg tabular-nums">
             {(platforms || []).length} টি অ্যাকাউন্ট
           </div>
         </div>
 
-        <div className="bg-amber-50/50 border border-amber-200/80 p-4 rounded-xl flex items-center justify-between">
+        <div className="bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/60 p-4 rounded-xl flex items-center justify-between">
           <div>
-            <div className="text-xs font-semibold text-amber-800">অপেক্ষমাণ সেটেলমেন্ট (Pending Settlement)</div>
-            <div className="text-2xl font-black font-mono text-amber-700 mt-0.5">৳{totalPending.toLocaleString()}</div>
+            <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">অপেক্ষমাণ সেটেলমেন্ট (Pending Settlement)</div>
+            <div className="text-2xl font-black font-mono text-amber-700 dark:text-amber-400 mt-0.5 tabular-nums">৳{totalPending.toLocaleString()}</div>
           </div>
-          <div className="text-xs font-bold text-amber-900 bg-amber-200/60 px-2.5 py-1 rounded-lg">
+          <div className="text-xs font-bold text-amber-900 dark:text-amber-200 bg-amber-200/60 dark:bg-amber-900/40 px-2.5 py-1 rounded-lg">
             প্রক্রিয়াধীন
           </div>
         </div>

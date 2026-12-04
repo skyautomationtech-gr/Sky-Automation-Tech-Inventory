@@ -37,6 +37,7 @@ import {
   getRegistrySubBrandsSync,
   isLegacySatCode,
   normalizeSubBrandCode,
+  SHARED_ACCOUNTING_TAG,
 } from '../utils/subBrands';
 import {
   sanitizeData,
@@ -3901,6 +3902,76 @@ export async function addExpense(expenseData: Omit<Expense, 'id'>): Promise<stri
   }
 }
 
+export async function addExpensesBatch(
+  items: Array<Omit<Expense, 'id'>>,
+  user: UserProfile | null
+): Promise<{ count: number; totalAmount: number; ids: string[] }> {
+  if (!items || items.length === 0) {
+    throw new Error('No expense rows to save.');
+  }
+  dbCache.expenses = null;
+  const now = Date.now();
+  const prepared: Array<{ id: string; data: Omit<Expense, 'id'> }> = [];
+  const p = getDhakaParts();
+  const dateTag =
+    p.year.toString() +
+    String(p.month).padStart(2, '0') +
+    String(p.day).padStart(2, '0');
+
+  items.forEach((raw, idx) => {
+    const uniqueSuffix = Math.floor(1000 + Math.random() * 9000);
+    const docRef = doc(collection(db, 'expenses'));
+    const sanitized = sanitizeData({
+      ...raw,
+      expenseId: raw.expenseId || `EXP-${dateTag}-${uniqueSuffix}-${idx + 1}`,
+      createdAt: raw.createdAt || now + idx,
+    });
+    prepared.push({ id: docRef.id, data: sanitized });
+  });
+
+  const totalAmount = prepared.reduce((s, r) => s + (Number(r.data.amount) || 0), 0);
+  const summaryNames = prepared
+    .slice(0, 8)
+    .map((r) => `${r.data.supplierName || r.data.category} (৳${(Number(r.data.amount) || 0).toLocaleString()})`)
+    .join(', ');
+  const extraCount = prepared.length > 8 ? ` +${prepared.length - 8} more` : '';
+
+  const batch = writeBatch(db);
+  for (const item of prepared) {
+    batch.set(doc(db, 'expenses', item.id), item.data);
+  }
+  const auditRef = doc(collection(db, 'auditLogs'));
+  batch.set(
+    auditRef,
+    sanitizeData({
+      action: 'CREATE',
+      targetType: 'Expense',
+      targetId: prepared[0].id,
+      targetName: `Batch Expenses (${prepared.length} items)`,
+      details: `Added ${prepared.length} expenses totaling ৳${totalAmount.toLocaleString()}: ${summaryNames}${extraCount}`,
+      userId: user?.id || 'system',
+      userName: user?.name || 'Admin',
+      userRole: user?.role || 'admin',
+      timestamp: now,
+    })
+  );
+
+  await batch.commit();
+
+  const cached = localStore.get<Expense[]>('expenses') || [];
+  const createdEntries = prepared.map((x) => ({ id: x.id, ...x.data } as Expense));
+  localStore.set('expenses', [...createdEntries, ...cached]);
+
+  const syncDates = Array.from(new Set(prepared.map((x) => x.data.date).filter(Boolean)));
+  triggerFinanceSummarySync([...syncDates, now]);
+
+  return {
+    count: prepared.length,
+    totalAmount,
+    ids: prepared.map((x) => x.id),
+  };
+}
+
 export async function updateExpense(id: string, updates: Partial<Expense>): Promise<void> {
   dbCache.expenses = null;
   const sanitized = sanitizeData(updates);
@@ -4884,6 +4955,108 @@ export async function ensureInitialInvestmentIfEmpty(): Promise<void> {
   return;
 }
 
+export async function migrateBaselineInvestmentToLedger(params: {
+  date: string;
+  amount: number;
+  note?: string;
+  subBrand?: string;
+  user: UserProfile | null;
+}): Promise<{ investmentId: string; amount: number; beforeBaseline: number; afterBaseline: number }> {
+  const { date, amount, note, subBrand, user } = params;
+  if (!user || user.role !== 'superadmin') {
+    throw new Error('Only Super Admin can execute baseline capital migration.');
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test((date || '').trim())) {
+    throw new Error('Please choose a valid capital date (YYYY-MM-DD).');
+  }
+  const numAmount = Number(amount);
+  if (!Number.isFinite(numAmount) || numAmount <= 0) {
+    throw new Error('Migration capital amount must be greater than 0.');
+  }
+
+  const colRef = collection(db, 'investments');
+  const existing = await getDocs(colRef);
+  if (!existing.empty) {
+    throw new Error(
+      'Investments ledger already contains entries. Migration aborted to avoid duplicate capital.'
+    );
+  }
+
+  const baseline = await getAccountingBaselineSettings();
+  if (baseline.baselineInvestmentMigrated) {
+    throw new Error('Baseline investment has already been migrated to the Investments ledger.');
+  }
+
+  const beforeBaseline = Number(baseline.baselineInvestment) || 39550;
+  const cutoffFloorMs = Math.max(
+    getDhakaDayStartMs(baseline.cutoffDate || '2026-03-31') || 0,
+    Number(baseline.cutoffTimestamp) || 0
+  );
+  const now = Date.now();
+  const createdAtMs = Math.max(now, cutoffFloorMs + 1000);
+  const targetBrand = (subBrand || SHARED_ACCOUNTING_TAG).trim() || SHARED_ACCOUNTING_TAG;
+  const entryNote =
+    (note || '').trim() || 'Owner Capital (Migrated from Accounting Baseline ৳39,550)';
+
+  const invRef = doc(colRef);
+  const baseRef = doc(db, 'settings', 'accountingBaseline');
+  const auditRef = doc(collection(db, 'auditLogs'));
+
+  const updatedBaseline: AccountingBaselineSettings = {
+    ...DEFAULT_ACCOUNTING_BASELINE,
+    ...baseline,
+    baselineInvestment: 0,
+    baselineInvestmentMigrated: true,
+    updatedAt: now,
+    updatedBy: user?.name || 'Super Admin',
+  };
+
+  const batch = writeBatch(db);
+  batch.set(
+    invRef,
+    sanitizeData({
+      amount: numAmount,
+      date: date.trim(),
+      note: entryNote,
+      subBrand: targetBrand,
+      subBrandId: targetBrand,
+      source: 'baseline_migration',
+      isLocked: true,
+      createdBy: user?.name || 'Super Admin',
+      createdAt: createdAtMs,
+    })
+  );
+  batch.set(baseRef, sanitizeData(updatedBaseline), { merge: true });
+  batch.set(
+    auditRef,
+    sanitizeData({
+      action: 'UPDATE',
+      targetType: 'Accounting',
+      targetId: invRef.id,
+      targetName: 'Owner Capital Baseline Migration',
+      details: `Migrated baseline investment ৳${numAmount.toLocaleString()} into investments/${invRef.id} (date=${date}, brand=${targetBrand}) and cleared baselineInvestment from ৳${beforeBaseline.toLocaleString()} to ৳0 (baselineInvestmentMigrated=true).`,
+      userId: user?.id || 'system',
+      userName: user?.name || 'Super Admin',
+      userRole: user?.role || 'superadmin',
+      timestamp: now,
+    })
+  );
+
+  await batch.commit();
+  try {
+    localStorage.setItem('sat_accounting_baseline', JSON.stringify(updatedBaseline));
+  } catch (e) {}
+
+  triggerFinanceSummarySync([date.trim(), now]);
+
+  return {
+    investmentId: invRef.id,
+    amount: numAmount,
+    beforeBaseline,
+    afterBaseline: 0,
+  };
+}
+
 export async function updateInvestment(id: string, data: Partial<InvestmentEntry>): Promise<void> {
   try {
     const docRef = doc(db, 'investments', id);
@@ -5015,6 +5188,64 @@ export async function addCompanyLoss(data: Omit<CompanyLoss, 'id'>): Promise<str
   }
 }
 
+export async function addCompanyLossesBatch(
+  items: Array<Omit<CompanyLoss, 'id'>>,
+  user: UserProfile | null
+): Promise<{ count: number; totalAmount: number; ids: string[] }> {
+  if (!items || items.length === 0) {
+    throw new Error('No loss rows to save.');
+  }
+  const now = Date.now();
+  const prepared: Array<{ id: string; data: Omit<CompanyLoss, 'id'> }> = [];
+
+  items.forEach((raw, idx) => {
+    const docRef = doc(collection(db, 'companyLosses'));
+    const sanitized = sanitizeData({
+      ...raw,
+      createdAt: raw.createdAt || now + idx,
+    });
+    prepared.push({ id: docRef.id, data: sanitized });
+  });
+
+  const totalAmount = prepared.reduce((s, r) => s + (Number(r.data.amount) || 0), 0);
+  const summaryNames = prepared
+    .slice(0, 8)
+    .map((r) => `${r.data.title} (৳${(Number(r.data.amount) || 0).toLocaleString()})`)
+    .join(', ');
+  const extraCount = prepared.length > 8 ? ` +${prepared.length - 8} more` : '';
+
+  const batch = writeBatch(db);
+  for (const item of prepared) {
+    batch.set(doc(db, 'companyLosses', item.id), item.data);
+  }
+  const auditRef = doc(collection(db, 'auditLogs'));
+  batch.set(
+    auditRef,
+    sanitizeData({
+      action: 'CREATE',
+      targetType: 'Accounting',
+      targetId: prepared[0].id,
+      targetName: `Batch Company Losses (${prepared.length} items)`,
+      details: `Added ${prepared.length} company losses totaling ৳${totalAmount.toLocaleString()}: ${summaryNames}${extraCount}`,
+      userId: user?.id || 'system',
+      userName: user?.name || 'Admin',
+      userRole: user?.role || 'admin',
+      timestamp: now,
+    })
+  );
+
+  await batch.commit();
+
+  const syncDates = Array.from(new Set(prepared.map((x) => x.data.date).filter(Boolean)));
+  triggerFinanceSummarySync([...syncDates, now]);
+
+  return {
+    count: prepared.length,
+    totalAmount,
+    ids: prepared.map((x) => x.id),
+  };
+}
+
 export async function updateCompanyLoss(id: string, data: Partial<CompanyLoss>): Promise<void> {
   try {
     const docRef = doc(db, 'companyLosses', id);
@@ -5069,6 +5300,7 @@ export async function setCashBalanceSettings(settings: Partial<CashBalanceSettin
 export const DEFAULT_ACCOUNTING_BASELINE: AccountingBaselineSettings = {
   baselineCash: 0,
   baselineInvestment: 0,
+  baselineInvestmentMigrated: false,
   cutoffDate: getDhakaIsoDate(),
   cutoffTimestamp: Date.now() - 3600000, // 1 hour ago default cutoff so user's current live session is counted
   note: 'Accounting baseline initialized.',

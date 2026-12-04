@@ -78,6 +78,67 @@ const sanitize = <T extends Record<string, any>>(obj: T): T => {
   return out;
 };
 
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo: Array<{ providerId?: string | null; email?: string | null }>;
+  };
+}
+
+function logFirestorePermissionError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): FirestoreErrorInfo {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    operationType,
+    path,
+    authInfo: {
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
+      providerInfo:
+        auth?.currentUser?.providerData?.map((provider: any) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  return errInfo;
+}
+
+export function isPermissionDeniedError(err: any): boolean {
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  return code.includes('permission-denied') || msg.includes('missing or insufficient permissions');
+}
+
+function isMissingIndexError(err: any): boolean {
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  return code.includes('failed-precondition') || msg.includes('requires an index');
+}
+
 async function fetchDocsSafe<T>(colName: string, constraints: any[] = []): Promise<T[]> {
   try {
     const q =
@@ -86,7 +147,10 @@ async function fetchDocsSafe<T>(colName: string, constraints: any[] = []): Promi
         : collection(db, colName);
     const snap = await getDocs(q);
     return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as T));
-  } catch {
+  } catch (err) {
+    if (isPermissionDeniedError(err)) {
+      logFirestorePermissionError(err, OperationType.LIST, colName);
+    }
     return [];
   }
 }
@@ -195,13 +259,21 @@ export async function listMonthlyClosings(brandScope: string = 'ALL'): Promise<M
     );
     const snap = await getDocs(q);
     return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as MonthlyClosingDoc));
-  } catch {
-    // Fallback without composite index if index not yet published
-    const q = query(collection(db, 'monthlyClosings'), orderBy('yearMonth', 'desc'), limit(240));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as any) } as MonthlyClosingDoc))
-      .filter((docItem) => (docItem.brandScope || 'ALL') === cleanScope);
+  } catch (err: any) {
+    if (isMissingIndexError(err)) {
+      const q = query(collection(db, 'monthlyClosings'), orderBy('yearMonth', 'desc'), limit(240));
+      const snap = await getDocs(q);
+      return snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as any) } as MonthlyClosingDoc))
+        .filter((docItem) => (docItem.brandScope || 'ALL') === cleanScope);
+    }
+    if (isPermissionDeniedError(err)) {
+      logFirestorePermissionError(err, OperationType.LIST, 'monthlyClosings');
+      throw new Error(
+        'Missing or insufficient permissions on monthlyClosings. Please ensure latest Firestore rules are deployed.'
+      );
+    }
+    throw err;
   }
 }
 
@@ -215,7 +287,10 @@ export async function getMonthlyClosingDoc(
     const snap = await getDoc(doc(db, 'monthlyClosings', docId));
     if (!snap.exists()) return null;
     return { id: snap.id, ...(snap.data() as any) } as MonthlyClosingDoc;
-  } catch {
+  } catch (err) {
+    if (isPermissionDeniedError(err)) {
+      logFirestorePermissionError(err, OperationType.GET, `monthlyClosings/${docId}`);
+    }
     return null;
   }
 }
@@ -231,7 +306,11 @@ export async function listMonthlyClosingVersions(
     );
     const snap = await getDocs(q);
     return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as MonthlyClosingVersionDoc));
-  } catch {
+  } catch (err: any) {
+    if (isPermissionDeniedError(err)) {
+      logFirestorePermissionError(err, OperationType.LIST, `monthlyClosings/${docId}/versions`);
+      throw new Error('Missing permissions on monthly closing version history.');
+    }
     const snap = await getDocs(collection(db, 'monthlyClosings', docId, 'versions'));
     return snap.docs
       .map((d) => ({ id: d.id, ...(d.data() as any) } as MonthlyClosingVersionDoc))

@@ -122,6 +122,7 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [checkingDrift, setCheckingDrift] = useState(false);
   const [closings, setClosings] = useState<MonthlyClosingDoc[]>([]);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
   const [draftReport, setDraftReport] = useState<MonthlyClosingReportData | null>(null);
   const [cachedDataset, setCachedDataset] = useState<MonthlyClosingDataset | null>(null);
   const [driftMap, setDriftMap] = useState<Record<string, MonthlyClosingDriftResult>>({});
@@ -164,45 +165,79 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
   }, [lastClosedYearMonth]);
 
   const loadReportsAndDraft = useCallback(
-    async (forceReloadRaw = false) => {
+    async (forceReloadRaw = false, isCancelled?: () => boolean) => {
       setLoading(true);
+      setArchiveError(null);
       try {
-        const [savedList, rawDataset] = await Promise.all([
+        const [closingsRes, datasetRes] = await Promise.allSettled([
           listMonthlyClosings(brandScope),
           !forceReloadRaw && cachedDataset
             ? Promise.resolve(cachedDataset)
             : loadMonthlyClosingRawDataset(),
         ]);
-        setCachedDataset(rawDataset);
-        setClosings(savedList);
 
-        const draftRes = await generateCurrentMonthDraftData({
-          brandScope,
-          dataset: rawDataset,
-        });
-        setDraftReport(draftRes.reportData);
+        if (isCancelled?.()) return;
 
-        if (savedList.length > 0) {
-          const drift = await checkClosedMonthsForDrift({
-            closings: savedList,
-            dataset: rawDataset,
-            persistFlags: true,
+        let loadedDataset: MonthlyClosingDataset | null = cachedDataset;
+        if (datasetRes.status === 'fulfilled') {
+          loadedDataset = datasetRes.value;
+          setCachedDataset(datasetRes.value);
+          const draftRes = await generateCurrentMonthDraftData({
+            brandScope,
+            dataset: datasetRes.value,
           });
-          setDriftMap(drift);
+          if (!isCancelled?.()) {
+            setDraftReport(draftRes.reportData);
+          }
         } else {
-          setDriftMap({});
+          toast.error(datasetRes.reason?.message || 'Failed to compute current month summary.');
+        }
+
+        if (closingsRes.status === 'fulfilled') {
+          const savedList = closingsRes.value;
+          if (!isCancelled?.()) {
+            setClosings(savedList);
+          }
+          if (savedList.length > 0 && loadedDataset) {
+            const drift = await checkClosedMonthsForDrift({
+              closings: savedList,
+              dataset: loadedDataset,
+              persistFlags: true,
+            });
+            if (!isCancelled?.()) {
+              setDriftMap(drift);
+            }
+          } else if (!isCancelled?.()) {
+            setDriftMap({});
+          }
+        } else {
+          const errMsg =
+            closingsRes.reason?.message || 'Unable to load closed monthly reports archive.';
+          if (!isCancelled?.()) {
+            setClosings([]);
+            setDriftMap({});
+            setArchiveError(errMsg);
+          }
         }
       } catch (err: any) {
-        toast.error(err?.message || 'Failed to load monthly closing reports.');
+        if (!isCancelled?.()) {
+          toast.error(err?.message || 'Failed to load monthly closing reports.');
+        }
       } finally {
-        setLoading(false);
+        if (!isCancelled?.()) {
+          setLoading(false);
+        }
       }
     },
     [brandScope, cachedDataset, toast]
   );
 
   useEffect(() => {
-    void loadReportsAndDraft(false);
+    let cancelled = false;
+    void loadReportsAndDraft(false, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brandScope]);
 
@@ -478,7 +513,7 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
           {/* Brand Scope Selector */}
           <select
             aria-label="Filter reports by brand"
@@ -693,7 +728,24 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
           </div>
         </div>
 
-        {loading ? (
+        {archiveError ? (
+          <div className="p-6 m-4 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <div className="text-xs text-red-800 dark:text-red-200 space-y-0.5">
+                <div className="font-bold">Could not load saved monthly reports archive</div>
+                <div>{archiveError}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadReportsAndDraft(true)}
+              className="h-8 px-3 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-semibold shrink-0 cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        ) : loading ? (
           <div className="p-8 text-center text-xs text-slate-500">
             Loading monthly closing history...
           </div>

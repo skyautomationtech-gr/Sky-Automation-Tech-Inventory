@@ -263,20 +263,20 @@ export const OtherReceivablesTab: React.FC<OtherReceivablesTabProps> = ({ user, 
       )}
 
       {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
         <div>
-          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+          <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Coins size={18} className="text-teal-600" />
-            অন্যান্য পাওনা ও অগ্রিম লেজার (Other Receivables & Advances)
+            অন্যান্য পাওনা ও অগ্রিম লেজার (Other Receivables &amp; Advances)
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">স্টাফদের অগ্রিম বেতন, দেওয়া ঋণ, জামানত ও অন্যান্য পাওনা</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">স্টাফদের অগ্রিম বেতন, দেওয়া ঋণ, জামানত ও অন্যান্য পাওনা</p>
         </div>
 
         <div className="flex items-center gap-2">
           <select
             value={brandFilter}
             onChange={(e) => setBrandFilter(e.target.value)}
-            className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700"
+            className="px-2.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200"
           >
             <option value="ALL">All Brands</option>
             {sellingBrands.map((sb) => (

@@ -177,13 +177,13 @@ export const CompanyPurchasesTab: React.FC<CompanyPurchasesTabProps> = ({ user, 
       )}
 
       {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
         <div>
-          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+          <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Building size={18} className="text-purple-600" />
-            কোম্পানি কেনাকাটা ও সম্পদ লেজার (Purchases & Fixed Assets)
+            কোম্পানি কেনাকাটা ও সম্পদ লেজার (Purchases &amp; Fixed Assets)
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">অফিস সরঞ্জাম, ফার্নিচার, কম্পিউটার ও স্থায়ী সম্পদ ক্রয়ের হিসাব</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">অফিস সরঞ্জাম, ফার্নিচার, কম্পিউটার ও স্থায়ী সম্পদ ক্রয়ের হিসাব</p>
         </div>
 
         <button
@@ -195,10 +195,10 @@ export const CompanyPurchasesTab: React.FC<CompanyPurchasesTabProps> = ({ user, 
       </div>
 
       {/* Summary Card */}
-      <div className="bg-purple-50/50 border border-purple-200/80 p-4 rounded-xl flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-purple-50/50 dark:bg-purple-950/20 border border-purple-200/80 dark:border-purple-900/60 p-4 rounded-xl flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="text-xs font-semibold text-purple-800">মোট স্থায়ী সম্পদ ও কেনাকাটা (Total Assets)</div>
-          <div className="text-2xl font-black font-mono text-purple-700 mt-0.5 tabular-nums">৳{totalAmount.toLocaleString()}</div>
+          <div className="text-xs font-semibold text-purple-800 dark:text-purple-300">মোট স্থায়ী সম্পদ ও কেনাকাটা (Total Assets)</div>
+          <div className="text-2xl font-black font-mono text-purple-700 dark:text-purple-400 mt-0.5 tabular-nums">৳{totalAmount.toLocaleString()}</div>
         </div>
         <div className="flex items-center gap-2">
           <select

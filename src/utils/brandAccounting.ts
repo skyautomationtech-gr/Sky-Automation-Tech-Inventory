@@ -384,6 +384,7 @@ export interface ConsolidatedOverviewBaseline {
   totalCashInHand: number;
   ownCashInHand: number;
   totalInvestment: number;
+  effectiveBaselineInvestment: number;
   todayExpenses: number;
   monthExpenses: number;
   todayGrossProfit: number;
@@ -399,6 +400,28 @@ export interface ConsolidatedOverviewBaseline {
   cashExpensesPostCutoff: number;
   cashPurchasesPostCutoff: number;
   preOrderSummary: ReturnType<typeof summarizePreOrderAccounting>;
+}
+
+export const LEGACY_UNMIGRATED_BASELINE_INVESTMENT = 39550;
+
+/**
+ * Resolves the effective baseline investment safely:
+ * - Once baselineInvestmentMigrated is true OR investments ledger already has entries,
+ *   the legacy 39,550 falsy fallback is permanently disabled so setting baselineInvestment = 0
+ *   never double-counts capital after migrating into the investments ledger.
+ * - Before migration (0 ledger entries and not migrated), preserves the existing fallback behavior.
+ */
+export function resolveEffectiveBaselineInvestment(
+  baseline?: Partial<AccountingBaselineSettings> | null,
+  investments?: Array<InvestmentEntry> | null
+): number {
+  const hasMigratedOrLedgerEntries =
+    Boolean(baseline?.baselineInvestmentMigrated) || (investments?.length || 0) > 0;
+  const raw = Number(baseline?.baselineInvestment);
+  if (hasMigratedOrLedgerEntries) {
+    return Number.isFinite(raw) ? raw : 0;
+  }
+  return Number.isFinite(raw) && raw > 0 ? raw : LEGACY_UNMIGRATED_BASELINE_INVESTMENT;
 }
 
 /**
@@ -526,7 +549,8 @@ export function computeConsolidatedOverviewBaseline(params: {
   const ownCashInHand = totalCashInHand - preOrderSummary.customerAdvancesLiability;
 
   const addedInvestmentsPostCutoff = postCutoffInvestments.reduce((s, i) => s + (Number(i.amount) || 0), 0);
-  const totalInvestment = (Number(baseline.baselineInvestment) || 39550) + addedInvestmentsPostCutoff;
+  const effectiveBaselineInvestment = resolveEffectiveBaselineInvestment(baseline, investments);
+  const totalInvestment = effectiveBaselineInvestment + addedInvestmentsPostCutoff;
 
   const todayExpenses = postCutoffExpenses
     .filter((e) => isToday(e.date || e.createdAt))
@@ -566,6 +590,7 @@ export function computeConsolidatedOverviewBaseline(params: {
     totalCashInHand,
     ownCashInHand,
     totalInvestment,
+    effectiveBaselineInvestment,
     todayExpenses,
     monthExpenses,
     todayGrossProfit,

@@ -278,6 +278,7 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({
     totalCashInHand,
     ownCashInHand,
     totalInvestment,
+    effectiveBaselineInvestment,
     todayExpenses,
     monthExpenses,
     todayGrossProfit,
@@ -291,6 +292,9 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({
     cashPurchasesPostCutoff,
     preOrderSummary,
   } = consolidatedBaseline;
+
+  const needsBaselineInvestmentMigration =
+    !baseline.baselineInvestmentMigrated && (investments || []).length === 0 && effectiveBaselineInvestment > 0;
 
   const postCutoffCashTxns = useMemo(
     () => cashTxns.filter((t) => (t.timestamp || 0) >= cutoffTimestamp),
@@ -457,6 +461,7 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({
       await saveAccountingBaselineSettings({
         baselineCash: bCash,
         baselineInvestment: bInv,
+        baselineInvestmentMigrated: Boolean(baseline.baselineInvestmentMigrated),
         cutoffDate: settingsForm.cutoffDate,
         cutoffTimestamp: getDhakaDayStartMs(settingsForm.cutoffDate) || Date.now(),
         note: settingsForm.note.trim(),
@@ -560,7 +565,51 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Slim Overview Title + Single Live Consolidated Cash & Investment Strip */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-5 py-3.5 shadow-2xs">
+        <div>
+          <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
+            Accounting Overview
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Real-time consolidated cash, capital &amp; per-brand P&amp;L (synced with Finance Summary)
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <div className="flex items-center gap-4 px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+            <div>
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
+                Cash in Hand
+              </span>
+              <span className="text-sm font-black font-mono text-emerald-600 dark:text-emerald-400 tabular-nums">
+                ৳{totalCashInHand.toLocaleString()}
+              </span>
+            </div>
+            <div className="h-6 w-px bg-slate-200 dark:bg-slate-700" />
+            <div>
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
+                Total Investment
+              </span>
+              <span className="text-sm font-black font-mono text-amber-600 dark:text-amber-400 tabular-nums">
+                ৳{totalInvestment.toLocaleString()}
+              </span>
+            </div>
+          </div>
+
+          {needsBaselineInvestmentMigration && user?.role === 'superadmin' && (
+            <button
+              type="button"
+              onClick={() => onSelectTab('investments')}
+              className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 text-xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/50 transition cursor-pointer"
+            >
+              Migrate ৳{effectiveBaselineInvestment.toLocaleString()} to Ledger (Dry Run) →
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Toast Notification */}
       {notification && (
         <div
@@ -972,20 +1021,36 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({
                 <div className="text-3xl font-black font-mono text-amber-600 dark:text-amber-400 tracking-tight tabular-nums">
                   ৳{totalInvestment.toLocaleString()}
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2 leading-relaxed">
-                  ভিত্তি বিনিয়োগ: ৳{Number(baseline.baselineInvestment || 39550).toLocaleString()}{' '}
-                  {addedInvestmentsPostCutoff > 0 && `+ নতুন: ৳${addedInvestmentsPostCutoff.toLocaleString()}`}
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2 leading-relaxed tabular-nums">
+                  ভিত্তি বিনিয়োগ: ৳{effectiveBaselineInvestment.toLocaleString()}{' '}
+                  {addedInvestmentsPostCutoff > 0 && `+ লেজার: ৳${addedInvestmentsPostCutoff.toLocaleString()}`}
+                  {needsBaselineInvestmentMigration && (
+                    <span className="block text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
+                      0 ledger entries — currently using legacy fallback (৳{effectiveBaselineInvestment.toLocaleString()})
+                    </span>
+                  )}
                 </p>
               </div>
 
-              <div className="mt-5 pt-3.5 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  onClick={() => setShowInvestmentModal(true)}
-                  className="w-full py-2 px-3 bg-gold-400 hover:bg-gold-500 text-slate-950 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
-                >
-                  <PlusCircle size={14} />
-                  + নতুন বিনিয়োগ যোগ করুন
-                </button>
+              <div className="mt-5 pt-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2">
+                {needsBaselineInvestmentMigration && user?.role === 'superadmin' ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('investments')}
+                    className="w-full py-2 px-3 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                  >
+                    <Briefcase size={14} />
+                    Dry Run: Migrate ৳{effectiveBaselineInvestment.toLocaleString()} to Ledger →
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => setShowInvestmentModal(true)}
+                    className="w-full py-2 px-3 bg-gold-400 hover:bg-gold-500 text-slate-950 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                  >
+                    <PlusCircle size={14} />
+                    + নতুন বিনিয়োগ যোগ করুন
+                  </button>
+                )}
               </div>
             </div>
 
