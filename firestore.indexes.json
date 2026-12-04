@@ -356,6 +356,14 @@
         { "fieldPath": "subBrand", "order": "ASCENDING" },
         { "fieldPath": "date", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "monthlyClosings",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "brandScope", "order": "ASCENDING" },
+        { "fieldPath": "yearMonth", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [

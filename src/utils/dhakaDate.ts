@@ -316,6 +316,105 @@ export function getDhakaLastMonthRange(dateInput: Date | number | string = new D
   };
 }
 
+const FULL_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/**
+ * Exact closed calendar month boundaries for `YYYY-MM` in Asia/Dhaka (UTC+6):
+ * 1st 00:00:00.000 to exact last day (28/29/30/31) 23:59:59.999.
+ */
+export function getDhakaMonthCalendarRange(yearMonth: string): DhakaDateRange & {
+  yearMonth: string;
+  year: number;
+  month: number;
+  daysInMonth: number;
+} {
+  const match = /^(\d{4})-(\d{2})$/.exec((yearMonth || '').trim());
+  const fallbackParts = getDhakaParts();
+  const year = match ? Number(match[1]) : fallbackParts.year;
+  const month = match ? Math.min(12, Math.max(1, Number(match[2]))) : fallbackParts.month;
+  const monthIndex = month - 1;
+  const lastDayObj = new Date(Date.UTC(year, monthIndex + 1, 0));
+  const daysInMonth = lastDayObj.getUTCDate();
+  const cleanYm = `${year}-${pad2(month)}`;
+  const startIso = `${cleanYm}-01`;
+  const endIso = `${cleanYm}-${pad2(daysInMonth)}`;
+  return {
+    yearMonth: cleanYm,
+    year,
+    month,
+    daysInMonth,
+    startIso,
+    endIso,
+    startMs: getDhakaDayStartMs(startIso),
+    endMs: getDhakaDayEndMs(endIso),
+  };
+}
+
+/**
+ * Month-to-date range for a given `YYYY-MM` (or current Asia/Dhaka month) up to `today 23:59:59.999`.
+ */
+export function getDhakaMonthToDateRange(
+  yearMonth?: string,
+  nowInput: Date | number | string = new Date()
+): DhakaDateRange & { yearMonth: string } {
+  const todayIso = getDhakaIsoDate(nowInput);
+  const currentYm = todayIso.slice(0, 7);
+  const targetYm = yearMonth && /^\d{4}-\d{2}$/.test(yearMonth.trim()) ? yearMonth.trim() : currentYm;
+  const cal = getDhakaMonthCalendarRange(targetYm);
+  const endIso = targetYm === currentYm && todayIso < cal.endIso ? todayIso : cal.endIso;
+  return {
+    yearMonth: cal.yearMonth,
+    startIso: cal.startIso,
+    endIso,
+    startMs: cal.startMs,
+    endMs: getDhakaDayEndMs(endIso),
+  };
+}
+
+export function shiftDhakaYearMonth(yearMonth: string, deltaMonths: number): string {
+  const match = /^(\d{4})-(\d{2})$/.exec((yearMonth || '').trim());
+  const base = match
+    ? new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1 + deltaMonths, 1))
+    : new Date(Date.UTC(getDhakaParts().year, getDhakaParts().monthIndex + deltaMonths, 1));
+  return `${base.getUTCFullYear()}-${pad2(base.getUTCMonth() + 1)}`;
+}
+
+export function enumerateYearMonthsBetween(startYm: string, endYm: string): string[] {
+  if (!/^\d{4}-\d{2}$/.test(startYm) || !/^\d{4}-\d{2}$/.test(endYm) || startYm > endYm) {
+    return [];
+  }
+  const out: string[] = [];
+  let cursor = startYm;
+  let guard = 0;
+  while (cursor <= endYm && guard < 240) {
+    out.push(cursor);
+    guard += 1;
+    cursor = shiftDhakaYearMonth(cursor, 1);
+  }
+  return out;
+}
+
+export function formatDhakaMonthTitle(yearMonth: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec((yearMonth || '').trim());
+  if (!match) return yearMonth || '';
+  const year = match[1];
+  const monthIdx = Math.min(11, Math.max(0, Number(match[2]) - 1));
+  return `${FULL_MONTHS[monthIdx]} ${year}`;
+}
+
 export function getDhakaYearRange(dateInput: Date | number | string = new Date()): DhakaDateRange {
   const parts = getDhakaParts(dateInput);
   const startIso = `${parts.year}-01-01`;

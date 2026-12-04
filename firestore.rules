@@ -1186,5 +1186,36 @@ service cloud.firestore {
         isValidFinanceSnapshot(request.resource.data, dateIso);
       allow delete: if isSuperAdmin();
     }
+
+    // ==========================================
+    // MONTHLY CLOSING REPORTS (SUPER ADMIN ONLY, IMMUTABLE VERSIONS)
+    // ==========================================
+    match /monthlyClosings/{docId} {
+      allow read: if isSuperAdmin();
+      allow create, update: if isSuperAdmin() &&
+        isValidId(docId) &&
+        request.resource.data.id == docId &&
+        request.resource.data.yearMonth is string &&
+        request.resource.data.yearMonth.matches('^[0-9]{4}-[0-9]{2}$') &&
+        request.resource.data.brandScope is string &&
+        request.resource.data.latestVersion is number &&
+        request.resource.data.latestVersion >= 1;
+      allow delete: if false;
+
+      match /versions/{versionId} {
+        allow read: if isSuperAdmin();
+        allow create: if isSuperAdmin() &&
+          isValidId(docId) &&
+          isValidId(versionId) &&
+          request.resource.data.docId == docId &&
+          request.resource.data.version is number &&
+          request.resource.data.version >= 1;
+        allow update, delete: if false;
+      }
+    }
+
+    match /monthlyClosingLocks/{lockId} {
+      allow read, create, update, delete: if isSuperAdmin() && isValidId(lockId);
+    }
   }
 }

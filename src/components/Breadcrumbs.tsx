@@ -27,6 +27,7 @@ import {
   User,
   Bell,
   HelpCircle,
+  FileText,
 } from 'lucide-react';
 
 interface BreadcrumbsProps {
@@ -63,6 +64,7 @@ export const TAB_DIRECTORY: Record<string, TabMeta> = {
   financials: { group: 'Finance', label: 'Income & Expense', icon: DollarSign },
   suppliers: { group: 'People & CRM', label: 'Supplier Directory', icon: Truck },
   reports: { group: 'Finance', label: 'Reports & Analytics', icon: BarChart3 },
+  monthly_reports: { group: 'Finance', label: 'Monthly Reports', icon: FileText },
   audit_logs: { group: 'Intelligence & Audit', label: 'Audit Logs', icon: Activity },
   customers: { group: 'People & CRM', label: 'Customer Directory', icon: Contact },
   attendance: { group: 'People & CRM', label: 'Attendance Log', icon: Users },

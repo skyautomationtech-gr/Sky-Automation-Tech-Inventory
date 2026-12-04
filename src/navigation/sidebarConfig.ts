@@ -446,6 +446,12 @@ export function buildSidebarGroups({
                       tab: 'reports',
                       keywords: 'reports analytics sales profit sub-brand channels',
                     },
+                    {
+                      id: 'finance_monthly_reports',
+                      label: 'Monthly Reports',
+                      tab: 'monthly_reports',
+                      keywords: 'monthly closing reports pdf excel archive financial statements',
+                    },
                   ]
                 : []),
             ],

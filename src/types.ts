@@ -499,7 +499,8 @@ export type NotificationType =
   | 'product_review'
   | 'attendance_late'
   | 'attendance_missed_checkout'
-  | 'attendance_review';
+  | 'attendance_review'
+  | 'monthly_report_ready';
 
 export interface AppNotification {
   id: string;
@@ -724,7 +725,17 @@ export interface AuditLog {
     | 'ATTENDANCE_MISSED_CLOSE'
     | 'ATTENDANCE_AUTO_CLOSE'
     | 'ATTENDANCE_REVIEW';
-  targetType: 'Product' | 'Order' | 'Customer' | 'Supplier' | 'User' | 'Expense' | 'Income' | 'Attendance' | 'Accounting';
+  targetType:
+    | 'Product'
+    | 'Order'
+    | 'Customer'
+    | 'Supplier'
+    | 'User'
+    | 'Expense'
+    | 'Income'
+    | 'Attendance'
+    | 'Accounting'
+    | 'MonthlyClosing';
   targetId: string;
   targetName: string;
   details: string;
@@ -2052,5 +2063,372 @@ export interface FinanceVerificationResult {
     diff?: number;
     status?: 'OK' | 'MISMATCH';
   };
+}
+
+// ==========================================
+// PART 3B: MONTHLY CLOSING REPORT TYPES
+// ==========================================
+
+export type MonthlyClosingStatus = 'draft' | 'final' | 'changed_after_closing';
+
+export interface MonthlyClosingKeyFigures {
+  sales: number;
+  cogs: number;
+  expenses: number;
+  losses: number;
+  purchases: number;
+  netProfit: number;
+}
+
+export interface MonthlyClosingNamedAmountRow {
+  label: string;
+  count: number;
+  amount: number;
+  pct?: number;
+}
+
+export interface MonthlyClosingTopProductRow {
+  productId: string;
+  productName: string;
+  sku?: string;
+  subBrand: string;
+  category: string;
+  qty: number;
+  revenue: number;
+  cogs: number;
+  grossProfit: number;
+}
+
+export interface MonthlyClosingTopCustomerRow {
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  ordersCount: number;
+  totalSpent: number;
+  amountPaid: number;
+  amountDue: number;
+}
+
+export interface MonthlyClosingReportData {
+  yearMonth: string;
+  monthTitle: string;
+  brandScope: string; // 'ALL' | selling shortCode
+  brandScopeLabel: string;
+  companyName: string;
+  parentCreditLine: string;
+  startIso: string;
+  endIso: string;
+  startMs: number;
+  endMs: number;
+  dateRangeLabel: string;
+  isDraft: boolean;
+  hasAnyActivity: boolean;
+  generatedAt: number;
+
+  // Core Part 3A period metrics & brand breakdown
+  periodMetrics: FinancePeriodMetricSet;
+  perBrandMetrics: Record<string, FinancePeriodMetricSet>;
+  brandComparison: {
+    rows: BrandPnLRow[];
+    sharedRow: BrandPnLRow;
+    unassignedRow: BrandPnLRow;
+    consolidated: {
+      ordersCount: number;
+      preOrdersCount: number;
+      salesRevenue: number;
+      manualIncome: number;
+      preOrderOtherIncome: number;
+      totalRevenue: number;
+      cogs: number;
+      grossProfit: number;
+      directExpenses: number;
+      sharedExpensesTotal: number;
+      unassignedExpensesTotal: number;
+      totalExpenses: number;
+      directLosses: number;
+      sharedLossesTotal: number;
+      unassignedLossesTotal: number;
+      totalLosses: number;
+      allocatedSharedTotal: number;
+      unallocatedSharedRemainder: number;
+      netProfit: number;
+      reconciliationDiff: number;
+    };
+  };
+
+  // Section 1: Sales
+  section1Sales: {
+    ordersCount: number;
+    salesRevenue: number;
+    discountTotal: number;
+    deliveryChargeTotal: number;
+    salesCollected: number;
+    dueCreated: number;
+    orderPaymentsCollected: number;
+    manualIncome: number;
+    preOrderOtherIncome: number;
+    totalIncome: number;
+    dailySales: Array<{
+      date: string;
+      label: string;
+      ordersCount: number;
+      salesRevenue: number;
+      cogs: number;
+      grossProfit: number;
+    }>;
+    byChannel: MonthlyClosingNamedAmountRow[];
+    byPaymentMethod: MonthlyClosingNamedAmountRow[];
+    topProductsByRevenue: MonthlyClosingTopProductRow[];
+    topProductsByQty: MonthlyClosingTopProductRow[];
+    bestCustomers: MonthlyClosingTopCustomerRow[];
+    cancelledOrdersCount: number;
+    cancelledOrdersValue: number;
+  };
+
+  // Section 2: Purchases (Inventory Stock-In vs Fixed Assets separate)
+  section2Purchases: {
+    stockInUnits: number;
+    stockInPurchasesTotal: number;
+    stockInBySupplier: MonthlyClosingNamedAmountRow[];
+    stockInByCategory: MonthlyClosingNamedAmountRow[];
+    fixedAssetPurchasesTotal: number;
+    fixedAssetPurchases: Array<{
+      id: string;
+      date: string;
+      title: string;
+      category: string;
+      supplier: string;
+      paidVia: string;
+      subBrand: string;
+      amount: number;
+    }>;
+  };
+
+  // Section 3: COGS & Gross Profit
+  section3Cogs: {
+    salesRevenue: number;
+    cogs: number;
+    grossProfit: number;
+    grossMarginPct: number;
+    byCategory: Array<{
+      category: string;
+      qty: number;
+      revenue: number;
+      cogs: number;
+      grossProfit: number;
+      marginPct: number;
+    }>;
+    byBrand: Array<{
+      code: string;
+      label: string;
+      ordersCount: number;
+      salesRevenue: number;
+      cogs: number;
+      grossProfit: number;
+      marginPct: number;
+    }>;
+  };
+
+  // Section 4: Expenses
+  section4Expenses: {
+    expensesTotal: number;
+    allocatedSharedExpenses: number;
+    byCategory: Array<{ category: string; count: number; amount: number; pct: number }>;
+    topExpenses: Array<{
+      id: string;
+      date: string;
+      category: string;
+      paymentMethod: string;
+      supplierName: string;
+      subBrand: string;
+      notes: string;
+      amount: number;
+    }>;
+  };
+
+  // Section 5: Losses & Loss-Making Orders
+  section5Losses: {
+    lossesTotal: number;
+    allocatedSharedLosses: number;
+    damagedStockCount: number;
+    damagedStockAmount: number;
+    writeOffsAmount: number;
+    byType: Array<{ type: string; count: number; amount: number; pct: number }>;
+    companyLossesList: Array<{
+      id: string;
+      date: string;
+      title: string;
+      reason: string;
+      subBrand: string;
+      amount: number;
+    }>;
+    lossMakingOrdersCount: number;
+    lossMakingOrdersLossAmount: number;
+    lossMakingOrdersList: Array<{
+      orderId: string;
+      date: string;
+      customerName: string;
+      subBrand: string;
+      revenue: number;
+      cogs: number;
+      lossAmount: number;
+    }>;
+  };
+
+  // Section 7: Inventory at Month End
+  section7Inventory: FinanceInventoryNowSummary & {
+    outOfStockCount: number;
+    lowStockCount: number;
+    isExactMonthEnd: boolean;
+    valuationNote: string;
+  };
+
+  // Section 8: Pre-Order & Sourcing
+  section8PreOrders: FinancePreOrderSourcingSummary & {
+    createdInMonthCount: number;
+    receivedInMonthCount: number;
+    deliveredInMonthCount: number;
+    cancelledInMonthCount: number;
+  };
+
+  // Section 9: Receivables & Payables
+  section9ReceivablesPayables: {
+    customerDueTotal: number;
+    customerDueOrderTotal: number;
+    customerDuePreOrderTotal: number;
+    customerDueAging: {
+      bucket0_30: number;
+      bucket31_60: number;
+      bucket61_90: number;
+      bucket90Plus: number;
+    };
+    supplierBalancesTotal: number;
+    supplierBalances: Array<{
+      id: string;
+      name: string;
+      subBrand: string;
+      totalPurchases: number;
+      totalPaid: number;
+      outstandingDue: number;
+    }>;
+    otherReceivablesTotal: number;
+    otherReceivablesList: Array<{
+      id: string;
+      borrowerName: string;
+      type: string;
+      paidDate: string;
+      subBrand: string;
+      pendingAmount: number;
+      status: string;
+    }>;
+  };
+
+  // Section 10: Cash & Balances
+  section10CashBalances: {
+    openingCash: number;
+    openingSource: 'previous_closing_snapshot' | 'daily_snapshot' | 'baseline_fallback';
+    openingLabel: string;
+    moneyIn: number;
+    moneyOut: number;
+    expectedClosingCash: number;
+    actualClosingCash: number;
+    closingDifference: number;
+    cashIdentityOk: boolean;
+    isExactMonthEndCash: boolean;
+    cashModeNote: string;
+    customerAdvancesHeld: number;
+    ownCash: number;
+    ownerInvestmentTotal: number;
+    ownerInvestmentInMonth: number;
+    accounts: FinanceCashPositionSummary['paymentAccounts'];
+    paymentAccountsTotal: number;
+    paymentAccountsPendingTotal: number;
+  };
+
+  // Section 12: Verification & Assumptions
+  verification: FinanceVerificationResult;
+  overviewBaselineSummary: {
+    totalCashInHand: number;
+    ownCashInHand: number;
+    totalInvestment: number;
+    customerAdvancesLiability: number;
+    totalCustomerReceivables: number;
+    netProfitConsolidated: number;
+  };
+  assumptions: string[];
+}
+
+export interface MonthlyClosingDriftItem {
+  metric: string;
+  closedValue: number;
+  currentRawValue: number;
+  diff: number;
+}
+
+export interface MonthlyClosingDriftResult {
+  changed: boolean;
+  checkedAt: number;
+  diffs: MonthlyClosingDriftItem[];
+}
+
+export interface MonthlyClosingVersionDoc {
+  id: string; // e.g. 'v1'
+  version: number;
+  docId: string; // parent monthlyClosings doc ID
+  yearMonth: string;
+  brandScope: string;
+  monthTitle: string;
+  dateRangeLabel: string;
+  startIso: string;
+  endIso: string;
+  status: 'draft' | 'final';
+  reason: string;
+  isAutoGenerated: boolean;
+  generatedAt: number;
+  generatedBy: string;
+  generatedByName: string;
+  pdfUrl?: string;
+  storagePath?: string;
+  pdfSizeBytes?: number;
+  keyFigures: MonthlyClosingKeyFigures;
+  reportData: MonthlyClosingReportData;
+}
+
+export interface MonthlyClosingDoc {
+  id: string; // e.g. '2026-11' (consolidated) or '2026-11__GZ' (per-brand)
+  yearMonth: string; // 'YYYY-MM'
+  brandScope: string; // 'ALL' | shortCode
+  brandScopeLabel: string;
+  monthTitle: string; // 'November 2026'
+  dateRangeLabel: string; // '01 Nov 2026 - 30 Nov 2026'
+  startIso: string;
+  endIso: string;
+  status: MonthlyClosingStatus;
+  latestVersion: number;
+  latestGeneratedAt: number;
+  latestGeneratedBy: string;
+  latestGeneratedByName: string;
+  latestReason: string;
+  latestPdfUrl?: string;
+  latestStoragePath?: string;
+  latestPdfSizeBytes?: number;
+  isAutoGenerated: boolean;
+  keyFigures: MonthlyClosingKeyFigures;
+  driftDetected?: boolean;
+  driftCheckedAt?: number;
+  driftDiffs?: MonthlyClosingDriftItem[];
+  reportData: MonthlyClosingReportData;
+}
+
+export interface MonthlyClosingLockDoc {
+  id: string; // yearMonth
+  yearMonth: string;
+  ownerUid: string;
+  ownerEmail?: string;
+  status: 'in_progress' | 'completed' | 'failed';
+  startedAt: number;
+  expiresAt: number;
+  completedAt?: number;
+  versionGenerated?: number;
 }
 

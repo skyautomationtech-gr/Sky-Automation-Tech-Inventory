@@ -1037,6 +1037,64 @@
         "recordedBy": { "type": "string" }
       },
       "required": ["id", "date", "openingCash", "closingCash", "recordedAt"]
+    },
+    "MonthlyClosing": {
+      "title": "MonthlyClosing",
+      "description": "Latest monthly financial closing report header and full snapshot per month and brand scope (Super Admin only)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "yearMonth": { "type": "string" },
+        "brandScope": { "type": "string" },
+        "brandScopeLabel": { "type": "string" },
+        "monthTitle": { "type": "string" },
+        "dateRangeLabel": { "type": "string" },
+        "startIso": { "type": "string" },
+        "endIso": { "type": "string" },
+        "status": { "type": "string" },
+        "latestVersion": { "type": "number" },
+        "latestGeneratedAt": { "type": "number" },
+        "latestGeneratedBy": { "type": "string" },
+        "latestReason": { "type": "string" },
+        "latestPdfUrl": { "type": "string" },
+        "keyFigures": { "type": "object" },
+        "driftDetected": { "type": "boolean" },
+        "reportData": { "type": "object" }
+      },
+      "required": ["id", "yearMonth", "brandScope", "latestVersion", "keyFigures", "reportData"]
+    },
+    "MonthlyClosingVersion": {
+      "title": "MonthlyClosingVersion",
+      "description": "Immutable create-only historical snapshot v1, v2, ... for a monthly closing report",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "version": { "type": "number" },
+        "docId": { "type": "string" },
+        "yearMonth": { "type": "string" },
+        "brandScope": { "type": "string" },
+        "reason": { "type": "string" },
+        "generatedAt": { "type": "number" },
+        "generatedBy": { "type": "string" },
+        "pdfUrl": { "type": "string" },
+        "keyFigures": { "type": "object" },
+        "reportData": { "type": "object" }
+      },
+      "required": ["id", "version", "docId", "yearMonth", "reason", "generatedAt", "reportData"]
+    },
+    "MonthlyClosingLock": {
+      "title": "MonthlyClosingLock",
+      "description": "Atomic transaction lock preventing duplicate auto-generation of monthly closing reports",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "yearMonth": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "status": { "type": "string" },
+        "startedAt": { "type": "number" },
+        "expiresAt": { "type": "number" }
+      },
+      "required": ["id", "yearMonth", "ownerUid", "status", "startedAt", "expiresAt"]
     }
   },
   "firestore": {
@@ -1239,6 +1297,18 @@
     "/financeSnapshots/{dateIso}": {
       "schema": "FinanceCashSnapshot",
       "description": "Daily consolidated cash snapshots for Cash Identity verification (Super Admin & permitted Admin)"
+    },
+    "/monthlyClosings/{docId}": {
+      "schema": "MonthlyClosing",
+      "description": "Monthly financial closing report archive (Super Admin only)"
+    },
+    "/monthlyClosings/{docId}/versions/{versionId}": {
+      "schema": "MonthlyClosingVersion",
+      "description": "Immutable create-only version history snapshots for monthly closings (Super Admin only)"
+    },
+    "/monthlyClosingLocks/{lockId}": {
+      "schema": "MonthlyClosingLock",
+      "description": "Multi-session concurrency lock for monthly auto-closing (Super Admin only)"
     }
   }
 }

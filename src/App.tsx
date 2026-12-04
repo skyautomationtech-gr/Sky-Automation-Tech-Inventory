@@ -211,6 +211,11 @@ const ReportsAnalytics = lazyWithRetry(
   'src/components/ReportsAnalytics.tsx',
   { label: 'Reports & Analytics' }
 );
+const MonthlyReportsView = lazyWithRetry(
+  () => import('./components/MonthlyReportsView'),
+  'src/components/MonthlyReportsView.tsx',
+  { label: 'Monthly Reports' }
+);
 const AuditLogView = lazyWithRetry(
   () => import('./components/AuditLogView'),
   'src/components/AuditLogView.tsx',
@@ -459,6 +464,7 @@ function AppContent() {
   const [initialProductId, setInitialProductId] = useState<string | null>(null);
   const [initialOrderId, setInitialOrderId] = useState<string | null>(null);
   const [initialCustomerId, setInitialCustomerId] = useState<string | null>(null);
+  const [initialMonthlyDocId, setInitialMonthlyDocId] = useState<string | null>(null);
   const [selectedPreOrderId, setSelectedPreOrderId] = useState<string | null>(null);
   const [preOrderListPreset, setPreOrderListPreset] = useState<
     import('./types').PreOrderListFilterPreset | null
@@ -482,6 +488,11 @@ function AppContent() {
   const [financialsSubTab, setFinancialsSubTab] = useState<'overview' | 'income' | 'expenses'>('overview');
   const [pendingUsersCount, setPendingUsersCount] = useState<number>(0);
   const [pendingPreOrderVerificationsCount, setPendingPreOrderVerificationsCount] = useState<number>(0);
+  const [monthlyAutoCloseProgress, setMonthlyAutoCloseProgress] = useState<{
+    currentIndex: number;
+    total: number;
+    monthTitle: string;
+  } | null>(null);
 
   // Strict Attendance & Presence State
   const [presence, setPresence] = useState<PresenceRecord | null>(null);
@@ -512,6 +523,7 @@ function AppContent() {
   const serverOffsetMsRef = useRef(0);
   serverOffsetMsRef.current = serverOffsetMs;
   const missedCheckUserIdRef = useRef<string | null>(null);
+  const monthlyAutoCloseSessionUidRef = useRef<string | null>(null);
 
   const [showClearDataModal, setShowClearDataModal] = useState(false);
   const [clearDataPassword, setClearDataPassword] = useState('');
@@ -1297,6 +1309,33 @@ function AppContent() {
           getPendingApprovalUsers(25)
             .then((pendingUsers) => setPendingUsersCount(pendingUsers.length))
             .catch(() => {});
+
+          if (monthlyAutoCloseSessionUidRef.current !== user.id) {
+            monthlyAutoCloseSessionUidRef.current = user.id;
+            void import('./firebase/monthlyClosings')
+              .then((mc) =>
+                mc.autoCloseMissingMonthsForSuperAdmin({
+                  actor: user,
+                  onProgress: (evt) =>
+                    setMonthlyAutoCloseProgress({
+                      currentIndex: evt.currentIndex,
+                      total: evt.total,
+                      monthTitle: evt.monthTitle,
+                    }),
+                })
+              )
+              .then((res) => {
+                setMonthlyAutoCloseProgress(null);
+                if (res.generatedMonths.length > 0) {
+                  res.generatedMonths.forEach((gm) => {
+                    showToast(`Report for ${gm.monthTitle} is ready`, 'success', 'Monthly Closing');
+                  });
+                }
+              })
+              .catch(() => {
+                setMonthlyAutoCloseProgress(null);
+              });
+          }
         } else {
           setPendingUsersCount(0);
         }
@@ -1500,9 +1539,12 @@ function AppContent() {
     setLiveActiveMinutes(0);
     setLiveIdleMinutes(0);
     missedCheckUserIdRef.current = null;
+    monthlyAutoCloseSessionUidRef.current = null;
+    setMonthlyAutoCloseProgress(null);
+    setInitialMonthlyDocId(null);
   };
 
-  const SUPERADMIN_ONLY_TABS = new Set(['accounting', 'financials', 'reports', 'audit_logs', 'settings']);
+  const SUPERADMIN_ONLY_TABS = new Set(['accounting', 'financials', 'reports', 'monthly_reports', 'audit_logs', 'settings']);
   const isUserSuperAdmin = user?.role === 'superadmin' || (user?.role as string) === 'super_admin';
   const isUserStaff = user?.role === 'staff';
   const canViewFinanceSummary =
@@ -1637,6 +1679,12 @@ function AppContent() {
       setInitialCustomerId(initialId || null);
     } else {
       setInitialCustomerId(null);
+    }
+
+    if (resolvedTab === 'monthly_reports') {
+      setInitialMonthlyDocId(initialId || null);
+    } else {
+      setInitialMonthlyDocId(null);
     }
 
     if (resolvedTab === 'preorder_list') {
@@ -2175,6 +2223,15 @@ function AppContent() {
             <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6 lg:p-8 bg-slate-50 dark:bg-slate-950 w-full max-w-full min-w-0">
               <Suspense fallback={<RouteSkeleton />}>
           
+          {monthlyAutoCloseProgress && (
+            <div className="mb-4 bg-slate-900 text-white rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-xs font-semibold shadow-sm">
+              <span>
+                Preparing Monthly Closing Report for {monthlyAutoCloseProgress.monthTitle} ({monthlyAutoCloseProgress.currentIndex}/{monthlyAutoCloseProgress.total})...
+              </span>
+              <span className="animate-spin inline-block w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full shrink-0" />
+            </div>
+          )}
+
           {isQuotaExceeded && (
             <div className="mb-6 bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 flex items-center justify-between gap-3">
               <p className="text-xs text-amber-700 dark:text-amber-300 font-medium">
@@ -2628,6 +2685,29 @@ function AppContent() {
               <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
               <p className="text-sm text-red-600 leading-relaxed">
                 Reports &amp; Analytics is restricted to Super Admin only.
+              </p>
+            </div>
+          )
+        )}
+
+        {/* Tab Monthly Reports: Immutable Monthly Closing PDF & Excel Archive (Super Admin Only) */}
+        {currentTab === 'monthly_reports' && (
+          isUserSuperAdmin ? (
+            <ErrorBoundary fallbackTitle="Monthly Reports encountered an issue">
+              <MonthlyReportsView
+                user={user}
+                subBrands={subBrands}
+                companySettings={companySettings}
+                globalBrandFilter={globalBrandFilter}
+                initialDocId={initialMonthlyDocId}
+                onClearInitialDocId={() => setInitialMonthlyDocId(null)}
+              />
+            </ErrorBoundary>
+          ) : (
+            <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
+              <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
+              <p className="text-sm text-red-600 leading-relaxed">
+                Monthly Closing Reports are restricted to Super Admin only.
               </p>
             </div>
           )

@@ -8,6 +8,16 @@ service firebase.storage {
       return request.auth != null;
     }
 
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        ('email' in request.auth.token && request.auth.token.email.lower() == 'skyautomationtech@gmail.com') ||
+        (
+          firestore.exists(/databases/ai-studio-6630a5d3-18da-424e-ba5b-db65e1dcfa41/documents/users/$(request.auth.uid)) &&
+          firestore.get(/databases/ai-studio-6630a5d3-18da-424e-ba5b-db65e1dcfa41/documents/users/$(request.auth.uid)).data.role in ['superadmin', 'super_admin']
+        )
+      );
+    }
+
     function isAllowedImage(maxBytes) {
       return request.resource != null
         && request.resource.size > 0
@@ -87,6 +97,17 @@ service firebase.storage {
       allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isAllowedImage(2 * 1024 * 1024);
       allow delete: if isSignedIn();
+    }
+
+    // Monthly Closing Report PDFs (Super Admin only; non-public, create-only versions)
+    match /monthlyReports/{allPaths=**} {
+      allow read: if isSuperAdmin();
+      allow create, update: if isSuperAdmin()
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 25 * 1024 * 1024
+        && request.resource.contentType == 'application/pdf';
+      allow delete: if false;
     }
 
     // Deny everything else by default
