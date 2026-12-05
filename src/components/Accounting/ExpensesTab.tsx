@@ -61,21 +61,23 @@ interface BatchExpenseRow {
   note: string;
 }
 
+const DEFAULT_OPERATING_ENTRY_DATE = '2026-12-04';
+
 const EXPENSE_CATEGORY_OPTIONS: Array<{ value: ExpenseCategory; label: string }> = [
+  { value: 'Bank/MFS Charge', label: 'Payment / Card (RedotPay / Bank / MFS)' },
+  { value: 'Courier/Delivery Expense', label: 'Transport (Road Bill / Courier)' },
+  { value: 'Packaging', label: 'Packaging (Poly / Mat / Box / Tape)' },
+  { value: 'Office Supplies', label: 'Office supplies (A4 paper / Stationery)' },
+  { value: 'Facebook/Instagram Ads', label: 'Marketing (FB boost / Ads)' },
+  { value: 'Marketing/Design', label: 'Marketing / Design' },
   { value: 'Warehouse/Rent', label: 'Warehouse / Office Rent' },
   { value: 'Staff Salary', label: 'Staff Salary' },
-  { value: 'Packaging', label: 'Packaging (Poly / Box / Tape)' },
-  { value: 'Office Supplies', label: 'Office Supplies (Paper / Mat / Stationery)' },
-  { value: 'Facebook/Instagram Ads', label: 'Facebook / Instagram Ads (Boosting)' },
-  { value: 'Marketing/Design', label: 'Marketing / Design' },
-  { value: 'Courier/Delivery Expense', label: 'Courier / Delivery / Road Bill' },
   { value: 'Supplier Delivery/Transport', label: 'Supplier Delivery / Transport' },
-  { value: 'Software/Subscription', label: 'Software / Subscription / RedotPay' },
+  { value: 'Software/Subscription', label: 'Software / Subscription' },
   { value: 'Electricity', label: 'Electricity Bill' },
   { value: 'Internet', label: 'Internet Bill' },
   { value: 'Mobile/Phone Bill', label: 'Mobile / Phone Bill' },
   { value: 'Equipment/Repair', label: 'Equipment / Repair' },
-  { value: 'Bank/MFS Charge', label: 'Bank / MFS Charge' },
   { value: 'Other Expense', label: 'Other Expense' },
 ];
 
@@ -89,8 +91,7 @@ const PAYMENT_METHOD_OPTIONS: ExpensePaymentMethod[] = [
   'Other',
 ];
 
-function createRequestedExpensePrefillRows(defaultBrand: string): BatchExpenseRow[] {
-  const targetBrand = defaultBrand || SHARED_ACCOUNTING_TAG;
+function createRequestedExpensePrefillRows(): BatchExpenseRow[] {
   const presets: Array<{
     title: string;
     amount: string;
@@ -101,66 +102,66 @@ function createRequestedExpensePrefillRows(defaultBrand: string): BatchExpenseRo
     {
       title: 'RedotPay',
       amount: '1581',
-      category: 'Software/Subscription',
-      paymentMethod: 'Bank',
-      note: 'RedotPay operating charge (draft preset — confirm date)',
+      category: 'Bank/MFS Charge',
+      paymentMethod: 'Cash',
+      note: 'Payment / Card (operating expense)',
     },
     {
       title: 'Road bill',
       amount: '1585',
       category: 'Courier/Delivery Expense',
       paymentMethod: 'Cash',
-      note: 'Road transport / delivery bill (draft preset — confirm date)',
+      note: 'Transport / road bill',
     },
     {
       title: 'Poly',
       amount: '1000',
       category: 'Packaging',
       paymentMethod: 'Cash',
-      note: 'Packaging poly bags (draft preset — confirm date)',
+      note: 'Packaging poly',
     },
     {
       title: 'Mat',
       amount: '500',
-      category: 'Office Supplies',
+      category: 'Packaging',
       paymentMethod: 'Cash',
-      note: 'Office / workspace mat (draft preset — confirm date)',
+      note: 'Packaging mat',
     },
     {
       title: 'A4 paper',
       amount: '400',
       category: 'Office Supplies',
       paymentMethod: 'Cash',
-      note: 'A4 printing paper (draft preset — confirm date)',
+      note: 'Office supplies',
     },
     {
       title: 'FB boost',
       amount: '390',
       category: 'Facebook/Instagram Ads',
-      paymentMethod: 'Bank',
-      note: 'Facebook ad boost (draft preset — confirm date)',
+      paymentMethod: 'Cash',
+      note: 'Marketing (FB boost)',
     },
     {
       title: 'Box (watch box)',
       amount: '360',
       category: 'Packaging',
       paymentMethod: 'Cash',
-      note: 'Watch packaging boxes (draft preset — confirm date)',
+      note: 'Packaging watch boxes',
     },
   ];
   return presets.map((p, idx) => ({
     rowKey: `preset-exp-${idx}-${Date.now()}`,
-    date: '',
+    date: DEFAULT_OPERATING_ENTRY_DATE,
     title: p.title,
     amount: p.amount,
     category: p.category,
-    subBrand: targetBrand,
+    subBrand: SHARED_ACCOUNTING_TAG,
     paymentMethod: p.paymentMethod,
     note: p.note,
   }));
 }
 
-function makeEmptyBatchRow(defaultBrand: string, seedDate = ''): BatchExpenseRow {
+function makeEmptyBatchRow(defaultBrand: string, seedDate = DEFAULT_OPERATING_ENTRY_DATE): BatchExpenseRow {
   return {
     rowKey: `row-exp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     date: seedDate,
@@ -218,10 +219,8 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Batch ("Add Multiple") draft state — UI ONLY until user explicitly previews & confirms save
-  const [batchRows, setBatchRows] = useState<BatchExpenseRow[]>(() =>
-    createRequestedExpensePrefillRows(defaultBrand)
-  );
-  const [bulkApplyDate, setBulkApplyDate] = useState<string>(() => getDhakaIsoDate());
+  const [batchRows, setBatchRows] = useState<BatchExpenseRow[]>(() => createRequestedExpensePrefillRows());
+  const [bulkApplyDate, setBulkApplyDate] = useState<string>(DEFAULT_OPERATING_ENTRY_DATE);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [isSavingBatch, setIsSavingBatch] = useState(false);
 
@@ -447,7 +446,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
       const res = await addExpensesBatch(payload, user);
       setShowPreviewModal(false);
       setEntryMode('closed');
-      setBatchRows([makeEmptyBatchRow(defaultBrand, bulkApplyDate)]);
+      setBatchRows([makeEmptyBatchRow(SHARED_ACCOUNTING_TAG, bulkApplyDate)]);
       setNotification({
         type: 'success',
         message: `Saved ${res.count} expenses (Total: ৳${res.totalAmount.toLocaleString()}) with 1 audit log entry.`,
@@ -821,10 +820,10 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
 
               <button
                 type="button"
-                onClick={() => setBatchRows(createRequestedExpensePrefillRows(defaultBrand))}
-                className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                onClick={() => setBatchRows(createRequestedExpensePrefillRows())}
+                className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs font-bold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60 cursor-pointer"
               >
-                Reset to 7 Operating Rows (৳5,816)
+                Import my entries (7 rows · ৳5,816)
               </button>
             </div>
           </div>
@@ -981,7 +980,7 @@ export const ExpensesTab: React.FC<ExpensesTabProps> = ({
                 onClick={() =>
                   setBatchRows((prev) => [
                     ...prev,
-                    makeEmptyBatchRow(defaultBrand, prev[prev.length - 1]?.date || ''),
+                    makeEmptyBatchRow(SHARED_ACCOUNTING_TAG, prev[prev.length - 1]?.date || DEFAULT_OPERATING_ENTRY_DATE),
                   ])
                 }
                 className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1.5"

@@ -1744,7 +1744,7 @@ function AppContent() {
   const generateAndSendClearDataOtp = async () => {
     const targetEmail = user?.email || auth.currentUser?.email || '';
     if (!targetEmail) {
-      setClearingDataError('Could not send the code, try again');
+      setClearingDataError('Account email address is missing; cannot send OTP.');
       return;
     }
     const arr = new Uint32Array(1);
@@ -1766,12 +1766,12 @@ function AppContent() {
       } else {
         setGeneratedClearDataOtp(null);
         setOtpExpiryTime(null);
-        setClearingDataError('Could not send the code, try again');
+        setClearingDataError(res.error || 'Could not send the code, try again');
       }
-    } catch {
+    } catch (err: any) {
       setGeneratedClearDataOtp(null);
       setOtpExpiryTime(null);
-      setClearingDataError('Could not send the code, try again');
+      setClearingDataError(err?.message || 'Could not send the code, try again');
     } finally {
       setIsSendingClearDataOtp(false);
     }

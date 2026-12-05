@@ -4995,8 +4995,7 @@ export async function migrateBaselineInvestmentToLedger(params: {
   const now = Date.now();
   const createdAtMs = Math.max(now, cutoffFloorMs + 1000);
   const targetBrand = (subBrand || SHARED_ACCOUNTING_TAG).trim() || SHARED_ACCOUNTING_TAG;
-  const entryNote =
-    (note || '').trim() || 'Owner Capital (Migrated from Accounting Baseline ৳39,550)';
+  const entryNote = (note || '').trim() || 'Owner investment';
 
   const invRef = doc(colRef);
   const baseRef = doc(db, 'settings', 'accountingBaseline');
@@ -5015,6 +5014,7 @@ export async function migrateBaselineInvestmentToLedger(params: {
   batch.set(
     invRef,
     sanitizeData({
+      title: 'Owner capital',
       amount: numAmount,
       date: date.trim(),
       note: entryNote,

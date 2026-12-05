@@ -1,23 +1,92 @@
 import { EMAILJS_CONFIG } from '../config/emailjs';
 
-/**
- * Sends an OTP verification email using EmailJS REST API.
- * @param email Recipient's email address
- * @param otp The 6-digit verification code
- * @param name Recipient's name
- */
-export async function sendOTPEmail(email: string, otp: string, name: string = "User"): Promise<{ success: boolean; error?: string }> {
-  if (!email || !email.trim()) {
-    console.warn("[EmailJS Warning] Aborting sendOTPEmail: recipient email is empty!");
-    return { success: false, error: "Recipient email is empty" };
-  }
+const DEFAULT_REPLY_TO = 'skyautomationtech@gmail.com';
+
+export interface EmailSendResult {
+  success: boolean;
+  error?: string;
+}
+
+async function tryServerEmailEndpoint(
+  url: string,
+  payload: Record<string, string>
+): Promise<{ handled: boolean; success: boolean; retryFallback: boolean; error?: string }> {
   try {
-    const cleanEmail = email.trim();
-    const cleanName = name || "User";
-    const response = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
-      method: "POST",
+    const response = await fetch(url, {
+      method: 'POST',
       headers: {
-        "Content-Type": "application/json",
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { handled: false, success: false, retryFallback: true };
+    }
+
+    const data = await response.json().catch(() => null);
+    if (response.ok && data?.success) {
+      return { handled: true, success: true, retryFallback: false };
+    }
+
+    const errMsg = typeof data?.error === 'string' && data.error.trim() ? data.error.trim() : `Server email error (${response.status})`;
+    const code = typeof data?.code === 'string' ? data.code : '';
+
+    // Do not retry EmailJS if the request itself was invalid or rate-limited
+    if (response.status === 400 || response.status === 403 || response.status === 429) {
+      return { handled: true, success: false, retryFallback: false, error: errMsg };
+    }
+
+    // 503 SMTP_NOT_CONFIGURED or 502 SMTP_SEND_FAILED: keep error text and try EmailJS fallback
+    return {
+      handled: true,
+      success: false,
+      retryFallback: true,
+      error: code === 'SMTP_NOT_CONFIGURED' ? 'SMTP_APP_PASSWORD is not configured in server Secrets.' : errMsg,
+    };
+  } catch {
+    // Network / offline / native Capacitor runtime without local Node API
+    return { handled: false, success: false, retryFallback: true };
+  }
+}
+
+/**
+ * Sends an OTP verification email via server-side Gmail SMTP first,
+ * falling back to EmailJS if SMTP is not configured or unavailable.
+ */
+export async function sendOTPEmail(
+  email: string,
+  otp: string,
+  name: string = 'User'
+): Promise<EmailSendResult> {
+  const cleanEmail = (email || '').trim();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    console.warn('[Email Warning] Aborting sendOTPEmail: recipient email is invalid.');
+    return { success: false, error: 'A valid recipient email address is required.' };
+  }
+  const cleanName = (name || 'User').trim() || 'User';
+
+  const smtpAttempt = await tryServerEmailEndpoint('/api/email/send-otp', {
+    email: cleanEmail,
+    otp: String(otp || '').trim(),
+    name: cleanName,
+  });
+
+  if (smtpAttempt.success) {
+    return { success: true };
+  }
+  if (!smtpAttempt.retryFallback) {
+    return { success: false, error: smtpAttempt.error || 'Could not send verification email.' };
+  }
+
+  // Fallback to EmailJS
+  try {
+    const response = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
       },
       body: JSON.stringify({
         service_id: EMAILJS_CONFIG.SERVICE_ID,
@@ -44,50 +113,70 @@ export async function sendOTPEmail(email: string, otp: string, name: string = "U
           code: otp,
           passcode: otp,
           verification_code: otp,
-          reply_to: "support@skyautomation.tech"
-        }
-      })
+          reply_to: DEFAULT_REPLY_TO,
+        },
+      }),
     });
 
     if (response.ok) {
       return { success: true };
-    } else {
-      const errText = await response.text();
-      console.warn("[EmailJS Notice - Check Dashboard Template To Field]", errText);
-      return { success: false, error: `EmailJS API Error (${response.status}): ${errText}` };
     }
+
+    const errText = (await response.text()).trim();
+    console.warn('[EmailJS Fallback Notice]', errText);
+    const mergedError = smtpAttempt.error
+      ? `Email delivery failed: ${smtpAttempt.error} (EmailJS fallback returned ${response.status}: ${errText || 'error'})`
+      : `EmailJS API Error (${response.status}): ${errText || 'Could not send email'}`;
+    return { success: false, error: mergedError };
   } catch (err: any) {
-    console.warn("[EmailJS Network/System Notice]", err);
-    return { success: false, error: `Network/System Error: ${err?.message || 'Unknown error'}` };
+    console.warn('[EmailJS Network/System Notice]', err);
+    const fallbackErr = err?.message || 'Network error';
+    const mergedError = smtpAttempt.error
+      ? `Email delivery failed: ${smtpAttempt.error} (${fallbackErr})`
+      : `Could not reach email service: ${fallbackErr}`;
+    return { success: false, error: mergedError };
   }
 }
 
 /**
- * Sends a welcome approval confirmation email to a newly approved employee using the Welcome Template ID.
- * Parameters passed:
- * - to_name: employee's name
- * - email_subject: "Welcome to Sky Automation Tech!"
- * - email_body: "Your account has been approved! Your Employee ID is [EMPLOYEE_ID]. You can now log in."
+ * Sends a welcome approval confirmation email to a newly approved employee
+ * via server-side Gmail SMTP first, falling back to EmailJS.
  */
 export async function sendWelcomeEmail(
   email: string,
   employeeId: string,
-  name: string = "Employee"
-): Promise<{ success: boolean; error?: string }> {
-  if (!email || !email.trim()) {
-    console.warn("[EmailJS Warning] Aborting sendWelcomeEmail: recipient email is empty!");
-    return { success: false, error: "Recipient email is empty" };
+  name: string = 'Employee'
+): Promise<EmailSendResult> {
+  const cleanEmail = (email || '').trim();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    console.warn('[Email Warning] Aborting sendWelcomeEmail: recipient email is invalid.');
+    return { success: false, error: 'A valid recipient email address is required.' };
   }
+  const cleanName = (name || 'Employee').trim() || 'Employee';
+  const loginUrl = typeof window !== 'undefined' ? window.location.origin : '';
+
+  const smtpAttempt = await tryServerEmailEndpoint('/api/email/send-welcome', {
+    email: cleanEmail,
+    employeeId: String(employeeId || '').trim(),
+    name: cleanName,
+    loginUrl,
+  });
+
+  if (smtpAttempt.success) {
+    return { success: true };
+  }
+  if (!smtpAttempt.retryFallback) {
+    return { success: false, error: smtpAttempt.error || 'Could not send welcome email.' };
+  }
+
   try {
-    const cleanEmail = email.trim();
-    const cleanName = name || "Employee";
-    const emailSubject = "Welcome to Sky Automation Tech!";
+    const emailSubject = 'Welcome to Sky Automation Tech!';
     const emailBody = `Your account has been approved! Your Employee ID is ${employeeId}. You can now log in.`;
 
-    const response = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
-      method: "POST",
+    const response = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+      method: 'POST',
       headers: {
-        "Content-Type": "application/json",
+        'Content-Type': 'application/json',
       },
       body: JSON.stringify({
         service_id: EMAILJS_CONFIG.SERVICE_ID,
@@ -116,21 +205,27 @@ export async function sendWelcomeEmail(
           body: emailBody,
           employee_id: employeeId,
           employeeId: employeeId,
-          login_url: window.location.origin,
-          reply_to: "support@skyautomation.tech"
-        }
-      })
+          login_url: loginUrl,
+          reply_to: DEFAULT_REPLY_TO,
+        },
+      }),
     });
 
     if (response.ok) {
       return { success: true };
-    } else {
-      const errText = await response.text();
-      console.warn("[EmailJS Welcome Email Notice - Check Dashboard Template To Field]", errText);
-      return { success: false, error: errText };
     }
+
+    const errText = (await response.text()).trim();
+    console.warn('[EmailJS Welcome Fallback Notice]', errText);
+    return {
+      success: false,
+      error: smtpAttempt.error ? `${smtpAttempt.error} (EmailJS: ${errText})` : errText,
+    };
   } catch (err: any) {
-    console.warn("[EmailJS Welcome Email Network/System Notice]", err);
-    return { success: false, error: err?.message || 'Network error' };
+    console.warn('[EmailJS Welcome Network/System Notice]', err);
+    return {
+      success: false,
+      error: smtpAttempt.error || err?.message || 'Network error',
+    };
   }
 }

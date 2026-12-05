@@ -59,12 +59,14 @@ interface BatchLossRow {
   note: string;
 }
 
+const DEFAULT_LOSS_ENTRY_DATE = '2026-12-04';
+
 const LOSS_REASON_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'Equipment / Asset Loss', label: 'Manual company loss (Equipment / Printer)' },
   { value: 'Product Damage', label: 'Product Damage (পণ্য ড্যামেজ / নষ্ট)' },
   { value: 'Courier Return Loss', label: 'Courier Return / Transit Loss' },
   { value: 'Dead Stock Write-off', label: 'Dead Stock Write-off' },
   { value: 'Theft/Missing', label: 'Theft / Inventory Shortage' },
-  { value: 'Equipment / Asset Loss', label: 'Equipment / Printer / Asset Loss' },
   { value: 'Bad Debt', label: 'Bad Debt (অনাদায়ী দেনা)' },
   { value: 'Depreciation', label: 'Depreciation' },
   { value: 'System Error', label: 'System / Billing Error' },
@@ -72,38 +74,51 @@ const LOSS_REASON_OPTIONS: Array<{ value: string; label: string }> = [
 ];
 
 const LOSS_PAYMENT_METHOD_OPTIONS = [
-  'Non-Cash Write-off',
   'Cash',
+  'Non-Cash Write-off',
   'bKash',
   'Nagad',
   'Bank',
   'Other',
 ];
 
-function createRequestedLossPrefillRows(defaultBrand: string): BatchLossRow[] {
+function createRequestedLossPrefillRows(): BatchLossRow[] {
   return [
     {
       rowKey: `preset-loss-0-${Date.now()}`,
-      date: '',
+      date: DEFAULT_LOSS_ENTRY_DATE,
       title: 'Printer loss',
       amount: '2000',
       reason: 'Equipment / Asset Loss',
-      subBrand: defaultBrand || SHARED_ACCOUNTING_TAG,
-      paymentMethod: 'Non-Cash Write-off',
-      note: 'Printer write-off / loss (draft preset — confirm date)',
+      subBrand: SHARED_ACCOUNTING_TAG,
+      paymentMethod: 'Cash',
+      note: 'Printer loss (manual company loss)',
     },
   ];
 }
 
-function makeEmptyLossBatchRow(defaultBrand: string, seedDate = ''): BatchLossRow {
+function createSalesLoss353DraftRow(): BatchLossRow {
+  return {
+    rowKey: 'optional-sales-loss-353',
+    date: DEFAULT_LOSS_ENTRY_DATE,
+    title: 'Sales loss 353',
+    amount: '353',
+    reason: 'Other',
+    subBrand: SHARED_ACCOUNTING_TAG,
+    paymentMethod: 'Cash',
+    note: 'Sales loss 353 (optional — include only if not already in Loss Orders)',
+  };
+}
+
+function makeEmptyLossBatchRow(defaultBrand: string, seedDate = DEFAULT_LOSS_ENTRY_DATE): BatchLossRow {
   return {
     rowKey: `row-loss-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     date: seedDate,
     title: '',
     amount: '',
-    reason: 'Product Damage',
+    reason: 'Equipment / Asset Loss',
     subBrand: defaultBrand || SHARED_ACCOUNTING_TAG,
-    paymentMethod: 'Non-Cash Write-off',
+    paymentMethod: 'Cash',
     note: '',
   };
 }
@@ -132,21 +147,21 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
 
   // Single entry state
   const [title, setTitle] = useState('');
-  const [reason, setReason] = useState('Product Damage');
+  const [reason, setReason] = useState('Equipment / Asset Loss');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(() => getDhakaIsoDate());
   const [subBrand, setSubBrand] = useState<string>(defaultBrand);
-  const [paymentMethod, setPaymentMethod] = useState<string>('Non-Cash Write-off');
+  const [paymentMethod, setPaymentMethod] = useState<string>('Cash');
   const [note, setNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Batch ("Add Multiple") draft state — UI ONLY until user explicitly confirms save
-  const [batchRows, setBatchRows] = useState<BatchLossRow[]>(() =>
-    createRequestedLossPrefillRows(defaultBrand)
-  );
-  const [bulkApplyDate, setBulkApplyDate] = useState<string>(() => getDhakaIsoDate());
+  const [batchRows, setBatchRows] = useState<BatchLossRow[]>(() => createRequestedLossPrefillRows());
+  const [includeSalesLoss353, setIncludeSalesLoss353] = useState<boolean>(false);
+  const [salesLoss353Row, setSalesLoss353Row] = useState<BatchLossRow>(() => createSalesLoss353DraftRow());
+  const [bulkApplyDate, setBulkApplyDate] = useState<string>(DEFAULT_LOSS_ENTRY_DATE);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [isSavingBatch, setIsSavingBatch] = useState(false);
 
@@ -232,13 +247,30 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
     return keys;
   }, [losses]);
 
+  const salesLoss353InLossOrders =
+    autoOrderLossAudit.matches353.length > 0 || autoOrderLossAudit.totalExact353Match;
+
+  // If 353 already exists in Loss Orders, never allow manual duplicate inclusion
+  useEffect(() => {
+    if (salesLoss353InLossOrders && includeSalesLoss353) {
+      setIncludeSalesLoss353(false);
+    }
+  }, [salesLoss353InLossOrders, includeSalesLoss353]);
+
+  const effectiveBatchRows = useMemo(() => {
+    if (!salesLoss353InLossOrders && includeSalesLoss353) {
+      return [...batchRows, salesLoss353Row];
+    }
+    return batchRows;
+  }, [batchRows, salesLoss353InLossOrders, includeSalesLoss353, salesLoss353Row]);
+
   const batchAnalysis = useMemo(() => {
     const seenInBatch = new Map<string, number>();
     let total = 0;
     let missingDateCount = 0;
     let duplicateCount = 0;
 
-    const rowsMeta = batchRows.map((row) => {
+    const rowsMeta = effectiveBatchRows.map((row) => {
       const amt = parseFloat(row.amount);
       const validAmt = Number.isFinite(amt) && amt > 0 ? Math.round(amt * 100) / 100 : 0;
       if (validAmt > 0) total += validAmt;
@@ -274,7 +306,7 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
       missingDateCount,
       duplicateCount,
     };
-  }, [batchRows, existingDuplicateSet]);
+  }, [effectiveBatchRows, existingDuplicateSet]);
 
   const updateBatchRow = (rowKey: string, patch: Partial<BatchLossRow>) => {
     setBatchRows((prev) => prev.map((r) => (r.rowKey === rowKey ? { ...r, ...patch } : r)));
@@ -287,15 +319,16 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
   const handleApplyDateToAll = () => {
     if (!bulkApplyDate) return;
     setBatchRows((prev) => prev.map((r) => ({ ...r, date: bulkApplyDate })));
+    setSalesLoss353Row((prev) => ({ ...prev, date: bulkApplyDate }));
   };
 
   const handleOpenPreview = () => {
-    if (batchRows.length === 0) {
+    if (effectiveBatchRows.length === 0) {
       setNotification({ type: 'error', message: 'Add at least one loss row first.' });
       return;
     }
-    for (let i = 0; i < batchRows.length; i++) {
-      const r = batchRows[i];
+    for (let i = 0; i < effectiveBatchRows.length; i++) {
+      const r = effectiveBatchRows[i];
       const num = parseFloat(r.amount);
       if (!r.title.trim()) {
         setNotification({ type: 'error', message: `Row #${i + 1}: Title is required.` });
@@ -324,7 +357,7 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
   const handleConfirmBatchSave = async () => {
     setIsSavingBatch(true);
     try {
-      const payload: Array<Omit<CompanyLoss, 'id'>> = batchRows.map((r) => ({
+      const payload: Array<Omit<CompanyLoss, 'id'>> = effectiveBatchRows.map((r) => ({
         title: r.title.trim(),
         reason: r.reason,
         amount: Math.round(parseFloat(r.amount) * 100) / 100,
@@ -340,7 +373,8 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
       const res = await addCompanyLossesBatch(payload, user);
       setShowPreviewModal(false);
       setEntryMode('closed');
-      setBatchRows([makeEmptyLossBatchRow(defaultBrand, bulkApplyDate)]);
+      setIncludeSalesLoss353(false);
+      setBatchRows([makeEmptyLossBatchRow(SHARED_ACCOUNTING_TAG, bulkApplyDate)]);
       setNotification({
         type: 'success',
         message: `Saved ${res.count} loss entries (Total: ৳${res.totalAmount.toLocaleString()}) with 1 audit log entry.`,
@@ -476,10 +510,10 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <Eye size={16} className="text-rose-600" />
-                  Preview Before Saving ({batchRows.length} Loss Entries)
+                  Preview Before Saving ({effectiveBatchRows.length} Loss Row{effectiveBatchRows.length === 1 ? '' : 's'})
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  All {batchRows.length} rows will be committed together with <strong>1 audit log entry</strong>.
+                  All selected rows will be committed together with <strong>1 audit log entry</strong>.
                 </p>
               </div>
               <button
@@ -490,6 +524,33 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
                 <X size={18} />
               </button>
             </div>
+
+            {salesLoss353InLossOrders ? (
+              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 flex items-start gap-2">
+                <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
+                <span>
+                  <strong>Sales loss 353 NOT included:</strong> Already exists in <em>Loss Orders</em> (automatically deducted in COGS / Gross Profit) so it will not be double-counted.
+                </span>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-slate-800 dark:text-slate-200 flex items-start gap-2.5">
+                <input
+                  id="preview-sales-loss-353"
+                  type="checkbox"
+                  checked={includeSalesLoss353}
+                  onChange={(e) => setIncludeSalesLoss353(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                />
+                <label htmlFor="preview-sales-loss-353" className="cursor-pointer space-y-0.5">
+                  <div className="font-bold">
+                    Include &ldquo;Sales loss 353&rdquo; (৳353)? <span className="text-[11px] font-normal text-slate-500">(Unchecked by default — 0 matching orders found in Loss Orders)</span>
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                    Leave unchecked to save only Printer loss (৳2,000). Check only if your ৳353 sales loss is not already recorded in Orders.
+                  </div>
+                </label>
+              </div>
+            )}
 
             {batchAnalysis.duplicateCount > 0 && (
               <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
@@ -515,7 +576,7 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {batchRows.map((r, i) => {
+                  {effectiveBatchRows.map((r, i) => {
                     const meta = batchAnalysis.rowsMeta[i];
                     return (
                       <tr
@@ -536,6 +597,17 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
                       </tr>
                     );
                   })}
+                  {!salesLoss353InLossOrders && !includeSalesLoss353 && (
+                    <tr className="bg-slate-50/60 dark:bg-slate-800/30 text-slate-400">
+                      <td className="px-3 py-2 font-mono">—</td>
+                      <td className="px-3 py-2 font-mono">{salesLoss353Row.date}</td>
+                      <td className="px-3 py-2 italic">Sales loss 353 (Excluded — toggle above to include)</td>
+                      <td className="px-3 py-2">Other</td>
+                      <td className="px-3 py-2">Shared</td>
+                      <td className="px-3 py-2">{salesLoss353Row.paymentMethod}</td>
+                      <td className="px-3 py-2 text-right font-mono line-through">৳353</td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -547,7 +619,7 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
                   ৳{batchAnalysis.runningTotal.toLocaleString()}
                 </span>
                 <span className="text-xs font-normal text-slate-500 ml-2">
-                  ({batchRows.length} row(s) · 1 audit entry)
+                  ({effectiveBatchRows.length} row(s) · 1 audit entry)
                 </span>
               </div>
               <div className="flex gap-2 justify-end">
@@ -564,7 +636,7 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
                   onClick={handleConfirmBatchSave}
                   className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50 shadow-xs"
                 >
-                  {isSavingBatch ? 'Saving Batch...' : `Confirm & Save ${batchRows.length} Loss Row(s)`}
+                  {isSavingBatch ? 'Saving Batch...' : `Confirm & Save ${effectiveBatchRows.length} Loss Row(s)`}
                 </button>
               </div>
             </div>
@@ -701,10 +773,14 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
 
               <button
                 type="button"
-                onClick={() => setBatchRows(createRequestedLossPrefillRows(defaultBrand))}
-                className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                onClick={() => {
+                  setBatchRows(createRequestedLossPrefillRows());
+                  setSalesLoss353Row(createSalesLoss353DraftRow());
+                  setIncludeSalesLoss353(false);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs font-bold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60 cursor-pointer"
               >
-                Reset to Printer loss (৳2,000)
+                Import my entries (Printer loss ৳2,000)
               </button>
             </div>
           </div>
@@ -844,6 +920,84 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
                     </tr>
                   );
                 })}
+                {!salesLoss353InLossOrders && (
+                  <tr className={includeSalesLoss353 ? 'bg-rose-50/40 dark:bg-rose-950/20' : 'bg-slate-50/60 dark:bg-slate-800/30 opacity-75'}>
+                    <td className="px-2.5 py-2 text-center">
+                      <input
+                        type="checkbox"
+                        checked={includeSalesLoss353}
+                        onChange={(e) => setIncludeSalesLoss353(e.target.checked)}
+                        title="Check to include Sales loss 353 (unchecked by default)"
+                        className="h-4 w-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                      />
+                    </td>
+                    <td className="px-2 py-2">
+                      <input
+                        type="date"
+                        value={salesLoss353Row.date}
+                        disabled={!includeSalesLoss353}
+                        onChange={(e) => setSalesLoss353Row((p) => ({ ...p, date: e.target.value }))}
+                        className="w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-white disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-2 py-2">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white">{salesLoss353Row.title}</div>
+                      <span className="block text-[10px] text-amber-700 dark:text-amber-400">
+                        {includeSalesLoss353 ? 'Included (manual override)' : 'Unchecked by default (0 in Loss Orders)'}
+                      </span>
+                    </td>
+                    <td className="px-2 py-2">
+                      <input
+                        type="number"
+                        step="any"
+                        value={salesLoss353Row.amount}
+                        disabled={!includeSalesLoss353}
+                        onChange={(e) => setSalesLoss353Row((p) => ({ ...p, amount: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono font-bold text-right text-slate-900 dark:text-white tabular-nums disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-2 py-2 text-xs text-slate-600 dark:text-slate-300">Other</td>
+                    <td className="px-2 py-2">
+                      <select
+                        value={salesLoss353Row.subBrand}
+                        disabled={!includeSalesLoss353}
+                        onChange={(e) => setSalesLoss353Row((p) => ({ ...p, subBrand: e.target.value }))}
+                        className="w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-200 disabled:opacity-60"
+                      >
+                        <option value={SHARED_ACCOUNTING_TAG}>Shared ({PARENT_COMPANY_NAME})</option>
+                        {sellingBrands.map((sb) => (
+                          <option key={sb.shortCode} value={sb.shortCode}>
+                            {sb.name} ({sb.shortCode})
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-2 py-2">
+                      <select
+                        value={salesLoss353Row.paymentMethod}
+                        disabled={!includeSalesLoss353}
+                        onChange={(e) => setSalesLoss353Row((p) => ({ ...p, paymentMethod: e.target.value }))}
+                        className="w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-200 disabled:opacity-60"
+                      >
+                        {LOSS_PAYMENT_METHOD_OPTIONS.map((pm) => (
+                          <option key={pm} value={pm}>
+                            {pm}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-2 py-2">
+                      <input
+                        type="text"
+                        value={salesLoss353Row.note}
+                        disabled={!includeSalesLoss353}
+                        onChange={(e) => setSalesLoss353Row((p) => ({ ...p, note: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-700 dark:text-slate-300 disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-2 py-2 text-center text-[10px] text-slate-400">Opt.</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -855,7 +1009,7 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
                 onClick={() =>
                   setBatchRows((prev) => [
                     ...prev,
-                    makeEmptyLossBatchRow(defaultBrand, prev[prev.length - 1]?.date || ''),
+                    makeEmptyLossBatchRow(SHARED_ACCOUNTING_TAG, prev[prev.length - 1]?.date || DEFAULT_LOSS_ENTRY_DATE),
                   ])
                 }
                 className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1.5"
@@ -867,7 +1021,7 @@ export const CompanyLossesTab: React.FC<CompanyLossesTabProps> = ({
                 <span className="text-base font-black font-mono text-rose-600 dark:text-rose-400">
                   ৳{batchAnalysis.runningTotal.toLocaleString()}
                 </span>{' '}
-                <span className="text-slate-500 font-normal">({batchRows.length} row(s))</span>
+                <span className="text-slate-500 font-normal">({effectiveBatchRows.length} row(s))</span>
               </div>
             </div>
 

@@ -49,9 +49,9 @@ const sellingBrands: SubBrand[] = [
 
 const cutoffDate = '2026-03-31';
 const cutoffTs = getDhakaDayStartMs(cutoffDate);
-const refDate = new Date('2026-11-18T12:00:00+06:00');
-const monthStartMs = getDhakaDayStartMs('2026-11-01');
-const monthEndMs = getDhakaDayEndMs('2026-11-30');
+const refDate = new Date('2026-12-05T12:00:00+06:00');
+const monthStartMs = getDhakaDayStartMs('2026-12-01');
+const monthEndMs = getDhakaDayEndMs('2026-12-31');
 
 const sampleProducts: Product[] = [
   {
@@ -107,7 +107,7 @@ const sampleOrders: Order[] = [
     statusHistory: [],
     deliveryAddress: 'Dhaka',
     createdBy: 'Admin',
-    createdAt: Date.parse('2026-11-10T14:00:00+06:00'),
+    createdAt: Date.parse('2026-12-04T14:00:00+06:00'),
   },
 ];
 
@@ -153,13 +153,14 @@ assert.equal(overviewBefore.totalInvestment, 39550);
 assert.equal(cashPosBefore.totalInvestment, 39550);
 assert.equal(overviewBefore.totalCashInHand, cashPosBefore.totalCashInHand);
 
-// --- AFTER MIGRATION (1 Owner Capital doc 39,550 + baselineInvestment=0 + baselineInvestmentMigrated=true) ---
+// --- AFTER MIGRATION (1 Owner capital doc 39,550 + baselineInvestment=0 + baselineInvestmentMigrated=true) ---
 const migratedInvestments: InvestmentEntry[] = [
   {
     id: 'inv-migrated-1',
+    title: 'Owner capital',
     amount: 39550,
-    date: '2026-03-31',
-    note: 'Owner Capital (Migrated from Accounting Baseline ৳39,550)',
+    date: '2026-12-04',
+    note: 'Owner investment',
     subBrand: SHARED_ACCOUNTING_TAG,
     subBrandId: SHARED_ACCOUNTING_TAG,
     source: 'baseline_migration',
@@ -214,13 +215,13 @@ assert.equal(cashPosAfterMigration.totalCashInHand, overviewAfterMigration.total
 
 // --- SIMULATE ADDING REQUESTED 7 OPERATING EXPENSES (5,816) + PRINTER LOSS (2,000) ---
 const batchExpenses: Expense[] = [
-  { id: 'e1', category: 'Software/Subscription', supplierName: 'RedotPay', amount: 1581, date: '2026-11-15', paymentMethod: 'Bank', subBrand: SHARED_ACCOUNTING_TAG, createdAt: Date.parse('2026-11-15T10:00:00+06:00') },
-  { id: 'e2', category: 'Courier/Delivery Expense', supplierName: 'Road bill', amount: 1585, date: '2026-11-15', paymentMethod: 'Cash', subBrand: SHARED_ACCOUNTING_TAG, createdAt: Date.parse('2026-11-15T10:01:00+06:00') },
-  { id: 'e3', category: 'Packaging', supplierName: 'Poly', amount: 1000, date: '2026-11-15', paymentMethod: 'Cash', subBrand: SHARED_ACCOUNTING_TAG, createdAt: Date.parse('2026-11-15T10:02:00+06:00') },
-  { id: 'e4', category: 'Office Supplies', supplierName: 'Mat', amount: 500, date: '2026-11-15', paymentMethod: 'Cash', subBrand: SHARED_ACCOUNTING_TAG, createdAt: Date.parse('2026-11-15T10:03:00+06:00') },
-  { id: 'e5', category: 'Office Supplies', supplierName: 'A4 paper', amount: 400, date: '2026-11-15', paymentMethod: 'Cash', subBrand: SHARED_ACCOUNTING_TAG, createdAt: Date.parse('2026-11-15T10:04:00+06:00') },
-  { id: 'e6', category: 'Facebook/Instagram Ads', supplierName: 'FB boost', amount: 390, date: '2026-11-15', paymentMethod: 'Bank', subBrand: SHARED_ACCOUNTING_TAG, createdAt: Date.parse('2026-11-15T10:05:00+06:00') },
-  { id: 'e7', category: 'Packaging', supplierName: 'Box (watch box)', amount: 360, date: '2026-11-15', paymentMethod: 'Cash', subBrand: SHARED_ACCOUNTING_TAG, createdAt: Date.parse('2026-11-15T10:06:00+06:00') },
+  { id: 'e1', category: 'Bank/MFS Charge', supplierName: 'RedotPay', amount: 1581, date: '2026-12-04', paymentMethod: 'Cash', subBrand: SHARED_ACCOUNTING_TAG, createdAt: Date.parse('2026-12-04T10:00:00+06:00') },
+  { id: 'e2', category: 'Courier/Delivery Expense', supplierName: 'Road bill', amount: 1585, date: '2026-12-04', paymentMethod: 'Cash', subBrand: SHARED_ACCOUNTING_TAG, createdAt: Date.parse('2026-12-04T10:01:00+06:00') },
+  { id: 'e3', category: 'Packaging', supplierName: 'Poly', amount: 1000, date: '2026-12-04', paymentMethod: 'Cash', subBrand: SHARED_ACCOUNTING_TAG, createdAt: Date.parse('2026-12-04T10:02:00+06:00') },
+  { id: 'e4', category: 'Packaging', supplierName: 'Mat', amount: 500, date: '2026-12-04', paymentMethod: 'Cash', subBrand: SHARED_ACCOUNTING_TAG, createdAt: Date.parse('2026-12-04T10:03:00+06:00') },
+  { id: 'e5', category: 'Office Supplies', supplierName: 'A4 paper', amount: 400, date: '2026-12-04', paymentMethod: 'Cash', subBrand: SHARED_ACCOUNTING_TAG, createdAt: Date.parse('2026-12-04T10:04:00+06:00') },
+  { id: 'e6', category: 'Facebook/Instagram Ads', supplierName: 'FB boost', amount: 390, date: '2026-12-04', paymentMethod: 'Cash', subBrand: SHARED_ACCOUNTING_TAG, createdAt: Date.parse('2026-12-04T10:05:00+06:00') },
+  { id: 'e7', category: 'Packaging', supplierName: 'Box (watch box)', amount: 360, date: '2026-12-04', paymentMethod: 'Cash', subBrand: SHARED_ACCOUNTING_TAG, createdAt: Date.parse('2026-12-04T10:06:00+06:00') },
 ];
 
 const batchLosses: CompanyLoss[] = [
@@ -229,10 +230,10 @@ const batchLosses: CompanyLoss[] = [
     title: 'Printer loss',
     reason: 'Equipment / Asset Loss',
     amount: 2000,
-    date: '2026-11-15',
-    paymentMethod: 'Non-Cash Write-off',
+    date: '2026-12-04',
+    paymentMethod: 'Cash',
     subBrand: SHARED_ACCOUNTING_TAG,
-    createdAt: Date.parse('2026-11-15T10:10:00+06:00'),
+    createdAt: Date.parse('2026-12-04T10:10:00+06:00'),
   },
 ];
 
@@ -267,8 +268,8 @@ const dailyRecords = Array.from(
 
 const financeSummaryMonth = rollupFinanceDailyPeriod({
   records: dailyRecords,
-  startIso: '2026-11-01',
-  endIso: '2026-11-30',
+  startIso: '2026-12-01',
+  endIso: '2026-12-31',
   brandFilter: 'ALL',
   sellingBrands,
 });
@@ -289,7 +290,7 @@ const reportsMonth = computePerBrandAccountingReport({
 });
 
 const monthlyClosing = computeMonthlyClosingReportData({
-  yearMonth: '2026-11',
+  yearMonth: '2026-12',
   brandScope: 'ALL',
   isDraft: false,
   nowMs: monthEndMs,
@@ -329,7 +330,7 @@ assert.equal(financeSummaryMonth.netProfit, -8169);
 assert.equal(reportsMonth.consolidated.netProfit, -8169);
 assert.equal(monthlyClosing.periodMetrics.netProfit, -8169);
 
-// Cash Position check: 10000 opening + 847 cash order - (1585+1000+500+400+360 = 3845 cash expenses) = 7002
+// Cash Position check: 10000 opening + 847 cash order - 5816 all cash expenses = 5031
 const cashWithEntries = computeCashPositionSummary({
   baseline: baselineAfter,
   cashTxns: [],
@@ -345,10 +346,10 @@ const cashWithEntries = computeCashPositionSummary({
   sellingBrands,
   referenceNow: refDate,
 });
-assert.equal(overviewWithEntries.totalCashInHand, 7002);
-assert.equal(cashWithEntries.totalCashInHand, 7002);
-assert.equal(monthlyClosing.overviewBaselineSummary.totalCashInHand, 7002);
-assert.equal(monthlyClosing.section10CashBalances.actualClosingCash, 7002);
+assert.equal(overviewWithEntries.totalCashInHand, 5031);
+assert.equal(cashWithEntries.totalCashInHand, 5031);
+assert.equal(monthlyClosing.overviewBaselineSummary.totalCashInHand, 5031);
+assert.equal(monthlyClosing.section10CashBalances.actualClosingCash, 5031);
 assert.equal(cashWithEntries.totalInvestment, 39550);
 assert.equal(monthlyClosing.overviewBaselineSummary.totalInvestment, 39550);
 assert.equal(monthlyClosing.section10CashBalances.ownerInvestmentTotal, 39550);

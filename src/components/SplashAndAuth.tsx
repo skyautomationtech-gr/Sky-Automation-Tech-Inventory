@@ -565,11 +565,11 @@ export default function SplashAndAuth({
           });
           setOtpSent(true);
           setInfoMessage('Verification code generated. Please contact your Super Admin for your 6-digit login code.');
-        } catch (dbErr) {
+        } catch (dbErr: any) {
           setGeneratedOtp('');
           setLoginOtpExpiresAt(null);
           try { await signOut(firebaseAuth); } catch {}
-          setError('Could not send the code, try again');
+          setError(dbErr?.message || 'Could not generate verification code, try again.');
         }
       } else {
         const emailRes = await sendOTPEmail(cleanEmail, otp, profile.name);
@@ -580,7 +580,7 @@ export default function SplashAndAuth({
           if (firebaseAuth.currentUser) {
             try { await signOut(firebaseAuth); } catch {}
           }
-          setError('Could not send the code, try again');
+          setError(emailRes.error || 'Could not send the code, try again');
         } else {
           setOtpSent(true);
           setInfoMessage(`A verification code was sent to ${cleanEmail}.`);
@@ -1134,7 +1134,7 @@ export default function SplashAndAuth({
                               if (!emailRes.success) {
                                 setForgotGeneratedOtp('');
                                 setForgotOtpExpiresAt(null);
-                                setError('Could not send the code, try again');
+                                setError(emailRes.error || 'Could not send the code, try again');
                                 return;
                               }
                               setForgotGeneratedOtp(code);
@@ -1144,10 +1144,10 @@ export default function SplashAndAuth({
                               setForgotCooldown(60);
                               setForgotStep(2);
                               setInfoMessage(`A verification code was sent to ${cleanEmail}.`);
-                            } catch {
+                            } catch (err: any) {
                               setForgotGeneratedOtp('');
                               setForgotOtpExpiresAt(null);
-                              setError('Could not send the code, try again');
+                              setError(err?.message || 'Could not send the code, try again');
                             } finally {
                               setLoading(false);
                             }
@@ -1215,7 +1215,7 @@ export default function SplashAndAuth({
                                 const code = generateSecureOtp();
                                 const emailRes = await sendOTPEmail(cleanEmail, code, 'User');
                                 if (!emailRes.success) {
-                                  setError('Could not send the code, try again');
+                                  setError(emailRes.error || 'Could not send the code, try again');
                                   return;
                                 }
                                 setForgotGeneratedOtp(code);
@@ -1224,8 +1224,8 @@ export default function SplashAndAuth({
                                 setForgotUserEnteredOtp('');
                                 setForgotCooldown(60);
                                 setInfoMessage(`A new verification code was sent to ${cleanEmail}.`);
-                              } catch {
-                                setError('Could not send the code, try again');
+                              } catch (err: any) {
+                                setError(err?.message || 'Could not send the code, try again');
                               } finally {
                                 setLoading(false);
                               }
@@ -1521,7 +1521,7 @@ export default function SplashAndAuth({
                                   if (!emailRes.success) {
                                     setSignupGeneratedOtp('');
                                     setSignupOtpExpiresAt(null);
-                                    setError('Could not send the code, try again');
+                                    setError(emailRes.error || 'Could not send the code, try again');
                                     return;
                                   }
                                   setSignupGeneratedOtp(code);
@@ -1612,7 +1612,7 @@ export default function SplashAndAuth({
                                   const code = generateSecureOtp();
                                   const emailRes = await sendOTPEmail(email.trim(), code, fullName || 'Applicant');
                                   if (!emailRes.success) {
-                                    setError('Could not send the code, try again');
+                                    setError(emailRes.error || 'Could not send the code, try again');
                                     return;
                                   }
                                   setSignupGeneratedOtp(code);

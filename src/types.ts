@@ -751,6 +751,7 @@ export interface AuditLog {
 
 export interface InvestmentEntry {
   id: string;
+  title?: string;
   amount: number;
   date: string;
   note?: string;

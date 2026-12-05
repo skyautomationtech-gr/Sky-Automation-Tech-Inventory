@@ -15,6 +15,15 @@ import {
   SubBrand,
   CompanySettings,
   AccountingBaselineSettings,
+  CashTransaction,
+  Expense,
+  CompanyPurchase,
+  Order,
+  AccountingPosting,
+  PaymentPlatformLedger,
+  OtherReceivable,
+  Supplier,
+  PreOrder,
 } from '../../types';
 import {
   getInvestments,
@@ -23,17 +32,27 @@ import {
   getAccountingBaselineSettings,
   migrateBaselineInvestmentToLedger,
   DEFAULT_ACCOUNTING_BASELINE,
+  getCashTransactions,
+  getExpenses,
+  getCompanyPurchases,
+  getOrders,
+  getPaymentPlatformLedger,
+  getOtherReceivables,
+  getSuppliers,
 } from '../../firebase/db';
+import { getPreOrdersList, getPreOrderAccountingPostings } from '../../firebase/preOrderDb';
 import { SHARED_ACCOUNTING_TAG, PARENT_COMPANY_NAME, getSellingSubBrands } from '../../utils/subBrands';
 import { SubBrandBadge } from '../PreOrders/PreOrderStatusBadge';
 import { getDhakaIsoDate } from '../../utils/dhakaDate';
 import { AccountingBrandSelect } from './AccountingBrandSelect';
 import {
   classifyAccountingBrand,
+  computeConsolidatedOverviewBaseline,
   getAccountingDefaultBrand,
   resolveEffectiveBaselineInvestment,
   UNASSIGNED_LEGACY_TAG,
 } from '../../utils/brandAccounting';
+import { computeCashPositionSummary } from '../../utils/financeSummaryCalc';
 
 interface InvestmentsTabProps {
   user: UserProfile;
@@ -41,6 +60,8 @@ interface InvestmentsTabProps {
   companySettings?: CompanySettings | null;
   globalBrandFilter?: string;
 }
+
+const DEFAULT_CAPITAL_ENTRY_DATE = '2026-12-04';
 
 export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
   user,
@@ -59,6 +80,16 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
 
   const [investments, setInvestments] = useState<InvestmentEntry[]>([]);
   const [baseline, setBaseline] = useState<AccountingBaselineSettings>(DEFAULT_ACCOUNTING_BASELINE);
+  const [cashTxns, setCashTxns] = useState<CashTransaction[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [purchases, setPurchases] = useState<CompanyPurchase[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [preOrders, setPreOrders] = useState<PreOrder[]>([]);
+  const [poPostings, setPoPostings] = useState<AccountingPosting[]>([]);
+  const [paymentPlatforms, setPaymentPlatforms] = useState<PaymentPlatformLedger[]>([]);
+  const [otherReceivables, setOtherReceivables] = useState<OtherReceivable[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+
   const [brandFilter, setBrandFilter] = useState<string>('ALL');
   const [showForm, setShowForm] = useState(false);
   const [amount, setAmount] = useState('');
@@ -70,10 +101,9 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Dry-run baseline migration controls (manual user trigger only — never auto-writes)
-  const [migrationDate, setMigrationDate] = useState<string>('');
-  const [migrationNote, setMigrationNote] = useState<string>(
-    'Owner Capital (Migrated from Accounting Baseline)'
-  );
+  const [migrationDate, setMigrationDate] = useState<string>(DEFAULT_CAPITAL_ENTRY_DATE);
+  const [migrationBrand, setMigrationBrand] = useState<string>(SHARED_ACCOUNTING_TAG);
+  const [migrationNote, setMigrationNote] = useState<string>('Owner investment');
   const [isMigrating, setIsMigrating] = useState(false);
   const [confirmMigrationOpen, setConfirmMigrationOpen] = useState(false);
 
@@ -89,12 +119,42 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
   }, [defaultBrand, globalBrandFilter]);
 
   const loadData = async () => {
-    const [list, baseData] = await Promise.all([
-      getInvestments().catch(() => []),
+    const [
+      list,
+      baseData,
+      cashData,
+      expData,
+      purData,
+      ordData,
+      poData,
+      postData,
+      platData,
+      recData,
+      supData,
+    ] = await Promise.all([
+      getInvestments().catch(() => [] as InvestmentEntry[]),
       getAccountingBaselineSettings().catch(() => DEFAULT_ACCOUNTING_BASELINE),
+      getCashTransactions().catch(() => [] as CashTransaction[]),
+      getExpenses().catch(() => [] as Expense[]),
+      getCompanyPurchases().catch(() => [] as CompanyPurchase[]),
+      getOrders({ limitCount: 500 }).catch(() => [] as Order[]),
+      getPreOrdersList(300).catch(() => [] as PreOrder[]),
+      getPreOrderAccountingPostings(undefined, 500).catch(() => [] as AccountingPosting[]),
+      getPaymentPlatformLedger().catch(() => [] as PaymentPlatformLedger[]),
+      getOtherReceivables().catch(() => [] as OtherReceivable[]),
+      getSuppliers().catch(() => [] as Supplier[]),
     ]);
     setInvestments(list || []);
     setBaseline(baseData || DEFAULT_ACCOUNTING_BASELINE);
+    setCashTxns(cashData || []);
+    setExpenses(expData || []);
+    setPurchases(purData || []);
+    setOrders(ordData || []);
+    setPreOrders(Array.isArray(poData) ? poData : []);
+    setPoPostings(Array.isArray(postData) ? postData : []);
+    setPaymentPlatforms(platData || []);
+    setOtherReceivables(recData || []);
+    setSuppliers(supData || []);
   };
 
   useEffect(() => {
@@ -112,7 +172,138 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
   const migrationSourceExplanation =
     Number(baseline.baselineInvestment) > 0
       ? `settings/accountingBaseline.baselineInvestment (৳${Number(baseline.baselineInvestment).toLocaleString()})`
-      : `Legacy default fallback in code (৳39,550 when baselineInvestment is 0 and ledger has 0 entries)`;
+      : `Legacy fallback in resolveEffectiveBaselineInvestment() (৳39,550 when settings.baselineInvestment is 0 and investments ledger has 0 entries)`;
+
+  // Exact live Before / After simulation using shared consolidated calculators
+  const migrationSimulation = useMemo(() => {
+    const beforeOverview = computeConsolidatedOverviewBaseline({
+      baseline,
+      cashTxns,
+      investments,
+      expenses,
+      purchases,
+      orders,
+      poPostings,
+    });
+    const beforeCashPos = computeCashPositionSummary({
+      baseline,
+      cashTxns,
+      investments,
+      expenses,
+      purchases,
+      orders,
+      preOrders,
+      poPostings,
+      paymentPlatforms,
+      otherReceivables,
+      suppliers,
+      sellingBrands,
+      companySettings,
+    });
+
+    const cutoffFloor = Math.max(Number(baseline.cutoffTimestamp) || 0, 1);
+    const simulatedEntry: InvestmentEntry = {
+      id: 'preview-owner-capital',
+      title: 'Owner capital',
+      amount: effectiveBaselineAmt,
+      date: migrationDate || DEFAULT_CAPITAL_ENTRY_DATE,
+      note: migrationNote.trim() || 'Owner investment',
+      subBrand: migrationBrand || SHARED_ACCOUNTING_TAG,
+      subBrandId: migrationBrand || SHARED_ACCOUNTING_TAG,
+      source: 'baseline_migration',
+      isLocked: true,
+      createdBy: user?.name || 'Super Admin',
+      createdAt: Math.max(Date.now(), cutoffFloor + 1000),
+    };
+
+    const afterBaseline: AccountingBaselineSettings = {
+      ...baseline,
+      baselineInvestment: 0,
+      baselineInvestmentMigrated: true,
+    };
+    const afterInvestments = [simulatedEntry];
+
+    const afterOverview = computeConsolidatedOverviewBaseline({
+      baseline: afterBaseline,
+      cashTxns,
+      investments: afterInvestments,
+      expenses,
+      purchases,
+      orders,
+      poPostings,
+    });
+    const afterCashPos = computeCashPositionSummary({
+      baseline: afterBaseline,
+      cashTxns,
+      investments: afterInvestments,
+      expenses,
+      purchases,
+      orders,
+      preOrders,
+      poPostings,
+      paymentPlatforms,
+      otherReceivables,
+      suppliers,
+      sellingBrands,
+      companySettings,
+    });
+
+    const calcNetPos = (cp: typeof beforeCashPos) =>
+      Math.round(
+        (cp.totalCashInHand +
+          cp.paymentAccountsTotal +
+          cp.totalCustomerReceivables -
+          cp.totalSupplierPayables -
+          cp.customerAdvancesLiability) *
+          100
+      ) / 100;
+
+    const beforeCash = beforeOverview.totalCashInHand;
+    const afterCash = afterOverview.totalCashInHand;
+    const beforeInv = beforeOverview.totalInvestment;
+    const afterInv = afterOverview.totalInvestment;
+    const beforeNet = calcNetPos(beforeCashPos);
+    const afterNet = calcNetPos(afterCashPos);
+
+    const cashDelta = Math.round((afterCash - beforeCash) * 100) / 100;
+    const invDelta = Math.round((afterInv - beforeInv) * 100) / 100;
+    const netDelta = Math.round((afterNet - beforeNet) * 100) / 100;
+
+    const hasUnexpectedDelta =
+      Math.abs(cashDelta) >= 0.01 || Math.abs(invDelta) >= 0.01 || Math.abs(netDelta) >= 0.01;
+
+    return {
+      beforeCash,
+      afterCash,
+      cashDelta,
+      beforeInv,
+      afterInv,
+      invDelta,
+      beforeNet,
+      afterNet,
+      netDelta,
+      hasUnexpectedDelta,
+    };
+  }, [
+    baseline,
+    cashTxns,
+    investments,
+    expenses,
+    purchases,
+    orders,
+    preOrders,
+    poPostings,
+    paymentPlatforms,
+    otherReceivables,
+    suppliers,
+    sellingBrands,
+    companySettings,
+    effectiveBaselineAmt,
+    migrationDate,
+    migrationNote,
+    migrationBrand,
+    user?.name,
+  ]);
 
   const filteredInvestments = (investments || []).filter((i) => {
     if (brandFilter === 'ALL') return true;
@@ -165,19 +356,28 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
       setConfirmMigrationOpen(false);
       return;
     }
+    if (migrationSimulation.hasUnexpectedDelta) {
+      setNotification({
+        type: 'error',
+        message: `STOPPED: Dry-run check detected an unexpected total change (Cash delta: ৳${migrationSimulation.cashDelta}, Investment delta: ৳${migrationSimulation.invDelta}, Net Position delta: ৳${migrationSimulation.netDelta}). Nothing was saved.`,
+      });
+      setConfirmMigrationOpen(false);
+      return;
+    }
+
     setIsMigrating(true);
     try {
       const res = await migrateBaselineInvestmentToLedger({
         date: migrationDate,
         amount: effectiveBaselineAmt,
-        note: migrationNote.trim(),
-        subBrand: SHARED_ACCOUNTING_TAG,
+        note: migrationNote.trim() || 'Owner investment',
+        subBrand: migrationBrand || SHARED_ACCOUNTING_TAG,
         user,
       });
       setConfirmMigrationOpen(false);
       setNotification({
         type: 'success',
-        message: `Migrated ৳${res.amount.toLocaleString()} into Investments ledger (${res.investmentId}) and cleared baseline fallback to ৳0.`,
+        message: `Migrated Owner capital ৳${res.amount.toLocaleString()} into Investments ledger (${res.investmentId}) and cleared baseline fallback to ৳0.`,
       });
       await loadData();
     } catch (err: any) {
@@ -199,6 +399,8 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
       setNotification({ type: 'error', message: 'মুছে ফেলা যায়নি: ' + (err?.message || 'Error') });
     }
   };
+
+  const fmtDelta = (val: number) => (val === 0 ? '৳0' : `${val > 0 ? '+' : '-'}৳${Math.abs(val).toLocaleString()}`);
 
   return (
     <div className="space-y-5">
@@ -253,11 +455,11 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
       {/* Migration Confirmation Modal */}
       {confirmMigrationOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 max-w-lg w-full shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <ShieldCheck size={16} className="text-amber-600" />
-                Confirm Owner Capital Migration
+                Preview &amp; Confirm Owner Capital Migration
               </h3>
               <button
                 type="button"
@@ -267,24 +469,68 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
                 <X size={18} />
               </button>
             </div>
-            <div className="text-xs text-slate-600 dark:text-slate-300 space-y-2">
+
+            <div className="text-xs text-slate-600 dark:text-slate-300 space-y-2.5">
               <p>This atomic write will:</p>
               <ul className="list-disc pl-4 space-y-1">
                 <li>
-                  Create <strong>1</strong> locked entry in <code>investments</code>: <strong>৳{effectiveBaselineAmt.toLocaleString()}</strong> on{' '}
-                  <strong>{migrationDate}</strong> under <strong>Shared ({PARENT_COMPANY_NAME})</strong>.
+                  Create <strong>1</strong> locked entry in <code>investments</code>:{' '}
+                  <strong>Owner capital</strong> · <strong>৳{effectiveBaselineAmt.toLocaleString()}</strong> on{' '}
+                  <strong>{migrationDate}</strong> · Note: <em>{migrationNote || 'Owner investment'}</em> · Brand:{' '}
+                  <strong>
+                    {migrationBrand === SHARED_ACCOUNTING_TAG
+                      ? `Shared (${PARENT_COMPANY_NAME})`
+                      : migrationBrand}
+                  </strong>
+                  .
                 </li>
                 <li>
-                  Set <code>settings/accountingBaseline.baselineInvestment = 0</code> and mark{' '}
-                  <code>baselineInvestmentMigrated = true</code>.
-                </li>
-                <li>
-                  Keep <strong>Total Investment = ৳{effectiveBaselineAmt.toLocaleString()}</strong> and{' '}
-                  <strong>Cash in Hand unchanged (৳0 delta)</strong>.
+                  Set <code>settings/accountingBaseline.baselineInvestment = 0</code> and{' '}
+                  <code>baselineInvestmentMigrated = true</code> so there is zero double-count.
                 </li>
                 <li>Write 1 audit log entry.</li>
               </ul>
+
+              <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+                <table className="w-full text-left text-xs tabular-nums">
+                  <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
+                    <tr>
+                      <th className="px-3 py-2">Metric</th>
+                      <th className="px-3 py-2 text-right">Before</th>
+                      <th className="px-3 py-2 text-right">After</th>
+                      <th className="px-3 py-2 text-right">Change</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    <tr>
+                      <td className="px-3 py-1.5 font-semibold">Cash in Hand</td>
+                      <td className="px-3 py-1.5 text-right font-mono">৳{migrationSimulation.beforeCash.toLocaleString()}</td>
+                      <td className="px-3 py-1.5 text-right font-mono">৳{migrationSimulation.afterCash.toLocaleString()}</td>
+                      <td className="px-3 py-1.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                        {fmtDelta(migrationSimulation.cashDelta)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="px-3 py-1.5 font-semibold">Total Investment</td>
+                      <td className="px-3 py-1.5 text-right font-mono">৳{migrationSimulation.beforeInv.toLocaleString()}</td>
+                      <td className="px-3 py-1.5 text-right font-mono">৳{migrationSimulation.afterInv.toLocaleString()}</td>
+                      <td className="px-3 py-1.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                        {fmtDelta(migrationSimulation.invDelta)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="px-3 py-1.5 font-semibold">Net Position</td>
+                      <td className="px-3 py-1.5 text-right font-mono">৳{migrationSimulation.beforeNet.toLocaleString()}</td>
+                      <td className="px-3 py-1.5 text-right font-mono">৳{migrationSimulation.afterNet.toLocaleString()}</td>
+                      <td className="px-3 py-1.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                        {fmtDelta(migrationSimulation.netDelta)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
+
             <div className="flex gap-2 pt-2">
               <button
                 type="button"
@@ -295,7 +541,7 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
               </button>
               <button
                 type="button"
-                disabled={isMigrating}
+                disabled={isMigrating || migrationSimulation.hasUnexpectedDelta}
                 onClick={handleExecuteMigration}
                 className="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold cursor-pointer disabled:opacity-50"
               >
@@ -333,20 +579,29 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
             <div>
               <div className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
                 <AlertTriangle size={14} />
-                Dry Run: Baseline Capital Migration (৳{effectiveBaselineAmt.toLocaleString()})
+                Dry Run: Owner Capital Migration (৳{effectiveBaselineAmt.toLocaleString()})
               </div>
               <p className="text-xs text-slate-700 dark:text-slate-300 mt-1">
-                Currently <strong>৳{effectiveBaselineAmt.toLocaleString()}</strong> is shown from{' '}
+                Currently <strong>৳{effectiveBaselineAmt.toLocaleString()}</strong> comes from{' '}
                 <code className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-900 border border-amber-200 dark:border-amber-800 text-[11px]">
                   {migrationSourceExplanation}
                 </code>{' '}
-                while the <code>investments</code> ledger has 0 entries. Preview below before writing:
+                while the <code>investments</code> ledger has 0 entries. Preview below — nothing is saved until you click Confirm:
               </p>
             </div>
             <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 shrink-0">
               Preview Only · 0 Writes Made
             </span>
           </div>
+
+          {migrationSimulation.hasUnexpectedDelta && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 font-semibold flex items-center gap-2">
+              <AlertTriangle size={16} className="shrink-0" />
+              <span>
+                STOPPED: Before/After totals changed unexpectedly (Cash delta {fmtDelta(migrationSimulation.cashDelta)}, Investment delta {fmtDelta(migrationSimulation.invDelta)}, Net Position delta {fmtDelta(migrationSimulation.netDelta)}). Save is blocked to protect accounting integrity.
+              </span>
+            </div>
+          )}
 
           <div className="overflow-x-auto bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-slate-800 rounded-xl">
             <table className="w-full text-left text-xs">
@@ -363,19 +618,25 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
                   <td className="px-3.5 py-2 font-semibold text-slate-800 dark:text-slate-200">
                     Cash in Hand (Overview &amp; Finance Summary)
                   </td>
-                  <td className="px-3.5 py-2 text-right font-mono text-slate-600 dark:text-slate-400">
-                    Unchanged
+                  <td className="px-3.5 py-2 text-right font-mono text-slate-800 dark:text-slate-200">
+                    ৳{migrationSimulation.beforeCash.toLocaleString()}
                   </td>
-                  <td className="px-3.5 py-2 text-right font-mono text-slate-600 dark:text-slate-400">
-                    Unchanged
+                  <td className="px-3.5 py-2 text-right font-mono text-slate-800 dark:text-slate-200">
+                    ৳{migrationSimulation.afterCash.toLocaleString()}
                   </td>
-                  <td className="px-3.5 py-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                    ৳0
+                  <td
+                    className={`px-3.5 py-2 text-right font-mono font-bold ${
+                      migrationSimulation.cashDelta === 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {fmtDelta(migrationSimulation.cashDelta)}
                   </td>
                 </tr>
                 <tr>
                   <td className="px-3.5 py-2 font-semibold text-slate-800 dark:text-slate-200">
-                    Hidden Fallback / Baseline Investment
+                    Hidden Fallback / Baseline Source
                   </td>
                   <td className="px-3.5 py-2 text-right font-mono text-amber-700 dark:text-amber-400">
                     ৳{effectiveBaselineAmt.toLocaleString()}
@@ -395,7 +656,7 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
                     ৳0 (0 entries)
                   </td>
                   <td className="px-3.5 py-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                    ৳{effectiveBaselineAmt.toLocaleString()} (1 Owner Capital)
+                    ৳{effectiveBaselineAmt.toLocaleString()} (1 Owner capital)
                   </td>
                   <td className="px-3.5 py-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
                     +৳{effectiveBaselineAmt.toLocaleString()}
@@ -406,13 +667,39 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
                     Total Investment (Overview &amp; Finance Summary)
                   </td>
                   <td className="px-3.5 py-2 text-right font-mono text-slate-900 dark:text-white">
-                    ৳{effectiveBaselineAmt.toLocaleString()}
+                    ৳{migrationSimulation.beforeInv.toLocaleString()}
                   </td>
                   <td className="px-3.5 py-2 text-right font-mono text-slate-900 dark:text-white">
-                    ৳{effectiveBaselineAmt.toLocaleString()}
+                    ৳{migrationSimulation.afterInv.toLocaleString()}
                   </td>
-                  <td className="px-3.5 py-2 text-right font-mono text-emerald-600 dark:text-emerald-400">
-                    ৳0 (No double-count)
+                  <td
+                    className={`px-3.5 py-2 text-right font-mono ${
+                      migrationSimulation.invDelta === 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {migrationSimulation.invDelta === 0 ? '৳0 (No double-count)' : fmtDelta(migrationSimulation.invDelta)}
+                  </td>
+                </tr>
+                <tr className="bg-slate-50/40 dark:bg-slate-800/20 font-bold">
+                  <td className="px-3.5 py-2 text-slate-900 dark:text-white">
+                    Net Position (Cash + Gateways + Receivables − Payables − Adv.)
+                  </td>
+                  <td className="px-3.5 py-2 text-right font-mono text-slate-900 dark:text-white">
+                    ৳{migrationSimulation.beforeNet.toLocaleString()}
+                  </td>
+                  <td className="px-3.5 py-2 text-right font-mono text-slate-900 dark:text-white">
+                    ৳{migrationSimulation.afterNet.toLocaleString()}
+                  </td>
+                  <td
+                    className={`px-3.5 py-2 text-right font-mono ${
+                      migrationSimulation.netDelta === 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {fmtDelta(migrationSimulation.netDelta)}
                   </td>
                 </tr>
               </tbody>
@@ -420,10 +707,10 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
           </div>
 
           {user?.role === 'superadmin' && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end pt-1">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Capital Entry Date (Required) *
+                  Capital Entry Date (Editable) *
                 </label>
                 <input
                   type="date"
@@ -434,7 +721,24 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Brand / Note (Shared SAT)
+                  Brand (Default Shared SAT)
+                </label>
+                <select
+                  value={migrationBrand}
+                  onChange={(e) => setMigrationBrand(e.target.value)}
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                >
+                  <option value={SHARED_ACCOUNTING_TAG}>Shared ({PARENT_COMPANY_NAME})</option>
+                  {sellingBrands.map((sb) => (
+                    <option key={sb.shortCode} value={sb.shortCode}>
+                      {sb.name} ({sb.shortCode})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Entry Note (Owner capital)
                 </label>
                 <input
                   type="text"
@@ -445,6 +749,7 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
               </div>
               <button
                 type="button"
+                disabled={migrationSimulation.hasUnexpectedDelta}
                 onClick={() => {
                   if (!migrationDate) {
                     setNotification({
@@ -455,9 +760,9 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
                   }
                   setConfirmMigrationOpen(true);
                 }}
-                className="w-full py-2.5 px-4 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+                className="w-full py-2.5 px-4 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-50"
               >
-                <span>Review &amp; Migrate ৳{effectiveBaselineAmt.toLocaleString()}</span>
+                <span>Preview &amp; Migrate ৳{effectiveBaselineAmt.toLocaleString()}</span>
                 <ArrowRight size={14} />
               </button>
             </div>
@@ -608,6 +913,11 @@ export const InvestmentsTab: React.FC<InvestmentsTabProps> = ({
                       <SubBrandBadge subBrand={inv?.subBrand} subBrands={subBrands} />
                     </td>
                     <td className="px-4 py-3 text-slate-800 dark:text-slate-200 font-medium">
+                      {(inv?.title || inv?.source === 'baseline_migration') && (
+                        <span className="inline-block mr-2 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                          {inv?.title || 'Owner capital'}
+                        </span>
+                      )}
                       {inv?.note || 'ব্যবসায়িক মূলধন'}
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-bold text-amber-700 dark:text-amber-400 tabular-nums">
