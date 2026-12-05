@@ -27,7 +27,7 @@ async function tryServerEmailEndpoint(
         handled: false,
         success: false,
         retryFallback: true,
-        error: 'Email API route returned HTML instead of JSON — deploy latest /api functions and set SMTP_APP_PASSWORD in host environment variables.',
+        error: `Email API route returned HTML instead of JSON (HTTP ${response.status}) — redeploy the latest /api functions and set SMTP_APP_PASSWORD in Vercel Environment Variables.`,
       };
     }
 

@@ -72,16 +72,19 @@ export function getSmtpConfig() {
 }
 
 function isAllowedOrigin(req: IncomingMessage): boolean {
-  const reqHost = (getHeader(req, 'x-forwarded-host') || getHeader(req, 'host'))
-    .split(',')[0]
-    .trim()
-    .toLowerCase();
+  const hostCandidates = [
+    getHeader(req, 'x-forwarded-host'),
+    getHeader(req, 'host'),
+  ]
+    .flatMap((v) => v.split(','))
+    .map((v) => v.trim().toLowerCase())
+    .filter(Boolean);
 
   const origin = getHeader(req, 'origin');
   if (origin) {
     try {
       const originHost = new URL(origin).host.toLowerCase();
-      return Boolean(reqHost && originHost === reqHost);
+      return Boolean(hostCandidates.length > 0 && hostCandidates.includes(originHost));
     } catch {
       return false;
     }
@@ -91,7 +94,7 @@ function isAllowedOrigin(req: IncomingMessage): boolean {
   if (referer) {
     try {
       const refHost = new URL(referer).host.toLowerCase();
-      return Boolean(reqHost && refHost === reqHost);
+      return Boolean(hostCandidates.length > 0 && hostCandidates.includes(refHost));
     } catch {
       return false;
     }

@@ -55,7 +55,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api(?:\/|$)/],
           maximumFileSizeToCacheInBytes: 2 * 1024 * 1024, // 2 MB app-shell cap
           // Precache ONLY the app shell (index.html, entry CSS/JS); includeAssets & manifest are added automatically by VitePWA
           globPatterns: [
@@ -75,6 +75,11 @@ export default defineConfig(() => {
             '**/*.map',
           ],
           runtimeCaching: [
+            {
+              urlPattern: ({ sameOrigin, url }) =>
+                sameOrigin && url.pathname.startsWith('/api/'),
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /\/assets\/.*\.js$/i,
               handler: 'StaleWhileRevalidate',

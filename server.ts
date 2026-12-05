@@ -5,7 +5,7 @@ import {
   handleEmailStatus,
   handleSendOtpRequest,
   handleSendWelcomeRequest,
-} from "./api/_smtp";
+} from "./api/_smtp.js";
 
 async function startServer() {
   const app = express();
