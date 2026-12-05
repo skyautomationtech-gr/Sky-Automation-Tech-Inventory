@@ -55,6 +55,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
+          navigateFallbackDenylist: [/^\/api\//],
           maximumFileSizeToCacheInBytes: 2 * 1024 * 1024, // 2 MB app-shell cap
           // Precache ONLY the app shell (index.html, entry CSS/JS); includeAssets & manifest are added automatically by VitePWA
           globPatterns: [

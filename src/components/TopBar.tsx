@@ -27,6 +27,8 @@ import { auth } from '../firebase/config';
 import { buildSidebarGroups, findActiveNavigationMatch } from '../navigation/sidebarConfig';
 import { formatDhakaTime12h } from '../utils/attendanceLogic';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
+import { DevFirestoreMeterPanel } from './DevFirestoreMeterPanel';
+import { useLowDataMode } from '../firebase/lowDataMode';
 
 const GlobalSearchPalette = lazyWithRetry(
   () => import('./GlobalSearchPalette'),

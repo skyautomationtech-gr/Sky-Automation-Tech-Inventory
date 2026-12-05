@@ -23,7 +23,12 @@ async function tryServerEmailEndpoint(
 
     const contentType = response.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) {
-      return { handled: false, success: false, retryFallback: true };
+      return {
+        handled: false,
+        success: false,
+        retryFallback: true,
+        error: 'Email API route returned HTML instead of JSON — deploy latest /api functions and set SMTP_APP_PASSWORD in host environment variables.',
+      };
     }
 
     const data = await response.json().catch(() => null);
