@@ -65,8 +65,19 @@ function stripControlChars(raw: unknown, maxLen: number): string {
 }
 
 export function getSmtpConfig() {
-  const user = (process.env.SMTP_USER || process.env.GMAIL_USER || DEFAULT_SMTP_USER).trim();
-  const rawPass = process.env.SMTP_APP_PASSWORD || process.env.GMAIL_APP_PASSWORD || '';
+  const user = (
+    process.env.SMTP_USER ||
+    process.env.GMAIL_USER ||
+    process.env.EMAIL_USER ||
+    DEFAULT_SMTP_USER
+  ).trim();
+  const rawPass =
+    process.env.SMTP_APP_PASSWORD ||
+    process.env.GMAIL_APP_PASSWORD ||
+    process.env.SMTP_PASSWORD ||
+    process.env.GMAIL_PASS ||
+    process.env.SMTP_PASS ||
+    '';
   const pass = rawPass.replace(/\s+/g, '').trim();
   return { user, pass };
 }
