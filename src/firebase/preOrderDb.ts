@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromCache,
   getDocs,
   limit,
   orderBy,
@@ -19,9 +20,14 @@ import {
   DocumentData,
   QueryDocumentSnapshot,
   Transaction,
-} from 'firebase/firestore';
+} from './meteredFirestore';
 import { auth, db } from './config';
 import { perfTrackRead, perfTrackWrite, perfTimeAsync } from '../utils/perfLogger';
+import {
+  isFeatureEnabled,
+  isLowDataModeEnabled,
+  isSafeModeActive,
+} from './quotaGuardConfig';
 import { registerPublicTrackingSyncer } from './trackingSyncBridge';
 import { triggerFinanceSummarySync } from './financeSyncBridge';
 import {
@@ -47,6 +53,7 @@ import {
   dbCache,
   getCompanySettings,
   getProducts,
+  getSuppliers,
   getUniqueBarcodeValue,
   localStore,
   sanitizeData,
@@ -1483,7 +1490,7 @@ export async function getPreOrderById(preOrderId: string): Promise<PreOrder | nu
 }
 
 const privateCostCache = new Map<string, { data: PreOrderPrivateCost | null; ts: number }>();
-const PRIVATE_COST_CACHE_TTL_MS = 60_000;
+const PRIVATE_COST_CACHE_TTL_MS = 5 * 60_000;
 
 export function invalidatePreOrderPrivateCostCache(preOrderId?: string): void {
   if (preOrderId) {
@@ -1502,8 +1509,21 @@ export async function getPreOrderPrivateCost(
   if (!options?.forceRefresh && cached && Date.now() - cached.ts < PRIVATE_COST_CACHE_TTL_MS) {
     return cached.data;
   }
+  const ref = doc(db, 'preOrders', preOrderId, 'private', 'cost');
+  if (!options?.forceRefresh) {
+    try {
+      const localSnap = await getDocFromCache(ref);
+      if (localSnap.exists()) {
+        const val = localSnap.data() as PreOrderPrivateCost;
+        privateCostCache.set(preOrderId, { data: val, ts: Date.now() });
+        return val;
+      }
+    } catch {
+      // Cache miss -> fall back to server getDoc
+    }
+  }
   try {
-    const snap = await getDoc(doc(db, 'preOrders', preOrderId, 'private', 'cost'));
+    const snap = await getDoc(ref);
     perfTrackRead('preOrders/privateCost', 1);
     const val = snap.exists() ? (snap.data() as PreOrderPrivateCost) : null;
     privateCostCache.set(preOrderId, { data: val, ts: Date.now() });
@@ -6118,16 +6138,32 @@ export async function getPreOrdersBySupplier(
 }
 
 export async function getPreOrderPrivateCostsMap(
-  preOrderIds: string[]
+  preOrderIds: string[],
+  options?: { maxUncached?: number }
 ): Promise<Record<string, PreOrderPrivateCost>> {
   if (!auth?.currentUser) return {};
   const uniqueIds = Array.from(new Set(preOrderIds.filter(Boolean))).slice(0, 120);
   const map: Record<string, PreOrderPrivateCost> = {};
   if (uniqueIds.length === 0) return map;
 
+  const now = Date.now();
+  const uncachedIds: string[] = [];
+  for (const id of uniqueIds) {
+    const cached = privateCostCache.get(id);
+    if (cached && now - cached.ts < PRIVATE_COST_CACHE_TTL_MS) {
+      if (cached.data) map[id] = cached.data;
+    } else {
+      uncachedIds.push(id);
+    }
+  }
+
+  const maxUncached = Math.max(0, Math.min(options?.maxUncached ?? 25, 25));
+  const idsToFetch = uncachedIds.slice(0, maxUncached);
+  if (idsToFetch.length === 0) return map;
+
   const entries = await Promise.all(
-    uniqueIds.map(async (id) => {
-      const cost = await getPreOrderPrivateCost(id);
+    idsToFetch.map(async (id) => {
+      const cost = await getPreOrderPrivateCost(id).catch(() => null);
       return { id, cost };
     })
   );
@@ -8603,10 +8639,18 @@ export interface PreOrderDashboardData {
   settings: PreOrderSettings;
 }
 
+let preOrderDashboardCache: {
+  key: string;
+  ts: number;
+  data: PreOrderDashboardData;
+} | null = null;
+const PRE_ORDER_DASHBOARD_CACHE_TTL_MS = 60_000;
+
 export async function loadPreOrderDashboardData(options: {
   canViewProfit: boolean;
   canViewSupplier: boolean;
   allowedSubBrands?: string[];
+  forceRefresh?: boolean;
 }): Promise<PreOrderDashboardData> {
   if (!auth?.currentUser) {
     return {
@@ -8623,21 +8667,71 @@ export async function loadPreOrderDashboardData(options: {
       settings: mergeWithDefaultPreOrderSettings(null),
     };
   }
+
+  const lightweightSummaryOnly =
+    !options.forceRefresh &&
+    (isSafeModeActive() || isLowDataModeEnabled() || !isFeatureEnabled('preOrderStats'));
+
+  const cacheKey = `${auth.currentUser.uid}:${options.canViewProfit ? 1 : 0}:${options.canViewSupplier ? 1 : 0}:${(options.allowedSubBrands || []).join(',')}:${lightweightSummaryOnly ? 'lite' : 'full'}`;
+  if (
+    !options.forceRefresh &&
+    preOrderDashboardCache &&
+    preOrderDashboardCache.key === cacheKey &&
+    Date.now() - preOrderDashboardCache.ts < PRE_ORDER_DASHBOARD_CACHE_TTL_MS
+  ) {
+    return preOrderDashboardCache.data;
+  }
+
+  // Safe Mode / Low Data / preOrderStats kill switch: read ONLY the 1 summary doc + recent 20 audit entries + settings
+  if (lightweightSummaryOnly) {
+    const [summaryDoc, auditSnap, settings] = await Promise.all([
+      getPreOrderStatsSummary(),
+      getDocs(query(collection(db, 'preOrderAudit'), orderBy('timestamp', 'desc'), limit(21))).catch(
+        () => null
+      ),
+      getPreOrderSettings(),
+    ]);
+    const activityDocs = auditSnap ? auditSnap.docs : [];
+    const activityHasMore = activityDocs.length > 20;
+    const slicedAuditDocs = activityHasMore ? activityDocs.slice(0, 20) : activityDocs;
+    const activity = slicedAuditDocs.map((d) => ({
+      ...(d.data() as PreOrderAuditEntry),
+      id: d.id,
+    }));
+    const activityLastDoc =
+      slicedAuditDocs.length > 0 ? slicedAuditDocs[slicedAuditDocs.length - 1] : null;
+    const result: PreOrderDashboardData = {
+      stats: summaryDoc || createEmptyPreOrderStats(),
+      hasSummaryDoc: Boolean(summaryDoc),
+      orders: [],
+      payments: [],
+      privateCostsByOrder: {},
+      supplierPayments: [],
+      postings: [],
+      activity,
+      activityLastDoc,
+      activityHasMore,
+      settings,
+    };
+    preOrderDashboardCache = { key: cacheKey, ts: Date.now(), data: result };
+    return result;
+  }
+
   const [summaryDoc, ordersSnap, paymentsSnap, postings, auditSnap, supPays, settings] =
     await Promise.all([
       getPreOrderStatsSummary(),
-      getDocs(query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), limit(300))),
-      getDocs(query(collectionGroup(db, 'payments'), orderBy('createdAt', 'desc'), limit(350))).catch(
+      getDocs(query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), limit(150))),
+      getDocs(query(collectionGroup(db, 'payments'), orderBy('createdAt', 'desc'), limit(150))).catch(
         () => null
       ),
       options.canViewProfit
-        ? getPreOrderAccountingPostings(undefined, 400).catch(() => [] as AccountingPosting[])
+        ? getPreOrderAccountingPostings(undefined, 200).catch(() => [] as AccountingPosting[])
         : Promise.resolve([] as AccountingPosting[]),
       getDocs(query(collection(db, 'preOrderAudit'), orderBy('timestamp', 'desc'), limit(21))).catch(
         () => null
       ),
       options.canViewSupplier
-        ? getPreOrderSupplierPayments(undefined, 300).catch(() => [] as PreOrderSupplierPayment[])
+        ? getPreOrderSupplierPayments(undefined, 150).catch(() => [] as PreOrderSupplierPayment[])
         : Promise.resolve([] as PreOrderSupplierPayment[]),
       getPreOrderSettings(),
     ]);
@@ -8658,7 +8752,7 @@ export async function loadPreOrderDashboardData(options: {
 
   const privateCostsByOrder =
     options.canViewProfit || (!summaryDoc && options.canViewSupplier)
-      ? await getPreOrderPrivateCostsMap(orders.slice(0, 60).map((o) => o.id))
+      ? await getPreOrderPrivateCostsMap(orders.slice(0, 20).map((o) => o.id), { maxUncached: 20 })
       : {};
   perfTrackRead('preOrders/dashboardLoad', ordersSnap.size + (paymentsSnap?.size || 0));
 
@@ -8682,7 +8776,7 @@ export async function loadPreOrderDashboardData(options: {
       postings,
     });
 
-  return {
+  const result: PreOrderDashboardData = {
     stats,
     hasSummaryDoc: Boolean(summaryDoc),
     orders,
@@ -8695,6 +8789,8 @@ export async function loadPreOrderDashboardData(options: {
     activityHasMore,
     settings,
   };
+  preOrderDashboardCache = { key: cacheKey, ts: Date.now(), data: result };
+  return result;
 }
 
 export async function loadMorePreOrderAuditFeed(
@@ -8755,21 +8851,21 @@ export async function loadPreOrderReportsDataset(options: {
       auditLogs: [],
     };
   }
-  const [ordersSnap, paymentsSnap, suppliersSnap, supPays, postings, auditLogs] = await Promise.all([
-    getDocs(query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), limit(1000))),
-    getDocs(query(collectionGroup(db, 'payments'), orderBy('createdAt', 'desc'), limit(1200))).catch(
+  const [ordersSnap, paymentsSnap, suppliers, supPays, postings, auditLogs] = await Promise.all([
+    getDocs(query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), limit(500))),
+    getDocs(query(collectionGroup(db, 'payments'), orderBy('createdAt', 'desc'), limit(600))).catch(
       () => null
     ),
     options.canViewSupplier
-      ? getDocs(collection(db, 'suppliers')).catch(() => null)
-      : Promise.resolve(null),
+      ? getSuppliers().catch(() => [] as Supplier[])
+      : Promise.resolve([] as Supplier[]),
     options.canViewSupplier
-      ? getPreOrderSupplierPayments(undefined, 600).catch(() => [] as PreOrderSupplierPayment[])
+      ? getPreOrderSupplierPayments(undefined, 400).catch(() => [] as PreOrderSupplierPayment[])
       : Promise.resolve([] as PreOrderSupplierPayment[]),
     options.canViewProfit
-      ? getPreOrderAccountingPostings(undefined, 800).catch(() => [] as AccountingPosting[])
+      ? getPreOrderAccountingPostings(undefined, 500).catch(() => [] as AccountingPosting[])
       : Promise.resolve([] as AccountingPosting[]),
-    getPreOrderAuditLogs(undefined, 400).catch(() => [] as PreOrderAuditEntry[]),
+    getPreOrderAuditLogs(undefined, 200).catch(() => [] as PreOrderAuditEntry[]),
   ]);
 
   let preOrders = ordersSnap.docs.map((d) =>
@@ -8786,13 +8882,9 @@ export async function loadPreOrderReportsDataset(options: {
     payments = payments.filter((p) => !p.subBrand || options.allowedSubBrands!.includes(p.subBrand));
   }
 
-  const suppliers: Supplier[] = suppliersSnap
-    ? suppliersSnap.docs.map((d) => ({ ...(d.data() as Omit<Supplier, 'id'>), id: d.id }))
-    : [];
-
   const privateCostsByOrder =
     options.canViewProfit || options.canViewSupplier
-      ? await getPreOrderPrivateCostsMap(preOrders.slice(0, 160).map((o) => o.id))
+      ? await getPreOrderPrivateCostsMap(preOrders.slice(0, 25).map((o) => o.id), { maxUncached: 25 })
       : {};
 
   return {

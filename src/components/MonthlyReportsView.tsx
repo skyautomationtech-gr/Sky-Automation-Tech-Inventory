@@ -47,9 +47,12 @@ import {
   generateCurrentMonthDraftData,
   listMonthlyClosings,
   listMonthlyClosingVersions,
+  loadCurrentMonthDraftDataset,
   loadMonthlyClosingRawDataset,
   type MonthlyClosingDataset,
 } from '../firebase/monthlyClosings';
+import { isFeatureEnabled, useQuotaGuardConfig } from '../firebase/quotaGuardConfig';
+import { useLowDataMode } from '../firebase/lowDataMode';
 import { useToast } from '../design-system/Toast';
 
 interface MonthlyReportsViewProps {
@@ -119,12 +122,16 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
     }
   }, [globalBrandFilter]);
 
+  const quotaGuard = useQuotaGuardConfig();
+  const lowDataMode = useLowDataMode();
+  const autoDraftAllowed = quotaGuard.killSwitches.monthlyClosing && !lowDataMode && !quotaGuard.safeMode;
+
   const [loading, setLoading] = useState(true);
   const [checkingDrift, setCheckingDrift] = useState(false);
   const [closings, setClosings] = useState<MonthlyClosingDoc[]>([]);
   const [archiveError, setArchiveError] = useState<string | null>(null);
   const [draftReport, setDraftReport] = useState<MonthlyClosingReportData | null>(null);
-  const [cachedDataset, setCachedDataset] = useState<MonthlyClosingDataset | null>(null);
+  const cachedDatasetRef = React.useRef<MonthlyClosingDataset | null>(null);
   const [driftMap, setDriftMap] = useState<Record<string, MonthlyClosingDriftResult>>({});
 
   // Progress & busy action tracking
@@ -165,23 +172,33 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
   }, [lastClosedYearMonth]);
 
   const loadReportsAndDraft = useCallback(
-    async (forceReloadRaw = false, isCancelled?: () => boolean) => {
+    async (options?: { forceReloadDraft?: boolean; includeDraft?: boolean }, isCancelled?: () => boolean) => {
+      const forceReloadDraft = Boolean(options?.forceReloadDraft);
+      const shouldLoadDraft =
+        options?.includeDraft !== undefined
+          ? options.includeDraft
+          : isFeatureEnabled('monthlyClosing') && !lowDataMode;
+
       setLoading(true);
       setArchiveError(null);
       try {
+        const currentYm = getDhakaMonthPrefix(Date.now());
+        const closingsPromise = listMonthlyClosings(brandScope, 60);
+        const datasetPromise = shouldLoadDraft
+          ? !forceReloadDraft && cachedDatasetRef.current
+            ? Promise.resolve(cachedDatasetRef.current)
+            : loadCurrentMonthDraftDataset(currentYm, forceReloadDraft)
+          : Promise.resolve(null);
+
         const [closingsRes, datasetRes] = await Promise.allSettled([
-          listMonthlyClosings(brandScope),
-          !forceReloadRaw && cachedDataset
-            ? Promise.resolve(cachedDataset)
-            : loadMonthlyClosingRawDataset(),
+          closingsPromise,
+          datasetPromise,
         ]);
 
         if (isCancelled?.()) return;
 
-        let loadedDataset: MonthlyClosingDataset | null = cachedDataset;
-        if (datasetRes.status === 'fulfilled') {
-          loadedDataset = datasetRes.value;
-          setCachedDataset(datasetRes.value);
+        if (datasetRes.status === 'fulfilled' && datasetRes.value) {
+          cachedDatasetRef.current = datasetRes.value;
           const draftRes = await generateCurrentMonthDraftData({
             brandScope,
             dataset: datasetRes.value,
@@ -189,7 +206,7 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
           if (!isCancelled?.()) {
             setDraftReport(draftRes.reportData);
           }
-        } else {
+        } else if (datasetRes.status === 'rejected') {
           toast.error(datasetRes.reason?.message || 'Failed to compute current month summary.');
         }
 
@@ -197,18 +214,19 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
           const savedList = closingsRes.value;
           if (!isCancelled?.()) {
             setClosings(savedList);
-          }
-          if (savedList.length > 0 && loadedDataset) {
-            const drift = await checkClosedMonthsForDrift({
-              closings: savedList,
-              dataset: loadedDataset,
-              persistFlags: true,
+            // Use stored drift metadata inside MonthlyClosingDoc without auto-scanning 16 collections;
+            // full drift recalculation runs ONLY when Super Admin clicks "Verify Changes".
+            const storedDrift: Record<string, MonthlyClosingDriftResult> = {};
+            savedList.forEach((c) => {
+              if (c.driftDetected) {
+                storedDrift[c.id] = {
+                  changed: true,
+                  checkedAt: c.driftCheckedAt || c.latestGeneratedAt || Date.now(),
+                  diffs: c.driftDiffs || [],
+                };
+              }
             });
-            if (!isCancelled?.()) {
-              setDriftMap(drift);
-            }
-          } else if (!isCancelled?.()) {
-            setDriftMap({});
+            setDriftMap(storedDrift);
           }
         } else {
           const errMsg =
@@ -229,17 +247,16 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
         }
       }
     },
-    [brandScope, cachedDataset, toast]
+    [brandScope, lowDataMode]
   );
 
   useEffect(() => {
     let cancelled = false;
-    void loadReportsAndDraft(false, () => cancelled);
+    void loadReportsAndDraft(undefined, () => cancelled);
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [brandScope]);
+  }, [loadReportsAndDraft]);
 
   const openClosingDetails = useCallback(
     async (docItem: MonthlyClosingDoc) => {
@@ -275,9 +292,9 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
   const handleRunDriftCheck = async () => {
     setCheckingDrift(true);
     try {
-      const freshDataset = await loadMonthlyClosingRawDataset();
-      setCachedDataset(freshDataset);
-      const savedList = await listMonthlyClosings(brandScope);
+      const freshDataset = await loadMonthlyClosingRawDataset(true);
+      cachedDatasetRef.current = freshDataset;
+      const savedList = await listMonthlyClosings(brandScope, 60);
       setClosings(savedList);
       const draftRes = await generateCurrentMonthDraftData({
         brandScope,
@@ -336,8 +353,8 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
     );
 
     try {
-      const freshDataset = await loadMonthlyClosingRawDataset();
-      setCachedDataset(freshDataset);
+      const freshDataset = await loadMonthlyClosingRawDataset(true);
+      cachedDatasetRef.current = freshDataset;
       const saved = await generateAndSaveMonthlyClosing({
         yearMonth: targetYm,
         brandScope,
@@ -359,7 +376,7 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
 
       setModalState({ type: 'none' });
       setReasonInput('');
-      await loadReportsAndDraft(false);
+      await loadReportsAndDraft({ forceReloadDraft: true, includeDraft: true });
 
       // If details drawer is currently open for this doc, refresh it
       if (detailTarget?.closingDoc?.id === saved.closingDoc.id) {
@@ -599,9 +616,20 @@ export const MonthlyReportsView: React.FC<MonthlyReportsViewProps> = ({
             </div>
           </div>
 
-          <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md border border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
-            Draft month-to-date
-          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void loadReportsAndDraft({ forceReloadDraft: true, includeDraft: true })}
+              disabled={loading || checkingDrift}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>{draftReport ? 'Refresh Draft' : 'Load Month Draft'}</span>
+            </button>
+            <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md border border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+              {autoDraftAllowed ? 'Draft month-to-date' : 'Manual Refresh Mode'}
+            </span>
+          </div>
         </div>
 
         {draftReport ? (

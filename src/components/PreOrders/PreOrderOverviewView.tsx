@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
+import { DocumentData, QueryDocumentSnapshot } from '../../firebase/meteredFirestore';
 import {
   Activity,
   AlertCircle,
@@ -242,7 +242,9 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
     scannedCount: number;
   }>({ open: false, diffs: [], scannedCount: 0 });
 
-  const fetchDashboard = useCallback(async () => {
+  const allowedSubBrandsKey = allowedSubBrands ? allowedSubBrands.join(',') : '';
+
+  const fetchDashboard = useCallback(async (forceRefresh: boolean = false) => {
     if (!auth?.currentUser || !user?.id) {
       setLoading(false);
       return;
@@ -254,6 +256,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
         canViewProfit,
         canViewSupplier,
         allowedSubBrands,
+        forceRefresh,
       });
       setData(res);
       setActivity(res.activity);
@@ -266,7 +269,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [canViewProfit, canViewSupplier, allowedSubBrands, user?.id]);
+  }, [canViewProfit, canViewSupplier, allowedSubBrandsKey, user?.id]);
 
   useEffect(() => {
     if (globalBrandFilter) {
@@ -276,7 +279,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
 
   useEffect(() => {
     if (!auth?.currentUser || !user?.id) return;
-    fetchDashboard();
+    void fetchDashboard(false);
   }, [fetchDashboard, user?.id]);
 
   const resolvedWindow = useMemo(() => {
@@ -662,7 +665,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           <Button
             variant="secondary"
             size="sm"
-            onClick={fetchDashboard}
+            onClick={() => void fetchDashboard(true)}
             leftIcon={<RefreshCw size={13} />}
           >
             Refresh

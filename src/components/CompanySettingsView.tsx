@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc } from '../firebase/meteredFirestore';
 import type {
   AccountingAllocationSettings,
   AllocationBasis,

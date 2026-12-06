@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getApps, initializeApp } from 'firebase/app';
 import { createUserWithEmailAndPassword, getAuth } from 'firebase/auth';
-import { deleteDoc, doc } from 'firebase/firestore';
+import { deleteDoc, doc } from '../firebase/meteredFirestore';
 import { db, firebaseConfig, auth } from '../firebase/config';
 import { RolePermissionSet, RolePermissionsMap, SubBrand, UserProfile, UserRole } from '../types';
 import {
@@ -23,6 +23,7 @@ import {
   purgeStoredPasswordsFromFirestore,
   PasswordPurgeResult,
 } from '../firebase/db';
+import { useLowDataMode, useQuotaGuardState } from '../firebase/quotaGuardConfig';
 import { getDhakaIsoDate } from '../utils/dhakaDate';
 import { useDialog } from '../design-system';
 import {
@@ -224,16 +225,27 @@ export default function UserManagement({
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
 
+  const quotaGuard = useQuotaGuardState();
+  const lowDataMode = useLowDataMode();
+  const liveUsersAllowed = !quotaGuard.safeMode && !lowDataMode;
+
   useEffect(() => {
     setLoading(true);
+    getRolePermissions().then((perms) => setRolePermsMatrix(perms)).catch(() => {});
+    getSubBrands().then((list) => setRegistrySubBrands(list)).catch(() => {});
+    if (!liveUsersAllowed) {
+      getAllUsers()
+        .then((list) => setUsers(list || []))
+        .catch(() => {})
+        .finally(() => setLoading(false));
+      return;
+    }
     const unsub = subscribeToUsers((list) => {
       setUsers(list || []);
       setLoading(false);
     });
-    getRolePermissions().then((perms) => setRolePermsMatrix(perms)).catch(() => {});
-    getSubBrands().then((list) => setRegistrySubBrands(list)).catch(() => {});
     return () => unsub();
-  }, []);
+  }, [liveUsersAllowed]);
 
   useEffect(() => {
     if (externalSubBrands && externalSubBrands.length > 0) {
@@ -900,6 +912,15 @@ export default function UserManagement({
 
         {/* Top Action Buttons */}
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <button
+            type="button"
+            onClick={() => void fetchUsersList()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs py-1.5 px-3 rounded-lg border border-slate-200 transition cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+            <span>Refresh</span>
+          </button>
           {isSuperAdmin && usersWithLegacySatCount > 0 && (
             <button
               type="button"

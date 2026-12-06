@@ -174,7 +174,7 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
         ]);
         setSupplierOrders(orders);
         setSupplierPayments(payments);
-        const costs = await getPreOrderPrivateCostsMap(orders.map((o) => o.id));
+        const costs = await getPreOrderPrivateCostsMap(orders.slice(0, 25).map((o) => o.id), { maxUncached: 25 });
         setSupplierCostsMap(costs);
       } catch (err: any) {
         toast.error(err?.message || 'Failed to load supplier pre-order history.');
@@ -182,7 +182,7 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
         setDetailLoading(false);
       }
     },
-    [toast]
+    []
   );
 
   useEffect(() => {

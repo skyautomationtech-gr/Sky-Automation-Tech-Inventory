@@ -22,7 +22,7 @@ import {
   onSnapshot,
   orderBy,
   query,
-} from 'firebase/firestore';
+} from '../firebase/meteredFirestore';
 import type {
   AppNotification,
   PreOrderNotification,
@@ -42,6 +42,8 @@ import { hasPermission } from '../preOrders/constants';
 import { auth, db } from '../firebase/config';
 import { perfTrackListener, perfTrackRead } from '../utils/perfLogger';
 import { formatBrandBadgeMeta, getUserAllowedSubBrandIds, isLegacySatCode } from '../utils/subBrands';
+import { useQuotaGuardConfig } from '../firebase/quotaGuardConfig';
+import { useLowDataMode } from '../firebase/lowDataMode';
 
 interface NotificationCenterProps {
   user: UserProfile | null;
@@ -162,6 +164,10 @@ export default function NotificationCenter({
   const closeTimerRef = useRef<number | null>(null);
   const locallyReadRef = useRef(locallyReadIds);
   locallyReadRef.current = locallyReadIds;
+  const pendingApprovalCacheRef = useRef<{ ts: number; count: number }>({ ts: 0, count: 0 });
+  const quotaGuard = useQuotaGuardConfig();
+  const lowDataMode = useLowDataMode();
+  const liveNotificationsAllowed = quotaGuard.killSwitches.notifications && !lowDataMode;
 
   const isSuperAdmin = user?.role === 'superadmin' || (user?.role as string) === 'super_admin';
   const isAdminOrOwner = isSuperAdmin || user?.role === 'admin';
@@ -170,10 +176,13 @@ export default function NotificationCenter({
     (isSuperAdmin || rolePermissionsReady) &&
     hasPermission(user, rolePermissions, 'preOrderView');
 
+  const subBrandAccessKey = Array.isArray(user?.subBrandAccess)
+    ? user.subBrandAccess.join(',')
+    : '';
   const allowedSubBrands = useMemo<string[] | null>(() => {
-    if (!user || isAdminOrOwner) return null; // null = unrestricted (all selling + legacy)
+    if (!user?.id || isAdminOrOwner) return null; // null = unrestricted (all selling + legacy)
     return getUserAllowedSubBrandIds(user);
-  }, [user, isAdminOrOwner]);
+  }, [user?.id, subBrandAccessKey, isAdminOrOwner]);
 
   // Compile unified notifications from Firestore docs + Inventory alerts + User approvals + Pre-Order reminders
   const compileNotificationsList = useCallback(
@@ -216,7 +225,7 @@ export default function NotificationCenter({
           });
         });
 
-      // 2. Low Stock Check (reuses already-subscribed products when available)
+      // 2. Low Stock Check (reuses already-subscribed products when available; only fetches in live/manual refresh)
       const productsList =
         propProducts && propProducts.length > 0
           ? propProducts
@@ -244,16 +253,22 @@ export default function NotificationCenter({
           }
         });
 
-      // 3. Pending Staff / Sign-up Approvals Check (Super Admin only - bounded query cached 60s)
+      // 3. Pending Staff / Sign-up Approvals Check (Super Admin only - cached 3m across snapshot callbacks)
       if (isSuperAdmin) {
-        const pendingUsers = await getPendingApprovalUsers(20).catch(() => []);
-        if (pendingUsers.length > 0 && !mergedMap.has('pending_users_alert')) {
+        const now = Date.now();
+        let pendingCount = pendingApprovalCacheRef.current.count;
+        if (now - pendingApprovalCacheRef.current.ts > 3 * 60 * 1000) {
+          const pendingUsers = await getPendingApprovalUsers(20).catch(() => []);
+          pendingCount = pendingUsers.length;
+          pendingApprovalCacheRef.current = { ts: now, count: pendingCount };
+        }
+        if (pendingCount > 0 && !mergedMap.has('pending_users_alert')) {
           mergedMap.set('pending_users_alert', {
             id: 'pending_users_alert',
             source: 'erp',
             type: 'pending_approval',
             title: 'Pending Account Approvals',
-            message: `There are ${pendingUsers.length} pending user account(s) awaiting approval.`,
+            message: `There are ${pendingCount} pending user account(s) awaiting approval.`,
             createdAt: Date.now(),
             read: readSet.has('pending_users_alert'),
             targetScreen: 'users',
@@ -302,14 +317,17 @@ export default function NotificationCenter({
     [user, isSuperAdmin, propProducts, canViewPreOrders, allowedSubBrands]
   );
 
-  // Latest snapshot refs so realtime listeners & manual refresh stay consistent
+  // Latest snapshot refs so realtime listeners & product updates NEVER tear down Firestore subscriptions
   const latestErpRef = useRef<AppNotification[]>([]);
   const latestPoRef = useRef<PreOrderNotification[]>([]);
+  const compileFnRef = useRef(compileNotificationsList);
+  compileFnRef.current = compileNotificationsList;
 
   const fetchAndCompileNotifications = useCallback(async () => {
     if (!auth?.currentUser || !user?.id) return;
     setLoading(true);
     setFetchError(null);
+    pendingApprovalCacheRef.current.ts = 0; // force fresh pending-users check on explicit refresh
     try {
       const [dbNotifs, poSnap] = await Promise.all([
         getNotifications(true),
@@ -332,7 +350,7 @@ export default function NotificationCenter({
       latestErpRef.current = dbNotifs;
       latestPoRef.current = poItems;
 
-      const compiled = await compileNotificationsList(dbNotifs, poItems);
+      const compiled = await compileFnRef.current(dbNotifs, poItems);
       setNotifications(compiled);
       setHasLoadedOnce(true);
     } catch (err: any) {
@@ -346,32 +364,39 @@ export default function NotificationCenter({
     } finally {
       setLoading(false);
     }
-  }, [user?.id, canViewPreOrders, compileNotificationsList]);
+  }, [user?.id, canViewPreOrders]);
 
-  // Real-time Firestore listeners (single subscription pass without redundant initial getDocs)
+  // Real-time Firestore listeners (bounded to 25 ERP + 15 PO, never re-subscribed on product/user object churn, disabled in Safe/LowData/killed)
   useEffect(() => {
     if (!auth?.currentUser || !user?.id) return;
+    if (!liveNotificationsAllowed) {
+      return;
+    }
 
+    let active = true;
     const releaseErp = perfTrackListener('notifications/erp');
     const erpQuery = query(
       collection(db, 'notifications'),
       orderBy('createdAt', 'desc'),
-      limit(50)
+      limit(25)
     );
     const unsubErp = onSnapshot(
       erpQuery,
       async (snapshot) => {
+        if (!active) return;
         perfTrackRead('notifications/erpSnapshot', snapshot.docChanges().length || 1);
         const docs = snapshot.docs.map(
           (docSnap) => ({ id: docSnap.id, ...docSnap.data() } as AppNotification)
         );
         latestErpRef.current = docs;
-        const compiled = await compileNotificationsList(docs, latestPoRef.current);
+        const compiled = await compileFnRef.current(docs, latestPoRef.current);
+        if (!active) return;
         setNotifications(compiled);
         setHasLoadedOnce(true);
         setFetchError(null);
       },
       (err) => {
+        if (!active) return;
         console.warn('Notification listener error:', err);
         setFetchError(
           err?.code === 'permission-denied'
@@ -393,18 +418,21 @@ export default function NotificationCenter({
       unsubPo = onSnapshot(
         poQuery,
         async (snapshot) => {
+          if (!active) return;
           perfTrackRead('notifications/poSnapshot', snapshot.docChanges().length || 1);
           const docs = snapshot.docs.map(
             (docSnap) =>
               ({ ...(docSnap.data() as PreOrderNotification), id: docSnap.id })
           );
           latestPoRef.current = docs;
-          const compiled = await compileNotificationsList(latestErpRef.current, docs);
+          const compiled = await compileFnRef.current(latestErpRef.current, docs);
+          if (!active) return;
           setNotifications(compiled);
           setHasLoadedOnce(true);
           setFetchError(null);
         },
         (err) => {
+          if (!active) return;
           console.warn('Pre-order notification listener error:', err);
           setFetchError(
             err?.code === 'permission-denied'
@@ -418,20 +446,21 @@ export default function NotificationCenter({
     }
 
     return () => {
+      active = false;
       releaseErp();
       unsubErp();
       if (releasePo) releasePo();
       if (unsubPo) unsubPo();
     };
-  }, [user?.id, canViewPreOrders, compileNotificationsList]);
+  }, [user?.id, canViewPreOrders, liveNotificationsAllowed]);
 
-  // Re-compile if products array changes locally
+  // Re-compile locally from in-memory refs when products array updates (0 Firestore reads)
   useEffect(() => {
     if (!auth?.currentUser || !user?.id || !hasLoadedOnce) return;
-    compileNotificationsList(latestErpRef.current, latestPoRef.current)
+    compileFnRef.current(latestErpRef.current, latestPoRef.current)
       .then((compiled) => setNotifications(compiled))
       .catch(() => {});
-  }, [propProducts, hasLoadedOnce, user?.id, compileNotificationsList]);
+  }, [propProducts, hasLoadedOnce, user?.id]);
 
   // Compute portal fixed position from trigger's bounding rect, clamped inside viewport
   const updatePosition = useCallback(() => {
@@ -718,7 +747,17 @@ export default function NotificationCenter({
                 )}
               </div>
 
-              <div className="flex items-center gap-2.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => fetchAndCompileNotifications()}
+                  disabled={loading}
+                  title="Refresh notifications"
+                  className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-[#D4AF37] flex items-center gap-1 cursor-pointer rounded px-1.5 py-0.5 disabled:opacity-50"
+                >
+                  <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
+                  <span className="hidden sm:inline">Refresh</span>
+                </button>
                 {unreadCount > 0 && (
                   <button
                     type="button"

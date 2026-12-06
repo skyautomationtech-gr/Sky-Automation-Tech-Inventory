@@ -1,4 +1,4 @@
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc } from './meteredFirestore';
 import { db } from './config';
 import { PublicTrackingRecord } from '../types';
 import { isSafeTrackingTokenFormat } from '../preOrders/tracking';

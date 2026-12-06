@@ -18,7 +18,7 @@ import {
   QrCode,
   ExternalLink
 } from 'lucide-react';
-import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
+import type { QueryDocumentSnapshot, DocumentData } from '../firebase/meteredFirestore';
 import { Invoice, UserProfile, Order, CompanySettings, Product, SubBrand } from '../types';
 import { getInvoicesPage, getCollectionCount, voidInvoiceRecord, getOrders, getCompanySettings, getProducts, localStore } from '../firebase/db';
 import { useVirtualRows } from '../hooks/useVirtualRows';

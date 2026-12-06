@@ -9,7 +9,7 @@ import {
   runTransaction,
   setDoc,
   where,
-} from 'firebase/firestore';
+} from './meteredFirestore';
 import { auth, db, getFirebaseStorage } from './config';
 import type {
   AccountingAllocationSettings,
@@ -41,6 +41,7 @@ import type {
 import {
   enumerateYearMonthsBetween,
   formatDhakaMonthTitle,
+  getDhakaDayStartMs,
   getDhakaMonthPrefix,
   shiftDhakaYearMonth,
 } from '../utils/dhakaDate';
@@ -178,7 +179,24 @@ export interface MonthlyClosingDataset {
   companySettings: CompanySettings | null;
 }
 
-export async function loadMonthlyClosingRawDataset(): Promise<MonthlyClosingDataset> {
+let cachedMonthlyRawDataset: { data: MonthlyClosingDataset; fetchedAt: number } | null = null;
+const MONTHLY_RAW_CACHE_TTL_MS = 90_000;
+
+export function invalidateMonthlyClosingsCache(): void {
+  cachedMonthlyRawDataset = null;
+}
+
+export async function loadMonthlyClosingRawDataset(
+  forceRefresh = false
+): Promise<MonthlyClosingDataset> {
+  if (
+    !forceRefresh &&
+    cachedMonthlyRawDataset &&
+    Date.now() - cachedMonthlyRawDataset.fetchedAt < MONTHLY_RAW_CACHE_TTL_MS
+  ) {
+    return cachedMonthlyRawDataset.data;
+  }
+
   const [
     orders,
     preOrders,
@@ -223,7 +241,7 @@ export async function loadMonthlyClosingRawDataset(): Promise<MonthlyClosingData
     getCompanySettings().catch(() => null),
   ]);
 
-  return {
+  const data: MonthlyClosingDataset = {
     orders,
     preOrders,
     products,
@@ -245,9 +263,124 @@ export async function loadMonthlyClosingRawDataset(): Promise<MonthlyClosingData
     sellingBrands,
     companySettings,
   };
+  cachedMonthlyRawDataset = { data, fetchedAt: Date.now() };
+  return data;
 }
 
-export async function listMonthlyClosings(brandScope: string = 'ALL'): Promise<MonthlyClosingDoc[]> {
+let cachedDraftDataset: { yearMonth: string; data: MonthlyClosingDataset; fetchedAt: number } | null = null;
+
+/**
+ * Bounded dataset loader for Current Month Draft: queries only records from `min(monthStart, cutoffDate)`
+ * forward (plus unpaid/due orders) rather than reading multi-year archives on every Monthly Reports visit.
+ */
+export async function loadCurrentMonthDraftDataset(
+  yearMonth: string,
+  forceRefresh = false
+): Promise<MonthlyClosingDataset> {
+  if (
+    !forceRefresh &&
+    cachedDraftDataset &&
+    cachedDraftDataset.yearMonth === yearMonth &&
+    Date.now() - cachedDraftDataset.fetchedAt < MONTHLY_RAW_CACHE_TTL_MS
+  ) {
+    return cachedDraftDataset.data;
+  }
+
+  const [baseline, allocationSettings, sellingBrands, companySettings, products] = await Promise.all([
+    getAccountingBaselineSettings(),
+    getAccountingAllocationSettings().catch(() => null),
+    getSubBrands().catch(() => [] as SubBrand[]),
+    getCompanySettings().catch(() => null),
+    getProducts(true),
+  ]);
+
+  const monthStartIso = `${yearMonth}-01`;
+  const monthStartMs = getDhakaDayStartMs(monthStartIso);
+  const cutoffIso = baseline.cutoffDate || '2026-03-31';
+  const cutoffMs = getDhakaDayStartMs(cutoffIso);
+  const minIso = monthStartIso < cutoffIso ? monthStartIso : cutoffIso;
+  const minMs = Math.min(monthStartMs, cutoffMs);
+
+  const [
+    ordersRecent,
+    dueOrders,
+    preOrders,
+    expensesByCreated,
+    expensesByDate,
+    incomesByCreated,
+    incomesByDate,
+    stockLogs,
+    purchasesByCreated,
+    purchasesByDate,
+    lossesByCreated,
+    lossesByDate,
+    supplierPayments,
+    preOrderSupplierPayments,
+    poPostings,
+    cashTransactions,
+    investments,
+    paymentPlatforms,
+    otherReceivables,
+    suppliers,
+  ] = await Promise.all([
+    fetchDocsSafe<Order>('orders', [where('createdAt', '>=', minMs)]),
+    fetchDocsSafe<Order>('orders', [where('amountDue', '>', 0), limit(400)]),
+    fetchDocsSafe<PreOrder>('preOrders', [orderBy('createdAt', 'desc'), limit(400)]),
+    fetchDocsSafe<Expense>('expenses', [where('createdAt', '>=', minMs)]),
+    fetchDocsSafe<Expense>('expenses', [where('date', '>=', minIso)]),
+    fetchDocsSafe<Income>('incomes', [where('createdAt', '>=', minMs)]),
+    fetchDocsSafe<Income>('incomes', [where('date', '>=', minIso)]),
+    fetchDocsSafe<StockLog>('stockLogs', [where('timestamp', '>=', monthStartMs)]),
+    fetchDocsSafe<CompanyPurchase>('companyPurchases', [where('createdAt', '>=', minMs)]),
+    fetchDocsSafe<CompanyPurchase>('companyPurchases', [where('date', '>=', minIso)]),
+    fetchDocsSafe<CompanyLoss>('companyLosses', [where('createdAt', '>=', minMs)]),
+    fetchDocsSafe<CompanyLoss>('companyLosses', [where('date', '>=', minIso)]),
+    fetchDocsSafe<any>('supplierPayments', [where('createdAt', '>=', minMs)]),
+    fetchDocsSafe<PreOrderSupplierPayment>('preOrderSupplierPayments', [orderBy('createdAt', 'desc'), limit(400)]),
+    fetchDocsSafe<AccountingPosting>('accountingPostings', [limit(500)]),
+    fetchDocsSafe<CashTransaction>('cashTransactions', [where('timestamp', '>=', minMs)]),
+    fetchDocsSafe<InvestmentEntry>('investments', [where('createdAt', '>=', minMs)]),
+    fetchDocsSafe<PaymentPlatformLedger>('paymentPlatformLedger', [limit(400)]),
+    fetchDocsSafe<OtherReceivable>('otherReceivables', [limit(400)]),
+    fetchDocsSafe<Supplier>('suppliers', [limit(500)]),
+  ]);
+
+  const dedup = <T extends { id?: string }>(arr: T[]): T[] => {
+    const m = new Map<string, T>();
+    arr.forEach((x, idx) => m.set(x?.id || String(idx), x));
+    return Array.from(m.values());
+  };
+
+  const data: MonthlyClosingDataset = {
+    orders: dedup([...ordersRecent, ...dueOrders]),
+    preOrders,
+    products,
+    expenses: dedup([...expensesByCreated, ...expensesByDate]),
+    incomes: dedup([...incomesByCreated, ...incomesByDate]),
+    stockLogs,
+    companyPurchases: dedup([...purchasesByCreated, ...purchasesByDate]),
+    companyLosses: dedup([...lossesByCreated, ...lossesByDate]),
+    supplierPayments,
+    preOrderSupplierPayments,
+    poPostings,
+    cashTransactions,
+    investments,
+    paymentPlatforms,
+    otherReceivables,
+    suppliers,
+    baseline,
+    allocationSettings,
+    sellingBrands,
+    companySettings,
+  };
+  cachedDraftDataset = { yearMonth, data, fetchedAt: Date.now() };
+  return data;
+}
+
+export async function listMonthlyClosings(
+  brandScope: string = 'ALL',
+  maxDocs: number = 60
+): Promise<MonthlyClosingDoc[]> {
   if (!auth?.currentUser) return [];
   const cleanScope = (brandScope || 'ALL').trim() || 'ALL';
   try {
@@ -255,7 +388,7 @@ export async function listMonthlyClosings(brandScope: string = 'ALL'): Promise<M
       collection(db, 'monthlyClosings'),
       where('brandScope', '==', cleanScope),
       orderBy('yearMonth', 'desc'),
-      limit(120)
+      limit(maxDocs)
     );
     const snap = await getDocs(q);
     return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as MonthlyClosingDoc));
@@ -712,11 +845,41 @@ export async function autoCloseMissingMonthsForSuperAdmin(params: {
   const currentYm = getDhakaMonthPrefix(nowMs);
   const lastClosedYm = shiftDhakaYearMonth(currentYm, -1);
 
-  const existingDocs = await listMonthlyClosings('ALL');
+  // 1. Session storage fast path (0 Firestore reads on repeat renders/reloads in same tab)
+  const SESSION_KEY = 'sat_mc_autoclose_checked_ym';
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage?.getItem(SESSION_KEY) === lastClosedYm) {
+      return { generatedMonths: [], skippedLockedMonths: [] };
+    }
+  } catch {}
+
+  // 2. Single lightweight marker doc read (1 doc read instead of listing 120 monthlyClosings docs)
+  const markerRef = doc(db, 'settings', 'monthlyAutoCloseMarker');
+  try {
+    const markerSnap = await getDoc(markerRef);
+    if (markerSnap.exists() && markerSnap.data()?.lastClosedYm === lastClosedYm) {
+      try {
+        window.sessionStorage?.setItem(SESSION_KEY, lastClosedYm);
+      } catch {}
+      return { generatedMonths: [], skippedLockedMonths: [] };
+    }
+  } catch {
+    // Non-fatal: continue to listMonthlyClosings fallback
+  }
+
+  const existingDocs = await listMonthlyClosings('ALL', 24);
   const existingSet = new Set(existingDocs.map((d) => d.yearMonth));
 
   // Quick exit if previous month is already closed and at least one prior report exists
   if (existingSet.has(lastClosedYm) && existingDocs.length >= 1) {
+    try {
+      await setDoc(
+        markerRef,
+        { lastClosedYm, checkedAt: Date.now(), checkedBy: actor.id },
+        { merge: true }
+      );
+      window.sessionStorage?.setItem(SESSION_KEY, lastClosedYm);
+    } catch {}
     return { generatedMonths: [], skippedLockedMonths: [] };
   }
 
@@ -726,6 +889,14 @@ export async function autoCloseMissingMonthsForSuperAdmin(params: {
   const missingMonths = allCandidateMonths.filter((ym) => !existingSet.has(ym));
 
   if (missingMonths.length === 0) {
+    try {
+      await setDoc(
+        markerRef,
+        { lastClosedYm, checkedAt: Date.now(), checkedBy: actor.id },
+        { merge: true }
+      );
+      window.sessionStorage?.setItem(SESSION_KEY, lastClosedYm);
+    } catch {}
     return { generatedMonths: [], skippedLockedMonths: [] };
   }
 
@@ -789,6 +960,17 @@ export async function autoCloseMissingMonthsForSuperAdmin(params: {
     }
   }
 
+  if (skippedLockedMonths.length === 0) {
+    try {
+      await setDoc(
+        markerRef,
+        { lastClosedYm, checkedAt: Date.now(), checkedBy: actor.id },
+        { merge: true }
+      );
+      window.sessionStorage?.setItem(SESSION_KEY, lastClosedYm);
+    } catch {}
+  }
+
   return { generatedMonths, skippedLockedMonths };
 }
 
@@ -843,14 +1025,15 @@ export async function checkClosedMonthsForDrift(params: {
 export async function generateCurrentMonthDraftData(params: {
   brandScope?: string;
   dataset?: MonthlyClosingDataset;
+  forceRefresh?: boolean;
 }): Promise<{
   reportData: MonthlyClosingReportData;
   dataset: MonthlyClosingDataset;
 }> {
-  const { brandScope = 'ALL' } = params;
-  const dataset = params.dataset || (await loadMonthlyClosingRawDataset());
+  const { brandScope = 'ALL', forceRefresh = false } = params;
   const nowMs = Date.now();
   const currentYm = getDhakaMonthPrefix(nowMs);
+  const dataset = params.dataset || (await loadCurrentMonthDraftDataset(currentYm, forceRefresh));
   const prevYm = shiftDhakaYearMonth(currentYm, -1);
 
   const previousClosingDoc = await getMonthlyClosingDoc(prevYm, brandScope).catch(() => null);

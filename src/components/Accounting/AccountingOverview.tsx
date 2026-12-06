@@ -18,6 +18,7 @@ import {
   BarChart3,
   Info,
   Layers,
+  RefreshCw,
 } from 'lucide-react';
 import {
   UserProfile,
@@ -191,7 +192,10 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  const loadAccountingOverview = React.useCallback(async () => {
+  const [refreshingOverview, setRefreshingOverview] = useState(false);
+
+  const loadAccountingOverview = React.useCallback(async (forceRefresh: boolean = false) => {
+    if (forceRefresh) setRefreshingOverview(true);
     try {
       const [
         baseData,
@@ -219,8 +223,8 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({
         getOtherReceivables(),
         getExpenses(),
         getIncomes(),
-        getOrders({ limitCount: 500 }),
-        getProducts(),
+        getOrders({ limitCount: 500, forceRefresh }),
+        getProducts(false, forceRefresh),
         getPreOrdersList(300).catch(() => [] as PreOrder[]),
         getPreOrderAccountingPostings(undefined, 500).catch(() => [] as AccountingPosting[]),
       ]);
@@ -250,6 +254,8 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({
       setPoPostings(Array.isArray(postData) ? postData : []);
     } catch (err) {
       console.error('AccountingOverview load failed:', err);
+    } finally {
+      setRefreshingOverview(false);
     }
   }, []);
 
@@ -597,6 +603,17 @@ export const AccountingOverview: React.FC<AccountingOverviewProps> = ({
               </span>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => void loadAccountingOverview(true)}
+            disabled={refreshingOverview}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition cursor-pointer disabled:opacity-60"
+            title="Refresh Accounting Overview data"
+          >
+            <RefreshCw size={13} className={refreshingOverview ? 'animate-spin' : ''} />
+            <span>Refresh</span>
+          </button>
 
           {needsBaselineInvestmentMigration && user?.role === 'superadmin' && (
             <button

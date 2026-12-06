@@ -16,7 +16,7 @@ import {
   where,
   writeBatch,
   type Unsubscribe,
-} from 'firebase/firestore';
+} from './meteredFirestore';
 import { auth, db } from './config';
 import { sanitizeData } from './sessionProfile';
 import { getDhakaIsoDate } from '../utils/dhakaDate';
@@ -105,11 +105,42 @@ async function notifySuperAdminsAttendance(
 }
 
 /**
- * Probes Firestore server clock offset relative to client Date.now() without
- * overwriting existing checkedIn presence state.
+ * Fetches single presence/{uid} document once (used in Safe Mode / on-demand refresh).
+ */
+export async function getOwnPresenceOnce(uid: string): Promise<PresenceRecord | null> {
+  if (!uid || !auth?.currentUser) return null;
+  try {
+    const snap = await getDoc(doc(db, 'presence', uid));
+    perfTrackRead('presence/own_once', 1);
+    if (!snap.exists()) return null;
+    return { ...(snap.data() as PresenceRecord), userId: snap.id };
+  } catch (err) {
+    console.warn('getOwnPresenceOnce notice:', err);
+    return null;
+  }
+}
+
+const CLOCK_OFFSET_SESSION_KEY = 'sat_server_clock_offset_v1';
+const CLOCK_OFFSET_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+/**
+ * Probes Firestore server clock offset relative to client Date.now() once per 6h session
+ * without writing/re-triggering own presence listeners on every page load.
  */
 export async function probeServerClockOffset(uid: string): Promise<number> {
   if (!auth?.currentUser || !uid) return 0;
+  try {
+    if (typeof window !== 'undefined') {
+      const raw = window.sessionStorage?.getItem(`${CLOCK_OFFSET_SESSION_KEY}_${uid}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.offset === 'number' && Date.now() - Number(parsed.ts || 0) < CLOCK_OFFSET_TTL_MS) {
+          return parsed.offset;
+        }
+      }
+    }
+  } catch {}
+
   try {
     const ref = doc(db, 'presence', uid);
     const snapBefore = await getDoc(ref);
@@ -140,7 +171,14 @@ export async function probeServerClockOffset(uid: string): Promise<number> {
     perfTrackRead('presence/probe_server', 1);
     const probeMs = toEpochMs(serverSnap.data()?.clockProbeAt);
     if (!probeMs) return 0;
-    return probeMs - Date.now();
+    const offset = probeMs - Date.now();
+    try {
+      window.sessionStorage?.setItem(
+        `${CLOCK_OFFSET_SESSION_KEY}_${uid}`,
+        JSON.stringify({ offset, ts: Date.now() })
+      );
+    } catch {}
+    return offset;
   } catch (err) {
     console.warn('Clock offset probe failed:', err);
     return 0;
@@ -182,8 +220,36 @@ export function subscribeToOwnPresence(
   };
 }
 
+const workingPresenceSubs = new Set<(list: PresenceRecord[]) => void>();
+let workingPresenceUnsub: Unsubscribe | null = null;
+let workingPresenceReleasePerf: (() => void) | null = null;
+let lastWorkingPresenceList: PresenceRecord[] = [];
+
 /**
- * Super Admin live listener for currently checked-in team members.
+ * One-shot fetch for currently checked-in team members (used in Safe Mode / Low Data Mode).
+ */
+export async function getWorkingPresenceOnce(): Promise<PresenceRecord[]> {
+  if (!auth?.currentUser) return [];
+  try {
+    const q = query(collection(db, 'presence'), where('checkedIn', '==', true), limit(50));
+    const snap = await getDocs(q);
+    perfTrackRead('presence/working_once', snap.size || 1);
+    const items: PresenceRecord[] = [];
+    snap.forEach((d) => {
+      items.push({ ...(d.data() as PresenceRecord), userId: d.id });
+    });
+    items.sort((a, b) => (a.checkedInAt || 0) - (b.checkedInAt || 0));
+    lastWorkingPresenceList = items;
+    return items;
+  } catch (err) {
+    console.warn('getWorkingPresenceOnce notice:', err);
+    return lastWorkingPresenceList;
+  }
+}
+
+/**
+ * Super Admin shared ref-counted live listener for currently checked-in team members.
+ * Prevents duplicate presence listeners across Dashboard and Attendance Log.
  */
 export function subscribeToWorkingPresence(
   onData: (list: PresenceRecord[]) => void,
@@ -193,26 +259,51 @@ export function subscribeToWorkingPresence(
     onData([]);
     return () => {};
   }
-  const release = perfTrackListener('presence/working_now');
-  const q = query(collection(db, 'presence'), where('checkedIn', '==', true));
-  const unsub = onSnapshot(
-    q,
-    (snap) => {
-      const items: PresenceRecord[] = [];
-      snap.forEach((d) => {
-        items.push({ ...(d.data() as PresenceRecord), userId: d.id });
-      });
-      items.sort((a, b) => (a.checkedInAt || 0) - (b.checkedInAt || 0));
-      onData(items);
-    },
-    (err) => {
-      console.warn('Working presence listener error:', err);
-      onError?.(err);
-    }
-  );
+
+  workingPresenceSubs.add(onData);
+  if (lastWorkingPresenceList.length > 0) {
+    try {
+      onData(lastWorkingPresenceList);
+    } catch {}
+  }
+
+  if (!workingPresenceUnsub) {
+    workingPresenceReleasePerf = perfTrackListener('presence/working_now');
+    const q = query(collection(db, 'presence'), where('checkedIn', '==', true), limit(50));
+    workingPresenceUnsub = onSnapshot(
+      q,
+      (snap) => {
+        const items: PresenceRecord[] = [];
+        snap.forEach((d) => {
+          items.push({ ...(d.data() as PresenceRecord), userId: d.id });
+        });
+        items.sort((a, b) => (a.checkedInAt || 0) - (b.checkedInAt || 0));
+        lastWorkingPresenceList = items;
+        workingPresenceSubs.forEach((cb) => {
+          try {
+            cb(items);
+          } catch {}
+        });
+      },
+      (err) => {
+        console.warn('Working presence listener error:', err);
+        onError?.(err);
+      }
+    );
+  }
+
   return () => {
-    release();
-    unsub();
+    workingPresenceSubs.delete(onData);
+    if (workingPresenceSubs.size === 0 && workingPresenceUnsub) {
+      try {
+        workingPresenceReleasePerf?.();
+      } catch {}
+      try {
+        workingPresenceUnsub();
+      } catch {}
+      workingPresenceUnsub = null;
+      workingPresenceReleasePerf = null;
+    }
   };
 }
 
@@ -699,6 +790,7 @@ export async function resolveMissedCheckOut(params: {
 
 /**
  * Sends a 5-minute heartbeat (only call when tab is visible and checked in).
+ * Writes strictly 1 small presence/{uid} document per beat (session totals sync on check-out/status change).
  */
 export async function sendPresenceHeartbeat(params: {
   uid: string;
@@ -709,6 +801,7 @@ export async function sendPresenceHeartbeat(params: {
   serverOffsetMs?: number;
 }): Promise<void> {
   if (!auth?.currentUser || !params.uid) return;
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
   const effectiveNowMs = Date.now() + (params.serverOffsetMs || 0);
   try {
     await updateDoc(
@@ -722,17 +815,6 @@ export async function sendPresenceHeartbeat(params: {
         updatedAt: serverTimestamp(),
       })
     );
-    if (params.sessionId) {
-      await updateDoc(
-        doc(db, 'attendance', params.sessionId),
-        sanitizeData({
-          status: params.status,
-          lastSeenAtMs: effectiveNowMs,
-          activeMinutes: Math.max(0, Math.round(params.activeMinutes)),
-          idleMinutes: Math.max(0, Math.round(params.idleMinutes)),
-        })
-      ).catch(() => {});
-    }
     perfTrackWrite('presence/heartbeat');
   } catch (err) {
     console.warn('Heartbeat update failed:', err);

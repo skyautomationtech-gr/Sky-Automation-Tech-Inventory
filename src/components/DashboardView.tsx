@@ -16,15 +16,17 @@ import {
   Coins,
   Calculator,
   ChevronRight,
+  RefreshCw,
 } from 'lucide-react';
-import { collection, onSnapshot, query } from 'firebase/firestore';
+import { collection, getDocs, limit, onSnapshot, query } from '../firebase/meteredFirestore';
 import type { Product, UserProfile, Order, Customer, Invoice, SubBrand, PresenceRecord } from '../types';
 import {
   formatDhakaTime12h,
   formatDurationCompact,
   toEpochMs,
 } from '../utils/attendanceLogic';
-import { subscribeToWorkingPresence } from '../firebase/attendance';
+import { getWorkingPresenceOnce, subscribeToWorkingPresence } from '../firebase/attendance';
+import { useLowDataMode, useQuotaGuardState } from '../firebase/quotaGuardConfig';
 import {
   checkInUser,
   checkOutUser,
@@ -118,21 +120,48 @@ export default function DashboardView({
   );
   const [liveLoginCodes, setLiveLoginCodes] = useState<any[]>([]);
   const [workingPresence, setWorkingPresence] = useState<PresenceRecord[]>([]);
+  const [refreshingDashboard, setRefreshingDashboard] = useState(false);
+
+  const quotaGuard = useQuotaGuardState();
+  const lowDataMode = useLowDataMode();
+  const livePresenceAllowed =
+    !quotaGuard.safeMode && !lowDataMode && quotaGuard.killSwitches.attendanceReports;
 
   useEffect(() => {
     if (user?.role !== 'superadmin' || !auth?.currentUser) {
       setWorkingPresence([]);
       return;
     }
+    if (!livePresenceAllowed) {
+      if (quotaGuard.killSwitches.attendanceReports) {
+        getWorkingPresenceOnce()
+          .then((list) => setWorkingPresence(list))
+          .catch(() => {});
+      }
+      return;
+    }
     const unsub = subscribeToWorkingPresence(setWorkingPresence);
     return () => unsub();
-  }, [user?.role]);
+  }, [user?.role, livePresenceAllowed, quotaGuard.killSwitches.attendanceReports]);
 
   useEffect(() => {
     if (user?.role !== 'superadmin' || !auth?.currentUser) return;
 
+    const q = query(collection(db, 'liveLoginCodes'), limit(20));
+    if (!livePresenceAllowed) {
+      getDocs(q)
+        .then((snapshot) => {
+          const codes: any[] = [];
+          snapshot.forEach((docSnap) => {
+            codes.unshift({ id: docSnap.id, ...docSnap.data() });
+          });
+          setLiveLoginCodes(codes);
+        })
+        .catch(() => {});
+      return;
+    }
+
     const releaseListener = perfTrackListener('liveLoginCodes/dashboard');
-    const q = query(collection(db, 'liveLoginCodes'));
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
@@ -151,7 +180,45 @@ export default function DashboardView({
       releaseListener();
       unsubscribe();
     };
-  }, [user?.role]);
+  }, [user?.role, livePresenceAllowed]);
+
+  const fetchDashboardData = async (forceRefresh: boolean = false) => {
+    if (!auth?.currentUser) {
+      setLoadingData(false);
+      return;
+    }
+    if (allOrders.length === 0) setLoadingData(true);
+    if (forceRefresh) setRefreshingDashboard(true);
+    try {
+      const [orders, customers, invoices, users] = await Promise.all([
+        getOrders({ limitCount: 250, forceRefresh }),
+        getCustomers({ limitCount: 200, forceRefresh }),
+        getInvoices({ limitCount: 150, forceRefresh }),
+        isAdminOrSuperAdmin ? getAllUsers() : Promise.resolve([]),
+      ]);
+      setAllOrders(orders || []);
+      setAllCustomers(customers || []);
+      setAllInvoices(invoices || []);
+      setAllUsers(users || []);
+      if (forceRefresh && user?.role === 'superadmin') {
+        const [pres, codesSnap] = await Promise.all([
+          getWorkingPresenceOnce().catch(() => [] as PresenceRecord[]),
+          getDocs(query(collection(db, 'liveLoginCodes'), limit(20))).catch(() => null),
+        ]);
+        setWorkingPresence(pres);
+        if (codesSnap) {
+          const codes: any[] = [];
+          codesSnap.forEach((docSnap) => codes.unshift({ id: docSnap.id, ...docSnap.data() }));
+          setLiveLoginCodes(codes);
+        }
+      }
+    } catch (err) {
+      console.error('Error fetching dashboard data', err);
+    } finally {
+      setLoadingData(false);
+      setRefreshingDashboard(false);
+    }
+  };
 
   useEffect(() => {
     if (!auth?.currentUser) {
@@ -159,7 +226,7 @@ export default function DashboardView({
       return;
     }
     let cancelled = false;
-    const fetchDashboardData = async () => {
+    (async () => {
       if (allOrders.length === 0) setLoadingData(true);
       try {
         const [orders, customers, invoices, users] = await Promise.all([
@@ -178,8 +245,7 @@ export default function DashboardView({
       } finally {
         if (!cancelled) setLoadingData(false);
       }
-    };
-    fetchDashboardData();
+    })();
     return () => {
       cancelled = true;
     };
@@ -660,7 +726,17 @@ export default function DashboardView({
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => void fetchDashboardData(true)}
+            disabled={refreshingDashboard}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+            title="Refresh Dashboard data on demand"
+          >
+            <RefreshCw size={14} className={refreshingDashboard ? 'animate-spin' : ''} />
+            Refresh
+          </button>
           <button
             onClick={() => onNavigateToTab('orders', 'create')}
             className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-900 bg-gold-400 hover:bg-gold-500 rounded-xl shadow-xs transition-colors cursor-pointer"

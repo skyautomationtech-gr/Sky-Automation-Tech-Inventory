@@ -17,12 +17,15 @@ import {
 import {
   getOwnAttendanceRecords,
   getPendingReviewAttendanceRecords,
+  getWorkingPresenceOnce,
   reviewMissedCheckOut,
   subscribeToWorkingPresence,
 } from '../firebase/attendance';
+import { useLowDataMode, useQuotaGuardState } from '../firebase/quotaGuardConfig';
 import { formatBrandBadgeMeta, isLegacySatCode } from '../utils/subBrands';
 import {
   formatDhakaDateTimeInputValue,
+  getDhakaDayRange,
   getDhakaDayStartMs,
   getDhakaIsoDate,
   getDhakaMonthRange,
@@ -53,6 +56,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Edit3,
+  RefreshCw,
 } from 'lucide-react';
 
 interface AttendanceLogProps {
@@ -78,7 +82,7 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
   const [purgingOld, setPurgingOld] = useState(false);
   const [dateFilter, setDateFilter] = useState('');
   const [userFilter, setUserFilter] = useState('');
-  const [timeframeFilter, setTimeframeFilter] = useState<'all' | 'today' | 'this_month'>('all');
+  const [timeframeFilter, setTimeframeFilter] = useState<'all' | 'today' | 'this_month'>('this_month');
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -158,8 +162,13 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
     }
   };
 
+  const quotaGuard = useQuotaGuardState();
+  const lowDataMode = useLowDataMode();
+  const livePresenceAllowed =
+    !quotaGuard.safeMode && !lowDataMode && quotaGuard.killSwitches.attendanceReports;
+
   const fetchPendingReviews = async () => {
-    if (!isSuperAdmin) {
+    if (!isSuperAdmin || !quotaGuard.killSwitches.attendanceReports) {
       setPendingReviews([]);
       return;
     }
@@ -167,12 +176,27 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
     setPendingReviews(list);
   };
 
-  const fetchLogs = async () => {
+  const fetchLogs = async (overrideTimeframe?: 'all' | 'today' | 'this_month') => {
     if (!user?.id) return;
+    const tf = overrideTimeframe ?? timeframeFilter;
     setLoading(true);
     try {
       if (isSuperAdmin) {
-        const records = await getAllAttendanceRecords(dateFilter || undefined, userFilter || undefined);
+        const range =
+          tf === 'today'
+            ? getDhakaDayRange()
+            : tf === 'this_month'
+            ? getDhakaMonthRange()
+            : null;
+        const records = await getAllAttendanceRecords(
+          dateFilter || undefined,
+          userFilter || undefined,
+          {
+            startMs: !dateFilter && range ? range.startMs : undefined,
+            endMs: !dateFilter && range ? range.endMs : undefined,
+            limitCount: 250,
+          }
+        );
         setLogs((records || []) as AttendanceRecord[]);
       } else {
         const own = await getOwnAttendanceRecords(user.id, 90);
@@ -195,30 +219,27 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
     }
 
     void fetchUsers();
-    void fetchPendingReviews();
+    if (quotaGuard.killSwitches.attendanceReports) {
+      void fetchPendingReviews();
+    }
+
+    if (!livePresenceAllowed) {
+      if (quotaGuard.killSwitches.attendanceReports) {
+        getWorkingPresenceOnce()
+          .then((list) => setWorkingPresence(list))
+          .catch(() => {});
+      }
+      return;
+    }
 
     const unsubPresence = subscribeToWorkingPresence((list) => {
       setWorkingPresence(list);
     });
 
-    // 1-Month background auto-cleanup of attendance records (>30 days old) — Super Admin only
-    const runAutoCleanup = async () => {
-      try {
-        const res = await cleanupOldAttendanceRecords(30);
-        if (res && res.deletedCount > 0) {
-          console.info(`[Attendance 1-Month Retention] Auto-deleted ${res.deletedCount} old attendance record(s).`);
-          void fetchLogs();
-        }
-      } catch (e) {
-        console.warn('Auto attendance cleanup notice:', e);
-      }
-    };
-    void runAutoCleanup();
-
     return () => {
       unsubPresence();
     };
-  }, [user?.id, isSuperAdmin]);
+  }, [user?.id, isSuperAdmin, livePresenceAllowed, quotaGuard.killSwitches.attendanceReports]);
 
   const handleOpenReviewModal = (record: AttendanceRecord, action: 'approve' | 'edit') => {
     const defaultMs = record.checkOutTime || record.lastSeenAtMs || record.checkInTime + 60000;
@@ -417,34 +438,53 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
           </p>
         </div>
 
-        {/* SuperAdmin Quick Action Buttons */}
-        {isSuperAdmin && (
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
-            <button
-              onClick={handleManualPurgeOldRecords}
-              disabled={purgingOld}
-              title="১ মাসের বেশি পুরনো অ্যাটেনডেন্স রেকর্ড এখনই মুছুন"
-              className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2 px-3 rounded-xl border border-slate-200 transition cursor-pointer"
-            >
-              <RotateCcw size={13} className={purgingOld ? 'animate-spin text-amber-500' : 'text-slate-500'} />
-              <span>{purgingOld ? 'ক্লিন হচ্ছে...' : '১ মাসের পুরনো মুছুন'}</span>
-            </button>
+        {/* Action Buttons */}
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <button
+            type="button"
+            onClick={() => {
+              void fetchLogs();
+              if (isSuperAdmin) {
+                void fetchUsers();
+                void fetchPendingReviews();
+                void getWorkingPresenceOnce().then(setWorkingPresence).catch(() => {});
+              }
+            }}
+            disabled={loading}
+            title="Refresh Attendance Logs"
+            className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 transition cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw size={13} className={loading ? 'animate-spin text-amber-500' : 'text-slate-500'} />
+            <span>Refresh</span>
+          </button>
+          {isSuperAdmin && (
+            <>
+              <button
+                onClick={handleManualPurgeOldRecords}
+                disabled={purgingOld}
+                title="১ মাসের বেশি পুরনো অ্যাটেনডেন্স রেকর্ড এখনই মুছুন"
+                className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2 px-3 rounded-xl border border-slate-200 transition cursor-pointer"
+              >
+                <RotateCcw size={13} className={purgingOld ? 'animate-spin text-amber-500' : 'text-slate-500'} />
+                <span>{purgingOld ? 'ক্লিন হচ্ছে...' : '১ মাসের পুরনো মুছুন'}</span>
+              </button>
 
-            <button
-              onClick={handleDuplicateCleanup}
-              disabled={cleaning}
-              title="অতিরিক্ত ডুপ্লিকেট ওপেন সেশন ক্লোজ করুন"
-              className="inline-flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs py-2 px-3 rounded-xl border border-amber-200 transition cursor-pointer"
-            >
-              {cleaning ? (
-                <div className="w-3 h-3 border-2 border-amber-600 border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <Sparkles size={13} className="text-amber-600" />
-              )}
-              <span>ডুপ্লিকেট ক্লিন</span>
-            </button>
-          </div>
-        )}
+              <button
+                onClick={handleDuplicateCleanup}
+                disabled={cleaning}
+                title="অতিরিক্ত ডুপ্লিকেট ওপেন সেশন ক্লোজ করুন"
+                className="inline-flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs py-2 px-3 rounded-xl border border-amber-200 transition cursor-pointer"
+              >
+                {cleaning ? (
+                  <div className="w-3 h-3 border-2 border-amber-600 border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <Sparkles size={13} className="text-amber-600" />
+                )}
+                <span>ডুপ্লিকেট ক্লিন</span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Today Summary Banner */}
@@ -805,15 +845,21 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             <div className="flex bg-slate-100 p-0.5 rounded-xl border border-slate-200 shrink-0">
               <button
-                onClick={() => setTimeframeFilter('all')}
+                onClick={() => {
+                  setTimeframeFilter('all');
+                  void fetchLogs('all');
+                }}
                 className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
                   timeframeFilter === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                All (30 Days)
+                Latest 250
               </button>
               <button
-                onClick={() => setTimeframeFilter('today')}
+                onClick={() => {
+                  setTimeframeFilter('today');
+                  void fetchLogs('today');
+                }}
                 className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
                   timeframeFilter === 'today' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
                 }`}
@@ -821,7 +867,10 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
                 Today
               </button>
               <button
-                onClick={() => setTimeframeFilter('this_month')}
+                onClick={() => {
+                  setTimeframeFilter('this_month');
+                  void fetchLogs('this_month');
+                }}
                 className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
                   timeframeFilter === 'this_month' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
                 }`}

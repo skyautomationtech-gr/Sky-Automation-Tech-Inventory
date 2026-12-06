@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DocumentData, QueryDocumentSnapshot } from '../../firebase/meteredFirestore';
 import {
   AlertCircle,
   Bell,
@@ -51,6 +51,11 @@ import {
   syncDailyTimeBasedReminders,
 } from '../../firebase/preOrderDb';
 import { auth } from '../../firebase/config';
+import {
+  isFeatureEnabled,
+  isLowDataModeEnabled,
+  isSafeModeActive,
+} from '../../firebase/quotaGuardConfig';
 import {
   Badge,
   Button,
@@ -214,6 +219,14 @@ export const RemindersCenterView: React.FC<RemindersCenterViewProps> = ({
     [canView, toast]
   );
 
+  const allowedSubBrandsKey = allowedSubBrands ? allowedSubBrands.join(',') : '';
+  const loadNotificationsRef = useRef(loadNotifications);
+  loadNotificationsRef.current = loadNotifications;
+  const userRef = useRef(user);
+  userRef.current = user;
+  const allowedSubBrandsRef = useRef(allowedSubBrands);
+  allowedSubBrandsRef.current = allowedSubBrands;
+
   useEffect(() => {
     if (globalBrandFilter) {
       setSubBrandFilter(globalBrandFilter);
@@ -226,17 +239,24 @@ export const RemindersCenterView: React.FC<RemindersCenterViewProps> = ({
     (async () => {
       const loadedSettings = await getPreOrderSettings().catch(() => DEFAULT_PRE_ORDER_SETTINGS);
       if (active) setSettings(loadedSettings);
-      await syncDailyTimeBasedReminders({
-        settings: loadedSettings,
-        actor: actorFromUser(user),
-        allowedSubBrands,
-      }).catch(() => {});
-      if (active) await loadNotifications(false);
+      const allowAutoSync =
+        !isSafeModeActive() &&
+        !isLowDataModeEnabled() &&
+        isFeatureEnabled('preOrderStats') &&
+        isFeatureEnabled('notifications');
+      if (allowAutoSync) {
+        await syncDailyTimeBasedReminders({
+          settings: loadedSettings,
+          actor: actorFromUser(userRef.current),
+          allowedSubBrands: allowedSubBrandsRef.current,
+        }).catch(() => {});
+      }
+      if (active) await loadNotificationsRef.current(false);
     })();
     return () => {
       active = false;
     };
-  }, [canView, user, allowedSubBrands, loadNotifications]);
+  }, [canView, user?.id, allowedSubBrandsKey]);
 
   const handleRefreshReminders = async () => {
     setSyncing(true);

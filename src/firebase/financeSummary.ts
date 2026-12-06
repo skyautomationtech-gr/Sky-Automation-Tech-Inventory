@@ -9,7 +9,7 @@ import {
   setDoc,
   where,
   writeBatch,
-} from 'firebase/firestore';
+} from './meteredFirestore';
 import { auth, db } from './config';
 import type {
   AccountingAllocationSettings,
@@ -68,15 +68,41 @@ const sanitize = <T extends Record<string, any>>(obj: T): T => {
   return out;
 };
 
+const financeDailyRangeCache = new Map<string, { data: FinanceDailyRecord[]; fetchedAt: number }>();
+const pointInTimeCache = new Map<string, { data: any; fetchedAt: number }>();
+const FINANCE_SUMMARY_CACHE_TTL_MS = 60_000;
+const snapshotWrittenSessionCache = new Map<string, string>();
+
+export function invalidateFinanceSummaryCaches(): void {
+  financeDailyRangeCache.clear();
+  pointInTimeCache.clear();
+}
+
 /**
  * Reads only financeDaily summary documents inside [startIso .. endIso] (Asia/Dhaka).
- * Zero whole-collection scans on normal page visits.
+ * Cached for 60s so period/brand switches don't re-read identical date ranges.
  */
 export async function getFinanceDailyRange(
   startIso: string,
-  endIso: string
+  endIso: string,
+  forceRefresh = false
 ): Promise<FinanceDailyRecord[]> {
   if (!auth?.currentUser || !startIso || !endIso) return [];
+  const cacheKey = `${startIso}|${endIso}`;
+  if (!forceRefresh) {
+    const cached = financeDailyRangeCache.get(cacheKey);
+    if (cached && Date.now() - cached.fetchedAt < FINANCE_SUMMARY_CACHE_TTL_MS) {
+      return cached.data;
+    }
+    // Reuse a superset range already cached within TTL to eliminate repeat queries across tabs
+    for (const [key, entry] of financeDailyRangeCache.entries()) {
+      if (Date.now() - entry.fetchedAt >= FINANCE_SUMMARY_CACHE_TTL_MS) continue;
+      const [cStart, cEnd] = key.split('|');
+      if (cStart && cEnd && cStart <= startIso && cEnd >= endIso) {
+        return entry.data.filter((d) => d.date >= startIso && d.date <= endIso);
+      }
+    }
+  }
   const q = query(
     collection(db, 'financeDaily'),
     where('date', '>=', startIso),
@@ -84,10 +110,12 @@ export async function getFinanceDailyRange(
     orderBy('date', 'asc')
   );
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({
+  const list = snap.docs.map((d) => ({
     ...(d.data() as FinanceDailyRecord),
     id: d.id,
   }));
+  financeDailyRangeCache.set(cacheKey, { data: list, fetchedAt: Date.now() });
+  return list;
 }
 
 export async function getFinanceCashSnapshot(dateIso: string): Promise<FinanceCashSnapshot | null> {
@@ -110,11 +138,23 @@ export async function recordTodayCashSnapshotIfMissing(params: {
   actorName?: string;
 }): Promise<FinanceCashSnapshot | null> {
   if (!auth?.currentUser || !params.dateIso) return null;
+  const sig = `${safeNum(params.cashInflows)}|${safeNum(params.cashOutflows)}|${safeNum(params.closingCash)}`;
+  if (snapshotWrittenSessionCache.get(params.dateIso) === sig) {
+    return null;
+  }
   try {
     const ref = doc(db, 'financeSnapshots', params.dateIso);
     const existing = await getDoc(ref);
     if (existing.exists()) {
       const prev = existing.data() as FinanceCashSnapshot;
+      const unchanged =
+        Math.abs(safeNum(prev.cashInflows) - safeNum(params.cashInflows)) < 0.01 &&
+        Math.abs(safeNum(prev.cashOutflows) - safeNum(params.cashOutflows)) < 0.01 &&
+        Math.abs(safeNum(prev.closingCash) - safeNum(params.closingCash)) < 0.01;
+      snapshotWrittenSessionCache.set(params.dateIso, sig);
+      if (unchanged) {
+        return prev;
+      }
       const updated: FinanceCashSnapshot = {
         ...prev,
         id: params.dateIso,
@@ -138,6 +178,7 @@ export async function recordTodayCashSnapshotIfMissing(params: {
       recordedBy: params.actorName || auth.currentUser.email || 'system',
     };
     await setDoc(ref, sanitize(fresh));
+    snapshotWrittenSessionCache.set(params.dateIso, sig);
     return fresh;
   } catch {
     return null;
@@ -279,6 +320,7 @@ export async function syncFinanceDailyForDates(dates: string[]): Promise<Finance
   }
 
   await commitIfNeeded(true);
+  invalidateFinanceSummaryCaches();
   return Array.from(rebuiltMap.values());
 }
 
@@ -439,6 +481,7 @@ export async function rebuildAllFinanceDaily(): Promise<{
     await commitIfNeeded(false);
   }
   await commitIfNeeded(true);
+  invalidateFinanceSummaryCaches();
 
   const uniqueDates = new Set(rebuiltList.map((r) => r.date));
 
@@ -473,6 +516,7 @@ export async function fetchFinancePointInTimeState(params: {
   brandFilter?: string;
   sellingBrands?: SubBrand[] | null;
   companySettings?: CompanySettings | null;
+  forceRefresh?: boolean;
 }): Promise<{
   cashPosition: FinanceCashPositionSummary;
   preOrderSourcing: FinancePreOrderSourcingSummary;
@@ -480,7 +524,14 @@ export async function fetchFinancePointInTimeState(params: {
   allocationSettings: AccountingAllocationSettings | null;
   lastTodayOrderTs: number;
 }> {
-  const { startMs, endMs, brandFilter = 'ALL', sellingBrands, companySettings } = params;
+  const { startMs, endMs, brandFilter = 'ALL', sellingBrands, companySettings, forceRefresh = false } = params;
+  const cacheKey = `${brandFilter}|${startMs}|${endMs}`;
+  if (!forceRefresh) {
+    const cached = pointInTimeCache.get(cacheKey);
+    if (cached && Date.now() - cached.fetchedAt < FINANCE_SUMMARY_CACHE_TTL_MS) {
+      return cached.data;
+    }
+  }
 
   const [baseline, allocationSettings] = await Promise.all([
     getAccountingBaselineSettings(),
@@ -566,13 +617,15 @@ export async function fetchFinancePointInTimeState(params: {
 
   const lastTodayOrderTs = safeNum(todayLatestOrder[0]?.createdAt);
 
-  return {
+  const result = {
     cashPosition,
     preOrderSourcing,
     baseline,
     allocationSettings,
     lastTodayOrderTs,
   };
+  pointInTimeCache.set(cacheKey, { data: result, fetchedAt: Date.now() });
+  return result;
 }
 
 /**

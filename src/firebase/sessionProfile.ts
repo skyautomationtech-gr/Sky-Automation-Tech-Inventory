@@ -13,7 +13,7 @@ import {
   updateDoc,
   where,
   writeBatch,
-} from 'firebase/firestore';
+} from './meteredFirestore';
 import { auth, db } from './config';
 import { perfTrackRead } from '../utils/perfLogger';
 import {
@@ -125,12 +125,87 @@ export const localStore = {
   },
 };
 
+export interface LimitedQueryCacheEntry<T> {
+  limitCount: number;
+  data: T[];
+  fetchedAt: number;
+}
+
+const LIMITED_CACHE_TTL_MS = 90_000;
+
+let _ordersCache: any[] | null = null;
+let _customersCache: any[] | null = null;
+let _invoicesCache: any[] | null = null;
+let _ordersLimitedCache: LimitedQueryCacheEntry<any> | null = null;
+let _customersLimitedCache: LimitedQueryCacheEntry<any> | null = null;
+let _invoicesLimitedCache: LimitedQueryCacheEntry<any> | null = null;
+
 export const dbCache = {
   products: null as any[] | null,
   productsArchived: null as any[] | null,
-  orders: null as any[] | null,
-  customers: null as any[] | null,
-  invoices: null as any[] | null,
+  get orders(): any[] | null {
+    return _ordersCache;
+  },
+  set orders(val: any[] | null) {
+    _ordersCache = val;
+    _ordersLimitedCache = null;
+  },
+  get customers(): any[] | null {
+    return _customersCache;
+  },
+  set customers(val: any[] | null) {
+    _customersCache = val;
+    _customersLimitedCache = null;
+  },
+  get invoices(): any[] | null {
+    return _invoicesCache;
+  },
+  set invoices(val: any[] | null) {
+    _invoicesCache = val;
+    _invoicesLimitedCache = null;
+  },
+  getLimitedOrders(limitCount: number): any[] | null {
+    if (!_ordersLimitedCache) return null;
+    if (Date.now() - _ordersLimitedCache.fetchedAt > LIMITED_CACHE_TTL_MS) {
+      _ordersLimitedCache = null;
+      return null;
+    }
+    if (_ordersLimitedCache.limitCount >= limitCount) {
+      return _ordersLimitedCache.data.slice(0, limitCount);
+    }
+    return null;
+  },
+  setLimitedOrders(limitCount: number, data: any[]): void {
+    _ordersLimitedCache = { limitCount, data, fetchedAt: Date.now() };
+  },
+  getLimitedCustomers(limitCount: number): any[] | null {
+    if (!_customersLimitedCache) return null;
+    if (Date.now() - _customersLimitedCache.fetchedAt > LIMITED_CACHE_TTL_MS) {
+      _customersLimitedCache = null;
+      return null;
+    }
+    if (_customersLimitedCache.limitCount >= limitCount) {
+      return _customersLimitedCache.data.slice(0, limitCount);
+    }
+    return null;
+  },
+  setLimitedCustomers(limitCount: number, data: any[]): void {
+    _customersLimitedCache = { limitCount, data, fetchedAt: Date.now() };
+  },
+  getLimitedInvoices(limitCount: number): any[] | null {
+    if (!_invoicesLimitedCache) return null;
+    if (Date.now() - _invoicesLimitedCache.fetchedAt > LIMITED_CACHE_TTL_MS) {
+      _invoicesLimitedCache = null;
+      return null;
+    }
+    if (_invoicesLimitedCache.limitCount >= limitCount) {
+      return _invoicesLimitedCache.data.slice(0, limitCount);
+    }
+    return null;
+  },
+  setLimitedInvoices(limitCount: number, data: any[]): void {
+    _invoicesLimitedCache = { limitCount, data, fetchedAt: Date.now() };
+  },
   users: null as any[] | null,
   suppliers: null as any[] | null,
   expenses: null as any[] | null,
@@ -144,9 +219,12 @@ export const dbCache = {
   clearAll: () => {
     dbCache.products = null;
     dbCache.productsArchived = null;
-    dbCache.orders = null;
-    dbCache.customers = null;
-    dbCache.invoices = null;
+    _ordersCache = null;
+    _customersCache = null;
+    _invoicesCache = null;
+    _ordersLimitedCache = null;
+    _customersLimitedCache = null;
+    _invoicesLimitedCache = null;
     dbCache.users = null;
     dbCache.suppliers = null;
     dbCache.expenses = null;

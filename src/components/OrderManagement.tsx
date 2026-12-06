@@ -41,7 +41,7 @@ import {
   SubBrand,
   CompanySettings
 } from '../types';
-import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
+import type { QueryDocumentSnapshot, DocumentData } from '../firebase/meteredFirestore';
 import { 
   getOrdersPage,
   getCollectionCount,

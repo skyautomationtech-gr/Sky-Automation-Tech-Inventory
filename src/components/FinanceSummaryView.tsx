@@ -77,12 +77,15 @@ import {
   fetchFinanceMetricDrilldown,
   fetchFinancePointInTimeState,
   getFinanceDailyRange,
+  invalidateFinanceSummaryCaches,
   rebuildAllFinanceDaily,
   recordTodayCashSnapshotIfMissing,
   runFinanceMonthVerification,
   syncFinanceDailyForDates,
   type FinanceDrilldownMetric,
 } from '../firebase/financeSummary';
+import { isFeatureEnabled, isSafeModeActive, useQuotaGuardConfig } from '../firebase/quotaGuardConfig';
+import { useLowDataMode } from '../firebase/lowDataMode';
 
 interface FinanceSummaryViewProps {
   user: UserProfile;
@@ -275,8 +278,16 @@ export default function FinanceSummaryView({
   const [verifyResult, setVerifyResult] = useState<FinanceVerificationResult | null>(null);
   const [showVerifyPanel, setShowVerifyPanel] = useState(false);
 
-  // Fetch bounded daily summaries + point-in-time state
-  const loadSummaryData = useCallback(async () => {
+  const quotaGuard = useQuotaGuardConfig();
+  const lowDataMode = useLowDataMode();
+  const sellingBrandsRef = React.useRef(sellingBrands);
+  sellingBrandsRef.current = sellingBrands;
+  const companySettingsRef = React.useRef(companySettings);
+  companySettingsRef.current = companySettings;
+  const autoSyncedTodayRef = React.useRef(false);
+
+  // Fetch bounded daily summaries + point-in-time state (uses 60s cache on range switches; forceRefresh bypasses cache)
+  const loadSummaryData = useCallback(async (force = false) => {
     setLoading(true);
     setErrorMsg('');
     try {
@@ -302,30 +313,35 @@ export default function FinanceSummaryView({
       const endMs = getDhakaDayEndMs(activeRange.endIso);
 
       const [recordsRaw, pointInTime] = await Promise.all([
-        getFinanceDailyRange(minIso, maxIso),
+        getFinanceDailyRange(minIso, maxIso, force),
         fetchFinancePointInTimeState({
           startMs,
           endMs,
           brandFilter,
-          sellingBrands,
-          companySettings,
+          sellingBrands: sellingBrandsRef.current,
+          companySettings: companySettingsRef.current,
+          forceRefresh: force,
         }),
       ]);
 
-      // Auto-sync Today once if Staff wrote an order today or Today's summary has not been generated yet
+      // Auto-sync Today at most once per view session ONLY when summaries kill switch is enabled & not in Safe/LowData mode
       let records = recordsRaw;
+      const autoSyncAllowed = isFeatureEnabled('summaries') && !isSafeModeActive() && !lowDataMode;
       const todayRecords = records.filter((r) => r.date === todayIso);
       const latestSummaryTs = todayRecords.reduce(
         (m, r) => Math.max(m, Number(r.updatedAt) || 0),
         0
       );
       if (
-        todayRecords.length === 0 ||
-        (pointInTime.lastTodayOrderTs > 0 && pointInTime.lastTodayOrderTs > latestSummaryTs + 1500)
+        autoSyncAllowed &&
+        !autoSyncedTodayRef.current &&
+        (todayRecords.length === 0 ||
+          (pointInTime.lastTodayOrderTs > 0 && pointInTime.lastTodayOrderTs > latestSummaryTs + 1500))
       ) {
+        autoSyncedTodayRef.current = true;
         try {
           await syncFinanceDailyForDates([todayIso]);
-          records = await getFinanceDailyRange(minIso, maxIso);
+          records = await getFinanceDailyRange(minIso, maxIso, true);
         } catch {
           // Non-fatal fallback
         }
@@ -336,17 +352,17 @@ export default function FinanceSummaryView({
       setCashPosition(pointInTime.cashPosition);
       setPreOrderSourcing(pointInTime.preOrderSourcing);
 
-      // Save consolidated opening/closing cash snapshot for today so future Cash Identity checks succeed
-      const consolidatedTodayRollup = rollupFinanceDailyPeriod({
-        records,
-        startIso: todayIso,
-        endIso: todayIso,
-        brandFilter: 'ALL',
-        sellingBrands,
-        companySettings,
-        allocationSettings: pointInTime.allocationSettings,
-      });
-      if (brandFilter === 'ALL') {
+      // Record consolidated opening/closing cash snapshot only when summaries enabled & values changed
+      if (brandFilter === 'ALL' && autoSyncAllowed) {
+        const consolidatedTodayRollup = rollupFinanceDailyPeriod({
+          records,
+          startIso: todayIso,
+          endIso: todayIso,
+          brandFilter: 'ALL',
+          sellingBrands: sellingBrandsRef.current,
+          companySettings: companySettingsRef.current,
+          allocationSettings: pointInTime.allocationSettings,
+        });
         const closing = pointInTime.cashPosition.totalCashInHand;
         const openingApprox =
           Math.round(
@@ -380,16 +396,14 @@ export default function FinanceSummaryView({
     thisMonthRange.endIso,
     todayIso,
     brandFilter,
-    sellingBrands,
-    companySettings,
     user?.name,
     user?.email,
-    refreshNonce,
+    lowDataMode,
   ]);
 
   useEffect(() => {
-    void loadSummaryData();
-  }, [loadSummaryData]);
+    void loadSummaryData(refreshNonce > 0);
+  }, [loadSummaryData, refreshNonce, quotaGuard.safeMode]);
 
   // Period Metric Rollups
   const activeMetrics: FinancePeriodMetricSet = useMemo(
@@ -626,7 +640,10 @@ export default function FinanceSummaryView({
 
             <button
               type="button"
-              onClick={() => setRefreshNonce((n) => n + 1)}
+              onClick={() => {
+                invalidateFinanceSummaryCaches();
+                setRefreshNonce((n) => n + 1);
+              }}
               disabled={loading}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/70 transition cursor-pointer disabled:opacity-50"
             >

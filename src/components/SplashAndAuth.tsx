@@ -14,7 +14,7 @@ import {
   sendPasswordResetEmail,
   signOut
 } from 'firebase/auth';
-import { deleteDoc, doc, setDoc } from 'firebase/firestore';
+import { deleteDoc, doc, setDoc } from '../firebase/meteredFirestore';
 import { auth as firebaseAuth, authPersistenceReady, db, isFirebaseConfigured } from '../firebase/config';
 import { sendOTPEmail } from '../lib/emailjs';
 import { UserProfile, UserRole } from '../types';

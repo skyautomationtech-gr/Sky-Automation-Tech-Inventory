@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
+import { DocumentData, QueryDocumentSnapshot } from '../../firebase/meteredFirestore';
 import {
   AlertCircle,
   ArrowDown,
@@ -255,13 +255,16 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
     return () => clearTimeout(t);
   }, [searchInput]);
 
+  const allowedSubBrandsKey = allowedSubBrands ? allowedSubBrands.join(',') : '';
+  const selectedStatusesKey = selectedStatuses.join(',');
+
   // Reset cursor stack whenever filters/sort/pageSize change
   useEffect(() => {
     setCursorHistory([null]);
     setPageIndex(0);
   }, [
     debouncedSearch,
-    selectedStatuses,
+    selectedStatusesKey,
     subBrandFilter,
     supplierFilter,
     paymentStateFilter,
@@ -310,9 +313,9 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
     canView,
     pageSize,
     currentCursor,
-    selectedStatuses,
+    selectedStatusesKey,
     subBrandFilter,
-    allowedSubBrands,
+    allowedSubBrandsKey,
     supplierFilter,
     paymentStateFilter,
     dateFrom,

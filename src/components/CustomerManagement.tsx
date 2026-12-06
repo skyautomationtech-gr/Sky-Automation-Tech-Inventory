@@ -21,7 +21,7 @@ import {
   MessageCircle,
   ExternalLink
 } from 'lucide-react';
-import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
+import type { QueryDocumentSnapshot, DocumentData } from '../firebase/meteredFirestore';
 import { CompanySettings, Customer, Order, PreOrder, SubBrand, UserProfile } from '../types';
 import { 
   getCustomersPage,

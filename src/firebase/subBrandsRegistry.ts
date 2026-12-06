@@ -10,7 +10,7 @@ import {
   setDoc,
   where,
   writeBatch,
-} from 'firebase/firestore';
+} from './meteredFirestore';
 import { auth, db } from './config';
 import {
   CompanySettings,

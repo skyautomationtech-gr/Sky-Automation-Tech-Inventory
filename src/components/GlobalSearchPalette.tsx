@@ -37,9 +37,11 @@ import {
   getSuppliers, 
   getAllUsers, 
   getCategories, 
-  getBrands 
+  getBrands,
+  localStore,
 } from '../firebase/db';
 import { searchPreOrdersForCommandPalette } from '../firebase/preOrderDb';
+import { useLowDataMode, useQuotaGuardState } from '../firebase/quotaGuardConfig';
 import {
   PRE_ORDER_NAV_ITEMS,
   formatBDT,
@@ -105,6 +107,12 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
 
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsContainerRef = useRef<HTMLDivElement>(null);
+  const lastLoadedAtRef = useRef<number>(0);
+
+  const quotaGuard = useQuotaGuardState();
+  const lowDataMode = useLowDataMode();
+  const autoCloudIndexAllowed =
+    !quotaGuard.safeMode && !lowDataMode && quotaGuard.killSwitches.globalSearchIndex;
 
   const isSuperAdmin = user?.role === 'superadmin';
   const isPrivileged = isSuperAdmin || user?.role === 'admin';
@@ -113,47 +121,63 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
   const allowedSubBrands = useMemo<string[] | undefined>(() => {
     if (!user || isPrivileged) return undefined; // Admin/SuperAdmin see all active & legacy pre-orders
     return getUserAllowedSubBrandIds(user);
-  }, [user, isPrivileged]);
+  }, [user?.id, isPrivileged, (user?.subBrandAccess || []).join(',')]);
+  const allowedSubBrandsKey = allowedSubBrands ? allowedSubBrands.join(',') : '';
 
-  // Load supplementary data once when palette opens
+  const loadCloudSearchIndex = React.useCallback(async (force: boolean = false) => {
+    if (!force && lastLoadedAtRef.current > 0 && Date.now() - lastLoadedAtRef.current < 120_000) {
+      return;
+    }
+    setLoading(true);
+    try {
+      const [ord, poList, inv, cust, sup, usr, cats, brds] = await Promise.all([
+        getOrders({ limitCount: 60 }).catch(() => []),
+        canViewPreOrders
+          ? searchPreOrdersForCommandPalette(allowedSubBrands, 60).catch(() => [])
+          : Promise.resolve([]),
+        getInvoices({ limitCount: 60 }).catch(() => []),
+        getCustomers({ limitCount: 60 }).catch(() => []),
+        getSuppliers().catch(() => []),
+        isPrivileged ? getAllUsers().catch(() => []) : Promise.resolve([]),
+        getCategories().catch(() => []),
+        getBrands().catch(() => [])
+      ]);
+      setOrders(ord || []);
+      setPreOrders(poList || []);
+      setInvoices(inv || []);
+      setCustomers(cust || []);
+      setSuppliers(sup || []);
+      setStaffUsers(usr || []);
+      setCategories(cats || []);
+      setBrands(brds || []);
+      lastLoadedAtRef.current = Date.now();
+    } catch (e) {
+      console.warn('Global search data load notice:', e);
+    } finally {
+      setLoading(false);
+    }
+  }, [canViewPreOrders, isPrivileged, allowedSubBrandsKey]);
+
+  // Load bounded supplementary data once per 2 minutes when palette opens (or local-only cache in Safe/LowData mode)
   useEffect(() => {
     if (isOpen) {
       setTimeout(() => inputRef.current?.focus(), 50);
-      const loadData = async () => {
-        setLoading(true);
-        try {
-          const [ord, poList, inv, cust, sup, usr, cats, brds] = await Promise.all([
-            getOrders().catch(() => []),
-            canViewPreOrders
-              ? searchPreOrdersForCommandPalette(allowedSubBrands, 80).catch(() => [])
-              : Promise.resolve([]),
-            getInvoices().catch(() => []),
-            getCustomers().catch(() => []),
-            getSuppliers().catch(() => []),
-            isPrivileged ? getAllUsers().catch(() => []) : Promise.resolve([]),
-            getCategories().catch(() => []),
-            getBrands().catch(() => [])
-          ]);
-          setOrders(ord || []);
-          setPreOrders(poList || []);
-          setInvoices(inv || []);
-          setCustomers(cust || []);
-          setSuppliers(sup || []);
-          setStaffUsers(usr || []);
-          setCategories(cats || []);
-          setBrands(brds || []);
-        } catch (e) {
-          console.warn('Global search data load notice:', e);
-        } finally {
-          setLoading(false);
-        }
-      };
-      loadData();
+      if (!autoCloudIndexAllowed) {
+        // Zero Firestore reads in Safe Mode / Low Data / globalSearchIndex OFF: populate from localStorage caches only
+        setOrders(localStore.get<Order[]>('orders')?.slice(0, 60) || []);
+        setInvoices(localStore.get<Invoice[]>('invoices')?.slice(0, 60) || []);
+        setCustomers(localStore.get<Customer[]>('customers')?.slice(0, 60) || []);
+        setSuppliers(localStore.get<Supplier[]>('suppliers') || []);
+        setCategories(localStore.get<any[]>('categories') || []);
+        setBrands(localStore.get<any[]>('brands') || []);
+        return;
+      }
+      void loadCloudSearchIndex(false);
     } else {
       setQuery('');
       setSelectedIndex(0);
     }
-  }, [isOpen, isPrivileged, canViewPreOrders, allowedSubBrands, user]);
+  }, [isOpen, autoCloudIndexAllowed, loadCloudSearchIndex, user?.id]);
 
   const saveRecentSearch = (searchTerm: string) => {
     if (!searchTerm.trim()) return;
@@ -619,6 +643,22 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
             ESC
           </kbd>
         </div>
+
+        {!autoCloudIndexAllowed && (
+          <div className="px-4 py-2 bg-amber-50/90 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-amber-800 dark:text-amber-300 font-medium">
+              Local cache search active (0 cloud reads).
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadCloudSearchIndex(true)}
+              disabled={loading}
+              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer disabled:opacity-60"
+            >
+              {loading ? 'Loading...' : 'Load Cloud Records (60)'}
+            </button>
+          </div>
+        )}
 
         {/* Filter Chips Bar */}
         <div className="px-4 py-2 bg-slate-50 dark:bg-slate-950/50 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 overflow-x-auto shrink-0 scrollbar-none">

@@ -1,5 +1,6 @@
 import {
   addDoc as fbAddDoc,
+  arrayRemove,
   arrayUnion,
   collection,
   collectionGroup,
@@ -28,6 +29,7 @@ import {
   setDoc as fbSetDoc,
   startAfter,
   sum,
+  Timestamp,
   updateDoc as fbUpdateDoc,
   where,
   writeBatch as fbWriteBatch,
@@ -55,6 +57,7 @@ import {
 } from '../utils/perfLogger';
 
 export {
+  arrayRemove,
   arrayUnion,
   collection,
   collectionGroup,
@@ -72,6 +75,7 @@ export {
   serverTimestamp,
   startAfter,
   sum,
+  Timestamp,
   where,
 };
 
@@ -98,14 +102,52 @@ const METER_STORAGE_KEY = 'sat_dev_fs_meter_enabled';
 const READ_SPIKE_THRESHOLD_PER_MIN = 500;
 const SPIKE_WINDOW_MS = 60 * 1000;
 
+export const CIRCUIT_BREAKER_WINDOW_MS = 10 * 1000;
+export const CIRCUIT_BREAKER_MAX_CALLS = 30;
+
+export interface ParsedCallSite {
+  callSite: string;
+  file: string;
+  line: string;
+  functionName: string;
+}
+
+export interface CircuitBreakerTrip {
+  callSite: string;
+  file: string;
+  line: string;
+  functionName: string;
+  op: string;
+  collection: string;
+  screen: string;
+  callsIn10s: number;
+  blockedAttempts: number;
+  trippedAt: number;
+}
+
+export class FirestoreCircuitBreakerError extends Error {
+  trip: CircuitBreakerTrip;
+  constructor(trip: CircuitBreakerTrip) {
+    super(
+      `[Firestore Circuit Breaker] Stopped "${trip.callSite}" after ${trip.callsIn10s} calls in 10s (op=${trip.op}, collection=${trip.collection})`
+    );
+    this.name = 'FirestoreCircuitBreakerError';
+    this.trip = trip;
+  }
+}
+
 export interface MeterOffenderEntry {
   key: string;
+  callSite: string;
+  file: string;
+  functionName: string;
   op: string;
   collection: string;
   screen: string;
   listenerName: string;
   reads: number;
   writes: number;
+  cacheHits: number;
   calls: number;
   lastAt: number;
 }
@@ -113,6 +155,7 @@ export interface MeterOffenderEntry {
 export interface ActiveListenerInfo {
   id: string;
   listenerName: string;
+  callSite: string;
   collection: string;
   screen: string;
   startedAt: number;
@@ -132,6 +175,7 @@ export interface FirestoreMeterSnapshot {
   enabled: boolean;
   startedAt: number;
   currentScreen: string;
+  totalCalls: number;
   totalReads: number;
   totalWrites: number;
   totalCacheHits: number;
@@ -141,11 +185,14 @@ export interface FirestoreMeterSnapshot {
   topOffenders: MeterOffenderEntry[];
   activeListeners: ActiveListenerInfo[];
   spikeAlerts: ReadSpikeAlert[];
+  circuitBreakerTrips: CircuitBreakerTrip[];
 }
 
 function readInitialMeterEnabled(): boolean {
   if (!IS_DEV || typeof window === 'undefined') return false;
   try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('meter') === '1') return true;
     return window.localStorage?.getItem(METER_STORAGE_KEY) === 'true';
   } catch {
     return false;
@@ -156,6 +203,7 @@ let meterEnabled: boolean = readInitialMeterEnabled();
 let currentScreen = 'startup';
 let pendingListenerLabel: string | null = null;
 let startedAt = Date.now();
+let totalCalls = 0;
 let totalReads = 0;
 let totalWrites = 0;
 let totalCacheHits = 0;
@@ -172,8 +220,13 @@ const byListener = new Map<
 >();
 const offenders = new Map<string, MeterOffenderEntry>();
 const activeListeners = new Map<string, ActiveListenerInfo>();
+const listenerUnsubById = new Map<string, () => void>();
 
-// 60-second sliding read spike detector per screen (always runs in DEV with zero Firestore cost)
+// 10-second sliding loop circuit breaker per call site
+const callSiteTimestamps = new Map<string, number[]>();
+const trippedCallSites = new Map<string, CircuitBreakerTrip>();
+
+// 60-second sliding read spike detector per screen
 const screenReadTimestamps = new Map<string, Array<{ ts: number; count: number }>>();
 const lastSpikeWarnedAt = new Map<string, number>();
 let spikeAlerts: ReadSpikeAlert[] = [];
@@ -194,12 +247,135 @@ function scheduleNotify(): void {
   }, 150);
 }
 
+function cleanFilePath(rawLocation: string): { file: string; line: string } {
+  const withoutQuery = (rawLocation || '').replace(/\?[^\s:)]+/g, '').trim();
+  const srcMatch = /(?:^|\/)(src\/[^:)]+|scripts\/[^:)]+):(\d+)/.exec(withoutQuery);
+  if (srcMatch) {
+    return { file: srcMatch[1], line: srcMatch[2] };
+  }
+  const genericMatch = /([^/\\():]+\.[a-zA-Z0-9]+):(\d+)/.exec(withoutQuery);
+  if (genericMatch) {
+    return { file: genericMatch[1], line: genericMatch[2] };
+  }
+  return { file: withoutQuery || 'unknown', line: '0' };
+}
+
+export function captureCallSite(): ParsedCallSite {
+  try {
+    const stack = new Error().stack || '';
+    const lines = stack.split('\n').slice(1);
+    for (const rawLine of lines) {
+      const lineText = rawLine.trim();
+      if (!lineText) continue;
+      if (
+        lineText.includes('meteredFirestore') ||
+        lineText.includes('captureCallSite') ||
+        lineText.includes('checkCircuitBreaker') ||
+        lineText.includes('recordOp') ||
+        lineText.includes('node_modules')
+      ) {
+        continue;
+      }
+      // V8 format: "at fnName (http://.../src/foo.ts?t=123:45:12)" or "at http://.../src/foo.ts:45:12"
+      const v8Named = /^at\s+([^\s(]+)\s+\((.+)\)$/.exec(lineText);
+      if (v8Named) {
+        const fnName = v8Named[1].replace(/^Object\./, '');
+        const loc = cleanFilePath(v8Named[2]);
+        const cs = `${loc.file}:${loc.line} (${fnName})`;
+        return { callSite: cs, file: loc.file, line: loc.line, functionName: fnName };
+      }
+      const v8Anon = /^at\s+(.+)$/.exec(lineText);
+      if (v8Anon) {
+        const loc = cleanFilePath(v8Anon[1]);
+        const cs = `${loc.file}:${loc.line} (anonymous)`;
+        return { callSite: cs, file: loc.file, line: loc.line, functionName: 'anonymous' };
+      }
+      // Firefox / Safari format: "fnName@http://.../src/foo.ts:45:12"
+      const ffMatch = /^([^@]*)@(.+)$/.exec(lineText);
+      if (ffMatch) {
+        const fnName = ffMatch[1] || 'anonymous';
+        const loc = cleanFilePath(ffMatch[2]);
+        const cs = `${loc.file}:${loc.line} (${fnName})`;
+        return { callSite: cs, file: loc.file, line: loc.line, functionName: fnName };
+      }
+    }
+  } catch {}
+  return {
+    callSite: 'unknown:0 (unknown)',
+    file: 'unknown',
+    line: '0',
+    functionName: 'unknown',
+  };
+}
+
+function haltListenersForCallSite(callSite: string): void {
+  activeListeners.forEach((info, id) => {
+    if (info.callSite === callSite) {
+      const unsub = listenerUnsubById.get(id);
+      if (unsub) {
+        try {
+          unsub();
+        } catch {}
+      }
+    }
+  });
+}
+
+function checkCircuitBreaker(
+  site: ParsedCallSite,
+  op: string,
+  collectionName: string,
+  screenName: string
+): void {
+  const existingTrip = trippedCallSites.get(site.callSite);
+  if (existingTrip) {
+    existingTrip.blockedAttempts += 1;
+    scheduleNotify();
+    throw new FirestoreCircuitBreakerError(existingTrip);
+  }
+
+  const now = Date.now();
+  const timestamps = callSiteTimestamps.get(site.callSite) || [];
+  timestamps.push(now);
+  const cutoff = now - CIRCUIT_BREAKER_WINDOW_MS;
+  while (timestamps.length > 0 && timestamps[0] < cutoff) {
+    timestamps.shift();
+  }
+  callSiteTimestamps.set(site.callSite, timestamps);
+
+  if (timestamps.length > CIRCUIT_BREAKER_MAX_CALLS) {
+    const trip: CircuitBreakerTrip = {
+      callSite: site.callSite,
+      file: site.file,
+      line: site.line,
+      functionName: site.functionName,
+      op,
+      collection: collectionName,
+      screen: screenName,
+      callsIn10s: timestamps.length,
+      blockedAttempts: 1,
+      trippedAt: now,
+    };
+    trippedCallSites.set(site.callSite, trip);
+    console.error(
+      `[SAT FIRESTORE CIRCUIT BREAKER TRIPPED] File: "${site.file}" (line ${site.line}) | Function: "${site.functionName}" | Op: ${op} | Collection: "${collectionName}" | Screen: "${screenName}" | Calls in 10s: ${timestamps.length} (> ${CIRCUIT_BREAKER_MAX_CALLS}). Stopping this call site to protect Firebase Spark quota.`
+    );
+    haltListenersForCallSite(site.callSite);
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('sat-firestore-circuit-breaker', { detail: trip }));
+      } catch {}
+    }
+    scheduleNotify();
+    throw new FirestoreCircuitBreakerError(trip);
+  }
+}
+
 function normalizeCollectionPath(rawPath: string): string {
   const clean = (rawPath || '').replace(/^\/+/, '').trim();
   if (!clean) return 'unknown';
   const parts = clean.split('/').filter(Boolean);
   if (parts.length <= 2) return parts[0];
-  // e.g. preOrders/{id}/payments -> preOrders/*/payments
   const normalized: string[] = [];
   for (let i = 0; i < parts.length; i += 2) {
     normalized.push(parts[i]);
@@ -256,7 +432,7 @@ function recordSpikeCheck(screen: string, collectionName: string, count: number)
       };
       spikeAlerts = [alert, ...spikeAlerts].slice(0, 10);
       console.warn(
-        `[SAT FIRESTORE QUOTA GUARD] Screen "${screen}" triggered ${sumLastMinute} reads in the last 60s (last collection: ${collectionName}). Consider Low Data Mode or checking active listeners.`
+        `[SAT FIRESTORE QUOTA GUARD] Screen "${screen}" triggered ${sumLastMinute} reads in the last 60s (last collection: ${collectionName}). Consider Safe Mode / Low Data Mode or checking active listeners.`
       );
       if (typeof window !== 'undefined') {
         try {
@@ -271,6 +447,7 @@ function recordSpikeCheck(screen: string, collectionName: string, count: number)
 function recordOp(params: {
   op: string;
   collection: string;
+  callSite?: ParsedCallSite;
   reads?: number;
   writes?: number;
   cacheHits?: number;
@@ -282,6 +459,12 @@ function recordOp(params: {
   const cacheHits = Math.max(0, Math.round(params.cacheHits || 0));
   const screen = params.screenOverride || currentScreen || 'unknown';
   const listenerName = params.listenerName || params.op;
+  const site = params.callSite || {
+    callSite: 'unknown:0 (unknown)',
+    file: 'unknown',
+    line: '0',
+    functionName: 'unknown',
+  };
 
   if (reads > 0) {
     recordSpikeCheck(screen, params.collection, reads);
@@ -293,6 +476,7 @@ function recordOp(params: {
 
   if (!meterEnabled) return;
 
+  totalCalls += 1;
   totalReads += reads;
   totalWrites += writes;
   totalCacheHits += cacheHits;
@@ -327,25 +511,28 @@ function recordOp(params: {
     byListener.set(params.listenerName, lstBucket);
   }
 
-  if (reads > 0 || writes > 0) {
-    const offKey = `${screen}::${params.collection}::${listenerName}`;
-    const existing = offenders.get(offKey) || {
-      key: offKey,
-      op: params.op,
-      collection: params.collection,
-      screen,
-      listenerName,
-      reads: 0,
-      writes: 0,
-      calls: 0,
-      lastAt: Date.now(),
-    };
-    existing.reads += reads;
-    existing.writes += writes;
-    existing.calls += 1;
-    existing.lastAt = Date.now();
-    offenders.set(offKey, existing);
-  }
+  const offKey = `${site.callSite}::${params.collection}::${params.op}`;
+  const existing = offenders.get(offKey) || {
+    key: offKey,
+    callSite: site.callSite,
+    file: site.file,
+    functionName: site.functionName,
+    op: params.op,
+    collection: params.collection,
+    screen,
+    listenerName,
+    reads: 0,
+    writes: 0,
+    cacheHits: 0,
+    calls: 0,
+    lastAt: Date.now(),
+  };
+  existing.reads += reads;
+  existing.writes += writes;
+  existing.cacheHits += cacheHits;
+  existing.calls += 1;
+  existing.lastAt = Date.now();
+  offenders.set(offKey, existing);
 
   scheduleNotify();
 }
@@ -397,6 +584,7 @@ export function setFirestoreMeterEnabled(enabled: boolean): void {
 
 export function resetFirestoreMeter(): void {
   startedAt = Date.now();
+  totalCalls = 0;
   totalReads = 0;
   totalWrites = 0;
   totalCacheHits = 0;
@@ -407,6 +595,21 @@ export function resetFirestoreMeter(): void {
   spikeAlerts = [];
   screenReadTimestamps.clear();
   lastSpikeWarnedAt.clear();
+  scheduleNotify();
+}
+
+export function getCircuitBreakerTrips(): CircuitBreakerTrip[] {
+  return Array.from(trippedCallSites.values()).sort((a, b) => b.trippedAt - a.trippedAt);
+}
+
+export function resetCircuitBreaker(callSite?: string): void {
+  if (callSite) {
+    trippedCallSites.delete(callSite);
+    callSiteTimestamps.delete(callSite);
+  } else {
+    trippedCallSites.clear();
+    callSiteTimestamps.clear();
+  }
   scheduleNotify();
 }
 
@@ -428,13 +631,14 @@ export function subscribeFirestoreMeter(cb: () => void): () => void {
 
 export function getFirestoreMeterSnapshot(): FirestoreMeterSnapshot {
   const topOffenders = Array.from(offenders.values())
-    .sort((a, b) => b.reads + b.writes * 2 - (a.reads + a.writes * 2))
+    .sort((a, b) => b.reads + b.writes * 2 + b.calls - (a.reads + a.writes * 2 + a.calls))
     .slice(0, 10);
 
   return {
     enabled: meterEnabled,
     startedAt,
     currentScreen,
+    totalCalls,
     totalReads,
     totalWrites,
     totalCacheHits,
@@ -444,6 +648,7 @@ export function getFirestoreMeterSnapshot(): FirestoreMeterSnapshot {
     topOffenders,
     activeListeners: Array.from(activeListeners.values()),
     spikeAlerts: [...spikeAlerts],
+    circuitBreakerTrips: getCircuitBreakerTrips(),
   };
 }
 
@@ -461,13 +666,16 @@ function safeDocDataHash(snap: any): string {
 // ==========================================
 
 export const getDoc = (async (reference: any) => {
+  const site = captureCallSite();
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
   const label = pendingListenerLabel;
+  checkCircuitBreaker(site, 'getDoc', col, screenAtCall);
   const snap = await fbGetDoc(reference);
   recordOp({
     op: 'getDoc',
     collection: col,
+    callSite: site,
     reads: snap?.metadata?.fromCache ? 0 : 1,
     cacheHits: snap?.metadata?.fromCache ? 1 : 0,
     listenerName: label || undefined,
@@ -477,12 +685,15 @@ export const getDoc = (async (reference: any) => {
 }) as unknown as typeof fbGetDoc;
 
 export const getDocFromServer = (async (reference: any) => {
+  const site = captureCallSite();
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
+  checkCircuitBreaker(site, 'getDocFromServer', col, screenAtCall);
   const snap = await fbGetDocFromServer(reference);
   recordOp({
     op: 'getDocFromServer',
     collection: col,
+    callSite: site,
     reads: 1,
     screenOverride: screenAtCall,
   });
@@ -490,12 +701,15 @@ export const getDocFromServer = (async (reference: any) => {
 }) as unknown as typeof fbGetDocFromServer;
 
 export const getDocFromCache = (async (reference: any) => {
+  const site = captureCallSite();
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
+  checkCircuitBreaker(site, 'getDocFromCache', col, screenAtCall);
   const snap = await fbGetDocFromCache(reference);
   recordOp({
     op: 'getDocFromCache',
     collection: col,
+    callSite: site,
     reads: 0,
     cacheHits: 1,
     screenOverride: screenAtCall,
@@ -504,15 +718,18 @@ export const getDocFromCache = (async (reference: any) => {
 }) as unknown as typeof fbGetDocFromCache;
 
 export const getDocs = (async (q: any) => {
+  const site = captureCallSite();
   const col = extractFirestoreCollection(q);
   const screenAtCall = currentScreen;
   const label = pendingListenerLabel;
+  checkCircuitBreaker(site, 'getDocs', col, screenAtCall);
   const snap = await fbGetDocs(q);
   const fromCache = Boolean(snap?.metadata?.fromCache);
   const docsRead = fromCache ? 0 : Math.max(1, Number(snap?.size || 0));
   recordOp({
     op: 'getDocs',
     collection: col,
+    callSite: site,
     reads: docsRead,
     cacheHits: fromCache ? Math.max(1, Number(snap?.size || 0)) : 0,
     listenerName: label || undefined,
@@ -522,12 +739,15 @@ export const getDocs = (async (q: any) => {
 }) as unknown as typeof fbGetDocs;
 
 export const getDocsFromCache = (async (q: any) => {
+  const site = captureCallSite();
   const col = extractFirestoreCollection(q);
   const screenAtCall = currentScreen;
+  checkCircuitBreaker(site, 'getDocsFromCache', col, screenAtCall);
   const snap = await fbGetDocsFromCache(q);
   recordOp({
     op: 'getDocsFromCache',
     collection: col,
+    callSite: site,
     reads: 0,
     cacheHits: Math.max(1, Number(snap?.size || 0)),
     screenOverride: screenAtCall,
@@ -536,12 +756,15 @@ export const getDocsFromCache = (async (q: any) => {
 }) as unknown as typeof fbGetDocsFromCache;
 
 export const getCountFromServer = (async (q: any) => {
+  const site = captureCallSite();
   const col = extractFirestoreCollection(q);
   const screenAtCall = currentScreen;
+  checkCircuitBreaker(site, 'getCountFromServer', col, screenAtCall);
   const res = await fbGetCountFromServer(q);
   recordOp({
     op: 'getCountFromServer',
     collection: col,
+    callSite: site,
     reads: 1,
     screenOverride: screenAtCall,
   });
@@ -549,12 +772,15 @@ export const getCountFromServer = (async (q: any) => {
 }) as unknown as typeof fbGetCountFromServer;
 
 export const getAggregateFromServer = (async (q: any, aggregateSpec: any) => {
+  const site = captureCallSite();
   const col = extractFirestoreCollection(q);
   const screenAtCall = currentScreen;
+  checkCircuitBreaker(site, 'getAggregateFromServer', col, screenAtCall);
   const res = await fbGetAggregateFromServer(q, aggregateSpec);
   recordOp({
     op: 'getAggregateFromServer',
     collection: col,
+    callSite: site,
     reads: 1,
     screenOverride: screenAtCall,
   });
@@ -562,8 +788,10 @@ export const getAggregateFromServer = (async (q: any, aggregateSpec: any) => {
 }) as unknown as typeof fbGetAggregateFromServer;
 
 export const setDoc = (async (reference: any, data: any, options?: any) => {
+  const site = captureCallSite();
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
+  checkCircuitBreaker(site, 'setDoc', col, screenAtCall);
   const res =
     options !== undefined
       ? await fbSetDoc(reference, data, options)
@@ -571,6 +799,7 @@ export const setDoc = (async (reference: any, data: any, options?: any) => {
   recordOp({
     op: 'setDoc',
     collection: col,
+    callSite: site,
     writes: 1,
     screenOverride: screenAtCall,
   });
@@ -578,12 +807,15 @@ export const setDoc = (async (reference: any, data: any, options?: any) => {
 }) as unknown as typeof fbSetDoc;
 
 export const updateDoc = (async (reference: any, ...rest: any[]) => {
+  const site = captureCallSite();
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
+  checkCircuitBreaker(site, 'updateDoc', col, screenAtCall);
   const res = await (fbUpdateDoc as any)(reference, ...rest);
   recordOp({
     op: 'updateDoc',
     collection: col,
+    callSite: site,
     writes: 1,
     screenOverride: screenAtCall,
   });
@@ -591,12 +823,15 @@ export const updateDoc = (async (reference: any, ...rest: any[]) => {
 }) as unknown as typeof fbUpdateDoc;
 
 export const addDoc = (async (reference: any, data: any) => {
+  const site = captureCallSite();
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
+  checkCircuitBreaker(site, 'addDoc', col, screenAtCall);
   const res = await fbAddDoc(reference, data);
   recordOp({
     op: 'addDoc',
     collection: col,
+    callSite: site,
     writes: 1,
     screenOverride: screenAtCall,
   });
@@ -604,12 +839,15 @@ export const addDoc = (async (reference: any, data: any) => {
 }) as unknown as typeof fbAddDoc;
 
 export const deleteDoc = (async (reference: any) => {
+  const site = captureCallSite();
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
+  checkCircuitBreaker(site, 'deleteDoc', col, screenAtCall);
   const res = await fbDeleteDoc(reference);
   recordOp({
     op: 'deleteDoc',
     collection: col,
+    callSite: site,
     writes: 1,
     screenOverride: screenAtCall,
   });
@@ -620,6 +858,7 @@ export const writeBatch = ((firestore: any) => {
   const batch = fbWriteBatch(firestore);
   const queuedOps: Array<{ op: string; collection: string }> = [];
   const screenAtCreate = currentScreen;
+  const createSite = captureCallSite();
 
   const wrapped: WriteBatch = {
     set(ref: any, data: any, options?: any) {
@@ -642,11 +881,20 @@ export const writeBatch = ((firestore: any) => {
       return wrapped;
     },
     async commit() {
+      const commitSite = captureCallSite();
+      const firstCol = queuedOps[0]?.collection || 'batch';
+      checkCircuitBreaker(
+        createSite.file !== 'unknown' ? createSite : commitSite,
+        'writeBatch',
+        firstCol,
+        screenAtCreate
+      );
       await batch.commit();
       for (const item of queuedOps) {
         recordOp({
           op: item.op,
           collection: item.collection,
+          callSite: createSite.file !== 'unknown' ? createSite : commitSite,
           writes: 1,
           screenOverride: screenAtCreate,
         });
@@ -661,7 +909,9 @@ export const runTransaction = (async (
   updateFunction: (tx: Transaction) => Promise<any>,
   options?: TransactionOptions
 ) => {
+  const site = captureCallSite();
   const screenAtStart = currentScreen;
+  checkCircuitBreaker(site, 'runTransaction', 'transaction', screenAtStart);
   let txWrites: Array<{ op: string; collection: string }> = [];
 
   const result = await fbRunTransaction(
@@ -674,6 +924,7 @@ export const runTransaction = (async (
           recordOp({
             op: 'tx.get',
             collection: extractFirestoreCollection(ref),
+            callSite: site,
             reads: 1,
             screenOverride: screenAtStart,
           });
@@ -708,6 +959,7 @@ export const runTransaction = (async (
     recordOp({
       op: item.op,
       collection: item.collection,
+      callSite: site,
       writes: 1,
       screenOverride: screenAtStart,
     });
@@ -716,6 +968,7 @@ export const runTransaction = (async (
 }) as unknown as typeof fbRunTransaction;
 
 export const onSnapshot = ((...args: any[]) => {
+  const site = captureCallSite();
   const target = args[0];
   const col = extractFirestoreCollection(target);
   const screenAtAttach = currentScreen;
@@ -754,12 +1007,25 @@ export const onSnapshot = ((...args: any[]) => {
     }
   }
 
+  try {
+    checkCircuitBreaker(site, 'onSnapshot', col, screenAtAttach);
+  } catch (err) {
+    if (onErrorFn) {
+      try {
+        onErrorFn(err);
+      } catch {}
+    }
+    return () => {};
+  }
+
   let initialHandled = false;
   let lastDocHash: string | null = null;
+  let unsubscribed = false;
 
   const info: ActiveListenerInfo = {
     id: listenerId,
     listenerName,
+    callSite: site.callSite,
     collection: col,
     screen: screenAtAttach,
     startedAt: Date.now(),
@@ -772,16 +1038,38 @@ export const onSnapshot = ((...args: any[]) => {
   const detachPerf = perfTrackListener(listenerName);
   scheduleNotify();
 
+  const cleanupListener = () => {
+    if (unsubscribed) return;
+    unsubscribed = true;
+    activeListeners.delete(listenerId);
+    listenerUnsubById.delete(listenerId);
+    detachPerf();
+    scheduleNotify();
+  };
+
   const wrappedNext = (snap: any) => {
+    if (unsubscribed) return;
+    try {
+      checkCircuitBreaker(site, 'onSnapshot.next', col, screenAtAttach);
+    } catch (err) {
+      if (onErrorFn) {
+        try {
+          onErrorFn(err);
+        } catch {}
+      }
+      return;
+    }
+
     let deltaReads = 0;
     const isQuerySnap = snap && typeof snap.docChanges === 'function';
+    const fromCache = Boolean(snap?.metadata?.fromCache);
 
     if (!initialHandled) {
       initialHandled = true;
       if (isQuerySnap) {
-        deltaReads = Math.max(1, Number(snap.size || 0));
+        deltaReads = fromCache ? 0 : Math.max(1, Number(snap.size || 0));
       } else {
-        deltaReads = 1;
+        deltaReads = fromCache ? 0 : 1;
         lastDocHash = safeDocDataHash(snap);
       }
     } else if (isQuerySnap) {
@@ -805,20 +1093,22 @@ export const onSnapshot = ((...args: any[]) => {
       recordOp({
         op: 'onSnapshot',
         collection: col,
+        callSite: site,
         reads: deltaReads,
         listenerName,
         screenOverride: screenAtAttach,
       });
-    } else if (meterEnabled) {
-      const lstBucket = byListener.get(listenerName) || {
-        reads: 0,
-        updates: 0,
+    } else {
+      info.updates += 1;
+      recordOp({
+        op: 'onSnapshot',
         collection: col,
-        screen: screenAtAttach,
-      };
-      lstBucket.updates += 1;
-      byListener.set(listenerName, lstBucket);
-      scheduleNotify();
+        callSite: site,
+        reads: 0,
+        cacheHits: fromCache ? 1 : 0,
+        listenerName,
+        screenOverride: screenAtAttach,
+      });
     }
 
     if (onNextFn) onNextFn(snap);
@@ -829,9 +1119,7 @@ export const onSnapshot = ((...args: any[]) => {
   };
 
   const wrappedComplete = () => {
-    activeListeners.delete(listenerId);
-    detachPerf();
-    scheduleNotify();
+    cleanupListener();
     if (onCompleteFn) onCompleteFn();
   };
 
@@ -847,14 +1135,15 @@ export const onSnapshot = ((...args: any[]) => {
         complete: wrappedComplete,
       });
 
-  return () => {
-    activeListeners.delete(listenerId);
-    detachPerf();
-    scheduleNotify();
+  const fullUnsub = () => {
+    cleanupListener();
     try {
       rawUnsub();
     } catch {}
   };
+
+  listenerUnsubById.set(listenerId, fullUnsub);
+  return fullUnsub;
 }) as unknown as typeof fbOnSnapshot;
 
 if (IS_DEV && typeof window !== 'undefined') {
@@ -865,6 +1154,8 @@ if (IS_DEV && typeof window !== 'undefined') {
     disable: () => setFirestoreMeterEnabled(false),
     isEnabled: isFirestoreMeterEnabled,
     setScreen: setMeterScreen,
+    getTrips: getCircuitBreakerTrips,
+    resetBreaker: resetCircuitBreaker,
     logTopOffenders: () => console.table(getFirestoreMeterSnapshot().topOffenders),
   };
 }

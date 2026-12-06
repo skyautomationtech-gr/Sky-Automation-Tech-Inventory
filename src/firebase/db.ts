@@ -25,7 +25,7 @@ import {
   increment,
   QueryDocumentSnapshot,
   DocumentData,
-} from 'firebase/firestore';
+} from './meteredFirestore';
 import { pushProductToReseller } from '../services/resellerSync';
 import { normalizeProductImages } from '../utils/productImageUpload';
 import { db, auth } from './config';
@@ -2080,20 +2080,35 @@ export async function cleanupDuplicateSessions(): Promise<number> {
   return closedCount;
 }
 
-export async function getAllAttendanceRecords(dateFilter?: string, userIdFilter?: string): Promise<any[]> {
+export async function getAllAttendanceRecords(
+  dateFilter?: string,
+  userIdFilter?: string,
+  options?: { startMs?: number; endMs?: number; limitCount?: number }
+): Promise<any[]> {
   if (!auth?.currentUser) return [];
   const colRef = collection(db, 'attendance');
-  let q = query(colRef, orderBy('checkInTime', 'desc'));
-  
-  // Note: we might need composite indexes if filtering by both date and userId
-  if (dateFilter && !userIdFilter) {
-    q = query(colRef, where('date', '==', dateFilter), orderBy('checkInTime', 'desc'));
-  } else if (!dateFilter && userIdFilter) {
-    q = query(colRef, where('userId', '==', userIdFilter), orderBy('checkInTime', 'desc'));
-  } else if (dateFilter && userIdFilter) {
-    q = query(colRef, where('date', '==', dateFilter), where('userId', '==', userIdFilter), orderBy('checkInTime', 'desc'));
+  const cap = Math.max(1, Math.min(options?.limitCount ?? 250, 1000));
+  const constraints: any[] = [];
+
+  if (dateFilter) {
+    constraints.push(where('date', '==', dateFilter));
   }
-  
+  if (userIdFilter) {
+    constraints.push(where('userId', '==', userIdFilter));
+  }
+  if (!dateFilter) {
+    if (typeof options?.startMs === 'number' && Number.isFinite(options.startMs)) {
+      constraints.push(where('checkInTime', '>=', options.startMs));
+    }
+    if (typeof options?.endMs === 'number' && Number.isFinite(options.endMs)) {
+      constraints.push(where('checkInTime', '<=', options.endMs));
+    }
+  }
+  constraints.push(orderBy('checkInTime', 'desc'));
+  constraints.push(limit(cap));
+
+  const q = query(colRef, ...constraints);
+
   try {
     const querySnapshot = await getDocs(q);
     const records: any[] = [];
@@ -2102,9 +2117,9 @@ export async function getAllAttendanceRecords(dateFilter?: string, userIdFilter?
     });
     return records;
   } catch (error) {
-    console.error('Error fetching attendance logs, falling back to client-side filtering:', error);
-    // Fallback if composite index is missing
-    const fallbackQuery = query(colRef, orderBy('checkInTime', 'desc'));
+    console.warn('Error fetching attendance logs with index, falling back to bounded query:', error);
+    // Bounded fallback if composite index is missing — never scan entire history unboundedly
+    const fallbackQuery = query(colRef, orderBy('checkInTime', 'desc'), limit(cap));
     const querySnapshot = await getDocs(fallbackQuery);
     let records: any[] = [];
     querySnapshot.forEach((doc) => {
@@ -2112,6 +2127,12 @@ export async function getAllAttendanceRecords(dateFilter?: string, userIdFilter?
     });
     if (dateFilter) records = records.filter(r => r.date === dateFilter);
     if (userIdFilter) records = records.filter(r => r.userId === userIdFilter);
+    if (!dateFilter && typeof options?.startMs === 'number') {
+      records = records.filter(r => (r.checkInTime || 0) >= options.startMs!);
+    }
+    if (!dateFilter && typeof options?.endMs === 'number') {
+      records = records.filter(r => (r.checkInTime || 0) <= options.endMs!);
+    }
     return records;
   }
 }
@@ -2122,26 +2143,24 @@ export async function cleanupOldAttendanceRecords(retentionDays: number = 30): P
 
   try {
     const colRef = collection(db, 'attendance');
-    const snapshot = await getDocs(colRef);
-    let batch = writeBatch(db);
-    let count = 0;
-
-    for (const docSnap of snapshot.docs) {
-      const data = docSnap.data();
-      const checkInTime = data.checkInTime || 0;
-      if (checkInTime < cutoffTimestamp) {
-        batch.delete(docSnap.ref);
-        deletedCount++;
-        count++;
-        if (count === 400) {
-          await batch.commit();
-          batch = writeBatch(db);
-          count = 0;
-        }
-      }
+    // Server-filtered & bounded query so recent attendance docs are never scanned
+    const oldQuery = query(
+      colRef,
+      where('checkInTime', '<', cutoffTimestamp),
+      limit(250)
+    );
+    const snapshot = await getDocs(oldQuery);
+    if (snapshot.empty) {
+      return { deletedCount: 0 };
     }
 
-    if (count > 0) {
+    const batch = writeBatch(db);
+    for (const docSnap of snapshot.docs) {
+      batch.delete(docSnap.ref);
+      deletedCount++;
+    }
+
+    if (deletedCount > 0) {
       await batch.commit();
     }
     return { deletedCount };
@@ -2215,6 +2234,10 @@ export async function getCustomers(options?: { limitCount?: number; forceRefresh
   if (!options?.forceRefresh && dbCache.customers) {
     return limitCount ? dbCache.customers.slice(0, limitCount) : dbCache.customers;
   }
+  if (!options?.forceRefresh && limitCount) {
+    const limitedHit = dbCache.getLimitedCustomers(limitCount);
+    if (limitedHit) return limitedHit;
+  }
   const cached = localStore.get<Customer[]>('customers');
   if (!auth?.currentUser) {
     return limitCount && cached ? cached.slice(0, limitCount) : (cached || []);
@@ -2233,6 +2256,11 @@ export async function getCustomers(options?: { limitCount?: number; forceRefresh
     if (!limitCount) {
       dbCache.customers = list;
       localStore.set('customers', list);
+    } else {
+      dbCache.setLimitedCustomers(limitCount, list);
+      if (!cached || cached.length === 0) {
+        localStore.set('customers', list);
+      }
     }
     return list;
   } catch (error) {
@@ -2486,6 +2514,10 @@ export async function getOrders(options?: { limitCount?: number; forceRefresh?: 
   if (!options?.forceRefresh && dbCache.orders) {
     return limitCount ? dbCache.orders.slice(0, limitCount) : dbCache.orders;
   }
+  if (!options?.forceRefresh && limitCount) {
+    const limitedHit = dbCache.getLimitedOrders(limitCount);
+    if (limitedHit) return limitedHit;
+  }
   const cached = localStore.get<Order[]>('orders');
   if (!auth?.currentUser) {
     return limitCount && cached ? cached.slice(0, limitCount) : (cached || []);
@@ -2504,6 +2536,11 @@ export async function getOrders(options?: { limitCount?: number; forceRefresh?: 
     if (!limitCount) {
       dbCache.orders = list;
       localStore.set('orders', list);
+    } else {
+      dbCache.setLimitedOrders(limitCount, list);
+      if (!cached || cached.length === 0) {
+        localStore.set('orders', list);
+      }
     }
     return list;
   } catch (error) {
@@ -3157,6 +3194,10 @@ export async function getInvoices(options?: { limitCount?: number; forceRefresh?
   if (!options?.forceRefresh && dbCache.invoices) {
     return limitCount ? dbCache.invoices.slice(0, limitCount) : dbCache.invoices;
   }
+  if (!options?.forceRefresh && limitCount) {
+    const limitedHit = dbCache.getLimitedInvoices(limitCount);
+    if (limitedHit) return limitedHit;
+  }
   const cached = localStore.get<Invoice[]>('invoices');
   if (!auth?.currentUser) {
     return limitCount && cached ? cached.slice(0, limitCount) : (cached || []);
@@ -3194,6 +3235,11 @@ export async function getInvoices(options?: { limitCount?: number; forceRefresh?
     if (!limitCount) {
       dbCache.invoices = list;
       localStore.set('invoices', list);
+    } else {
+      dbCache.setLimitedInvoices(limitCount, list);
+      if (!cached || cached.length === 0) {
+        localStore.set('invoices', list);
+      }
     }
     return list;
   } catch (error) {
@@ -4572,7 +4618,6 @@ export async function getSupplierPayments(supplierId?: string): Promise<Supplier
     snapshot.forEach(docSnap => {
       list.push({ id: docSnap.id, ...docSnap.data() } as SupplierPayment);
     });
-    dbCache.invoices = list;
     return list;
   } catch (error) {
     // Fallback if missing index

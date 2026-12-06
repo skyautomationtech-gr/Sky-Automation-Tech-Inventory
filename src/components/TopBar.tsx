@@ -218,6 +218,13 @@ export const TopBar: React.FC<TopBarProps> = ({
           {/* Date/Time Widget (isolated interval prevents TopBar/NotificationCenter re-renders) */}
           <LiveClockWidget variant="topbar" />
 
+          {/* Quota Guard / Dev Firestore Meter (Super Admin only) */}
+          {user && auth?.currentUser && (
+            <div className="shrink-0">
+              <DevFirestoreMeterPanel user={user} />
+            </div>
+          )}
+
           {/* Notification Center (40x40 wrapper) */}
           {user && auth?.currentUser && (
             <div className="shrink-0">

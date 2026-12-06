@@ -1,4 +1,4 @@
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc } from './meteredFirestore';
 import { auth, db } from './config';
 import { PreOrderStats, RolePermissionsMap } from '../types';
 import { mergeWithDefaultRolePermissions } from '../preOrders/constants';
