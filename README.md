@@ -1,5 +1,12 @@
 # Sky Automation Tech — Multi-Brand Inventory & ERP
 
+> **CRITICAL: Firestore Cost Guardrails & Architecture Rules**
+> Every code change must adhere to the permanent cost rules in [`docs/FIRESTORE_RULES.md`](docs/FIRESTORE_RULES.md):
+> - **Bounded Queries Only**: Every `getDocs` or `onSnapshot` query must have `.limit()` and a date range or brand filter.
+> - **No Unbounded Listeners**: Realtime listeners are restricted to live Order Desk and notification counters. All other views use one-shot fetch + cache + manual **Refresh**.
+> - **No Write-in-Snapshot Loops & No Auto-Write on View Open**: Background jobs must check marker docs first.
+> - **Summary-First Dashboards & N+1 Prevention**: Totals come from summary docs or aggregations; no per-row `getDoc` in loops.
+
 Web and mobile (Capacitor + PWA) inventory, order, invoice, pre-order, warranty, and consolidated multi-brand accounting platform for **Sky Automation Tech (SAT)** and its selling sub-brands (**GadgetZu**, **RTX Gadget**, and dynamically added sub-brands).
 
 ## Architecture Overview

@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "node scripts/check-dhakadate-exports.mjs && node scripts/check-module-exports.mjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build": "node scripts/check-dhakadate-exports.mjs && node scripts/check-module-exports.mjs && node scripts/check-firestore-usage.mjs && node scripts/check-contrast.mjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist server.js",
-    "lint": "node scripts/check-dhakadate-exports.mjs && node scripts/check-module-exports.mjs && tsc --noEmit"
+    "lint": "node scripts/check-dhakadate-exports.mjs && node scripts/check-module-exports.mjs && node scripts/check-firestore-usage.mjs && node scripts/check-contrast.mjs && tsc --noEmit"
   },
   "dependencies": {
     "@capacitor/android": "^8.4.2",

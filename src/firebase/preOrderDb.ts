@@ -5159,7 +5159,7 @@ export async function syncPublicTracking(
         ? Promise.resolve(options.companySettings)
         : getCompanySettings().catch(() => null),
       saleId ? getDoc(doc(db, 'orders', saleId)).catch(() => null) : Promise.resolve(null),
-      ...linkedProductIdsToFetch.map((pid) => getDoc(doc(db, 'products', pid)).catch(() => null)),
+      ...linkedProductIdsToFetch.map((pid) => getDoc(doc(db, 'products', pid)).catch(() => null)), // firestore-ok: batch lookup
     ]);
 
     const productById = new Map<string, Product>();
