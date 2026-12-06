@@ -112,6 +112,7 @@ import type { ProductSubTab } from './components/ProductManagement';
 import ErrorBoundary from './components/ErrorBoundary';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { VersionUpdateToast } from './components/VersionUpdateToast';
 import { ThemeProvider } from './design-system/ThemeContext';
 import { ToastProvider, useToast } from './design-system/Toast';
 import { ConfirmDialog, DialogProvider } from './design-system/Modal';
@@ -3409,6 +3410,7 @@ function AppContent() {
 
       {/* Persistent Offline Connectivity Indicator */}
       <OfflineIndicator />
+      <VersionUpdateToast />
 
       {/* First-Run Welcome Tour Overlay for Approved Employees */}
       {showWelcomeTour && user && (

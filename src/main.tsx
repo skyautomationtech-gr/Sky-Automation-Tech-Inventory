@@ -4,7 +4,10 @@ import App from './App.tsx';
 import './styles/theme.css';
 import './index.css';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { initPreloadErrorRecovery } from './utils/lazyWithRetry';
 import { registerSW } from 'virtual:pwa-register';
+
+initPreloadErrorRecovery();
 
 // Register PWA service worker ONLY in production builds; in Vite dev mode,
 // actively unregister any stale SW so dynamic ESM imports (/src/*.tsx) are never hijacked.
