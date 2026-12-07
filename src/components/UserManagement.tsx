@@ -91,7 +91,6 @@ const CORE_PERMISSION_KEYS: Array<{ key: keyof RolePermissionSet; label: string 
   { key: 'manageOrders', label: 'Manage Orders' },
   { key: 'voidInvoice', label: 'Void Invoice' },
   { key: 'viewProductCost', label: 'View Cost Price & Margin' },
-  { key: 'viewFinanceSummary', label: 'View Finance Summary (Admin Only)' },
 ];
 
 const DEFAULT_PERMISSIONS = DEFAULT_ROLE_PERMISSIONS;
@@ -1415,40 +1414,32 @@ export default function UserManagement({
                         {CORE_PERMISSION_KEYS.map(({ key, label }) => {
                           const roleMap = rolePermsMatrix[selectedRole] || DEFAULT_PERMISSIONS[selectedRole] || DEFAULT_PERMISSIONS.staff;
                           const defaultVal = Boolean(roleMap?.[key]);
-                          const isFinanceRestricted =
-                            key === 'viewFinanceSummary' && selectedRole !== 'admin';
                           const override = permissionOverrides[key];
-                          const effective = isFinanceRestricted
-                            ? false
-                            : override !== undefined
+                          const effective =
+                            override !== undefined
                             ? override
                             : defaultVal;
 
                           return (
                             <label 
                               key={key}
-                              title={isFinanceRestricted ? 'Finance Summary can only be granted to Admin role' : undefined}
-                              className={`p-2 rounded-lg border flex items-center justify-between text-[11px] font-medium transition ${
-                                isFinanceRestricted
-                                  ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-70'
-                                  : effective
-                                  ? 'bg-white border-teal-200 text-teal-800 cursor-pointer'
-                                  : 'bg-slate-100 border-slate-200 text-slate-400 cursor-pointer'
+                              className={`p-2 rounded-lg border flex items-center justify-between text-[11px] font-medium transition cursor-pointer ${
+                                effective
+                                  ? 'bg-white border-teal-200 text-teal-800'
+                                  : 'bg-slate-100 border-slate-200 text-slate-400'
                               }`}
                             >
                               <span className="truncate mr-1">{label}</span>
                               <input 
                                 type="checkbox"
                                 checked={effective}
-                                disabled={isFinanceRestricted}
                                 onChange={(e) => {
-                                  if (isFinanceRestricted) return;
                                   setPermissionOverrides(prev => ({
                                     ...prev,
                                     [key]: e.target.checked
                                   }));
                                 }}
-                                className="w-3.5 h-3.5 rounded border-slate-300 text-teal-600 disabled:opacity-50"
+                                className="w-3.5 h-3.5 rounded border-slate-300 text-teal-600"
                               />
                             </label>
                           );
@@ -2091,24 +2082,13 @@ export default function UserManagement({
                       <tr key={key} className="hover:bg-slate-50/70">
                         <td className="py-2 px-3.5 font-semibold text-slate-800">{label}</td>
                         {(['admin', 'manager', 'staff'] as const).map((roleKey) => {
-                          const isFinanceRestricted =
-                            key === 'viewFinanceSummary' && roleKey !== 'admin';
-                          const checked = isFinanceRestricted
-                            ? false
-                            : Boolean(rolePermsMatrix[roleKey]?.[key]);
+                          const checked = Boolean(rolePermsMatrix[roleKey]?.[key]);
                           return (
                             <td key={roleKey} className="py-2 px-3 text-center">
                               <input
                                 type="checkbox"
                                 checked={checked}
-                                disabled={isFinanceRestricted}
-                                title={
-                                  isFinanceRestricted
-                                    ? 'Restricted to Super Admin and permitted Admin accounts only'
-                                    : undefined
-                                }
                                 onChange={(e) => {
-                                  if (isFinanceRestricted) return;
                                   handleToggleRoleMatrixPerm(roleKey, key, e.target.checked);
                                 }}
                                 className="w-4 h-4 rounded border-slate-300 text-teal-600 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
@@ -2299,43 +2279,31 @@ export default function UserManagement({
                       rolePermsMatrix[overrideTargetUser.role] ||
                       DEFAULT_PERMISSIONS[overrideTargetUser.role] ||
                       DEFAULT_PERMISSIONS.staff;
-                    const isFinanceRestricted =
-                      key === 'viewFinanceSummary' && overrideTargetUser.role !== 'admin';
                     const baseVal = Boolean(roleMap?.[key]);
-                    const effective = isFinanceRestricted
-                      ? false
-                      : typeof overrideDraft[key] === 'boolean'
+                    const effective =
+                      typeof overrideDraft[key] === 'boolean'
                       ? overrideDraft[key]
                       : baseVal;
                     return (
                       <label
                         key={key}
-                        title={
-                          isFinanceRestricted
-                            ? 'Finance Summary is strictly Super Admin or Admin only'
-                            : undefined
-                        }
-                        className={`p-2 rounded-lg border flex items-center justify-between text-xs ${
-                          isFinanceRestricted
-                            ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-70'
-                            : effective
-                            ? 'bg-teal-50/50 border-teal-300 text-slate-900 cursor-pointer'
-                            : 'bg-slate-50 border-slate-200 text-slate-500 cursor-pointer'
+                        className={`p-2 rounded-lg border flex items-center justify-between text-xs cursor-pointer ${
+                          effective
+                            ? 'bg-teal-50/50 border-teal-300 text-slate-900'
+                            : 'bg-slate-50 border-slate-200 text-slate-500'
                         }`}
                       >
                         <span className="truncate font-semibold">{label}</span>
                         <input
                           type="checkbox"
                           checked={effective}
-                          disabled={isFinanceRestricted}
                           onChange={(e) => {
-                            if (isFinanceRestricted) return;
                             setOverrideDraft((prev) => ({
                               ...prev,
                               [key]: e.target.checked,
                             }));
                           }}
-                          className="w-4 h-4 rounded border-slate-300 text-teal-600 shrink-0 disabled:opacity-40"
+                          className="w-4 h-4 rounded border-slate-300 text-teal-600 shrink-0"
                         />
                       </label>
                     );

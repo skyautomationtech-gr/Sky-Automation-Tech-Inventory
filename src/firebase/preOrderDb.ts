@@ -29,7 +29,6 @@ import {
   isSafeModeActive,
 } from './quotaGuardConfig';
 import { registerPublicTrackingSyncer } from './trackingSyncBridge';
-import { triggerFinanceSummarySync } from './financeSyncBridge';
 import {
   SHARED_ACCOUNTING_TAG,
   isLegacySatCode,
@@ -2582,7 +2581,6 @@ export async function collectPreOrderPayment(
 
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
-  triggerFinanceSummarySync([resultPayment?.receivedAt ?? resultPayment?.createdAt, Date.now()], { role: actor.role });
   return {
     payment: resultPayment,
     order: resultOrder,
@@ -2896,7 +2894,6 @@ export async function verifyPreOrderPayment(
 
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
-  triggerFinanceSummarySync([Date.now()], { role: actor.role });
   return updatedOrder;
 }
 
@@ -5892,7 +5889,6 @@ export async function addPreOrderSupplierPayment(
     }
   });
 
-  triggerFinanceSummarySync([input.date, now], { role: actor.role });
   return paymentId;
 }
 
@@ -6021,7 +6017,6 @@ export async function reversePreOrderSupplierPayment(
     }
   });
 
-  triggerFinanceSummarySync([now], { role: actor.role });
   return revId;
 }
 
@@ -7074,7 +7069,6 @@ export async function receivePreOrderStock(
 
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
-  triggerFinanceSummarySync([Date.now()], { role: actor.role });
   return result;
 }
 
@@ -7688,7 +7682,6 @@ export async function convertPreOrderToSale(
 
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
-  triggerFinanceSummarySync([result?.order?.createdAt, Date.now()], { role: actor.role });
   return result;
 }
 
@@ -8286,7 +8279,6 @@ export async function cancelAndReconcilePreOrder(
 
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
-  triggerFinanceSummarySync([Date.now()], { role: actor.role });
   return result;
 }
 

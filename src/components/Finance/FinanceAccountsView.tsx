@@ -1,0 +1,1192 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Landmark,
+  Wallet,
+  Smartphone,
+  ArrowLeftRight,
+  Plus,
+  Pencil,
+  Power,
+  AlertCircle,
+  ClipboardCheck,
+  CheckCircle2,
+  ShieldCheck,
+} from 'lucide-react';
+import type {
+  FinAccount,
+  FinAccountRole,
+  FinAccountType,
+  FinReceivableEntry,
+  FinReceivableType,
+  FinSettings,
+  UserProfile,
+} from '../../types';
+import {
+  createFinAccount,
+  getDefaultFinSettings,
+  getFinAccounts,
+  getFinReceivables,
+  getFinSettings,
+  postTransferTransaction,
+  updateFinAccount,
+  upsertFinReceivable,
+} from '../../finance/finDb';
+import { formatBDTAmount, roundMoney2 } from '../../finance/format';
+import { getDhakaIsoDate } from '../../utils/dhakaDate';
+import { Badge, Button, Card, EmptyState, Modal, useToast } from '../../design-system';
+import { FinanceHeaderBar, FinanceTabId } from './FinanceHeaderBar';
+import { NumberInput } from './NumberInput';
+
+interface FinanceAccountsViewProps {
+  user: UserProfile;
+  onNavigate: (tab: FinanceTabId) => void;
+}
+
+const ACCOUNT_TYPE_LABELS: Record<FinAccountType, string> = {
+  bank: 'Bank',
+  cash: 'Cash',
+  mfs: 'MFS / Wallet',
+};
+
+const ACCOUNT_ROLE_LABELS: Record<FinAccountRole, string> = {
+  main_bank: 'Main Settlement Bank',
+  cash: 'Cash Drawer',
+  collection_wallet: 'Collection Wallet',
+  reserve: 'Reserve',
+  other: 'Other',
+};
+
+export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
+  user,
+  onNavigate,
+}) => {
+  const { showToast } = useToast();
+  const [settings, setSettings] = useState<FinSettings>(getDefaultFinSettings);
+  const [accounts, setAccounts] = useState<FinAccount[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [showInactive, setShowInactive] = useState(false);
+
+  // Lazy-loaded Other Receivables & Opening Dues panel (zero extra reads on initial Accounts open)
+  const [receivablesOpen, setReceivablesOpen] = useState(false);
+  const [receivables, setReceivables] = useState<FinReceivableEntry[]>([]);
+  const [receivablesLoading, setReceivablesLoading] = useState(false);
+  const [recModalOpen, setRecModalOpen] = useState(false);
+  const [editingRec, setEditingRec] = useState<FinReceivableEntry | null>(null);
+  const [recType, setRecType] = useState<FinReceivableType>('other_receivable');
+  const [recPerson, setRecPerson] = useState('');
+  const [recDesc, setRecDesc] = useState('');
+  const [recAmount, setRecAmount] = useState<number | null>(null);
+  const [recSubmitting, setRecSubmitting] = useState(false);
+  const [recError, setRecError] = useState<string | null>(null);
+
+  // Transfer Modal state
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [fromId, setFromId] = useState('');
+  const [toId, setToId] = useState('city_bank');
+  const [transferAmount, setTransferAmount] = useState<number | null>(0);
+  const [transferDate, setTransferDate] = useState(() => getDhakaIsoDate());
+  const [transferNote, setTransferNote] = useState('');
+  const [transferSubmitting, setTransferSubmitting] = useState(false);
+  const [transferError, setTransferError] = useState<string | null>(null);
+
+  // Add Account Modal state
+  const [addOpen, setAddOpen] = useState(false);
+  const [newAccName, setNewAccName] = useState('');
+  const [newAccType, setNewAccType] = useState<FinAccountType>('mfs');
+  const [newAccRole, setNewAccRole] = useState<FinAccountRole>('collection_wallet');
+  const [newAccOpeningBal, setNewAccOpeningBal] = useState<number | null>(0);
+  const [newAccNote, setNewAccNote] = useState('');
+  const [addSubmitting, setAddSubmitting] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+
+  // Edit / Rename Account Modal state
+  const [editTarget, setEditTarget] = useState<FinAccount | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editNote, setEditNote] = useState('');
+  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const loadData = useCallback(
+    async (forceRefresh = false) => {
+      setLoading(true);
+      setErrorMsg(null);
+      try {
+        const [loadedSettings, loadedAccounts] = await Promise.all([
+          getFinSettings({ forceRefresh }),
+          getFinAccounts({ forceRefresh }),
+        ]);
+        setSettings(loadedSettings);
+        setAccounts(loadedAccounts);
+      } catch (err: any) {
+        const msg = err?.message || 'Failed to load Finance accounts.';
+        setErrorMsg(msg);
+        showToast(msg, 'error');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    void loadData(false);
+  }, [loadData]);
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const timer = setTimeout(() => setToastMsg(null), 4000);
+    return () => clearTimeout(timer);
+  }, [toastMsg]);
+
+  const loadReceivables = useCallback(
+    async (forceRefresh = false) => {
+      setReceivablesLoading(true);
+      try {
+        const rows = await getFinReceivables({ forceRefresh });
+        setReceivables(rows);
+      } catch (err: any) {
+        showToast(err?.message || 'Failed to load receivables.', 'error');
+      } finally {
+        setReceivablesLoading(false);
+      }
+    },
+    [showToast]
+  );
+
+  const handleToggleReceivablesPanel = () => {
+    const next = !receivablesOpen;
+    setReceivablesOpen(next);
+    if (next && receivables.length === 0) {
+      void loadReceivables(false);
+    }
+  };
+
+  const openReceivableModal = (rec: FinReceivableEntry | null) => {
+    setEditingRec(rec);
+    setRecType(rec?.type || 'other_receivable');
+    setRecPerson(rec?.personName || '');
+    setRecDesc(rec?.description || '');
+    setRecAmount(rec?.amount ?? null);
+    setRecError(null);
+    setRecModalOpen(true);
+  };
+
+  const handleSaveReceivable = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRecError(null);
+    if (!recPerson.trim()) {
+      setRecError('Party or person name is required.');
+      return;
+    }
+    setRecSubmitting(true);
+    try {
+      const saved = await upsertFinReceivable(
+        {
+          id: editingRec?.id,
+          type: recType,
+          personName: recPerson,
+          description: recDesc || recPerson,
+          amount: recAmount,
+        },
+        user
+      );
+      setRecModalOpen(false);
+      const msg = `${editingRec ? 'Updated' : 'Recorded'} receivable for ${saved.personName}.`;
+      setToastMsg(msg);
+      showToast(msg, 'success');
+      await loadReceivables(true);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to save receivable.';
+      setRecError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setRecSubmitting(false);
+    }
+  };
+
+  const fmt = useCallback(
+    (amt: number) => formatBDTAmount(amt, settings.numberFormat),
+    [settings.numberFormat]
+  );
+
+  const activeAccounts = useMemo(
+    () => accounts.filter((a) => a.active),
+    [accounts]
+  );
+
+  const visibleAccounts = useMemo(
+    () => (showInactive ? accounts : accounts.filter((a) => a.active)),
+    [accounts, showInactive]
+  );
+
+  const cityBank = useMemo(
+    () => accounts.find((a) => a.id === 'city_bank') || null,
+    [accounts]
+  );
+
+  const otherAccounts = useMemo(
+    () => visibleAccounts.filter((a) => a.id !== 'city_bank'),
+    [visibleAccounts]
+  );
+
+  const summary = useMemo(() => {
+    const totalCashAll = roundMoney2(
+      activeAccounts.reduce((sum, a) => sum + roundMoney2(a.currentBalance), 0)
+    );
+    const totalPendingToBank = roundMoney2(
+      activeAccounts
+        .filter((a) => a.id !== 'city_bank' && (a.role === 'collection_wallet' || a.role === 'cash'))
+        .reduce((sum, a) => sum + Math.max(0, roundMoney2(a.currentBalance)), 0)
+    );
+    // Customer advance held baseline from Opening Wizard (৳600.00 once confirmed; updated dynamically in Prompts 2-4)
+    const customerAdvanceHeld = settings.openingConfirmed ? 600.0 : 0;
+    const cityBankOwnMoney = cityBank
+      ? roundMoney2(cityBank.currentBalance - customerAdvanceHeld)
+      : 0;
+    const totalOwnMoney = roundMoney2(totalCashAll - customerAdvanceHeld);
+
+    return {
+      totalCashAll,
+      totalPendingToBank,
+      customerAdvanceHeld,
+      cityBankOwnMoney,
+      totalOwnMoney,
+    };
+  }, [activeAccounts, cityBank, settings.openingConfirmed]);
+
+  const openTransferModal = (defaultFromId?: string) => {
+    const firstActive = activeAccounts[0]?.id || '';
+    const resolvedFrom = defaultFromId || (activeAccounts.find((a) => a.id !== 'city_bank')?.id || firstActive);
+    const resolvedTo =
+      resolvedFrom === 'city_bank'
+        ? activeAccounts.find((a) => a.id !== 'city_bank')?.id || ''
+        : activeAccounts.some((a) => a.id === 'city_bank')
+        ? 'city_bank'
+        : activeAccounts.find((a) => a.id !== resolvedFrom)?.id || '';
+
+    setFromId(resolvedFrom);
+    setToId(resolvedTo);
+    setTransferAmount(0);
+    setTransferDate(getDhakaIsoDate());
+    setTransferNote('');
+    setTransferError(null);
+    setTransferOpen(true);
+  };
+
+  const handleSubmitTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTransferError(null);
+    const amt = roundMoney2(transferAmount ?? 0);
+    if (!fromId || !toId) {
+      setTransferError('Select both source and destination accounts.');
+      return;
+    }
+    if (fromId === toId) {
+      setTransferError('Source and destination accounts cannot be the same.');
+      return;
+    }
+    if (!(amt > 0)) {
+      setTransferError('Enter a transfer amount greater than zero.');
+      return;
+    }
+
+    setTransferSubmitting(true);
+    try {
+      await postTransferTransaction(
+        {
+          fromAccountId: fromId,
+          toAccountId: toId,
+          amount: amt,
+          date: transferDate,
+          note: transferNote,
+        },
+        user
+      );
+      setTransferOpen(false);
+      const msg = `Transfer of ${fmt(amt)} posted to ledger.`;
+      setToastMsg(msg);
+      showToast(msg, 'success');
+      await loadData(true);
+    } catch (err: any) {
+      let msg = err?.message || 'Transfer failed.';
+      try {
+        const parsed = JSON.parse(msg);
+        if (parsed?.error) msg = parsed.error;
+      } catch {
+        // plain error string
+      }
+      setTransferError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setTransferSubmitting(false);
+    }
+  };
+
+  const handleCreateAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAddError(null);
+    if (!newAccName.trim()) {
+      setAddError('Account name is required.');
+      return;
+    }
+    setAddSubmitting(true);
+    try {
+      const created = await createFinAccount(
+        {
+          name: newAccName,
+          type: newAccType,
+          role: newAccRole,
+          openingBalance: newAccOpeningBal ?? 0,
+          note: newAccNote,
+        },
+        user
+      );
+      setAddOpen(false);
+      setNewAccName('');
+      setNewAccNote('');
+      setNewAccOpeningBal(0);
+      const msg = `Account "${created.name}" created.`;
+      setToastMsg(msg);
+      showToast(msg, 'success');
+      await loadData(true);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to create account.';
+      setAddError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setAddSubmitting(false);
+    }
+  };
+
+  const openEditModal = (acc: FinAccount) => {
+    setEditTarget(acc);
+    setEditName(acc.name);
+    setEditNote(acc.note || '');
+    setEditError(null);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    setEditError(null);
+    if (!editName.trim()) {
+      setEditError('Account name cannot be empty.');
+      return;
+    }
+    setEditSubmitting(true);
+    try {
+      await updateFinAccount(
+        editTarget.id,
+        { name: editName, note: editNote },
+        user
+      );
+      setEditTarget(null);
+      const msg = `Updated "${editName.trim()}".`;
+      setToastMsg(msg);
+      showToast(msg, 'success');
+      await loadData(true);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to update account.';
+      setEditError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setEditSubmitting(false);
+    }
+  };
+
+  const handleToggleActive = async (acc: FinAccount) => {
+    setErrorMsg(null);
+    try {
+      await updateFinAccount(acc.id, { active: !acc.active }, user);
+      const msg = `${acc.name} ${acc.active ? 'deactivated' : 'reactivated'}.`;
+      setToastMsg(msg);
+      showToast(msg, 'success');
+      await loadData(true);
+    } catch (err: any) {
+      const msg = err?.message || 'Could not update account status.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
+    }
+  };
+
+  const renderAccountIcon = (type: FinAccountType) => {
+    if (type === 'bank') return <Landmark size={16} />;
+    if (type === 'cash') return <Wallet size={16} />;
+    return <Smartphone size={16} />;
+  };
+
+  return (
+    <div className="space-y-4">
+      <FinanceHeaderBar
+        activeTab="fin_accounts"
+        onNavigate={onNavigate}
+        settings={settings}
+        loading={loading}
+        onRefresh={() => void loadData(true)}
+        numberFormat={settings.numberFormat}
+      />
+
+      {toastMsg && (
+        <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+          <CheckCircle2 size={14} className="shrink-0" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
+          <AlertCircle size={14} className="shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {/* Pending Opening Setup Callout */}
+      {!loading && !settings.openingConfirmed && (
+        <div className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-sm font-bold text-amber-900 dark:text-amber-200">
+              <ClipboardCheck size={16} />
+              <span>Opening Balances Not Yet Confirmed (Target Date: {settings.openingDate})</span>
+            </div>
+            <p className="text-xs text-amber-800 dark:text-amber-300/90">
+              Preview your seeded accounts (City Bank, Cash in Hand, bKash, Nagad, Rocket, RedotPay), pre-opening expenses/losses, and live inventory before locking them into the ledger.
+            </p>
+          </div>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => onNavigate('fin_opening')}
+            leftIcon={<ClipboardCheck size={14} />}
+          >
+            Open Opening Wizard
+          </Button>
+        </div>
+      )}
+
+      {/* Top KPI Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <Card padding="sm" className="border-l-4 border-l-[#D4AF37]">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Total Company Cash
+          </div>
+          <div className="mt-1 text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+            {fmt(summary.totalCashAll)}
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            Across {activeAccounts.length} active account{activeAccounts.length === 1 ? '' : 's'}
+          </div>
+        </Card>
+
+        <Card padding="sm">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Own Cash (Net of Advances)
+          </div>
+          <div className="mt-1 text-xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+            {fmt(summary.totalOwnMoney)}
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            Company owned liquidity
+          </div>
+        </Card>
+
+        <Card padding="sm">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Customer Advances Held
+          </div>
+          <div className="mt-1 text-xl font-bold font-mono tabular-nums text-amber-700 dark:text-amber-300">
+            {fmt(summary.customerAdvanceHeld)}
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            Pre-Order advance liability
+          </div>
+        </Card>
+
+        <Card padding="sm">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Wallets Pending to Bank
+          </div>
+          <div className="mt-1 text-xl font-bold font-mono tabular-nums text-blue-700 dark:text-blue-400">
+            {fmt(summary.totalPendingToBank)}
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            Cash + MFS awaiting bank transfer
+          </div>
+        </Card>
+      </div>
+
+      {/* Action Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            Treasury Accounts
+          </h2>
+          <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 cursor-pointer ml-2">
+            <input
+              type="checkbox"
+              checked={showInactive}
+              onChange={(e) => setShowInactive(e.target.checked)}
+              className="rounded border-slate-300 text-[#D4AF37]"
+            />
+            <span>Show inactive</span>
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={activeAccounts.length < 2}
+            onClick={() => openTransferModal()}
+            leftIcon={<ArrowLeftRight size={14} />}
+          >
+            Transfer Between Accounts
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => {
+              setAddError(null);
+              setAddOpen(true);
+            }}
+            leftIcon={<Plus size={14} />}
+          >
+            Add Account
+          </Button>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="h-32 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 animate-pulse"
+            />
+          ))}
+        </div>
+      ) : visibleAccounts.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<Landmark size={24} />}
+            title="No Treasury Accounts Yet"
+            description="Confirm Opening Balances to automatically seed City Bank, Cash in Hand, bKash, Nagad, Rocket, and RedotPay, or add a custom account."
+            action={
+              <Button variant="primary" size="sm" onClick={() => onNavigate('fin_opening')}>
+                Review Opening Balances
+              </Button>
+            }
+          />
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {/* Primary Main Bank Card: City Bank */}
+          {cityBank && (
+            <Card
+              variant="flat"
+              padding="md"
+              className="border-[#D4AF37]/50 dark:border-[#D4AF37]/40 bg-linear-to-r from-[#D4AF37]/8 via-white to-white dark:from-[#D4AF37]/10 dark:via-slate-900 dark:to-slate-900"
+            >
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="w-9 h-9 rounded-xl bg-slate-950 text-[#D4AF37] border border-[#D4AF37]/40 flex items-center justify-center">
+                      <Landmark size={18} />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                          {cityBank.name}
+                        </h3>
+                        <Badge variant="gold" size="xs">Main Settlement Bank</Badge>
+                        {!cityBank.active && <Badge variant="neutral" size="xs">Inactive</Badge>}
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {cityBank.note || 'Primary SAT settlement account'} • Opening {fmt(cityBank.openingBalance)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* City Bank Split Breakdown: Own Money vs Customer Advances */}
+                  <div className="flex flex-wrap items-center gap-4 pt-1">
+                    <div className="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80">
+                      <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                        Own Money:{' '}
+                      </span>
+                      <span className="text-xs font-mono font-bold tabular-nums text-emerald-900 dark:text-emerald-200">
+                        {fmt(summary.cityBankOwnMoney)}
+                      </span>
+                    </div>
+                    <div className="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80">
+                      <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                        Customer Advances:{' '}
+                      </span>
+                      <span className="text-xs font-mono font-bold tabular-nums text-amber-900 dark:text-amber-200">
+                        {fmt(summary.customerAdvanceHeld)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:items-end justify-between gap-2">
+                  <div className="sm:text-right">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Total Bank Balance
+                    </div>
+                    <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                      {fmt(cityBank.currentBalance)}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      disabled={!cityBank.active || activeAccounts.length < 2}
+                      onClick={() => openTransferModal(cityBank.id)}
+                      leftIcon={<ArrowLeftRight size={12} />}
+                    >
+                      Transfer
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => openEditModal(cityBank)}
+                      leftIcon={<Pencil size={12} />}
+                    >
+                      Rename
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </Card>
+          )}
+
+          {/* Cash & Collection Wallet Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {otherAccounts.map((acc) => {
+              const pendingToBank =
+                acc.role === 'collection_wallet' || acc.role === 'cash'
+                  ? Math.max(0, roundMoney2(acc.currentBalance))
+                  : 0;
+              return (
+                <Card
+                  key={acc.id}
+                  padding="sm"
+                  className={!acc.active ? 'opacity-65' : ''}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-[#E2C255] flex items-center justify-center shrink-0">
+                        {renderAccountIcon(acc.type)}
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                          {acc.name}
+                        </h3>
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span>{ACCOUNT_TYPE_LABELS[acc.type]}</span>
+                          <span>•</span>
+                          <span>{ACCOUNT_ROLE_LABELS[acc.role]}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <Badge variant={acc.active ? 'success' : 'neutral'} size="xs">
+                      {acc.active ? 'Active' : 'Inactive'}
+                    </Badge>
+                  </div>
+
+                  <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-end justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Current Balance
+                      </div>
+                      <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                        {fmt(acc.currentBalance)}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Pending to Bank
+                      </div>
+                      <div className="text-xs font-mono font-semibold tabular-nums text-blue-700 dark:text-blue-400">
+                        {fmt(pendingToBank)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {acc.note && (
+                    <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {acc.note}
+                    </p>
+                  )}
+
+                  <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-1.5">
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      disabled={!acc.active || activeAccounts.length < 2}
+                      onClick={() => openTransferModal(acc.id)}
+                      leftIcon={<ArrowLeftRight size={12} />}
+                    >
+                      Transfer
+                    </Button>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => openEditModal(acc)}
+                        leftIcon={<Pencil size={12} />}
+                      >
+                        Rename
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => void handleToggleActive(acc)}
+                        title={acc.active ? 'Deactivate account' : 'Reactivate account'}
+                        leftIcon={<Power size={12} />}
+                      >
+                        {acc.active ? 'Disable' : 'Enable'}
+                      </Button>
+                    </div>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+
+          {/* Post-Opening Other Receivables & Opening Dues (Lazy-Loaded on Demand) */}
+          {settings.openingConfirmed && (
+            <Card padding="sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+                    Other Receivables &amp; Opening Dues (Sakibul / Customer / Supplier / Courier)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Fill in Sakibul or record opening due/payable entries without extra reads until opened.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {receivablesOpen && (
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      onClick={() => openReceivableModal(null)}
+                      leftIcon={<Plus size={12} />}
+                    >
+                      Add Receivable / Due
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={handleToggleReceivablesPanel}
+                  >
+                    {receivablesOpen ? 'Hide' : 'View / Update'}
+                  </Button>
+                </div>
+              </div>
+
+              {receivablesOpen && (
+                <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                  {receivablesLoading ? (
+                    <div className="text-xs text-slate-500 py-2">Loading receivables...</div>
+                  ) : receivables.length === 0 ? (
+                    <div className="text-xs text-slate-500 py-2">No opening receivables recorded.</div>
+                  ) : (
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                      {receivables.map((rec) => (
+                        <div key={rec.id} className="py-2 flex items-center justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-slate-900 dark:text-white">{rec.personName}</span>
+                              <Badge variant="neutral" size="xs">
+                                {rec.type.replace(/_/g, ' ')}
+                              </Badge>
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {rec.description || '—'}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                              {rec.amount === null ? 'Not Entered' : fmt(rec.amount)}
+                            </span>
+                            <Button
+                              variant="ghost"
+                              size="xs"
+                              onClick={() => openReceivableModal(rec)}
+                              leftIcon={<Pencil size={12} />}
+                            >
+                              {rec.amount === null ? 'Enter' : 'Edit'}
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* Transfer Between Accounts Modal */}
+      <Modal
+        isOpen={transferOpen}
+        onClose={() => !transferSubmitting && setTransferOpen(false)}
+        title="Transfer Between Accounts"
+        subtitle="Posts an immutable double-entry ledger transfer and updates both balances atomically."
+        size="md"
+      >
+        <form onSubmit={handleSubmitTransfer} className="space-y-3">
+          {transferError && (
+            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300 flex items-center gap-2">
+              <AlertCircle size={14} className="shrink-0" />
+              <span>{transferError}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                From Account
+              </label>
+              <select
+                value={fromId}
+                onChange={(e) => setFromId(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs font-medium text-slate-900 dark:text-slate-100"
+              >
+                {activeAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name} ({fmt(acc.currentBalance)})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                To Account
+              </label>
+              <select
+                value={toId}
+                onChange={(e) => setToId(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs font-medium text-slate-900 dark:text-slate-100"
+              >
+                {activeAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name} ({fmt(acc.currentBalance)})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                Amount (Bangla or English digits)
+              </label>
+              <NumberInput
+                value={transferAmount}
+                onChange={setTransferAmount}
+                format={settings.numberFormat}
+                min={0}
+                ariaLabel="Transfer amount"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                Date (Asia/Dhaka)
+              </label>
+              <input
+                type="date"
+                value={transferDate}
+                onChange={(e) => setTransferDate(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Note / Settlement Reference
+            </label>
+            <input
+              type="text"
+              value={transferNote}
+              onChange={(e) => setTransferNote(e.target.value)}
+              placeholder="e.g. bKash daily bank settlement"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={transferSubmitting}
+              onClick={() => setTransferOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              isLoading={transferSubmitting}
+              leftIcon={<ArrowLeftRight size={14} />}
+            >
+              Post Transfer
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Add Account Modal */}
+      <Modal
+        isOpen={addOpen}
+        onClose={() => !addSubmitting && setAddOpen(false)}
+        title="Add Treasury Account"
+        subtitle="Create an additional bank, cash, or MFS wallet owned by Sky Automation Tech."
+        size="sm"
+      >
+        <form onSubmit={handleCreateAccount} className="space-y-3">
+          {addError && (
+            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
+              {addError}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Account Name *
+            </label>
+            <input
+              type="text"
+              required
+              value={newAccName}
+              onChange={(e) => setNewAccName(e.target.value)}
+              placeholder="e.g. BRAC Bank or Upay"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                Account Type
+              </label>
+              <select
+                value={newAccType}
+                onChange={(e) => setNewAccType(e.target.value as FinAccountType)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              >
+                <option value="bank">Bank</option>
+                <option value="cash">Cash</option>
+                <option value="mfs">MFS / Wallet</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                Role
+              </label>
+              <select
+                value={newAccRole}
+                onChange={(e) => setNewAccRole(e.target.value as FinAccountRole)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              >
+                <option value="collection_wallet">Collection Wallet</option>
+                <option value="main_bank">Main Bank</option>
+                <option value="cash">Cash Drawer</option>
+                <option value="reserve">Reserve</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Initial Balance (Optional)
+            </label>
+            <NumberInput
+              value={newAccOpeningBal}
+              onChange={setNewAccOpeningBal}
+              format={settings.numberFormat}
+              min={0}
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Note
+            </label>
+            <input
+              type="text"
+              value={newAccNote}
+              onChange={(e) => setNewAccNote(e.target.value)}
+              placeholder="Optional description"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setAddOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" isLoading={addSubmitting}>
+              Create Account
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit / Rename Account Modal */}
+      <Modal
+        isOpen={Boolean(editTarget)}
+        onClose={() => !editSubmitting && setEditTarget(null)}
+        title={`Rename / Edit ${editTarget?.name || 'Account'}`}
+        subtitle="Accounts cannot be deleted to preserve ledger history."
+        size="sm"
+      >
+        <form onSubmit={handleSaveEdit} className="space-y-3">
+          {editError && (
+            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
+              {editError}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Display Name *
+            </label>
+            <input
+              type="text"
+              required
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Note
+            </label>
+            <input
+              type="text"
+              value={editNote}
+              onChange={(e) => setEditNote(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setEditTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" isLoading={editSubmitting}>
+              Save Changes
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Add / Edit Receivable Modal */}
+      <Modal
+        isOpen={recModalOpen}
+        onClose={() => !recSubmitting && setRecModalOpen(false)}
+        title={editingRec ? `Update ${editingRec.personName}` : 'Add Receivable / Opening Due'}
+        subtitle="Stores opening receivables, customer dues, supplier payables, or courier receivables."
+        size="sm"
+      >
+        <form onSubmit={handleSaveReceivable} className="space-y-3">
+          {recError && (
+            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
+              {recError}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Type
+            </label>
+            <select
+              value={recType}
+              onChange={(e) => setRecType(e.target.value as FinReceivableType)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+            >
+              <option value="other_receivable">Other Receivable</option>
+              <option value="customer_due_opening">Customer Due Opening</option>
+              <option value="supplier_payable_opening">Supplier Payable Opening</option>
+              <option value="courier_receivable_opening">Courier Receivable Opening</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Party / Person Name *
+            </label>
+            <input
+              type="text"
+              required
+              value={recPerson}
+              onChange={(e) => setRecPerson(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Description
+            </label>
+            <input
+              type="text"
+              value={recDesc}
+              onChange={(e) => setRecDesc(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Amount (Leave blank if empty)
+            </label>
+            <NumberInput
+              value={recAmount}
+              onChange={setRecAmount}
+              allowNull
+              placeholder="Empty (optional)"
+              format={settings.numberFormat}
+            />
+          </div>
+
+          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setRecModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" isLoading={recSubmitting}>
+              Save Receivable
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 px-1">
+        <ShieldCheck size={13} className="text-[#D4AF37] shrink-0" />
+        <span>
+          One-shot cached view (zero background listeners). Account balances update only inside atomic double-entry ledger transactions.
+        </span>
+      </div>
+    </div>
+  );
+};
+
+export default FinanceAccountsView;

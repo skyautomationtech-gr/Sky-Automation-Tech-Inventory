@@ -528,6 +528,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     voidInvoice: true,
     viewProductCost: true,
     viewFinanceSummary: true,
+    finView: true,
+    finManage: true,
     ...DEFAULT_PRE_ORDER_PERMISSIONS.superadmin,
   },
   admin: {
@@ -542,6 +544,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     voidInvoice: false,
     viewProductCost: true,
     viewFinanceSummary: false,
+    finView: false,
+    finManage: false,
     ...DEFAULT_PRE_ORDER_PERMISSIONS.admin,
   },
   manager: {
@@ -556,6 +560,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     voidInvoice: false,
     viewProductCost: true,
     viewFinanceSummary: false,
+    finView: false,
+    finManage: false,
     ...DEFAULT_PRE_ORDER_PERMISSIONS.manager,
   },
   staff: {
@@ -570,16 +576,18 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     voidInvoice: false,
     viewProductCost: false,
     viewFinanceSummary: false,
+    finView: false,
+    finManage: false,
     ...DEFAULT_PRE_ORDER_PERMISSIONS.staff,
   },
 };
 
 export function mergeWithDefaultRolePermissions(raw?: RolePermissionsMap | null): RolePermissionsMap {
   return {
-    superadmin: { ...DEFAULT_ROLE_PERMISSIONS.superadmin, ...(raw?.superadmin || {}) },
-    admin: { ...DEFAULT_ROLE_PERMISSIONS.admin, ...(raw?.admin || {}) },
-    manager: { ...DEFAULT_ROLE_PERMISSIONS.manager, ...(raw?.manager || {}), viewFinanceSummary: false },
-    staff: { ...DEFAULT_ROLE_PERMISSIONS.staff, ...(raw?.staff || {}), viewFinanceSummary: false },
+    superadmin: { ...DEFAULT_ROLE_PERMISSIONS.superadmin, ...(raw?.superadmin || {}), finView: true, finManage: true },
+    admin: { ...DEFAULT_ROLE_PERMISSIONS.admin, ...(raw?.admin || {}), finView: false, finManage: false },
+    manager: { ...DEFAULT_ROLE_PERMISSIONS.manager, ...(raw?.manager || {}), viewFinanceSummary: false, finView: false, finManage: false },
+    staff: { ...DEFAULT_ROLE_PERMISSIONS.staff, ...(raw?.staff || {}), viewFinanceSummary: false, finView: false, finManage: false },
   };
 }
 
@@ -590,9 +598,15 @@ export function hasPermission(
 ): boolean {
   if (!user) return false;
   const normalizedRole = user.role === ('super_admin' as any) ? 'superadmin' : user.role;
+
+  // Hard RBAC lock: Finance permissions are strictly Super Admin only (granted to nobody else).
+  if (key === 'finView' || key === 'finManage') {
+    return normalizedRole === 'superadmin';
+  }
+
   if (normalizedRole === 'superadmin') return true;
 
-  // Hard RBAC lock: Finance Summary is strictly Super Admin or permitted Admin only
+  // Hard RBAC lock: deprecated Finance Summary permission preserved for legacy user docs only
   if (key === 'viewFinanceSummary' && normalizedRole !== 'admin') {
     return false;
   }

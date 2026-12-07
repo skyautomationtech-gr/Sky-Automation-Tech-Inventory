@@ -11,9 +11,6 @@ import {
   Truck, 
   Users, 
   LayoutDashboard, 
-  Calculator, 
-  DollarSign, 
-  BarChart3, 
   ShieldCheck, 
   Settings, 
   Sparkles, 
@@ -525,15 +522,6 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
           onClose();
         }
       },
-      ...(isSuperAdmin ? [{
-        title: 'Record New Expense',
-        subtitle: 'Quick Action · Income & Expense',
-        icon: DollarSign,
-        action: () => {
-          onNavigate('financials', 'expense');
-          onClose();
-        }
-      }] : []),
       {
         title: 'Check In / Check Out Session',
         subtitle: 'Quick Action · Attendance & Work Session',

@@ -29,7 +29,7 @@ const TOUR_STEPS: TourStep[] = [
   {
     title: 'Grouped Navigation & Modules',
     badge: 'Step 1 of 4 • Workspace',
-    description: 'The redesigned left sidebar organizes all system functions into clear operational domains: Operations, Sales Desk, Financials, People & CRM, and System Administration.',
+    description: 'The redesigned left sidebar organizes all system functions into clear operational domains: Inventory, Pre-Order Management, Sales, People & CRM, and Administration.',
     icon: PanelLeftClose,
     tips: [
       'Click the collapse icon at the top of the sidebar to shrink to icon-only mode.',

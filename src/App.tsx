@@ -204,35 +204,10 @@ const DuePayments = lazyWithRetry(
   'src/components/DuePayments.tsx',
   { label: 'Due Payments' }
 );
-const FinancialOverview = lazyWithRetry(
-  () => import('./components/FinancialOverview'),
-  'src/components/FinancialOverview.tsx',
-  { label: 'Income & Expense' }
-);
-const FinanceSummaryView = lazyWithRetry(
-  () => import('./components/FinanceSummaryView'),
-  'src/components/FinanceSummaryView.tsx',
-  { label: 'Finance Summary' }
-);
-const AccountingDesk = lazyWithRetry(
-  () => import('./components/Accounting/index'),
-  'src/components/Accounting/index.ts',
-  { exportName: 'AccountingDesk', label: 'Accounting Desk' }
-);
 const SupplierManagement = lazyWithRetry(
   () => import('./components/SupplierManagement'),
   'src/components/SupplierManagement.tsx',
   { label: 'Supplier Directory' }
-);
-const ReportsAnalytics = lazyWithRetry(
-  () => import('./components/ReportsAnalytics'),
-  'src/components/ReportsAnalytics.tsx',
-  { label: 'Reports & Analytics' }
-);
-const MonthlyReportsView = lazyWithRetry(
-  () => import('./components/MonthlyReportsView'),
-  'src/components/MonthlyReportsView.tsx',
-  { label: 'Monthly Reports' }
 );
 const AuditLogView = lazyWithRetry(
   () => import('./components/AuditLogView'),
@@ -248,6 +223,26 @@ const ProfileSettingsView = lazyWithRetry(
   () => import('./components/ProfileSettingsView'),
   'src/components/ProfileSettingsView.tsx',
   { label: 'Profile Settings' }
+);
+const FinanceAccountsView = lazyWithRetry(
+  () => import('./components/Finance/FinanceAccountsView'),
+  'src/components/Finance/FinanceAccountsView.tsx',
+  { label: 'Finance Accounts' }
+);
+const FinanceTransactionsView = lazyWithRetry(
+  () => import('./components/Finance/FinanceTransactionsView'),
+  'src/components/Finance/FinanceTransactionsView.tsx',
+  { label: 'Finance Transactions' }
+);
+const FinanceOpeningWizard = lazyWithRetry(
+  () => import('./components/Finance/FinanceOpeningWizard'),
+  'src/components/Finance/FinanceOpeningWizard.tsx',
+  { label: 'Finance Opening Balances' }
+);
+const FinanceSettingsView = lazyWithRetry(
+  () => import('./components/Finance/FinanceSettingsView'),
+  'src/components/Finance/FinanceSettingsView.tsx',
+  { label: 'Finance Couriers & Settings' }
 );
 const PreOrderOverviewView = lazyWithRetry(
   () => import('./components/PreOrders/PreOrderOverviewView'),
@@ -487,7 +482,6 @@ function AppContent() {
   const [initialProductId, setInitialProductId] = useState<string | null>(null);
   const [initialOrderId, setInitialOrderId] = useState<string | null>(null);
   const [initialCustomerId, setInitialCustomerId] = useState<string | null>(null);
-  const [initialMonthlyDocId, setInitialMonthlyDocId] = useState<string | null>(null);
   const [selectedPreOrderId, setSelectedPreOrderId] = useState<string | null>(null);
   const [preOrderListPreset, setPreOrderListPreset] = useState<
     import('./types').PreOrderListFilterPreset | null
@@ -507,15 +501,8 @@ function AppContent() {
   const [initialStockProductId, setInitialStockProductId] = useState('');
   const [initialOrderCreateMode, setInitialOrderCreateMode] = useState(false);
   const [usersSubTab, setUsersSubTab] = useState<'registry' | 'pending' | 'permissions'>('registry');
-  const [accountingSubTab, setAccountingSubTab] = useState<string>('overview');
-  const [financialsSubTab, setFinancialsSubTab] = useState<'overview' | 'income' | 'expenses'>('overview');
   const [pendingUsersCount, setPendingUsersCount] = useState<number>(0);
   const [pendingPreOrderVerificationsCount, setPendingPreOrderVerificationsCount] = useState<number>(0);
-  const [monthlyAutoCloseProgress, setMonthlyAutoCloseProgress] = useState<{
-    currentIndex: number;
-    total: number;
-    monthTitle: string;
-  } | null>(null);
 
   // Strict Attendance & Presence State
   const [presence, setPresence] = useState<PresenceRecord | null>(null);
@@ -546,7 +533,6 @@ function AppContent() {
   const serverOffsetMsRef = useRef(0);
   serverOffsetMsRef.current = serverOffsetMs;
   const missedCheckUserIdRef = useRef<string | null>(null);
-  const monthlyAutoCloseSessionUidRef = useRef<string | null>(null);
   const subBrandsSeededUidRef = useRef<string | null>(null);
   const lastHeartbeatSentAtRef = useRef<number>(0);
 
@@ -1367,33 +1353,6 @@ function AppContent() {
               .then((pendingUsers) => setPendingUsersCount(pendingUsers.length))
               .catch(() => {});
           }
-
-          if (isFeatureEnabled('monthlyClosing') && monthlyAutoCloseSessionUidRef.current !== user.id) {
-            monthlyAutoCloseSessionUidRef.current = user.id;
-            void import('./firebase/monthlyClosings')
-              .then((mc) =>
-                mc.autoCloseMissingMonthsForSuperAdmin({
-                  actor: user,
-                  onProgress: (evt) =>
-                    setMonthlyAutoCloseProgress({
-                      currentIndex: evt.currentIndex,
-                      total: evt.total,
-                      monthTitle: evt.monthTitle,
-                    }),
-                })
-              )
-              .then((res) => {
-                setMonthlyAutoCloseProgress(null);
-                if (res.generatedMonths.length > 0) {
-                  res.generatedMonths.forEach((gm) => {
-                    showToast(`Report for ${gm.monthTitle} is ready`, 'success', 'Monthly Closing');
-                  });
-                }
-              })
-              .catch(() => {
-                setMonthlyAutoCloseProgress(null);
-              });
-          }
         } else {
           setPendingUsersCount(0);
         }
@@ -1624,17 +1583,26 @@ function AppContent() {
     setLiveActiveMinutes(0);
     setLiveIdleMinutes(0);
     missedCheckUserIdRef.current = null;
-    monthlyAutoCloseSessionUidRef.current = null;
-    setMonthlyAutoCloseProgress(null);
-    setInitialMonthlyDocId(null);
   };
 
-  const SUPERADMIN_ONLY_TABS = new Set(['accounting', 'financials', 'reports', 'monthly_reports', 'audit_logs', 'settings']);
+  const REMOVED_FINANCE_TABS = new Set([
+    'accounting',
+    'financials',
+    'finance_summary',
+    'reports',
+    'monthly_reports',
+    'finance',
+  ]);
+  const SUPERADMIN_ONLY_TABS = new Set([
+    'audit_logs',
+    'settings',
+    'fin_accounts',
+    'fin_transactions',
+    'fin_opening',
+    'fin_settings',
+  ]);
   const isUserSuperAdmin = user?.role === 'superadmin' || (user?.role as string) === 'super_admin';
   const isUserStaff = user?.role === 'staff';
-  const canViewFinanceSummary =
-    isUserSuperAdmin ||
-    (user?.role === 'admin' && hasPermission(user, rolePermissions, 'viewFinanceSummary'));
 
   const sidebarBadges: SidebarBadgeCounts = useMemo(() => {
     const outOfStockCount = products.filter(
@@ -1663,25 +1631,53 @@ function AppContent() {
   }, [products, hasFullCatalog, productBadgeCounts, pendingPreOrderVerificationsCount, pendingUsersCount]);
 
   useEffect(() => {
+    if (typeof window === 'undefined' || !user) return;
+    try {
+      const url = new URL(window.location.href);
+      const queryTab = (url.searchParams.get('tab') || url.searchParams.get('page') || '').trim().toLowerCase();
+      const hashTab = (window.location.hash || '').replace(/^#\/?/, '').split('?')[0].trim().toLowerCase();
+      const pathSeg = (window.location.pathname || '').replace(/^\/+/, '').split('/')[0].trim().toLowerCase();
+      if (
+        REMOVED_FINANCE_TABS.has(queryTab) ||
+        REMOVED_FINANCE_TABS.has(hashTab) ||
+        REMOVED_FINANCE_TABS.has(pathSeg)
+      ) {
+        url.searchParams.delete('tab');
+        url.searchParams.delete('page');
+        url.hash = '';
+        if (REMOVED_FINANCE_TABS.has(pathSeg)) {
+          url.pathname = '/';
+        }
+        window.history.replaceState({}, '', url.pathname + url.search);
+        setCurrentTab('dashboard');
+        setCurrentSubAction(undefined);
+        showToast('Finance section was removed', 'info');
+      }
+    } catch {}
+  }, [user?.id]);
+
+  useEffect(() => {
     if (!user) return;
-    if (!isUserSuperAdmin && SUPERADMIN_ONLY_TABS.has(currentTab)) {
+    if (REMOVED_FINANCE_TABS.has(currentTab)) {
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
-    } else if (currentTab === 'finance_summary' && !canViewFinanceSummary) {
+      showToast('Finance section was removed', 'info');
+    } else if (!isUserSuperAdmin && SUPERADMIN_ONLY_TABS.has(currentTab)) {
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
     }
-  }, [user, isUserSuperAdmin, canViewFinanceSummary, currentTab]);
+  }, [user, isUserSuperAdmin, currentTab]);
 
   // Execute navigation immediately (after any dirty confirmation)
   const performNavigate = (tab: string, subAction?: string, initialId?: string | null) => {
     const resolvedTab = tab === 'due_payments' ? 'receivables' : tab;
-    if (SUPERADMIN_ONLY_TABS.has(resolvedTab) && !isUserSuperAdmin) {
+    if (REMOVED_FINANCE_TABS.has(resolvedTab)) {
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
+      showToast('Finance section was removed', 'info');
       return;
     }
-    if (resolvedTab === 'finance_summary' && !canViewFinanceSummary) {
+    if (SUPERADMIN_ONLY_TABS.has(resolvedTab) && !isUserSuperAdmin) {
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
       return;
@@ -1749,28 +1745,10 @@ function AppContent() {
       setCurrentSubAction(targetUserTab);
     }
 
-    if (resolvedTab === 'accounting') {
-      const targetAccTab = normalizedSub || 'overview';
-      setAccountingSubTab(targetAccTab);
-      setCurrentSubAction(targetAccTab);
-    }
-
-    if (resolvedTab === 'financials') {
-      const targetFinTab: 'overview' | 'income' | 'expenses' =
-        normalizedSub === 'income' || normalizedSub === 'expenses' ? normalizedSub : 'overview';
-      setFinancialsSubTab(targetFinTab);
-    }
-
     if (resolvedTab === 'customers') {
       setInitialCustomerId(initialId || null);
     } else {
       setInitialCustomerId(null);
-    }
-
-    if (resolvedTab === 'monthly_reports') {
-      setInitialMonthlyDocId(initialId || null);
-    } else {
-      setInitialMonthlyDocId(null);
     }
 
     if (resolvedTab === 'preorder_list') {
@@ -2360,7 +2338,7 @@ function AppContent() {
               <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-semibold">
                 <AlertTriangle size={14} className="text-amber-600 dark:text-amber-300 shrink-0" />
                 <span>
-                  Safe Mode active{quotaGuard.safeModeUrlForced ? ' (?safe=1 URL)' : ''}: all background Firestore listeners, heartbeats, auto-summaries, monthly auto-close, and notification listeners are paused. Use each screen&apos;s Refresh button.
+                  Safe Mode active{quotaGuard.safeModeUrlForced ? ' (?safe=1 URL)' : ''}: all background Firestore listeners, heartbeats, and notification listeners are paused. Use each screen&apos;s Refresh button.
                 </span>
               </div>
               {isUserSuperAdmin && (
@@ -2372,15 +2350,6 @@ function AppContent() {
                   Exit Safe Mode
                 </button>
               )}
-            </div>
-          )}
-
-          {monthlyAutoCloseProgress && (
-            <div className="mb-4 bg-slate-900 text-white rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-xs font-semibold shadow-sm">
-              <span>
-                Preparing Monthly Closing Report for {monthlyAutoCloseProgress.monthTitle} ({monthlyAutoCloseProgress.currentIndex}/{monthlyAutoCloseProgress.total})...
-              </span>
-              <span className="animate-spin inline-block w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full shrink-0" />
             </div>
           )}
 
@@ -2713,87 +2682,6 @@ function AppContent() {
           </ErrorBoundary>
         )}
 
-        {/* Tab Financials: Income & Expense Financial Overview View (Super Admin Only) */}
-        {currentTab === 'financials' && (
-          isUserSuperAdmin ? (
-            <ErrorBoundary fallbackTitle="Financial Overview encountered an issue">
-              <FinancialOverview 
-                user={user} 
-                products={products} 
-                onRefreshData={refreshApplicationData} 
-                initialTab={financialsSubTab}
-                onTabChange={(tab) => {
-                  setFinancialsSubTab(tab);
-                  setCurrentSubAction(tab);
-                }}
-                subBrands={subBrands}
-                companySettings={companySettings}
-                globalBrandFilter={globalBrandFilter}
-              />
-            </ErrorBoundary>
-          ) : (
-            <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
-              <div className="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center mx-auto text-red-600">
-                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                </svg>
-              </div>
-              <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
-              <p className="text-sm text-red-600 leading-relaxed">
-                This module is restricted to Super Admin only. Your current role is not authorized to access this area.
-              </p>
-            </div>
-          )
-        )}
-
-        {/* Tab Finance Summary: Consolidated & Brand-Filtered Executive Summary (Super Admin or Permitted Admin) */}
-        {currentTab === 'finance_summary' && (
-          canViewFinanceSummary ? (
-            <ErrorBoundary fallbackTitle="Finance Summary encountered an issue">
-              <FinanceSummaryView
-                user={user}
-                products={products}
-                subBrands={subBrands}
-                companySettings={companySettings}
-                globalBrandFilter={globalBrandFilter}
-              />
-            </ErrorBoundary>
-          ) : (
-            <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
-              <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
-              <p className="text-sm text-red-600 leading-relaxed">
-                Finance Summary is restricted to Super Admin or Admins with explicit View Finance Summary permission.
-              </p>
-            </div>
-          )
-        )}
-
-        {/* Tab Accounting: Zero-Setup Plain Minimal Accounting Desk (Super Admin Only) */}
-        {currentTab === 'accounting' && (
-          isUserSuperAdmin ? (
-            <ErrorBoundary fallbackTitle="Accounting Desk encountered an issue">
-              <AccountingDesk 
-                user={user} 
-                initialTab={accountingSubTab}
-                onTabChange={(tab) => {
-                  setAccountingSubTab(tab);
-                  setCurrentSubAction(tab);
-                }}
-                subBrands={subBrands}
-                companySettings={companySettings}
-                globalBrandFilter={globalBrandFilter}
-              />
-            </ErrorBoundary>
-          ) : (
-            <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
-              <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
-              <p className="text-sm text-red-600 leading-relaxed">
-                Accounting Desk is restricted to Super Admin only.
-              </p>
-            </div>
-          )
-        )}
-
         {/* Tab Profile: Profile Settings */}
         {currentTab === 'profile' && (
           <ErrorBoundary fallbackTitle="Profile Settings encountered an issue">
@@ -2821,45 +2709,44 @@ function AppContent() {
           </ErrorBoundary>
         )}
 
-        {/* Tab Reports: Reports & Analytics View (Super Admin Only) */}
-        {currentTab === 'reports' && (
-          isUserSuperAdmin ? (
-            <ErrorBoundary fallbackTitle="Reports & Analytics encountered an issue">
-              <ReportsAnalytics
-                user={user}
-                subBrands={subBrands}
-                companySettings={companySettings}
-                globalBrandFilter={globalBrandFilter}
-              />
+        {/* New Finance Foundation Views (Super Admin Only) */}
+        {(currentTab === 'fin_accounts' ||
+          currentTab === 'fin_transactions' ||
+          currentTab === 'fin_opening' ||
+          currentTab === 'fin_settings') && (
+          isUserSuperAdmin && hasPermission(user, rolePermissions, 'finView') ? (
+            <ErrorBoundary fallbackTitle="Finance encountered an issue">
+              {currentTab === 'fin_accounts' && (
+                <FinanceAccountsView
+                  user={user}
+                  onNavigate={(nextTab) => performNavigate(nextTab)}
+                />
+              )}
+              {currentTab === 'fin_transactions' && (
+                <FinanceTransactionsView
+                  user={user}
+                  onNavigate={(nextTab) => performNavigate(nextTab)}
+                />
+              )}
+              {currentTab === 'fin_opening' && (
+                <FinanceOpeningWizard
+                  user={user}
+                  products={products}
+                  onNavigate={(nextTab) => performNavigate(nextTab)}
+                />
+              )}
+              {currentTab === 'fin_settings' && (
+                <FinanceSettingsView
+                  user={user}
+                  onNavigate={(nextTab) => performNavigate(nextTab)}
+                />
+              )}
             </ErrorBoundary>
           ) : (
             <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
               <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
               <p className="text-sm text-red-600 leading-relaxed">
-                Reports &amp; Analytics is restricted to Super Admin only.
-              </p>
-            </div>
-          )
-        )}
-
-        {/* Tab Monthly Reports: Immutable Monthly Closing PDF & Excel Archive (Super Admin Only) */}
-        {currentTab === 'monthly_reports' && (
-          isUserSuperAdmin ? (
-            <ErrorBoundary fallbackTitle="Monthly Reports encountered an issue">
-              <MonthlyReportsView
-                user={user}
-                subBrands={subBrands}
-                companySettings={companySettings}
-                globalBrandFilter={globalBrandFilter}
-                initialDocId={initialMonthlyDocId}
-                onClearInitialDocId={() => setInitialMonthlyDocId(null)}
-              />
-            </ErrorBoundary>
-          ) : (
-            <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
-              <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
-              <p className="text-sm text-red-600 leading-relaxed">
-                Monthly Closing Reports are restricted to Super Admin only.
+                Finance &amp; Treasury is restricted to Super Admin only.
               </p>
             </div>
           )
@@ -3118,16 +3005,6 @@ function AppContent() {
                     >
                       <span>Export Stock Logs (.xlsx)</span>
                       {exportingType === 'Stock Logs' && <span className="animate-spin text-amber-500">⏳</span>}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRunExcelExport('Expenses', async () => (await import('./utils/excelExport')).exportExpensesToExcel())}
-                      disabled={exportingType !== null}
-                      className="py-2.5 px-4 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-semibold text-xs rounded-xl cursor-pointer disabled:opacity-50 text-left transition-colors flex items-center justify-between"
-                    >
-                      <span>Export Expenses (.xlsx)</span>
-                      {exportingType === 'Expenses' && <span className="animate-spin text-amber-500">⏳</span>}
                     </button>
 
                     <button

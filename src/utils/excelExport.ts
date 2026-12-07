@@ -20,7 +20,6 @@ import {
   getCustomers, 
   getSuppliers, 
   getStockLogs, 
-  getExpenses, 
   getCategories, 
   getBrands, 
   getAllUsers, 
@@ -422,25 +421,6 @@ export async function exportStockLogsToExcel() {
   downloadWorkbook(XLSX, workbook, `stock-logs-export-${dateStr}.xlsx`);
 }
 
-export async function exportExpensesToExcel() {
-  const [XLSX, expenses] = await Promise.all([loadXlsx(), getExpenses()]);
-  const data = expenses.map(e => ({
-    'Expense ID': e.id,
-    'Category': e.category || '',
-    'Amount (৳)': e.amount || 0,
-    'Date': e.date || '',
-    'Sub-Brand': formatExportSubBrand(e.subBrand, 'Parent / Shared'),
-    'Notes': e.notes || '',
-    'Recorded By': e.createdBy || '',
-    'Created At': formatDate(e.createdAt)
-  }));
-  const worksheet = XLSX.utils.json_to_sheet(data);
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Expenses');
-  const dateStr = getDhakaIsoDate();
-  downloadWorkbook(XLSX, workbook, `expenses-export-${dateStr}.xlsx`);
-}
-
 export async function exportCategoriesBrandsToExcel() {
   const [XLSX, categories, brands] = await Promise.all([loadXlsx(), getCategories(), getBrands()]);
   
@@ -602,17 +582,6 @@ export async function exportEverythingWorkbook(options?: { includeCost?: boolean
       'Timestamp': formatDate(l.timestamp)
     }));
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(logData), 'Stock Logs');
-  } catch (e) { console.error(e); }
-
-  try {
-    const expenses = await getExpenses();
-    const expData = expenses.map(e => ({
-      'Expense ID': e.id,
-      'Category': e.category || '',
-      'Amount (৳)': e.amount || 0,
-      'Date': e.date || ''
-    }));
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(expData), 'Expenses');
   } catch (e) { console.error(e); }
 
   try {

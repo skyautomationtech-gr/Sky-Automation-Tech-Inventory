@@ -5,9 +5,9 @@ import {
   PackagePlus,
   ShoppingBag,
   Users,
-  DollarSign,
   Activity,
   Settings,
+  Landmark,
 } from 'lucide-react';
 import { RolePermissionsMap, UserProfile } from '../types';
 import { PRE_ORDER_NAV_ITEMS, hasPermission } from '../preOrders/constants';
@@ -74,39 +74,6 @@ export function normalizeDefaultSubAction(tab: string, subAction?: string): stri
     }
     return 'registry';
   }
-  if (tab === 'accounting') {
-    if (
-      subAction === 'overview' ||
-      subAction === 'investments' ||
-      subAction === 'purchases' ||
-      subAction === 'losses' ||
-      subAction === 'loss_orders' ||
-      subAction === 'platforms' ||
-      subAction === 'receivables' ||
-      subAction === 'expenses'
-    ) {
-      return subAction;
-    }
-    return 'overview';
-  }
-  if (tab === 'financials') {
-    if (subAction === 'income' || subAction === 'expenses' || subAction === 'expense') {
-      return subAction === 'expense' ? 'expenses' : subAction;
-    }
-    return 'overview';
-  }
-  if (tab === 'reports') {
-    if (
-      subAction === 'sales' ||
-      subAction === 'profit_loss' ||
-      subAction === 'products_rank' ||
-      subAction === 'subbrand_comp' ||
-      subAction === 'channels'
-    ) {
-      return subAction;
-    }
-    return 'sales';
-  }
   return subAction;
 }
 
@@ -120,12 +87,10 @@ export function buildSidebarGroups({
   badges?: SidebarBadgeCounts;
 }): SidebarGroup[] {
   const isStaff = user?.role === 'staff';
-  const isSuperAdmin = user?.role === 'superadmin';
+  const isSuperAdmin = user?.role === 'superadmin' || (user?.role as string) === 'super_admin';
   const isPrivileged = isSuperAdmin || user?.role === 'admin';
   const canViewPreOrders = hasPermission(user, rolePermissions, 'preOrderView');
-  const canViewFinanceSummary =
-    isSuperAdmin ||
-    (user?.role === 'admin' && hasPermission(user, rolePermissions, 'viewFinanceSummary'));
+  const canViewFinance = isSuperAdmin && hasPermission(user, rolePermissions, 'finView');
 
   const visiblePreOrderSubItems = canViewPreOrders
     ? PRE_ORDER_NAV_ITEMS.filter((item) =>
@@ -303,6 +268,29 @@ export function buildSidebarGroups({
         },
       ],
     },
+    ...(canViewFinance
+      ? [
+          {
+            id: 'finance',
+            title: 'Finance',
+            icon: Landmark,
+            items: [
+              {
+                id: 'finance_accounts',
+                label: 'Accounts',
+                tab: 'fin_accounts',
+                keywords: 'finance accounts bank cash bkash nagad rocket redotpay transfer',
+              },
+              {
+                id: 'finance_transactions',
+                label: 'Transactions',
+                tab: 'fin_transactions',
+                keywords: 'finance ledger transactions double entry journal reversal',
+              },
+            ],
+          },
+        ]
+      : []),
     {
       id: 'crm',
       title: 'People & CRM',
@@ -363,116 +351,21 @@ export function buildSidebarGroups({
           : []),
       ],
     },
-    ...(isSuperAdmin || canViewFinanceSummary
+    ...(isSuperAdmin
       ? [
           {
-            id: 'finance',
-            title: 'Finance',
-            icon: DollarSign,
+            id: 'intelligence',
+            title: 'Intelligence & Audit',
+            icon: Activity,
             items: [
               {
-                id: 'finance_summary',
-                label: 'Finance Summary',
-                tab: 'finance_summary',
-                keywords: 'finance summary kpi cogs cash profit inventory pre-order',
+                id: 'intel_audit_logs',
+                label: 'Audit Logs',
+                tab: 'audit_logs',
+                keywords: 'audit logs security history activity',
               },
-              ...(isSuperAdmin
-                ? [
-                    {
-                      id: 'finance_income_expense',
-                      label: 'Income & Expense',
-                      tab: 'financials',
-                      keywords: 'financials income expense profit ledger',
-                    },
-                    {
-                      id: 'finance_acc_overview',
-                      label: 'Accounting: Overview',
-                      tab: 'accounting',
-                      subAction: 'overview',
-                      keywords: 'accounting desk cash p&l overview',
-                    },
-                    {
-                      id: 'finance_acc_investments',
-                      label: 'Accounting: Investments',
-                      tab: 'accounting',
-                      subAction: 'investments',
-                      keywords: 'accounting capital investments equity',
-                    },
-                    {
-                      id: 'finance_acc_purchases',
-                      label: 'Accounting: Purchases',
-                      tab: 'accounting',
-                      subAction: 'purchases',
-                      keywords: 'accounting company assets purchases',
-                    },
-                    {
-                      id: 'finance_acc_losses',
-                      label: 'Accounting: Company Losses',
-                      tab: 'accounting',
-                      subAction: 'losses',
-                      keywords: 'accounting company losses damage',
-                    },
-                    {
-                      id: 'finance_acc_loss_orders',
-                      label: 'Accounting: Loss Orders',
-                      tab: 'accounting',
-                      subAction: 'loss_orders',
-                      keywords: 'accounting loss making orders',
-                    },
-                    {
-                      id: 'finance_acc_platforms',
-                      label: 'Accounting: Payment Platform',
-                      tab: 'accounting',
-                      subAction: 'platforms',
-                      keywords: 'accounting payment gateway bkash nagad ssl',
-                    },
-                    {
-                      id: 'finance_acc_receivables',
-                      label: 'Accounting: Receivables',
-                      tab: 'accounting',
-                      subAction: 'receivables',
-                      keywords: 'accounting other receivables advances',
-                    },
-                    {
-                      id: 'finance_acc_expenses',
-                      label: 'Accounting: Expenses',
-                      tab: 'accounting',
-                      subAction: 'expenses',
-                      keywords: 'accounting daily expenses',
-                    },
-                    {
-                      id: 'finance_reports',
-                      label: 'Reports & Analytics',
-                      tab: 'reports',
-                      keywords: 'reports analytics sales profit sub-brand channels',
-                    },
-                    {
-                      id: 'finance_monthly_reports',
-                      label: 'Monthly Reports',
-                      tab: 'monthly_reports',
-                      keywords: 'monthly closing reports pdf excel archive financial statements',
-                    },
-                  ]
-                : []),
             ],
           },
-          ...(isSuperAdmin
-            ? [
-                {
-                  id: 'intelligence',
-                  title: 'Intelligence & Audit',
-                  icon: Activity,
-                  items: [
-                    {
-                      id: 'intel_audit_logs',
-                      label: 'Audit Logs',
-                      tab: 'audit_logs',
-                      keywords: 'audit logs security history activity',
-                    },
-                  ],
-                },
-              ]
-            : []),
         ]
       : []),
     {

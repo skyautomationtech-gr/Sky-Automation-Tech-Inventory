@@ -5,8 +5,6 @@ export { useLowDataMode };
 
 export type BackgroundKillSwitchKey =
   | 'heartbeat'
-  | 'summaries'
-  | 'monthlyClosing'
   | 'notifications'
   | 'catalogListener'
   | 'globalSearchIndex'
@@ -26,16 +24,6 @@ export const KILL_SWITCH_DESCRIPTORS: KillSwitchDescriptor[] = [
     key: 'heartbeat',
     label: 'Attendance Heartbeat & Clock Probe',
     description: '5-minute presence heartbeats, server clock probe writes, and stale session sweeps.',
-  },
-  {
-    key: 'summaries',
-    label: 'Auto Finance Summaries',
-    description: 'Automatic daily finance summary sync and today cash snapshot writes on view open.',
-  },
-  {
-    key: 'monthlyClosing',
-    label: 'Auto Monthly Closing & Drift Scan',
-    description: 'Startup month-end auto-closing check and automatic 16-collection drift scans.',
   },
   {
     key: 'notifications',
@@ -75,8 +63,6 @@ const URL_SAFE_SESSION_KEY = 'sat_quota_guard_url_safe';
 
 const DEFAULT_KILL_SWITCHES: KillSwitchesMap = {
   heartbeat: true,
-  summaries: true,
-  monthlyClosing: true,
   notifications: true,
   catalogListener: true,
   globalSearchIndex: true,
@@ -86,8 +72,6 @@ const DEFAULT_KILL_SWITCHES: KillSwitchesMap = {
 
 const ALL_DISABLED_KILL_SWITCHES: KillSwitchesMap = {
   heartbeat: false,
-  summaries: false,
-  monthlyClosing: false,
   notifications: false,
   catalogListener: false,
   globalSearchIndex: false,

@@ -965,9 +965,12 @@ export type LegacyRolePermissionKey =
   | 'manageOrders'
   | 'voidInvoice'
   | 'viewProductCost'
+  /** @deprecated Removed with old Finance section; preserved in user permission schemas for backward compatibility. */
   | 'viewFinanceSummary';
 
-export type AppPermissionKey = LegacyRolePermissionKey | PreOrderPermissionKey;
+export type FinPermissionKey = 'finView' | 'finManage';
+
+export type AppPermissionKey = LegacyRolePermissionKey | PreOrderPermissionKey | FinPermissionKey;
 
 export type RolePermissionSet = Record<AppPermissionKey, boolean>;
 
@@ -2434,4 +2437,270 @@ export interface MonthlyClosingLockDoc {
   completedAt?: number;
   versionGenerated?: number;
 }
+
+// ==========================================
+// NEW FINANCE MODULE TYPES (fin_* COLLECTIONS)
+// ==========================================
+
+export type FinNumberDisplayFormat = 'bn' | 'en';
+
+export type FinAccountType = 'bank' | 'cash' | 'mfs';
+
+export type FinAccountRole = 'main_bank' | 'cash' | 'collection_wallet' | 'reserve' | 'other';
+
+export interface FinAccount {
+  id: string;
+  name: string;
+  type: FinAccountType;
+  role: FinAccountRole;
+  openingBalance: number;
+  currentBalance: number;
+  active: boolean;
+  isSystemSeeded: boolean;
+  sortOrder: number;
+  note?: string;
+  createdAt: number;
+  updatedAt: number;
+  createdBy: string;
+  updatedBy: string;
+}
+
+export type FinCoaCategory = 'asset' | 'liability' | 'equity' | 'income' | 'expense' | 'loss';
+
+export interface FinCoaAccount {
+  code: string;
+  name: string;
+  category: FinCoaCategory;
+  normalSide: 'debit' | 'credit';
+  cashAccountId?: string;
+  description?: string;
+}
+
+export type FinLedgerEntryType =
+  | 'opening'
+  | 'capital'
+  | 'income'
+  | 'expense'
+  | 'loss'
+  | 'transfer'
+  | 'reversal'
+  | 'sale'
+  | 'advance'
+  | 'courier_settlement'
+  | 'supplier_payment'
+  | 'adjustment';
+
+export interface FinLedgerLine {
+  coaCode: string;
+  coaName: string;
+  category: FinCoaCategory;
+  debit: number;
+  credit: number;
+  cashAccountId?: string;
+  memo?: string;
+}
+
+export interface FinLedgerSource {
+  type:
+    | 'opening_wizard'
+    | 'pre_order_payment'
+    | 'manual_transfer'
+    | 'manual_reversal'
+    | 'order'
+    | 'courier_settlement'
+    | 'supplier_payment'
+    | 'system';
+  id?: string;
+  preOrderId?: string;
+  preOrderNumber?: string;
+  customerName?: string;
+  note?: string;
+}
+
+export interface FinLedgerEntry {
+  id: string;
+  date: string; // Asia/Dhaka YYYY-MM-DD
+  type: FinLedgerEntryType;
+  amount: number;
+  category?: string;
+  description: string;
+  lines: FinLedgerLine[];
+  totalDebit: number;
+  totalCredit: number;
+  accountIds: string[];
+  isPreOpening: boolean;
+  isOpening: boolean;
+  sellingBrand?: string;
+  reversesEntryId?: string;
+  reversedByEntryId?: string;
+  reversalReason?: string;
+  source: FinLedgerSource;
+  createdAt: number;
+  createdBy: string;
+  createdByName: string;
+}
+
+export type FinAuditAction =
+  | 'OPENING_CONFIRMED'
+  | 'ACCOUNT_CREATED'
+  | 'ACCOUNT_UPDATED'
+  | 'TRANSFER_POSTED'
+  | 'ENTRY_REVERSED'
+  | 'COURIER_CREATED'
+  | 'COURIER_UPDATED'
+  | 'SETTINGS_UPDATED'
+  | 'RECEIVABLE_CREATED'
+  | 'LEDGER_POSTED';
+
+export interface FinAuditEntry {
+  id: string;
+  action: FinAuditAction;
+  targetCollection: string;
+  targetId: string;
+  summary: string;
+  details?: Record<string, unknown>;
+  actorUid: string;
+  actorEmail: string;
+  actorName: string;
+  createdAt: number;
+}
+
+export interface FinAutoPostingFlags {
+  salesPayments: boolean;
+  advances: boolean;
+  courierSettlement: boolean;
+  supplierPayments: boolean;
+}
+
+export interface FinSettings {
+  id: 'config';
+  numberFormat: FinNumberDisplayFormat;
+  autoPosting: FinAutoPostingFlags;
+  openingConfirmed: boolean;
+  openingDate: string;
+  openingConfirmedAt?: number;
+  openingConfirmedBy?: string;
+  openingConfirmedByName?: string;
+  updatedAt: number;
+  updatedBy?: string;
+}
+
+export type FinCourierDeliveryType = 'external_courier' | 'own_delivery';
+
+export interface FinCourier {
+  id: string;
+  name: string;
+  coverageNote: string;
+  deliveryType: FinCourierDeliveryType;
+  defaultSettlementAccountId: string;
+  active: boolean;
+  sortOrder: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type FinReceivableType =
+  | 'other_receivable'
+  | 'customer_due_opening'
+  | 'supplier_payable_opening'
+  | 'courier_receivable_opening';
+
+export interface FinReceivableEntry {
+  id: string;
+  type: FinReceivableType;
+  personName: string;
+  description: string;
+  amount: number | null;
+  status: 'open' | 'settled' | 'void';
+  isOpening: boolean;
+  date: string;
+  createdAt: number;
+  updatedAt: number;
+  createdBy: string;
+}
+
+export interface FinOrderReservedFinancials {
+  invoiceTotal: number;
+  deliveryChargeBilled: number;
+  courierFeeActual: number;
+  prepaid: number;
+  codAmount: number;
+  courierRemit: number;
+  courierShortfallPayable: number;
+  deliveryMargin: number;
+  deliveryIncome: number;
+  isOwnDelivery: boolean;
+}
+
+export interface FinOpeningExpenseDraft {
+  id: string;
+  description: string;
+  coaCode: string;
+  coaName: string;
+  amount: number;
+}
+
+export interface FinOpeningLossDraft {
+  id: string;
+  description: string;
+  amount: number;
+}
+
+export interface FinOpeningLinkedPaymentMatch {
+  paymentId: string;
+  preOrderId: string;
+  preOrderNumber?: string;
+  customerName?: string;
+  amount: number;
+  method?: string;
+  date?: string;
+}
+
+export interface FinOpeningCustomReceivableDraft {
+  id: string;
+  type: FinReceivableType;
+  personName: string;
+  description: string;
+  amount: number;
+}
+
+export interface FinOpeningWizardPayload {
+  openingDate: string;
+  investmentAmount: number;
+  cityBankBalance: number;
+  customerAdvanceAmount: number;
+  cashInHandBalance: number;
+  bkashBalance: number;
+  nagadBalance: number;
+  rocketBalance: number;
+  redotpayBalance: number;
+  expenses: FinOpeningExpenseDraft[];
+  losses: FinOpeningLossDraft[];
+  sakibulAmount: number | null;
+  customerDueOpening: number;
+  supplierPayableOpening: number;
+  courierReceivableOpening: number;
+  customItems: FinOpeningCustomReceivableDraft[];
+}
+
+export interface FinOpeningReconciliation {
+  investmentAmount: number;
+  totalPreOpeningExpenses: number;
+  totalPreOpeningLosses: number;
+  combinedPreOpeningOutflows: number;
+  expectedNetWorth: number;
+  openingAccountTotal: number;
+  cityBankOwnMoney: number;
+  inventoryAtCost: number;
+  otherReceivablesTotal: number;
+  customerDueOpening: number;
+  courierReceivableOpening: number;
+  knownAssets: number;
+  customerAdvanceLiability: number;
+  supplierPayableOpening: number;
+  knownLiabilities: number;
+  knownNetWorth: number;
+  unexplainedDifference: number;
+}
+
 

@@ -1095,6 +1095,127 @@
         "expiresAt": { "type": "number" }
       },
       "required": ["id", "yearMonth", "ownerUid", "status", "startedAt", "expiresAt"]
+    },
+    "FinAccount": {
+      "title": "FinAccount",
+      "description": "Company cash, bank, and MFS accounts owned exclusively by Sky Automation Tech (Super Admin only)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "role": { "type": "string" },
+        "openingBalance": { "type": "number" },
+        "currentBalance": { "type": "number" },
+        "active": { "type": "boolean" },
+        "isSystemSeeded": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "createdBy": { "type": "string" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["id", "name", "type", "role", "openingBalance", "currentBalance", "active", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "FinLedgerEntry": {
+      "title": "FinLedgerEntry",
+      "description": "Append-only double-entry ledger voucher (sum of debits equals sum of credits; immutable)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string" },
+        "type": { "type": "string" },
+        "amount": { "type": "number" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "lines": { "type": "array" },
+        "totalDebit": { "type": "number" },
+        "totalCredit": { "type": "number" },
+        "accountIds": { "type": "array" },
+        "isPreOpening": { "type": "boolean" },
+        "isOpening": { "type": "boolean" },
+        "sellingBrand": { "type": "string" },
+        "reversesEntryId": { "type": "string" },
+        "reversalReason": { "type": "string" },
+        "source": { "type": "object" },
+        "createdAt": { "type": "number" },
+        "createdBy": { "type": "string" },
+        "createdByName": { "type": "string" }
+      },
+      "required": ["id", "date", "type", "amount", "description", "lines", "totalDebit", "totalCredit", "accountIds", "isPreOpening", "isOpening", "createdAt", "createdBy", "createdByName"]
+    },
+    "FinAuditEntry": {
+      "title": "FinAuditEntry",
+      "description": "Append-only Finance administrative audit log entry (Super Admin only)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "action": { "type": "string" },
+        "targetCollection": { "type": "string" },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" },
+        "details": { "type": "object" },
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "actorName": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "action", "targetCollection", "targetId", "summary", "actorUid", "createdAt"]
+    },
+    "FinSettings": {
+      "title": "FinSettings",
+      "description": "Finance module global settings document (number display format, auto-posting toggles, opening confirmation lock)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "numberFormat": { "type": "string" },
+        "autoPosting": { "type": "object" },
+        "openingConfirmed": { "type": "boolean" },
+        "openingDate": { "type": "string" },
+        "openingConfirmedAt": { "type": "number" },
+        "openingConfirmedBy": { "type": "string" },
+        "openingConfirmedByName": { "type": "string" },
+        "updatedAt": { "type": "number" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["id", "numberFormat", "autoPosting", "openingConfirmed", "openingDate", "updatedAt"]
+    },
+    "FinCourier": {
+      "title": "FinCourier",
+      "description": "Courier partners and own-delivery service configuration (Carrybee, Steadfast, Paperfly, Sky Express)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "coverageNote": { "type": "string" },
+        "deliveryType": { "type": "string" },
+        "defaultSettlementAccountId": { "type": "string" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "name", "deliveryType", "defaultSettlementAccountId", "active", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "FinReceivable": {
+      "title": "FinReceivable",
+      "description": "Opening other receivables (e.g. Sakibul) and opening customer/supplier/courier due items",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string" },
+        "personName": { "type": "string" },
+        "description": { "type": "string" },
+        "amount": { "type": ["number", "null"] },
+        "status": { "type": "string" },
+        "isOpening": { "type": "boolean" },
+        "date": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["id", "type", "personName", "status", "isOpening", "date", "createdAt", "updatedAt", "createdBy"]
     }
   },
   "firestore": {
@@ -1309,6 +1430,30 @@
     "/monthlyClosingLocks/{lockId}": {
       "schema": "MonthlyClosingLock",
       "description": "Multi-session concurrency lock for monthly auto-closing (Super Admin only)"
+    },
+    "/fin_accounts/{accountId}": {
+      "schema": "FinAccount",
+      "description": "New Finance Module: Company cash/bank/MFS accounts (Super Admin only)"
+    },
+    "/fin_ledger/{entryId}": {
+      "schema": "FinLedgerEntry",
+      "description": "New Finance Module: Append-only double-entry accounting ledger (Super Admin only)"
+    },
+    "/fin_audit/{auditId}": {
+      "schema": "FinAuditEntry",
+      "description": "New Finance Module: Append-only finance audit trail (Super Admin only)"
+    },
+    "/fin_settings/{configId}": {
+      "schema": "FinSettings",
+      "description": "New Finance Module: Finance settings & opening balance lock (Super Admin only)"
+    },
+    "/fin_couriers/{courierId}": {
+      "schema": "FinCourier",
+      "description": "New Finance Module: Courier registry & own-delivery config (Super Admin only)"
+    },
+    "/fin_receivables/{entryId}": {
+      "schema": "FinReceivable",
+      "description": "New Finance Module: Opening & other receivables registry (Super Admin only)"
     }
   }
 }

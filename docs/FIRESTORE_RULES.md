@@ -17,3 +17,13 @@ Every developer and future change to Sky Automation Tech must strictly adhere to
 11. **Throttled Heartbeats**: Presence and heartbeat writes must use one small shared document, limited to at most **1 write every 5 minutes** while truly active, and **0 writes** when the browser tab is hidden.
 12. **External Media Storage**: Photos, PDFs, and binary attachments must be uploaded to Cloudinary, never to Firestore documents or Firebase Storage as base64 strings.
 13. **Cost Estimate Documentation**: Every new feature specification must explicitly document its expected reads and writes per use.
+
+## Module Read/Write Budgets
+
+- **Finance (`fin_*`) Foundation (Super Admin only, zero `onSnapshot` listeners)**:
+  - **Accounts screen open**: 1 read (`fin_settings/config`) + ~6 reads (`fin_accounts`, `limit(100)`) = **~7 reads** cold (0 reads on 60s cache hit), **0 writes**.
+  - **Transactions screen open**: 0–1 read (`fin_settings/config`) + `limit(31)` from `fin_ledger` + 0–1 read (`fin_accounts` cached) + bounded reversal lookup (`limit(100)`) = **~2–35 reads** cold (bounded strictly by page size 30), **0 writes**.
+  - **Opening Balances preview**: 1 read (`fin_settings/config`) + reuses catalog `products` in memory (0 extra reads) + bounded Pre-Order payment lookup (`collectionGroup('payments')`, `limit(25)`) = **~2–26 reads**, **0 writes until explicit Confirm**.
+  - **Confirm Opening Balances**: Single atomic `writeBatch` (~25 document writes total), locked permanently afterward (`openingConfirmed: true`).
+  - **Transfer / Reversal**: 1 atomic `runTransaction` reading 2 accounts + 1–2 ledger docs and writing 1 ledger doc + 1 audit doc + updating affected account balances (~3–4 reads, 3–4 writes).
+

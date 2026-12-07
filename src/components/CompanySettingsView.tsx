@@ -1,14 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { doc, getDoc } from '../firebase/meteredFirestore';
 import type {
-  AccountingAllocationSettings,
-  AllocationBasis,
   AttendanceSettings,
   CompanySettings,
   ImageHostingProvider,
-  MonthlyAllocationSnapshot,
   Product,
-  SharedAllocationRule,
   SubBrand,
   UserProfile,
 } from '../types';
@@ -33,9 +29,7 @@ import {
 import { normalizeProductImages } from '../utils/productImageUpload';
 import {
   DHAKA_WEEKDAY_LABELS,
-  getDhakaDayStartMs,
   getDhakaIsoDate,
-  getDhakaMonthPrefix,
   normalizeWeekStartDay,
 } from '../utils/dhakaDate';
 import {
@@ -61,9 +55,6 @@ import {
   Download,
   ShieldCheck,
   Check,
-  Calculator,
-  Wallet,
-  Briefcase,
   Link2,
   Plus,
   Edit3,
@@ -81,21 +72,12 @@ import {
   Play,
   Pause,
   ExternalLink,
-  Lock,
-  Unlock,
   Clock,
 } from 'lucide-react';
 import {
-  DEFAULT_ACCOUNTING_ALLOCATION,
-  getAccountingAllocationSettings,
-  getAccountingBaselineSettings,
-  getOrders,
   getProducts,
-  saveAccountingAllocationSettings,
-  saveAccountingBaselineSettings,
   updateProduct,
 } from '../firebase/db';
-import { buildMonthlyAllocationSnapshot } from '../utils/brandAccounting';
 import {
   DEFAULT_PUBLIC_APP_URL,
   DEFAULT_TRACKING_AUTO_EXPIRY_DAYS,
@@ -208,7 +190,6 @@ export default function CompanySettingsView({
     | 'inventory'
     | 'integrations'
     | 'tracking'
-    | 'accounting'
     | 'attendance'
     | 'preview'
   >('main');
@@ -245,25 +226,6 @@ export default function CompanySettingsView({
   const [selectedPreOrderIds, setSelectedPreOrderIds] = useState<string[]>([]);
   const [reassignTargetBrand, setReassignTargetBrand] = useState<string>('GZ');
   const [applyingReassign, setApplyingReassign] = useState(false);
-
-  // Accounting Baseline Form State
-  const [baselineCash, setBaselineCash] = useState<number>(0);
-  const [baselineInvestment, setBaselineInvestment] = useState<number>(0);
-  const [baselineInvestmentMigrated, setBaselineInvestmentMigrated] = useState<boolean>(false);
-  const [baselineCutoffDate, setBaselineCutoffDate] = useState<string>(
-    () => getDhakaIsoDate()
-  );
-  const [baselineNote, setBaselineNote] = useState<string>('Accounting baseline initialized.');
-  const [isSavingBaseline, setIsSavingBaseline] = useState(false);
-
-  // Shared Cost Allocation Rules State
-  const [allocationConfig, setAllocationConfig] = useState<AccountingAllocationSettings>(
-    DEFAULT_ACCOUNTING_ALLOCATION
-  );
-  const [isSavingAllocation, setIsSavingAllocation] = useState(false);
-  const [newOverrideCategory, setNewOverrideCategory] = useState<string>('Warehouse/Rent');
-  const [snapshotMonthInput, setSnapshotMonthInput] = useState<string>(() => getDhakaMonthPrefix());
-  const [isFreezingSnapshot, setIsFreezingSnapshot] = useState(false);
 
   // Main Parent Company Form State
   const [companyName, setCompanyName] = useState('');
@@ -564,190 +526,6 @@ export default function CompanySettingsView({
     window.addEventListener('close-all-modals', onCloseAll);
     return () => window.removeEventListener('close-all-modals', onCloseAll);
   }, []);
-
-  // Load Accounting Baseline & Allocation Settings
-  useEffect(() => {
-    getAccountingBaselineSettings()
-      .then((b) => {
-        if (b) {
-          setBaselineCash(Number(b.baselineCash) || 0);
-          setBaselineInvestment(Number(b.baselineInvestment) || 0);
-          setBaselineInvestmentMigrated(Boolean(b.baselineInvestmentMigrated));
-          setBaselineCutoffDate(b.cutoffDate || getDhakaIsoDate());
-          setBaselineNote(b.note || '');
-        }
-      })
-      .catch((e) => console.warn(e));
-
-    getAccountingAllocationSettings()
-      .then((alloc) => {
-        if (alloc) setAllocationConfig(alloc);
-      })
-      .catch((e) => console.warn(e));
-  }, []);
-
-  const ALLOCATABLE_CATEGORIES = useMemo(
-    () => [
-      'Warehouse/Rent',
-      'Staff Salary',
-      'Electricity',
-      'Internet',
-      'Mobile/Phone Bill',
-      'Facebook/Instagram Ads',
-      'Marketing/Design',
-      'Packaging',
-      'Courier/Delivery Expense',
-      'Supplier Delivery/Transport',
-      'Software/Subscription',
-      'Equipment/Repair',
-      'Bank/MFS Charge',
-      'Other Expense',
-      'Loss: Damaged',
-      'Loss: Missing/Stolen',
-      'Loss: Expired',
-      'Loss: Other',
-    ],
-    []
-  );
-
-  const buildEqualCustomMap = (): Record<string, number> => {
-    const active = getSellingSubBrands(subBrandsList, { includeInactive: false, companySettings });
-    const count = active.length;
-    if (count === 0) return {};
-    const base = Math.floor((100 / count) * 100) / 100;
-    const out: Record<string, number> = {};
-    let rem = 100;
-    active.forEach((b, idx) => {
-      if (idx === count - 1) {
-        out[b.shortCode] = Math.round(rem * 100) / 100;
-      } else {
-        out[b.shortCode] = base;
-        rem -= base;
-      }
-    });
-    return out;
-  };
-
-  const validateAllocationCustomRule = (rule: SharedAllocationRule, label: string): string | null => {
-    if (rule.basis !== 'custom') return null;
-    const active = getSellingSubBrands(subBrandsList, { includeInactive: false, companySettings });
-    if (active.length === 0) return 'No active selling sub-brands found for custom allocation.';
-    const total = active.reduce((s, b) => s + Math.max(0, Number(rule.customPercentages?.[b.shortCode]) || 0), 0);
-    if (Math.abs(total - 100) > 0.05) {
-      return `${label}: Custom percentages must sum to 100% (currently ${total.toFixed(2)}%).`;
-    }
-    return null;
-  };
-
-  const handleSaveAllocationRules = async (overrideNext?: AccountingAllocationSettings) => {
-    if (!isSuperAdmin) return;
-    const target = overrideNext || allocationConfig;
-    setErrorMsg('');
-    const errDefault = validateAllocationCustomRule(target.defaultRule, 'Default rule');
-    if (errDefault) {
-      setErrorMsg(errDefault);
-      return;
-    }
-    for (const [cat, rule] of Object.entries(target.categoryRules || {}) as [string, SharedAllocationRule][]) {
-      const errCat = validateAllocationCustomRule(rule, `Override "${cat}"`);
-      if (errCat) {
-        setErrorMsg(errCat);
-        return;
-      }
-    }
-
-    setIsSavingAllocation(true);
-    try {
-      const saved = await saveAccountingAllocationSettings(target, user);
-      setAllocationConfig(saved);
-      setSuccessMsg('Shared cost allocation rules saved. Consolidated books remain unchanged.');
-      setTimeout(() => setSuccessMsg(''), 4000);
-    } catch (err: any) {
-      setErrorMsg('Failed to save allocation rules: ' + (err?.message || 'Error'));
-    } finally {
-      setIsSavingAllocation(false);
-    }
-  };
-
-  const handleFreezeMonthlySnapshot = async () => {
-    if (!isSuperAdmin || !snapshotMonthInput) return;
-    setErrorMsg('');
-    const errDefault = validateAllocationCustomRule(allocationConfig.defaultRule, 'Default rule');
-    if (errDefault) {
-      setErrorMsg(errDefault);
-      return;
-    }
-    setIsFreezingSnapshot(true);
-    try {
-      const [ordersList, productsList] = await Promise.all([getOrders(), getProducts()]);
-      const snapshot = buildMonthlyAllocationSnapshot({
-        month: snapshotMonthInput,
-        settings: allocationConfig,
-        orders: ordersList,
-        products: productsList,
-        sellingBrands: subBrandsList,
-        companySettings,
-        categoriesToFreeze: ALLOCATABLE_CATEGORIES,
-        frozenBy: user?.name || user?.email || 'Super Admin',
-      });
-      const next: AccountingAllocationSettings = {
-        ...allocationConfig,
-        monthlySnapshots: {
-          ...(allocationConfig.monthlySnapshots || {}),
-          [snapshotMonthInput]: snapshot,
-        },
-      };
-      const saved = await saveAccountingAllocationSettings(next, user);
-      setAllocationConfig(saved);
-      setSuccessMsg(`Locked historical allocation snapshot for ${snapshotMonthInput}.`);
-      setTimeout(() => setSuccessMsg(''), 4000);
-    } catch (err: any) {
-      setErrorMsg('Failed to lock monthly snapshot: ' + (err?.message || 'Error'));
-    } finally {
-      setIsFreezingSnapshot(false);
-    }
-  };
-
-  const handleToggleSnapshotLock = async (monthKey: string) => {
-    if (!isSuperAdmin) return;
-    const existing = allocationConfig.monthlySnapshots?.[monthKey];
-    if (!existing) return;
-    const next: AccountingAllocationSettings = {
-      ...allocationConfig,
-      monthlySnapshots: {
-        ...(allocationConfig.monthlySnapshots || {}),
-        [monthKey]: { ...existing, locked: !existing.locked },
-      },
-    };
-    await handleSaveAllocationRules(next);
-  };
-
-  const handleSaveAccountingBaselineOnly = async () => {
-    setIsSavingBaseline(true);
-    try {
-      await saveAccountingBaselineSettings({
-        baselineCash: Number(baselineCash) || 0,
-        baselineInvestment: Number(baselineInvestment) || 0,
-        baselineInvestmentMigrated,
-        cutoffDate: baselineCutoffDate,
-        cutoffTimestamp: getDhakaDayStartMs(baselineCutoffDate) || Date.now(),
-        note: baselineNote.trim(),
-        updatedBy: user?.name || 'Admin',
-      });
-      setSuccessMsg(
-        'অ্যাকাউন্টিং বেসলাইন সফলভাবে সেভ করা হয়েছে (ক্যাশ ৳' +
-          Number(baselineCash).toLocaleString() +
-          ', বিনিয়োগ ৳' +
-          Number(baselineInvestment).toLocaleString() +
-          ')'
-      );
-      setTimeout(() => setSuccessMsg(''), 4000);
-    } catch (err: any) {
-      setErrorMsg('বেসলাইন সেভ করতে সমস্যা হয়েছে: ' + (err?.message || 'Error'));
-    } finally {
-      setIsSavingBaseline(false);
-    }
-  };
 
   const cleanupMainLogoUpload = (deleteStorageObj: boolean) => {
     mainLogoAbortRef.current?.abort();
@@ -1793,9 +1571,8 @@ export default function CompanySettingsView({
             { id: 'inventory', label: 'Inventory Thresholds', num: '04', icon: Sliders },
             { id: 'integrations', label: 'EmailJS Notifications', num: '05', icon: Bell },
             { id: 'tracking', label: 'Public Tracking Portal', num: '06', icon: Link2 },
-            { id: 'accounting', label: 'Accounting Baseline', num: '07', icon: Calculator },
-            { id: 'attendance', label: 'Attendance & Shifts', num: '08', icon: Clock },
-            { id: 'preview', label: 'Live Invoice Preview', num: '09', icon: Eye },
+            { id: 'attendance', label: 'Attendance & Shifts', num: '07', icon: Clock },
+            { id: 'preview', label: 'Live Invoice Preview', num: '08', icon: Eye },
           ].map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -1806,9 +1583,7 @@ export default function CompanySettingsView({
                 onClick={() => setActiveTab(item.id as any)}
                 className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                   active
-                    ? item.id === 'accounting'
-                      ? 'bg-amber-500 text-slate-950 shadow-2xs'
-                      : 'bg-slate-900 dark:bg-slate-800 text-amber-400 shadow-2xs'
+                    ? 'bg-slate-900 dark:bg-slate-800 text-amber-400 shadow-2xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800/50'
                 }`}
               >
@@ -1817,9 +1592,7 @@ export default function CompanySettingsView({
                     size={15}
                     className={
                       active
-                        ? item.id === 'accounting'
-                          ? 'text-slate-950'
-                          : 'text-amber-400'
+                        ? 'text-amber-400'
                         : 'text-slate-400'
                     }
                   />
@@ -2571,7 +2344,7 @@ export default function CompanySettingsView({
                       Business Week Start Day (Asia/Dhaka)
                     </label>
                     <p className="text-[11px] text-slate-500 mt-0.5">
-                      Controls “This Week” and “Previous Week” boundaries on Finance Summary and Dhaka reports. Default is Saturday.
+                      Controls “This Week” and “Previous Week” boundaries on Dhaka operational reports. Default is Saturday.
                     </p>
                   </div>
                   <select
@@ -3269,505 +3042,7 @@ export default function CompanySettingsView({
             )}
 
             {/* ========================================================================= */}
-            {/* PART 7: ACCOUNTING BASELINE */}
-            {/* ========================================================================= */}
-            {activeTab === 'accounting' && (
-              <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-6 animate-in fade-in duration-150">
-                <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Calculator size={18} className="text-amber-500" />
-                      অ্যাকাউন্টিং বেসলাইন সেটিংস (Accounting Baseline &amp; Cash Settings)
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      হাতে নগদ ক্যাশ, প্রারম্ভিক বিনিয়োগ এবং কাট-অফ তারিখ কনফিগারেশন (Consolidated Books)
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-mono font-bold bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full">
-                      হাতে নগদ: ৳{Number(baselineCash).toLocaleString()}
-                    </span>
-                    <span className="text-[11px] font-mono font-bold bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full">
-                      বিনিয়োগ: ৳{Number(baselineInvestment).toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="p-4 bg-amber-50/70 border border-amber-200/80 rounded-2xl text-xs text-amber-900 space-y-1.5">
-                  <p className="font-bold flex items-center gap-1.5 text-amber-950">
-                    <ShieldCheck size={16} className="text-amber-600 shrink-0" />
-                    পূর্ববর্তী হিসাব বাদ দেওয়ার নিয়ম (Baseline Cutoff Rule)
-                  </p>
-                  <p className="text-[11px] leading-relaxed text-amber-800">
-                    কাট-অফ তারিখের পূর্ববর্তী কোনো পুরনো অর্ডার, খরচ বা লেনদেন নতুন ক্যাশ ও বিনিয়োগ হিসেবে অন্তর্ভুক্ত হবে না। নতুন সমস্ত দৈনন্দিন লাভ, খরচ ও ক্যাশ পরিবর্তন এই বেসলাইনের উপর ভিত্তি করে গণনা করা হবে।
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <div className="space-y-1.5 bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-100 dark:border-slate-700">
-                    <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                      <Wallet size={14} className="text-emerald-600" />
-                      বর্তমান হাতে নগদ ক্যাশ (Baseline Cash in Hand) *
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2.5 text-sm font-bold text-slate-400 font-mono">
-                        ৳
-                      </span>
-                      <input
-                        type="number"
-                        step="any"
-                        value={baselineCash}
-                        onChange={(e) => setBaselineCash(parseFloat(e.target.value) || 0)}
-                        disabled={!isSuperAdmin}
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2 pl-7 pr-3 text-sm font-mono font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 focus:outline-hidden disabled:bg-slate-100"
-                        placeholder="0"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5 bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-100 dark:border-slate-700">
-                    <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                      <Briefcase size={14} className="text-amber-600" />
-                      আমাদের মোট বিনিয়োগ (Total Investment Baseline) *
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2.5 text-sm font-bold text-slate-400 font-mono">
-                        ৳
-                      </span>
-                      <input
-                        type="number"
-                        step="any"
-                        value={baselineInvestment}
-                        onChange={(e) => setBaselineInvestment(parseFloat(e.target.value) || 0)}
-                        disabled={!isSuperAdmin}
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2 pl-7 pr-3 text-sm font-mono font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 focus:outline-hidden disabled:bg-slate-100"
-                        placeholder="0"
-                      />
-                    </div>
-                    {baselineInvestmentMigrated && (
-                      <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
-                        Migrated to Investments ledger (kept at ৳0 here to avoid double-counting).
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="space-y-1.5 bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-100 dark:border-slate-700">
-                    <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
-                      কাট-অফ তারিখ (Cutoff Date) *
-                    </label>
-                    <input
-                      type="date"
-                      value={baselineCutoffDate}
-                      onChange={(e) => setBaselineCutoffDate(e.target.value)}
-                      disabled={!isSuperAdmin}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 focus:outline-hidden disabled:bg-slate-100"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5 bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-100 dark:border-slate-700">
-                    <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
-                      বেসলাইন নোট / বিবরণ
-                    </label>
-                    <input
-                      type="text"
-                      value={baselineNote}
-                      onChange={(e) => setBaselineNote(e.target.value)}
-                      disabled={!isSuperAdmin}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 focus:outline-hidden disabled:bg-slate-100"
-                    />
-                  </div>
-                </div>
-
-                {isSuperAdmin && (
-                  <div className="pt-2 flex items-center justify-between">
-                    <span className="text-xs text-slate-500">
-                      এই পরিবর্তনটি সরাসরি লাইভ Accounting Desk এ প্রতিফলিত হবে।
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleSaveAccountingBaselineOnly}
-                      disabled={isSavingBaseline}
-                      className="py-2.5 px-5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
-                    >
-                      <Save size={14} />
-                      <span>{isSavingBaseline ? 'সংরক্ষণ হচ্ছে...' : 'বেসলাইন সেটিংস সংরক্ষণ করুন'}</span>
-                    </button>
-                  </div>
-                )}
-
-                {/* Shared Cost Allocation Rules Section */}
-                <div className="pt-6 mt-4 border-t border-slate-200 dark:border-slate-800 space-y-5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
-                        <Sliders size={16} className="text-indigo-500" />
-                        Shared Cost Allocation Rules (রিপোর্ট-লেভেল শেয়ার্ড কস্ট বরাদ্দ)
-                      </h4>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Configure how shared/parent overhead (rent, salaries, ads, utilities) splits across active selling brands inside Per-Brand P&amp;L reports.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 flex items-start gap-2.5">
-                    <Info size={16} className="text-indigo-600 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold">Report-Level Allocation Only:</span> Splitting shared costs creates zero cash movement and zero inter-company transfers. Consolidated Cash on Hand, Revenue, Expenses, and Net Profit remain 100% unchanged.
-                    </div>
-                  </div>
-
-                  {/* Default Basis Picker */}
-                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 space-y-3">
-                    <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
-                      Default Shared Cost Allocation Basis
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                      {(
-                        [
-                          { id: 'revenue', title: 'Sales Revenue Share', desc: 'Proportional to brand revenue' },
-                          { id: 'cogs', title: 'COGS Volume Share', desc: 'Proportional to brand COGS' },
-                          { id: 'equal', title: 'Equal Split', desc: 'Even split across selling brands' },
-                          { id: 'custom', title: 'Custom %', desc: 'Fixed percentages summing to 100%' },
-                        ] as Array<{ id: AllocationBasis; title: string; desc: string }>
-                      ).map((opt) => {
-                        const selected = allocationConfig.defaultRule.basis === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            disabled={!isSuperAdmin}
-                            onClick={() =>
-                              setAllocationConfig((prev) => ({
-                                ...prev,
-                                defaultRule: {
-                                  basis: opt.id,
-                                  customPercentages:
-                                    opt.id === 'custom'
-                                      ? prev.defaultRule.customPercentages || buildEqualCustomMap()
-                                      : prev.defaultRule.customPercentages,
-                                },
-                              }))
-                            }
-                            className={`p-3 rounded-xl border text-left transition cursor-pointer ${
-                              selected
-                                ? 'bg-slate-900 text-white border-slate-900 dark:bg-amber-500 dark:text-slate-950 dark:border-amber-500'
-                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
-                            }`}
-                          >
-                            <div className="text-xs font-bold">{opt.title}</div>
-                            <div className={`text-[11px] mt-0.5 ${selected ? 'opacity-80' : 'text-slate-500'}`}>
-                              {opt.desc}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {allocationConfig.defaultRule.basis === 'custom' && (
-                      <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-slate-700 dark:text-slate-300">
-                            Brand Custom Percentages (Must Sum to 100%)
-                          </span>
-                          <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
-                            Total:{' '}
-                            {sellingBrands
-                              .reduce(
-                                (s, b) =>
-                                  s + Math.max(0, Number(allocationConfig.defaultRule.customPercentages?.[b.shortCode]) || 0),
-                                0
-                              )
-                              .toFixed(1)}
-                            %
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                          {sellingBrands.map((b) => (
-                            <div key={b.shortCode} className="space-y-1">
-                              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400">
-                                {b.name} ({b.shortCode}) %
-                              </label>
-                              <input
-                                type="number"
-                                step="0.1"
-                                min={0}
-                                max={100}
-                                disabled={!isSuperAdmin}
-                                value={allocationConfig.defaultRule.customPercentages?.[b.shortCode] ?? 0}
-                                onChange={(e) => {
-                                  const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-                                  setAllocationConfig((prev) => ({
-                                    ...prev,
-                                    defaultRule: {
-                                      ...prev.defaultRule,
-                                      customPercentages: {
-                                        ...(prev.defaultRule.customPercentages || {}),
-                                        [b.shortCode]: val,
-                                      },
-                                    },
-                                  }));
-                                }}
-                                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900 dark:text-white"
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Per-Category Overrides */}
-                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
-                        <h5 className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                          Per-Category Overrides
-                        </h5>
-                        <p className="text-[11px] text-slate-500">
-                          Override specific overhead categories (e.g., Facebook Ads 70/30, Warehouse Rent Equal 50/50).
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <select
-                          value={newOverrideCategory}
-                          onChange={(e) => setNewOverrideCategory(e.target.value)}
-                          disabled={!isSuperAdmin}
-                          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
-                        >
-                          {ALLOCATABLE_CATEGORIES.map((cat) => (
-                            <option key={cat} value={cat}>
-                              {cat}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          disabled={!isSuperAdmin || Boolean(allocationConfig.categoryRules?.[newOverrideCategory])}
-                          onClick={() =>
-                            setAllocationConfig((prev) => ({
-                              ...prev,
-                              categoryRules: {
-                                ...(prev.categoryRules || {}),
-                                [newOverrideCategory]: {
-                                  basis: 'equal',
-                                  customPercentages: buildEqualCustomMap(),
-                                },
-                              },
-                            }))
-                          }
-                          className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-black cursor-pointer disabled:opacity-40"
-                        >
-                          + Add Override
-                        </button>
-                      </div>
-                    </div>
-
-                    {Object.keys(allocationConfig.categoryRules || {}).length === 0 ? (
-                      <div className="text-xs text-slate-400 italic py-2">
-                        No per-category overrides configured. All categories use the default basis ({allocationConfig.defaultRule.basis}).
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        {(Object.entries(allocationConfig.categoryRules || {}) as [string, SharedAllocationRule][]).map(([catName, rule]) => (
-                          <div
-                            key={catName}
-                            className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-2"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-slate-900 dark:text-white">{catName}</span>
-                              <div className="flex items-center gap-2">
-                                <select
-                                  value={rule.basis}
-                                  disabled={!isSuperAdmin}
-                                  onChange={(e) => {
-                                    const nextBasis = e.target.value as AllocationBasis;
-                                    setAllocationConfig((prev) => ({
-                                      ...prev,
-                                      categoryRules: {
-                                        ...(prev.categoryRules || {}),
-                                        [catName]: {
-                                          basis: nextBasis,
-                                          customPercentages:
-                                            nextBasis === 'custom'
-                                              ? rule.customPercentages || buildEqualCustomMap()
-                                              : rule.customPercentages,
-                                        },
-                                      },
-                                    }));
-                                  }}
-                                  className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-semibold text-slate-800 dark:text-slate-200"
-                                >
-                                  <option value="revenue">Sales Revenue Share</option>
-                                  <option value="cogs">COGS Share</option>
-                                  <option value="equal">Equal Split</option>
-                                  <option value="custom">Custom %</option>
-                                </select>
-                                <button
-                                  type="button"
-                                  disabled={!isSuperAdmin}
-                                  onClick={() =>
-                                    setAllocationConfig((prev) => {
-                                      const copy = { ...(prev.categoryRules || {}) };
-                                      delete copy[catName];
-                                      return { ...prev, categoryRules: copy };
-                                    })
-                                  }
-                                  className="p-1 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
-                                  title="Remove override"
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </div>
-                            </div>
-
-                            {rule.basis === 'custom' && (
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                                {sellingBrands.map((b) => (
-                                  <div key={b.shortCode} className="flex items-center gap-1.5">
-                                    <span className="text-[11px] font-bold text-slate-500 w-10">{b.shortCode}</span>
-                                    <input
-                                      type="number"
-                                      step="0.1"
-                                      min={0}
-                                      max={100}
-                                      disabled={!isSuperAdmin}
-                                      value={rule.customPercentages?.[b.shortCode] ?? 0}
-                                      onChange={(e) => {
-                                        const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-                                        setAllocationConfig((prev) => ({
-                                          ...prev,
-                                          categoryRules: {
-                                            ...(prev.categoryRules || {}),
-                                            [catName]: {
-                                              ...rule,
-                                              customPercentages: {
-                                                ...(rule.customPercentages || {}),
-                                                [b.shortCode]: val,
-                                              },
-                                            },
-                                          },
-                                        }));
-                                      }}
-                                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-xs font-mono font-bold text-slate-900 dark:text-white"
-                                    />
-                                    <span className="text-[11px] text-slate-400">%</span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Historical Monthly Snapshot Lock */}
-                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
-                        <h5 className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                          <Lock size={13} className="text-amber-600" />
-                          Historical Monthly Snapshot Lock (অতীত মাসের হিসাব লক)
-                        </h5>
-                        <p className="text-[11px] text-slate-500">
-                          Freeze computed allocation shares for a closed month so later rule changes never alter historical monthly P&amp;L.
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="month"
-                          value={snapshotMonthInput}
-                          onChange={(e) => setSnapshotMonthInput(e.target.value)}
-                          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white"
-                        />
-                        <button
-                          type="button"
-                          disabled={!isSuperAdmin || isFreezingSnapshot || !snapshotMonthInput}
-                          onClick={handleFreezeMonthlySnapshot}
-                          className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
-                        >
-                          <Lock size={13} />
-                          <span>{isFreezingSnapshot ? 'Locking...' : 'Lock Month Snapshot'}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {Object.values(allocationConfig.monthlySnapshots || {}).length > 0 && (
-                      <div className="overflow-x-auto border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900">
-                        <table className="w-full text-left text-xs">
-                          <thead className="bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
-                            <tr>
-                              <th className="px-3 py-2">Month</th>
-                              <th className="px-3 py-2">Status</th>
-                              <th className="px-3 py-2">Default Shares Frozen</th>
-                              <th className="px-3 py-2 text-right">Action</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                            {(Object.values(allocationConfig.monthlySnapshots || {}) as MonthlyAllocationSnapshot[])
-                              .sort((a, b) => b.month.localeCompare(a.month))
-                              .map((snap) => {
-                                const defShares = snap.frozenSharesByRuleKey?.['__DEFAULT__'] || {};
-                                return (
-                                  <tr key={snap.month}>
-                                    <td className="px-3 py-2 font-mono font-bold text-slate-900 dark:text-white">
-                                      {snap.month}
-                                    </td>
-                                    <td className="px-3 py-2">
-                                      <span
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold ${
-                                          snap.locked
-                                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                            : 'bg-slate-100 text-slate-600 border border-slate-200'
-                                        }`}
-                                      >
-                                        {snap.locked ? <Lock size={11} /> : <Unlock size={11} />}
-                                        {snap.locked ? 'Locked' : 'Unlocked'}
-                                      </span>
-                                    </td>
-                                    <td className="px-3 py-2 font-mono text-[11px] text-slate-600 dark:text-slate-300">
-                                      {Object.entries(defShares)
-                                        .map(([code, pct]) => `${code}: ${Number(pct).toFixed(1)}%`)
-                                        .join(' | ') || snap.defaultRule.basis}
-                                    </td>
-                                    <td className="px-3 py-2 text-right">
-                                      <button
-                                        type="button"
-                                        disabled={!isSuperAdmin}
-                                        onClick={() => void handleToggleSnapshotLock(snap.month)}
-                                        className="text-xs font-bold text-indigo-600 hover:underline cursor-pointer"
-                                      >
-                                        {snap.locked ? 'Unlock' : 'Re-lock'}
-                                      </button>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-
-                  {isSuperAdmin && (
-                    <div className="flex items-center justify-end">
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveAllocationRules()}
-                        disabled={isSavingAllocation}
-                        className="py-2.5 px-5 bg-slate-900 hover:bg-black text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
-                      >
-                        <Save size={14} />
-                        <span>{isSavingAllocation ? 'Saving Rules...' : 'Save Allocation Rules'}</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* ========================================================================= */}
-            {/* PART 8: STRICT ATTENDANCE & WORK HOURS (ASIA/DHAKA) */}
+            {/* PART 7: STRICT ATTENDANCE & WORK HOURS (ASIA/DHAKA) */}
             {/* ========================================================================= */}
             {activeTab === 'attendance' && (
               <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-5 animate-in fade-in duration-150">

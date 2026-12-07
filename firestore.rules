@@ -1217,5 +1217,220 @@ service cloud.firestore {
     match /monthlyClosingLocks/{lockId} {
       allow read, create, update, delete: if isSuperAdmin() && isValidId(lockId);
     }
+
+    // ==========================================
+    // NEW FINANCE MODULE (fin_* — SUPER ADMIN ONLY)
+    // ==========================================
+    function isValidFinAccount(data, accountId) {
+      return data.keys().hasAll([
+          'id', 'name', 'type', 'role', 'openingBalance', 'currentBalance',
+          'active', 'isSystemSeeded', 'sortOrder', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'type', 'role', 'openingBalance', 'currentBalance',
+          'active', 'isSystemSeeded', 'sortOrder', 'note', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        data.id == accountId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.type in ['bank', 'cash', 'mfs'] &&
+        data.role in ['main_bank', 'cash', 'collection_wallet', 'reserve', 'other'] &&
+        data.openingBalance is number && data.openingBalance >= 0 &&
+        data.currentBalance is number &&
+        data.active is bool &&
+        data.isSystemSeeded is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 200)) &&
+        data.createdAt is number &&
+        data.updatedAt is number &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.updatedBy is string && data.updatedBy.size() <= 128;
+    }
+
+    function isValidFinLedgerEntry(data, entryId) {
+      return data.keys().hasAll([
+          'id', 'date', 'type', 'description', 'lines', 'totalDebit', 'totalCredit',
+          'accountIds', 'isPreOpening', 'isOpening', 'source', 'createdAt', 'createdBy', 'createdByName'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'date', 'type', 'amount', 'category', 'description', 'lines', 'totalDebit', 'totalCredit',
+          'accountIds', 'isPreOpening', 'isOpening', 'sellingBrand', 'reversesEntryId', 'reversedByEntryId',
+          'reversalReason', 'source', 'createdAt', 'createdBy', 'createdByName'
+        ]) &&
+        data.id == entryId &&
+        data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.type in [
+          'opening', 'capital', 'income', 'expense', 'loss', 'transfer', 'reversal',
+          'sale', 'advance', 'courier_settlement', 'supplier_payment', 'adjustment'
+        ] &&
+        (!('amount' in data) || (data.amount is number && data.amount > 0)) &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 120)) &&
+        (!('sellingBrand' in data) || (data.sellingBrand is string && data.sellingBrand.size() <= 40)) &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 400 &&
+        data.lines is list && data.lines.size() >= 2 && data.lines.size() <= 30 &&
+        data.totalDebit is number && data.totalDebit > 0 &&
+        data.totalCredit is number && data.totalCredit == data.totalDebit &&
+        data.accountIds is list && data.accountIds.size() <= 15 &&
+        data.isPreOpening is bool &&
+        data.isOpening is bool &&
+        data.source is map &&
+        (!('reversesEntryId' in data) || (data.reversesEntryId is string && data.reversesEntryId.size() <= 128)) &&
+        (!('reversalReason' in data) || (data.reversalReason is string && data.reversalReason.size() <= 250)) &&
+        data.createdAt is number &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() <= 120;
+    }
+
+    function isValidFinAuditEntry(data, auditId) {
+      return data.keys().hasAll([
+          'id', 'action', 'targetCollection', 'targetId', 'summary',
+          'actorUid', 'actorEmail', 'actorName', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'action', 'targetCollection', 'targetId', 'summary', 'details',
+          'actorUid', 'actorEmail', 'actorName', 'createdAt'
+        ]) &&
+        data.id == auditId &&
+        data.action in [
+          'OPENING_CONFIRMED', 'ACCOUNT_CREATED', 'ACCOUNT_UPDATED', 'TRANSFER_POSTED',
+          'ENTRY_REVERSED', 'COURIER_CREATED', 'COURIER_UPDATED', 'SETTINGS_UPDATED',
+          'RECEIVABLE_CREATED', 'LEDGER_POSTED'
+        ] &&
+        data.targetCollection is string && data.targetCollection.size() <= 64 &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
+        (!('details' in data) || data.details is map) &&
+        data.actorUid is string && data.actorUid.size() <= 128 &&
+        data.actorEmail is string && data.actorEmail.size() <= 160 &&
+        data.actorName is string && data.actorName.size() <= 120 &&
+        data.createdAt is number;
+    }
+
+    function isValidFinSettings(data, configId) {
+      return configId == 'config' &&
+        data.keys().hasAll(['id', 'numberFormat', 'autoPosting', 'openingConfirmed', 'openingDate', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'numberFormat', 'autoPosting', 'openingConfirmed', 'openingDate',
+          'openingConfirmedAt', 'openingConfirmedBy', 'openingConfirmedByName', 'updatedAt', 'updatedBy'
+        ]) &&
+        data.id == 'config' &&
+        data.numberFormat in ['bn', 'en'] &&
+        data.autoPosting is map &&
+        data.autoPosting.keys().hasAll(['salesPayments', 'advances', 'courierSettlement', 'supplierPayments']) &&
+        data.autoPosting.salesPayments is bool &&
+        data.autoPosting.advances is bool &&
+        data.autoPosting.courierSettlement is bool &&
+        data.autoPosting.supplierPayments is bool &&
+        data.openingConfirmed is bool &&
+        data.openingDate is string && data.openingDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.updatedAt is number;
+    }
+
+    function isValidFinCourier(data, courierId) {
+      return data.keys().hasAll([
+          'id', 'name', 'coverageNote', 'deliveryType',
+          'defaultSettlementAccountId', 'active', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'coverageNote', 'deliveryType',
+          'defaultSettlementAccountId', 'active', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == courierId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.coverageNote is string && data.coverageNote.size() <= 160 &&
+        data.deliveryType in ['external_courier', 'own_delivery'] &&
+        data.defaultSettlementAccountId is string && data.defaultSettlementAccountId.size() <= 128 &&
+        data.active is bool &&
+        data.sortOrder is number &&
+        data.createdAt is number &&
+        data.updatedAt is number;
+    }
+
+    function isValidFinReceivable(data, entryId) {
+      return data.keys().hasAll([
+          'id', 'type', 'personName', 'description', 'amount', 'status',
+          'isOpening', 'date', 'createdAt', 'updatedAt', 'createdBy'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'type', 'personName', 'description', 'amount', 'status',
+          'isOpening', 'date', 'createdAt', 'updatedAt', 'createdBy'
+        ]) &&
+        data.id == entryId &&
+        data.type in [
+          'other_receivable', 'customer_due_opening', 'supplier_payable_opening', 'courier_receivable_opening'
+        ] &&
+        data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 120 &&
+        data.description is string && data.description.size() <= 300 &&
+        (data.amount == null || (data.amount is number && data.amount >= 0)) &&
+        data.status in ['open', 'settled', 'void'] &&
+        data.isOpening is bool &&
+        data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.createdAt is number &&
+        data.updatedAt is number &&
+        data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    match /fin_accounts/{accountId} {
+      allow read: if isSuperAdmin();
+      allow create: if isSuperAdmin() &&
+        isValidId(accountId) &&
+        isValidFinAccount(request.resource.data, accountId);
+      allow update: if isSuperAdmin() &&
+        isValidId(accountId) &&
+        isValidFinAccount(request.resource.data, accountId) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'type', 'role', 'currentBalance', 'active', 'note', 'sortOrder', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if false;
+    }
+
+    match /fin_ledger/{entryId} {
+      allow read: if isSuperAdmin();
+      allow create: if isSuperAdmin() &&
+        isValidId(entryId) &&
+        isValidFinLedgerEntry(request.resource.data, entryId);
+      allow update, delete: if false;
+    }
+
+    match /fin_audit/{auditId} {
+      allow read: if isSuperAdmin();
+      allow create: if isSuperAdmin() &&
+        isValidId(auditId) &&
+        isValidFinAuditEntry(request.resource.data, auditId);
+      allow update, delete: if false;
+    }
+
+    match /fin_settings/{configId} {
+      allow read: if isSuperAdmin();
+      allow create, update: if isSuperAdmin() &&
+        isValidId(configId) &&
+        isValidFinSettings(request.resource.data, configId);
+      allow delete: if false;
+    }
+
+    match /fin_couriers/{courierId} {
+      allow read: if isSuperAdmin();
+      allow create: if isSuperAdmin() &&
+        isValidId(courierId) &&
+        isValidFinCourier(request.resource.data, courierId);
+      allow update: if isSuperAdmin() &&
+        isValidId(courierId) &&
+        isValidFinCourier(request.resource.data, courierId) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
+    }
+
+    match /fin_receivables/{entryId} {
+      allow read: if isSuperAdmin();
+      allow create: if isSuperAdmin() &&
+        isValidId(entryId) &&
+        isValidFinReceivable(request.resource.data, entryId);
+      allow update: if isSuperAdmin() &&
+        isValidId(entryId) &&
+        isValidFinReceivable(request.resource.data, entryId) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
+    }
   }
 }

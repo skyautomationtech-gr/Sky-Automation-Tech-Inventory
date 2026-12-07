@@ -1,0 +1,570 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Truck,
+  Plus,
+  Pencil,
+  Power,
+  AlertCircle,
+  CheckCircle2,
+  Sliders,
+} from 'lucide-react';
+import type {
+  FinAccount,
+  FinAutoPostingFlags,
+  FinCourier,
+  FinCourierDeliveryType,
+  FinNumberDisplayFormat,
+  FinSettings,
+  UserProfile,
+} from '../../types';
+import {
+  getDefaultFinSettings,
+  getFinAccounts,
+  getFinCouriers,
+  getFinSettings,
+  saveFinSettings,
+  upsertFinCourier,
+} from '../../finance/finDb';
+import { formatBDTAmount } from '../../finance/format';
+import { Badge, Button, Card, EmptyState, Modal, useToast } from '../../design-system';
+import { FinanceHeaderBar, FinanceTabId } from './FinanceHeaderBar';
+
+interface FinanceSettingsViewProps {
+  user: UserProfile;
+  onNavigate: (tab: FinanceTabId) => void;
+}
+
+const AUTO_POSTING_META: Array<{
+  key: keyof FinAutoPostingFlags;
+  label: string;
+  description: string;
+}> = [
+  {
+    key: 'salesPayments',
+    label: 'Sales Payments Auto-Posting',
+    description: 'Post verified order collections & COD remits automatically to fin_ledger (Prompt 3).',
+  },
+  {
+    key: 'advances',
+    label: 'Pre-Order Advances Auto-Posting',
+    description: 'Post new Pre-Order customer deposits into Customer Advances liability (Prompt 3).',
+  },
+  {
+    key: 'courierSettlement',
+    label: 'Courier Settlement Auto-Posting',
+    description: 'Post courier payout batches & delivery margin settlements automatically (Prompt 3).',
+  },
+  {
+    key: 'supplierPayments',
+    label: 'Supplier Payments Auto-Posting',
+    description: 'Post stock-in & China supplier disbursements against Supplier Payable (Prompt 4).',
+  },
+];
+
+export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
+  user,
+  onNavigate,
+}) => {
+  const { showToast } = useToast();
+  const [settings, setSettings] = useState<FinSettings>(getDefaultFinSettings);
+  const [couriers, setCouriers] = useState<FinCourier[]>([]);
+  const [accounts, setAccounts] = useState<FinAccount[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Add/Edit Courier Modal
+  const [courierModalOpen, setCourierModalOpen] = useState(false);
+  const [editingCourier, setEditingCourier] = useState<FinCourier | null>(null);
+  const [cName, setCName] = useState('');
+  const [cCoverage, setCCoverage] = useState('');
+  const [cDeliveryType, setCDeliveryType] = useState<FinCourierDeliveryType>('external_courier');
+  const [cSettlementAccId, setCSettlementAccId] = useState('city_bank');
+  const [cSaving, setCSaving] = useState(false);
+  const [cError, setCError] = useState<string | null>(null);
+
+  const loadAll = useCallback(async (forceRefresh = false) => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const [loadedSettings, loadedCouriers, loadedAccounts] = await Promise.all([
+        getFinSettings({ forceRefresh }),
+        getFinCouriers({ forceRefresh }),
+        getFinAccounts({ forceRefresh }),
+      ]);
+      setSettings(loadedSettings);
+      setCouriers(loadedCouriers);
+      setAccounts(loadedAccounts);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to load Finance settings.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    void loadAll(false);
+  }, [loadAll]);
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const t = setTimeout(() => setToastMsg(null), 4000);
+    return () => clearTimeout(t);
+  }, [toastMsg]);
+
+  const handleNumberFormatChange = async (nextFormat: FinNumberDisplayFormat) => {
+    if (nextFormat === settings.numberFormat || savingSettings) return;
+    setSavingSettings(true);
+    setErrorMsg(null);
+    try {
+      const saved = await saveFinSettings({ numberFormat: nextFormat }, user);
+      setSettings(saved);
+      const msg =
+        nextFormat === 'bn'
+          ? 'Number display switched to Bangla digits (e.g. ৳১,২৩৪.৫০).'
+          : 'Number display switched to English digits (e.g. ৳1,234.50).';
+      setToastMsg(msg);
+      showToast(msg, 'success');
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to save number format.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleToggleAutoPosting = async (key: keyof FinAutoPostingFlags) => {
+    if (savingSettings) return;
+    setSavingSettings(true);
+    setErrorMsg(null);
+    try {
+      const nextVal = !settings.autoPosting[key];
+      const saved = await saveFinSettings(
+        { autoPosting: { [key]: nextVal } },
+        user
+      );
+      setSettings(saved);
+      const msg = `${key} set to ${nextVal ? 'ON' : 'OFF'}.`;
+      setToastMsg(msg);
+      showToast(msg, 'success');
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to update auto-posting switch.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const openCourierModal = (courier: FinCourier | null) => {
+    setEditingCourier(courier);
+    setCName(courier?.name || '');
+    setCCoverage(courier?.coverageNote || '');
+    setCDeliveryType(courier?.deliveryType || 'external_courier');
+    setCSettlementAccId(courier?.defaultSettlementAccountId || 'city_bank');
+    setCError(null);
+    setCourierModalOpen(true);
+  };
+
+  const handleSaveCourier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCError(null);
+    if (!cName.trim()) {
+      setCError('Courier name is required.');
+      return;
+    }
+    setCSaving(true);
+    try {
+      await upsertFinCourier(
+        {
+          id: editingCourier?.id,
+          name: cName,
+          coverageNote: cCoverage,
+          deliveryType: cDeliveryType,
+          defaultSettlementAccountId: cSettlementAccId,
+          active: editingCourier?.active ?? true,
+        },
+        user
+      );
+      setCourierModalOpen(false);
+      const msg = `${editingCourier ? 'Updated' : 'Added'} courier "${cName.trim()}".`;
+      setToastMsg(msg);
+      showToast(msg, 'success');
+      await loadAll(true);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to save courier.';
+      setCError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setCSaving(false);
+    }
+  };
+
+  const handleToggleCourierActive = async (courier: FinCourier) => {
+    setErrorMsg(null);
+    try {
+      await upsertFinCourier(
+        {
+          id: courier.id,
+          name: courier.name,
+          coverageNote: courier.coverageNote,
+          deliveryType: courier.deliveryType,
+          defaultSettlementAccountId: courier.defaultSettlementAccountId,
+          active: !courier.active,
+        },
+        user
+      );
+      const msg = `${courier.name} ${courier.active ? 'deactivated' : 'activated'}.`;
+      setToastMsg(msg);
+      showToast(msg, 'success');
+      await loadAll(true);
+    } catch (err: any) {
+      const msg = err?.message || 'Could not update courier status.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
+    }
+  };
+
+  const accountNameById = (id: string) =>
+    accounts.find((a) => a.id === id)?.name ||
+    (id === 'city_bank' ? 'City Bank' : id === 'cash_in_hand' ? 'Cash in Hand' : id);
+
+  return (
+    <div className="space-y-4">
+      <FinanceHeaderBar
+        activeTab="fin_settings"
+        onNavigate={onNavigate}
+        settings={settings}
+        loading={loading}
+        onRefresh={() => void loadAll(true)}
+        numberFormat={settings.numberFormat}
+      />
+
+      {toastMsg && (
+        <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+          <CheckCircle2 size={14} className="shrink-0" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
+          <AlertCircle size={14} className="shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Number Display Format */}
+        <Card
+          header={
+            <div className="flex items-center gap-2">
+              <Sliders size={15} className="text-[#D4AF37]" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+                Number Display &amp; Input Preference
+              </h2>
+            </div>
+          }
+          padding="md"
+        >
+          <div className="space-y-3">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Choose how amounts are displayed across Finance. All Finance number inputs accept both Bangla (<span className="font-mono">০–৯</span>) and English (<span className="font-mono">0–9</span>) digits regardless of display mode.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => void handleNumberFormatChange('bn')}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  settings.numberFormat === 'bn'
+                    ? 'border-[#D4AF37] bg-[#D4AF37]/10 dark:bg-[#D4AF37]/15 ring-1 ring-[#D4AF37]/40'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    Bangla Digits (Default)
+                  </span>
+                  {settings.numberFormat === 'bn' && <Badge variant="gold" size="xs">Active</Badge>}
+                </div>
+                <div className="mt-1.5 text-base font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                  {formatBDTAmount(1234.5, 'bn')}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => void handleNumberFormatChange('en')}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  settings.numberFormat === 'en'
+                    ? 'border-[#D4AF37] bg-[#D4AF37]/10 dark:bg-[#D4AF37]/15 ring-1 ring-[#D4AF37]/40'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    English Digits
+                  </span>
+                  {settings.numberFormat === 'en' && <Badge variant="gold" size="xs">Active</Badge>}
+                </div>
+                <div className="mt-1.5 text-base font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                  {formatBDTAmount(1234.5, 'en')}
+                </div>
+              </button>
+            </div>
+          </div>
+        </Card>
+
+        {/* Auto-Posting Controls */}
+        <Card
+          header={
+            <div className="flex items-center justify-between w-full">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+                Auto-Posting Controls (Prompts 2–4)
+              </h2>
+              <Badge variant="neutral" size="xs">4 Switches</Badge>
+            </div>
+          }
+          padding="sm"
+        >
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {AUTO_POSTING_META.map((item) => {
+              const enabled = settings.autoPosting[item.key];
+              return (
+                <div key={item.key} className="py-2.5 px-1 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 dark:text-white">
+                      {item.label}
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                      {item.description}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingSettings}
+                    onClick={() => void handleToggleAutoPosting(item.key)}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-bold shrink-0 transition-colors cursor-pointer ${
+                      enabled
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {enabled ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      </div>
+
+      {/* Couriers Registry */}
+      <Card
+        header={
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+            <div className="flex items-center gap-2">
+              <Truck size={16} className="text-[#D4AF37]" />
+              <div>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+                  Courier Partners &amp; Own Delivery ({couriers.length})
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Sky Express marks own-delivery orders (৳0 external fee; COD collected directly). External couriers track COD remit vs Courier Receivable.
+                </p>
+              </div>
+            </div>
+            <Button
+              variant="primary"
+              size="xs"
+              onClick={() => openCourierModal(null)}
+              leftIcon={<Plus size={13} />}
+            >
+              Add Courier
+            </Button>
+          </div>
+        }
+        padding="none"
+      >
+        {loading ? (
+          <div className="p-6 text-xs text-slate-500">Loading couriers...</div>
+        ) : couriers.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              icon={<Truck size={24} />}
+              title="No Couriers Seeded Yet"
+              description="Confirm Opening Balances to automatically seed Carrybee, Steadfast, Paperfly, and Sky Express, or add one manually."
+              action={
+                <Button variant="primary" size="sm" onClick={() => onNavigate('fin_opening')}>
+                  Open Opening Wizard
+                </Button>
+              }
+            />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                  <th className="py-2.5 px-4">Courier Name</th>
+                  <th className="py-2.5 px-3">Delivery Mode</th>
+                  <th className="py-2.5 px-3">Coverage Note</th>
+                  <th className="py-2.5 px-3">Default Settlement Account</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                {couriers.map((courier) => (
+                  <tr key={courier.id} className={!courier.active ? 'opacity-60' : ''}>
+                    <td className="py-2.5 px-4 font-bold text-slate-900 dark:text-white">
+                      {courier.name}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      {courier.deliveryType === 'own_delivery' ? (
+                        <Badge variant="gold" size="xs">Own Delivery · ৳0 Courier Fee</Badge>
+                      ) : (
+                        <Badge variant="info" size="xs">External Courier</Badge>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
+                      {courier.coverageNote || '—'}
+                    </td>
+                    <td className="py-2.5 px-3 font-medium text-slate-700 dark:text-slate-200">
+                      {accountNameById(courier.defaultSettlementAccountId)}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <Badge variant={courier.active ? 'success' : 'neutral'} size="xs">
+                        {courier.active ? 'Active' : 'Inactive'}
+                      </Badge>
+                    </td>
+                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => openCourierModal(courier)}
+                          leftIcon={<Pencil size={12} />}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => void handleToggleCourierActive(courier)}
+                          leftIcon={<Power size={12} />}
+                        >
+                          {courier.active ? 'Disable' : 'Enable'}
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {/* Add / Edit Courier Modal */}
+      <Modal
+        isOpen={courierModalOpen}
+        onClose={() => !cSaving && setCourierModalOpen(false)}
+        title={editingCourier ? `Edit ${editingCourier.name}` : 'Add Courier Partner'}
+        subtitle="Couriers can be updated or deactivated anytime without breaking order history."
+        size="sm"
+      >
+        <form onSubmit={handleSaveCourier} className="space-y-3">
+          {cError && (
+            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
+              {cError}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Courier Name *
+            </label>
+            <input
+              type="text"
+              required
+              value={cName}
+              onChange={(e) => setCName(e.target.value)}
+              placeholder="e.g. RedX or Pathao"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Delivery Type
+            </label>
+            <select
+              value={cDeliveryType}
+              onChange={(e) => setCDeliveryType(e.target.value as FinCourierDeliveryType)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+            >
+              <option value="external_courier">External Courier (COD &amp; Remit Settlement)</option>
+              <option value="own_delivery">Own Delivery (No External Courier Fee)</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Coverage Note
+            </label>
+            <input
+              type="text"
+              value={cCoverage}
+              onChange={(e) => setCCoverage(e.target.value)}
+              placeholder="e.g. inside Dhaka / all Bangladesh"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Default Settlement Account
+            </label>
+            <select
+              value={cSettlementAccId}
+              onChange={(e) => setCSettlementAccId(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+            >
+              {accounts.length > 0 ? (
+                accounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name}
+                  </option>
+                ))
+              ) : (
+                <>
+                  <option value="city_bank">City Bank</option>
+                  <option value="cash_in_hand">Cash in Hand</option>
+                </>
+              )}
+            </select>
+          </div>
+
+          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setCourierModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" isLoading={cSaving}>
+              Save Courier
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};
+
+export default FinanceSettingsView;

@@ -13,7 +13,6 @@ import {
   RefreshCw,
   CheckCircle2,
   XCircle,
-  FileText,
 } from 'lucide-react';
 import {
   collection,
@@ -199,13 +198,13 @@ export default function NotificationCenter({
         .filter(
           (n) =>
             !n.dismissedBy?.includes(user.id || '') &&
+            n.type !== 'monthly_report_ready' &&
             (isSuperAdmin ||
               ![
                 'pending_approval',
                 'attendance_late',
                 'attendance_missed_checkout',
                 'attendance_review',
-                'monthly_report_ready',
               ].includes(n.type)) &&
             (!n.targetUserId || n.targetUserId === user.id)
         )
@@ -692,8 +691,6 @@ export default function NotificationCenter({
         return <AlertTriangle size={16} className="text-rose-500" />;
       case 'attendance_review':
         return <CheckCircle2 size={16} className="text-indigo-500" />;
-      case 'monthly_report_ready':
-        return <FileText size={16} className="text-emerald-600" />;
       case 'product_review':
         return item.title.toLowerCase().includes('reject') ? (
           <XCircle size={16} className="text-rose-500" />
