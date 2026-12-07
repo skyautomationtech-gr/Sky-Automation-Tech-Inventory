@@ -4,6 +4,8 @@ import {
   Wallet,
   Smartphone,
   ArrowLeftRight,
+  ArrowUpRight,
+  HandCoins,
   Plus,
   Pencil,
   Power,
@@ -27,9 +29,11 @@ import {
   getFinAccounts,
   getFinReceivables,
   getFinSettings,
+  postReceivableAdjustmentTransaction,
+  postSweepToCityBankTransaction,
   postTransferTransaction,
+  recordReceivableReceivedTransaction,
   updateFinAccount,
-  upsertFinReceivable,
 } from '../../finance/finDb';
 import { formatBDTAmount, roundMoney2 } from '../../finance/format';
 import { getDhakaIsoDate } from '../../utils/dhakaDate';
@@ -77,9 +81,30 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
   const [recType, setRecType] = useState<FinReceivableType>('other_receivable');
   const [recPerson, setRecPerson] = useState('');
   const [recDesc, setRecDesc] = useState('');
-  const [recAmount, setRecAmount] = useState<number | null>(null);
+  const [recAmount, setRecAmount] = useState<number | null>(0);
+  const [recFundingId, setRecFundingId] = useState<string>('opening_adjustment');
+  const [recDate, setRecDate] = useState(() => getDhakaIsoDate());
+  const [recNote, setRecNote] = useState('');
   const [recSubmitting, setRecSubmitting] = useState(false);
   const [recError, setRecError] = useState<string | null>(null);
+
+  // Record Received Modal state
+  const [receiveTarget, setReceiveTarget] = useState<FinReceivableEntry | null>(null);
+  const [receiveAmount, setReceiveAmount] = useState<number | null>(0);
+  const [receiveAccountId, setReceiveAccountId] = useState('city_bank');
+  const [receiveDate, setReceiveDate] = useState(() => getDhakaIsoDate());
+  const [receiveNote, setReceiveNote] = useState('');
+  const [receiveSubmitting, setReceiveSubmitting] = useState(false);
+  const [receiveError, setReceiveError] = useState<string | null>(null);
+
+  // Sweep / Deposit to City Bank Modal state
+  const [sweepTarget, setSweepTarget] = useState<FinAccount | null>(null);
+  const [sweepAmount, setSweepAmount] = useState<number | null>(0);
+  const [sweepFee, setSweepFee] = useState<number | null>(0);
+  const [sweepDate, setSweepDate] = useState(() => getDhakaIsoDate());
+  const [sweepNote, setSweepNote] = useState('');
+  const [sweepSubmitting, setSweepSubmitting] = useState(false);
+  const [sweepError, setSweepError] = useState<string | null>(null);
 
   // Transfer Modal state
   const [transferOpen, setTransferOpen] = useState(false);
@@ -168,7 +193,10 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     setRecType(rec?.type || 'other_receivable');
     setRecPerson(rec?.personName || '');
     setRecDesc(rec?.description || '');
-    setRecAmount(rec?.amount ?? null);
+    setRecAmount(rec?.amount ?? 0);
+    setRecFundingId('opening_adjustment');
+    setRecDate(getDhakaIsoDate());
+    setRecNote('');
     setRecError(null);
     setRecModalOpen(true);
   };
@@ -180,29 +208,81 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       setRecError('Party or person name is required.');
       return;
     }
+    const targetAmt = roundMoney2(recAmount ?? 0);
+    if (targetAmt < 0) {
+      setRecError('Amount cannot be negative.');
+      return;
+    }
     setRecSubmitting(true);
     try {
-      const saved = await upsertFinReceivable(
+      const res = await postReceivableAdjustmentTransaction(
         {
           id: editingRec?.id,
           type: recType,
           personName: recPerson,
           description: recDesc || recPerson,
-          amount: recAmount,
+          targetAmount: targetAmt,
+          fundingAccountId: recFundingId === 'opening_adjustment' ? null : recFundingId,
+          date: recDate,
+          note: recNote,
         },
         user
       );
       setRecModalOpen(false);
-      const msg = `${editingRec ? 'Updated' : 'Recorded'} receivable for ${saved.personName}.`;
+      const msg = `Ledger updated for ${res.receivable.personName} (${fmt(res.receivable.amount ?? 0)}).`;
       setToastMsg(msg);
       showToast(msg, 'success');
-      await loadReceivables(true);
+      await Promise.all([loadReceivables(true), loadData(true)]);
     } catch (err: any) {
-      const msg = err?.message || 'Failed to save receivable.';
+      const msg = err?.message || 'Failed to post receivable ledger adjustment.';
       setRecError(msg);
       showToast(msg, 'error');
     } finally {
       setRecSubmitting(false);
+    }
+  };
+
+  const openReceiveModal = (rec: FinReceivableEntry) => {
+    setReceiveTarget(rec);
+    setReceiveAmount(Math.max(0, roundMoney2(rec.amount ?? 0)));
+    setReceiveAccountId(activeAccounts.some((a) => a.id === 'city_bank') ? 'city_bank' : activeAccounts[0]?.id || '');
+    setReceiveDate(getDhakaIsoDate());
+    setReceiveNote('');
+    setReceiveError(null);
+  };
+
+  const handleConfirmReceive = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!receiveTarget) return;
+    setReceiveError(null);
+    const amt = roundMoney2(receiveAmount ?? 0);
+    if (!(amt > 0)) {
+      setReceiveError('Enter received amount greater than zero.');
+      return;
+    }
+    setReceiveSubmitting(true);
+    try {
+      const res = await recordReceivableReceivedTransaction(
+        {
+          receivableId: receiveTarget.id,
+          receivedAmount: amt,
+          depositAccountId: receiveAccountId,
+          date: receiveDate,
+          note: receiveNote,
+        },
+        user
+      );
+      setReceiveTarget(null);
+      const msg = `Received ${fmt(amt)} from ${res.receivable.personName} via ledger.`;
+      setToastMsg(msg);
+      showToast(msg, 'success');
+      await Promise.all([loadReceivables(true), loadData(true)]);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to record receivable collection.';
+      setReceiveError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setReceiveSubmitting(false);
     }
   };
 
@@ -231,14 +311,23 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     [visibleAccounts]
   );
 
+  const pendingSweepWallets = useMemo(
+    () =>
+      activeAccounts.filter(
+        (a) =>
+          a.id !== 'city_bank' &&
+          (a.role === 'collection_wallet' || a.role === 'cash') &&
+          roundMoney2(a.currentBalance) > 0
+      ),
+    [activeAccounts]
+  );
+
   const summary = useMemo(() => {
     const totalCashAll = roundMoney2(
       activeAccounts.reduce((sum, a) => sum + roundMoney2(a.currentBalance), 0)
     );
     const totalPendingToBank = roundMoney2(
-      activeAccounts
-        .filter((a) => a.id !== 'city_bank' && (a.role === 'collection_wallet' || a.role === 'cash'))
-        .reduce((sum, a) => sum + Math.max(0, roundMoney2(a.currentBalance)), 0)
+      pendingSweepWallets.reduce((sum, a) => sum + roundMoney2(a.currentBalance), 0)
     );
     // Customer advance held baseline from Opening Wizard (৳600.00 once confirmed; updated dynamically in Prompts 2-4)
     const customerAdvanceHeld = settings.openingConfirmed ? 600.0 : 0;
@@ -254,7 +343,67 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       cityBankOwnMoney,
       totalOwnMoney,
     };
-  }, [activeAccounts, cityBank, settings.openingConfirmed]);
+  }, [activeAccounts, cityBank, pendingSweepWallets, settings.openingConfirmed]);
+
+  const openSweepModal = (acc: FinAccount) => {
+    setSweepTarget(acc);
+    setSweepAmount(Math.max(0, roundMoney2(acc.currentBalance)));
+    setSweepFee(0);
+    setSweepDate(getDhakaIsoDate());
+    setSweepNote('');
+    setSweepError(null);
+  };
+
+  const handleConfirmSweep = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sweepTarget) return;
+    setSweepError(null);
+    const amt = roundMoney2(sweepAmount ?? 0);
+    const fee = roundMoney2(sweepFee ?? 0);
+    const available = roundMoney2(sweepTarget.currentBalance);
+    const totalDeducted = roundMoney2(amt + fee);
+
+    if (!(amt > 0)) {
+      setSweepError('Sweep amount must be greater than zero.');
+      return;
+    }
+    if (fee < 0) {
+      setSweepError('Fee cannot be negative.');
+      return;
+    }
+    if (totalDeducted > available) {
+      setSweepError(
+        `Overdraft blocked: ${sweepTarget.name} has ${fmt(available)}, which is less than ${fmt(totalDeducted)} (sweep + fee).`
+      );
+      return;
+    }
+
+    setSweepSubmitting(true);
+    try {
+      await postSweepToCityBankTransaction(
+        {
+          fromAccountId: sweepTarget.id,
+          toAccountId: cityBank?.id || 'city_bank',
+          amount: amt,
+          fee,
+          date: sweepDate,
+          note: sweepNote,
+        },
+        user
+      );
+      setSweepTarget(null);
+      const msg = `Moved ${fmt(amt)} from ${sweepTarget.name} to ${cityBank?.name || 'City Bank'}${fee > 0 ? ` (+ ${fmt(fee)} fee)` : ''}.`;
+      setToastMsg(msg);
+      showToast(msg, 'success');
+      await loadData(true);
+    } catch (err: any) {
+      const msg = err?.message || 'Sweep failed.';
+      setSweepError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSweepSubmitting(false);
+    }
+  };
 
   const openTransferModal = (defaultFromId?: string) => {
     const firstActive = activeAccounts[0]?.id || '';
@@ -467,7 +616,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
 
       {/* Top KPI Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <Card padding="sm" className="border-l-4 border-l-[#D4AF37]">
+        <Card padding="sm">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Total Company Cash
           </div>
@@ -515,6 +664,43 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
           </div>
         </Card>
       </div>
+
+      {/* Waiting to be moved to City Bank Banner (Zero Extra Reads) */}
+      {!loading && cityBank && (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/85 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="space-y-0.5">
+            <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <ArrowUpRight size={14} className="text-[#D4AF37]" />
+              <span>
+                Waiting to be moved to City Bank:{' '}
+                <span className="font-mono tabular-nums text-blue-700 dark:text-blue-400">
+                  {fmt(summary.totalPendingToBank)}
+                </span>
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {pendingSweepWallets.length > 0
+                ? 'Click any wallet below to sweep/deposit funds into City Bank cleanly without creating income or expense.'
+                : 'All Cash & MFS collection wallets currently stand at ৳0.00 pending.'}
+            </p>
+          </div>
+          {pendingSweepWallets.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {pendingSweepWallets.map((w) => (
+                <button
+                  key={w.id}
+                  type="button"
+                  onClick={() => openSweepModal(w)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-200 dark:border-blue-800/80 bg-blue-50/70 dark:bg-blue-950/35 text-xs font-semibold text-blue-800 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors cursor-pointer"
+                >
+                  <span>{w.name}</span>
+                  <span className="font-mono tabular-nums">{fmt(w.currentBalance)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -721,16 +907,31 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                     </p>
                   )}
 
-                  <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-1.5">
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      disabled={!acc.active || activeAccounts.length < 2}
-                      onClick={() => openTransferModal(acc.id)}
-                      leftIcon={<ArrowLeftRight size={12} />}
-                    >
-                      Transfer
-                    </Button>
+                  <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {cityBank && cityBank.active && (
+                        <Button
+                          variant="primary"
+                          size="xs"
+                          disabled={!acc.active || roundMoney2(acc.currentBalance) <= 0}
+                          onClick={() => openSweepModal(acc)}
+                          leftIcon={<ArrowUpRight size={12} />}
+                        >
+                          {acc.type === 'cash' || acc.role === 'cash'
+                            ? 'Deposit cash to City Bank'
+                            : 'Sweep to City Bank'}
+                        </Button>
+                      )}
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        disabled={!acc.active || activeAccounts.length < 2}
+                        onClick={() => openTransferModal(acc.id)}
+                        leftIcon={<ArrowLeftRight size={12} />}
+                      >
+                        Transfer
+                      </Button>
+                    </div>
                     <div className="flex items-center gap-1">
                       <Button
                         variant="ghost"
@@ -797,34 +998,53 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                     <div className="text-xs text-slate-500 py-2">No opening receivables recorded.</div>
                   ) : (
                     <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-                      {receivables.map((rec) => (
-                        <div key={rec.id} className="py-2 flex items-center justify-between gap-2">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-slate-900 dark:text-white">{rec.personName}</span>
-                              <Badge variant="neutral" size="xs">
-                                {rec.type.replace(/_/g, ' ')}
-                              </Badge>
+                      {receivables.map((rec) => {
+                        const canReceive =
+                          rec.type !== 'supplier_payable_opening' &&
+                          rec.amount !== null &&
+                          roundMoney2(rec.amount) > 0;
+                        return (
+                          <div key={rec.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold text-slate-900 dark:text-white">{rec.personName}</span>
+                                <Badge variant="neutral" size="xs">
+                                  {rec.type.replace(/_/g, ' ')}
+                                </Badge>
+                                {rec.status === 'settled' && (
+                                  <Badge variant="success" size="xs">Settled</Badge>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {rec.description || '—'}
+                              </div>
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {rec.description || '—'}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white mr-1">
+                                {rec.amount === null ? 'Not Entered' : fmt(rec.amount)}
+                              </span>
+                              {canReceive && (
+                                <Button
+                                  variant="primary"
+                                  size="xs"
+                                  onClick={() => openReceiveModal(rec)}
+                                  leftIcon={<HandCoins size={12} />}
+                                >
+                                  Received
+                                </Button>
+                              )}
+                              <Button
+                                variant="ghost"
+                                size="xs"
+                                onClick={() => openReceivableModal(rec)}
+                                leftIcon={<Pencil size={12} />}
+                              >
+                                {rec.amount === null ? 'Enter via Ledger' : 'Adjust via Ledger'}
+                              </Button>
                             </div>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
-                              {rec.amount === null ? 'Not Entered' : fmt(rec.amount)}
-                            </span>
-                            <Button
-                              variant="ghost"
-                              size="xs"
-                              onClick={() => openReceivableModal(rec)}
-                              leftIcon={<Pencil size={12} />}
-                            >
-                              {rec.amount === null ? 'Enter' : 'Edit'}
-                            </Button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1099,12 +1319,169 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         </form>
       </Modal>
 
-      {/* Add / Edit Receivable Modal */}
+      {/* Sweep / Deposit to City Bank Modal */}
+      <Modal
+        isOpen={Boolean(sweepTarget)}
+        onClose={() => !sweepSubmitting && setSweepTarget(null)}
+        title={
+          sweepTarget && (sweepTarget.type === 'cash' || sweepTarget.role === 'cash')
+            ? `Deposit ${sweepTarget.name} to ${cityBank?.name || 'City Bank'}`
+            : `Sweep ${sweepTarget?.name || 'Wallet'} to ${cityBank?.name || 'City Bank'}`
+        }
+        subtitle="Moves money into City Bank cleanly without inflating Income or Expense. Any transfer fee posts separately as Expense (COA 5150)."
+        size="md"
+      >
+        {sweepTarget && (
+          <form onSubmit={handleConfirmSweep} className="space-y-3">
+            {sweepError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300 flex items-center gap-2">
+                <AlertCircle size={14} className="shrink-0" />
+                <span>{sweepError}</span>
+              </div>
+            )}
+
+            {(() => {
+              const currSrc = roundMoney2(sweepTarget.currentBalance);
+              const currBank = roundMoney2(cityBank?.currentBalance ?? 0);
+              const amt = roundMoney2(sweepAmount ?? 0);
+              const fee = roundMoney2(sweepFee ?? 0);
+              const totalDeduct = roundMoney2(amt + fee);
+              const isOverdraft = totalDeduct > currSrc;
+              const nextSrc = roundMoney2(currSrc - totalDeduct);
+              const nextBank = roundMoney2(currBank + amt);
+
+              return (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                        Amount to Move to City Bank *
+                      </label>
+                      <NumberInput
+                        value={sweepAmount}
+                        onChange={setSweepAmount}
+                        format={settings.numberFormat}
+                        min={0}
+                        ariaLabel="Sweep amount"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                        MFS Transfer Charge / Fee (Optional)
+                      </label>
+                      <NumberInput
+                        value={sweepFee}
+                        onChange={setSweepFee}
+                        format={settings.numberFormat}
+                        min={0}
+                        ariaLabel="MFS transfer fee"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                        Date (Asia/Dhaka)
+                      </label>
+                      <input
+                        type="date"
+                        value={sweepDate}
+                        onChange={(e) => setSweepDate(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                        Note / Reference
+                      </label>
+                      <input
+                        type="text"
+                        value={sweepNote}
+                        onChange={(e) => setSweepNote(e.target.value)}
+                        placeholder="e.g. Daily bKash settlement"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Exact Before/After Balance Preview */}
+                  <div
+                    className={`rounded-xl border p-3 space-y-2 text-xs ${
+                      isOverdraft
+                        ? 'border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950'
+                    }`}
+                  >
+                    <div className="font-bold text-slate-800 dark:text-slate-100">
+                      Exact Before &amp; After Preview
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600 dark:text-slate-300">{sweepTarget.name}</span>
+                      <span
+                        className={`font-mono font-bold tabular-nums ${
+                          isOverdraft ? 'text-rose-700 dark:text-rose-300' : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        {fmt(currSrc)} → {fmt(nextSrc)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600 dark:text-slate-300">
+                        {cityBank?.name || 'City Bank'}
+                      </span>
+                      <span className="font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                        {fmt(currBank)} → {fmt(nextBank)}
+                      </span>
+                    </div>
+                    {fee > 0 && (
+                      <div className="text-[11px] text-amber-800 dark:text-amber-300 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                        Fee {fmt(fee)} posts atomically as Expense &ldquo;MFS transfer charge&rdquo; from {sweepTarget.name}.
+                      </div>
+                    )}
+                    {isOverdraft && (
+                      <div className="text-[11px] font-bold text-rose-700 dark:text-rose-300 pt-1 border-t border-rose-200 dark:border-rose-800">
+                        Overdraft blocked: {sweepTarget.name} only has {fmt(currSrc)} available (needed {fmt(totalDeduct)}).
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={sweepSubmitting}
+                      onClick={() => setSweepTarget(null)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="sm"
+                      disabled={isOverdraft || !(amt > 0)}
+                      isLoading={sweepSubmitting}
+                      leftIcon={<ArrowUpRight size={14} />}
+                    >
+                      Confirm Sweep
+                    </Button>
+                  </div>
+                </>
+              );
+            })()}
+          </form>
+        )}
+      </Modal>
+
+      {/* Ledger-Backed Add / Adjust Receivable Modal */}
       <Modal
         isOpen={recModalOpen}
         onClose={() => !recSubmitting && setRecModalOpen(false)}
-        title={editingRec ? `Update ${editingRec.personName}` : 'Add Receivable / Opening Due'}
-        subtitle="Stores opening receivables, customer dues, supplier payables, or courier receivables."
+        title={editingRec ? `Adjust ${editingRec.personName} via Ledger` : 'Add Receivable / Opening Due via Ledger'}
+        subtitle="Posts an immutable double-entry adjustment voucher (direct balance edits without ledger entries are disabled)."
         size="sm"
       >
         <form onSubmit={handleSaveReceivable} className="space-y-3">
@@ -1120,8 +1497,9 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
             </label>
             <select
               value={recType}
+              disabled={Boolean(editingRec)}
               onChange={(e) => setRecType(e.target.value as FinReceivableType)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 disabled:opacity-60"
             >
               <option value="other_receivable">Other Receivable</option>
               <option value="customer_due_opening">Customer Due Opening</option>
@@ -1143,40 +1521,176 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
             />
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                New Total Amount *
+              </label>
+              <NumberInput
+                value={recAmount}
+                onChange={setRecAmount}
+                min={0}
+                format={settings.numberFormat}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                Date (Asia/Dhaka)
+              </label>
+              <input
+                type="date"
+                value={recDate}
+                onChange={(e) => setRecDate(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+              />
+            </div>
+          </div>
+
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              Description
+              Counter Account (Equity or Cash Paid Out)
+            </label>
+            <select
+              value={recFundingId}
+              onChange={(e) => setRecFundingId(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+            >
+              <option value="opening_adjustment">Opening / Non-Cash Adjustment (COA 3900)</option>
+              {activeAccounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.name} ({fmt(acc.currentBalance)})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Description / Note
             </label>
             <input
               type="text"
               value={recDesc}
               onChange={(e) => setRecDesc(e.target.value)}
+              placeholder="Reason or reference"
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
             />
           </div>
 
-          <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              Amount (Leave blank if empty)
-            </label>
-            <NumberInput
-              value={recAmount}
-              onChange={setRecAmount}
-              allowNull
-              placeholder="Empty (optional)"
-              format={settings.numberFormat}
-            />
-          </div>
+          {editingRec && (
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px] flex items-center justify-between">
+              <span className="text-slate-500">Ledger Delta:</span>
+              <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                {editingRec.amount === null ? 'Not Entered (৳0)' : fmt(editingRec.amount)} → {fmt(roundMoney2(recAmount ?? 0))}
+              </span>
+            </div>
+          )}
 
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
             <Button type="button" variant="ghost" size="sm" onClick={() => setRecModalOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" size="sm" isLoading={recSubmitting}>
-              Save Receivable
+              Post Adjustment
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Record Receivable Payment Received Modal */}
+      <Modal
+        isOpen={Boolean(receiveTarget)}
+        onClose={() => !receiveSubmitting && setReceiveTarget(null)}
+        title={`Record Received from ${receiveTarget?.personName || ''}`}
+        subtitle="Increases the chosen Cash/Bank account and reduces this receivable atomically via ledger."
+        size="sm"
+      >
+        {receiveTarget && (
+          <form onSubmit={handleConfirmReceive} className="space-y-3">
+            {receiveError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
+                {receiveError}
+              </div>
+            )}
+
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs flex items-center justify-between">
+              <span className="text-slate-600 dark:text-slate-300">Remaining Receivable</span>
+              <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                {fmt(roundMoney2(receiveTarget.amount ?? 0))}
+              </span>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                Deposit Into Account *
+              </label>
+              <select
+                value={receiveAccountId}
+                onChange={(e) => setReceiveAccountId(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
+              >
+                {activeAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name} ({fmt(acc.currentBalance)})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                  Received Amount *
+                </label>
+                <NumberInput
+                  value={receiveAmount}
+                  onChange={setReceiveAmount}
+                  min={0}
+                  format={settings.numberFormat}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                  Date (Asia/Dhaka)
+                </label>
+                <input
+                  type="date"
+                  value={receiveDate}
+                  onChange={(e) => setReceiveDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                Note
+              </label>
+              <input
+                type="text"
+                value={receiveNote}
+                onChange={(e) => setReceiveNote(e.target.value)}
+                placeholder="Optional collection reference"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setReceiveTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                isLoading={receiveSubmitting}
+                leftIcon={<HandCoins size={14} />}
+              >
+                Confirm Received
+              </Button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 px-1">

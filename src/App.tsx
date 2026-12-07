@@ -224,26 +224,17 @@ const ProfileSettingsView = lazyWithRetry(
   'src/components/ProfileSettingsView.tsx',
   { label: 'Profile Settings' }
 );
-const FinanceAccountsView = lazyWithRetry(
-  () => import('./components/Finance/FinanceAccountsView'),
-  'src/components/Finance/FinanceAccountsView.tsx',
-  { label: 'Finance Accounts' }
-);
-const FinanceTransactionsView = lazyWithRetry(
-  () => import('./components/Finance/FinanceTransactionsView'),
-  'src/components/Finance/FinanceTransactionsView.tsx',
-  { label: 'Finance Transactions' }
-);
-const FinanceOpeningWizard = lazyWithRetry(
-  () => import('./components/Finance/FinanceOpeningWizard'),
-  'src/components/Finance/FinanceOpeningWizard.tsx',
-  { label: 'Finance Opening Balances' }
-);
-const FinanceSettingsView = lazyWithRetry(
-  () => import('./components/Finance/FinanceSettingsView'),
-  'src/components/Finance/FinanceSettingsView.tsx',
-  { label: 'Finance Couriers & Settings' }
-);
+import {
+  FINANCE_TAB_MAP,
+  type FinanceTabId,
+  clearFinanceBrowserUrlIfActive,
+  getFinanceTabBySlug,
+  getLastOpenedFinanceTab,
+  isFinanceTabId,
+  parseFinanceRouteFromUrl,
+  saveLastOpenedFinanceTab,
+  syncFinanceBrowserUrl,
+} from './finance/tabRegistry';
 const PreOrderOverviewView = lazyWithRetry(
   () => import('./components/PreOrders/PreOrderOverviewView'),
   'src/components/PreOrders/PreOrderOverviewView.tsx',
@@ -652,13 +643,6 @@ function AppContent() {
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, []);
 
-  useEffect(() => {
-    const handlePopState = () => {
-      setPublicTrackingRoute(parsePublicTrackingRoute());
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
 
   const [publicTrackingRoute, setPublicTrackingRoute] = useState<{
     isTrackingRoute: boolean;
@@ -1591,18 +1575,50 @@ function AppContent() {
     'finance_summary',
     'reports',
     'monthly_reports',
-    'finance',
   ]);
   const SUPERADMIN_ONLY_TABS = new Set([
     'audit_logs',
     'settings',
+    'finance',
     'fin_accounts',
     'fin_transactions',
+    'fin_income_expense',
     'fin_opening',
     'fin_settings',
   ]);
   const isUserSuperAdmin = user?.role === 'superadmin' || (user?.role as string) === 'super_admin';
   const isUserStaff = user?.role === 'staff';
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setPublicTrackingRoute(parsePublicTrackingRoute());
+      const parsedFin = parseFinanceRouteFromUrl();
+      if (parsedFin) {
+        if (isUserSuperAdmin && hasPermission(user, rolePermissions, 'finView')) {
+          saveLastOpenedFinanceTab(parsedFin.tabId);
+          perfSetScreen(parsedFin.tabId);
+          setMeterScreen(parsedFin.tabId);
+          setCurrentTab(parsedFin.tabId);
+          setCurrentSubAction(undefined);
+        } else if (user) {
+          clearFinanceBrowserUrlIfActive('dashboard');
+          setCurrentTab('dashboard');
+          setCurrentSubAction(undefined);
+        }
+      } else {
+        const histTab = window.history.state?.tab;
+        if (typeof histTab === 'string' && !histTab.startsWith('fin_') && histTab !== 'finance') {
+          setCurrentTab(histTab);
+          setCurrentSubAction(undefined);
+        } else if (currentTab.startsWith('fin_')) {
+          setCurrentTab('dashboard');
+          setCurrentSubAction(undefined);
+        }
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [user, isUserSuperAdmin, rolePermissions, currentTab]);
 
   const sidebarBadges: SidebarBadgeCounts = useMemo(() => {
     const outOfStockCount = products.filter(
@@ -1652,9 +1668,26 @@ function AppContent() {
         setCurrentTab('dashboard');
         setCurrentSubAction(undefined);
         showToast('Finance section was removed', 'info');
+        return;
+      }
+
+      const parsedFin = parseFinanceRouteFromUrl(window.location);
+      if (parsedFin) {
+        if (isUserSuperAdmin && hasPermission(user, rolePermissions, 'finView')) {
+          saveLastOpenedFinanceTab(parsedFin.tabId);
+          perfSetScreen(parsedFin.tabId);
+          setMeterScreen(parsedFin.tabId);
+          setCurrentTab(parsedFin.tabId);
+          setCurrentSubAction(undefined);
+          syncFinanceBrowserUrl(parsedFin.tabId, true);
+        } else {
+          clearFinanceBrowserUrlIfActive('dashboard');
+          setCurrentTab('dashboard');
+          setCurrentSubAction(undefined);
+        }
       }
     } catch {}
-  }, [user?.id]);
+  }, [user?.id, isUserSuperAdmin]);
 
   useEffect(() => {
     if (!user) return;
@@ -1663,6 +1696,7 @@ function AppContent() {
       setCurrentSubAction(undefined);
       showToast('Finance section was removed', 'info');
     } else if (!isUserSuperAdmin && SUPERADMIN_ONLY_TABS.has(currentTab)) {
+      clearFinanceBrowserUrlIfActive('dashboard');
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
     }
@@ -1670,17 +1704,37 @@ function AppContent() {
 
   // Execute navigation immediately (after any dirty confirmation)
   const performNavigate = (tab: string, subAction?: string, initialId?: string | null) => {
-    const resolvedTab = tab === 'due_payments' ? 'receivables' : tab;
+    let resolvedTab = tab === 'due_payments' ? 'receivables' : tab;
     if (REMOVED_FINANCE_TABS.has(resolvedTab)) {
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
       showToast('Finance section was removed', 'info');
       return;
     }
+
+    if (resolvedTab === 'finance') {
+      const subMatch = subAction ? getFinanceTabBySlug(subAction) : null;
+      resolvedTab = subMatch ? subMatch.id : getLastOpenedFinanceTab();
+    }
+
     if (SUPERADMIN_ONLY_TABS.has(resolvedTab) && !isUserSuperAdmin) {
+      clearFinanceBrowserUrlIfActive('dashboard');
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
       return;
+    }
+
+    if (isFinanceTabId(resolvedTab)) {
+      if (!hasPermission(user, rolePermissions, 'finView')) {
+        clearFinanceBrowserUrlIfActive('dashboard');
+        setCurrentTab('dashboard');
+        setCurrentSubAction(undefined);
+        return;
+      }
+      saveLastOpenedFinanceTab(resolvedTab);
+      syncFinanceBrowserUrl(resolvedTab, false);
+    } else {
+      clearFinanceBrowserUrlIfActive(resolvedTab);
     }
 
     const normalizedSub = normalizeDefaultSubAction(resolvedTab, subAction);
@@ -2709,48 +2763,32 @@ function AppContent() {
           </ErrorBoundary>
         )}
 
-        {/* New Finance Foundation Views (Super Admin Only) */}
-        {(currentTab === 'fin_accounts' ||
-          currentTab === 'fin_transactions' ||
-          currentTab === 'fin_opening' ||
-          currentTab === 'fin_settings') && (
-          isUserSuperAdmin && hasPermission(user, rolePermissions, 'finView') ? (
+        {/* Unified Finance & Treasury Views via Tab Registry (Super Admin Only) */}
+        {(currentTab === 'finance' || isFinanceTabId(currentTab)) && (() => {
+          if (!isUserSuperAdmin || !hasPermission(user, rolePermissions, 'finView')) {
+            return (
+              <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
+                <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
+                <p className="text-sm text-red-600 leading-relaxed">
+                  Finance &amp; Treasury is restricted to Super Admin only.
+                </p>
+              </div>
+            );
+          }
+          const activeFinTab: FinanceTabId = isFinanceTabId(currentTab)
+            ? currentTab
+            : getLastOpenedFinanceTab();
+          const ActiveFinComponent = FINANCE_TAB_MAP[activeFinTab].component;
+          return (
             <ErrorBoundary fallbackTitle="Finance encountered an issue">
-              {currentTab === 'fin_accounts' && (
-                <FinanceAccountsView
-                  user={user}
-                  onNavigate={(nextTab) => performNavigate(nextTab)}
-                />
-              )}
-              {currentTab === 'fin_transactions' && (
-                <FinanceTransactionsView
-                  user={user}
-                  onNavigate={(nextTab) => performNavigate(nextTab)}
-                />
-              )}
-              {currentTab === 'fin_opening' && (
-                <FinanceOpeningWizard
-                  user={user}
-                  products={products}
-                  onNavigate={(nextTab) => performNavigate(nextTab)}
-                />
-              )}
-              {currentTab === 'fin_settings' && (
-                <FinanceSettingsView
-                  user={user}
-                  onNavigate={(nextTab) => performNavigate(nextTab)}
-                />
-              )}
+              <ActiveFinComponent
+                user={user}
+                products={products}
+                onNavigate={(nextTab) => performNavigate(nextTab)}
+              />
             </ErrorBoundary>
-          ) : (
-            <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
-              <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
-              <p className="text-sm text-red-600 leading-relaxed">
-                Finance &amp; Treasury is restricted to Super Admin only.
-              </p>
-            </div>
-          )
-        )}
+          );
+        })()}
 
         {/* Tab Audit Logs: Audit Log View (Super Admin Only) */}
         {currentTab === 'audit_logs' && (

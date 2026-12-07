@@ -2505,7 +2505,14 @@ export interface FinLedgerSource {
     | 'opening_wizard'
     | 'pre_order_payment'
     | 'manual_transfer'
+    | 'manual_sweep'
+    | 'manual_expense'
+    | 'manual_income'
+    | 'manual_loss'
+    | 'manual_batch'
     | 'manual_reversal'
+    | 'receivable_adjustment'
+    | 'receivable_payment'
     | 'order'
     | 'courier_settlement'
     | 'supplier_payment'
@@ -2524,6 +2531,7 @@ export interface FinLedgerEntry {
   amount: number;
   category?: string;
   description: string;
+  note?: string;
   lines: FinLedgerLine[];
   totalDebit: number;
   totalCredit: number;
@@ -2532,8 +2540,14 @@ export interface FinLedgerEntry {
   isOpening: boolean;
   sellingBrand?: string;
   reversesEntryId?: string;
+  reversesEntryType?: FinLedgerEntryType;
+  reversesEntryDate?: string;
   reversedByEntryId?: string;
   reversalReason?: string;
+  pairedEntryId?: string;
+  batchId?: string;
+  receiptUrl?: string;
+  receiptAttached?: boolean;
   source: FinLedgerSource;
   createdAt: number;
   createdBy: string;
@@ -2545,11 +2559,17 @@ export type FinAuditAction =
   | 'ACCOUNT_CREATED'
   | 'ACCOUNT_UPDATED'
   | 'TRANSFER_POSTED'
+  | 'SWEEP_POSTED'
   | 'ENTRY_REVERSED'
   | 'COURIER_CREATED'
   | 'COURIER_UPDATED'
+  | 'CATEGORY_UPDATED'
   | 'SETTINGS_UPDATED'
   | 'RECEIVABLE_CREATED'
+  | 'RECEIVABLE_UPDATED'
+  | 'RECEIVABLE_PAYMENT_RECEIVED'
+  | 'BATCH_LEDGER_POSTED'
+  | 'RECEIPT_ATTACHED'
   | 'LEDGER_POSTED';
 
 export interface FinAuditEntry {
@@ -2583,6 +2603,49 @@ export interface FinSettings {
   openingConfirmedByName?: string;
   updatedAt: number;
   updatedBy?: string;
+}
+
+export type FinCategoryGroup = 'expense' | 'income' | 'loss';
+
+export interface FinCategory {
+  id: string;
+  name: string;
+  group: FinCategoryGroup;
+  coaCode: string;
+  active: boolean;
+  isDefault: boolean;
+  sortOrder: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface FinReceiptAttachment {
+  id: string; // ledger entryId
+  entryId: string;
+  url: string;
+  thumbUrl?: string;
+  fileName?: string;
+  uploadedAt: number;
+  uploadedBy: string;
+}
+
+export interface FinCategoryTotalBreakdown {
+  category: string;
+  type: FinCategoryGroup;
+  totalAmount: number;
+  count: number;
+}
+
+export interface FinLedgerSummaryAggregations {
+  totalExpense: number;
+  expenseCount: number;
+  totalIncome: number;
+  incomeCount: number;
+  totalLoss: number;
+  lossCount: number;
+  totalTransfer: number;
+  transferCount: number;
+  topCategories: FinCategoryTotalBreakdown[];
 }
 
 export type FinCourierDeliveryType = 'external_courier' | 'own_delivery';

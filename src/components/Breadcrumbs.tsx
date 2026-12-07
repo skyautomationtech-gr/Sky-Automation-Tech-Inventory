@@ -67,8 +67,10 @@ export const TAB_DIRECTORY: Record<string, TabMeta> = {
   users: { group: 'People & CRM', label: 'User Management', icon: ShieldCheck },
   fin_accounts: { group: 'Finance', label: 'Accounts', icon: Landmark },
   fin_transactions: { group: 'Finance', label: 'Transactions', icon: BookOpen },
+  fin_income_expense: { group: 'Finance', label: 'Income & Expense', icon: Receipt },
   fin_opening: { group: 'Finance', label: 'Opening Balances', icon: ClipboardCheck },
   fin_settings: { group: 'Finance', label: 'Couriers & Settings', icon: Settings2 },
+  finance: { group: 'Finance', label: 'Finance', icon: Landmark },
   settings: { group: 'Administration', label: 'Company Settings', icon: Settings },
   profile: { group: 'Administration', label: 'Profile Settings', icon: User },
 };

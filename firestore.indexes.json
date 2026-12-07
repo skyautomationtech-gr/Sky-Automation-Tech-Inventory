@@ -400,6 +400,86 @@
         { "fieldPath": "date", "order": "DESCENDING" },
         { "fieldPath": "createdAt", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "fin_ledger",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "category", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "fin_ledger",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "type", "order": "ASCENDING" },
+        { "fieldPath": "category", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "fin_ledger",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "accountIds", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "category", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "fin_ledger",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "accountIds", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "type", "order": "ASCENDING" },
+        { "fieldPath": "category", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "fin_ledger",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "type", "order": "ASCENDING" },
+        { "fieldPath": "reversesEntryType", "order": "ASCENDING" },
+        { "fieldPath": "reversesEntryDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "fin_ledger",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "type", "order": "ASCENDING" },
+        { "fieldPath": "reversesEntryType", "order": "ASCENDING" },
+        { "fieldPath": "category", "order": "ASCENDING" },
+        { "fieldPath": "reversesEntryDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "fin_ledger",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "accountIds", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "type", "order": "ASCENDING" },
+        { "fieldPath": "reversesEntryType", "order": "ASCENDING" },
+        { "fieldPath": "reversesEntryDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "fin_ledger",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "accountIds", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "type", "order": "ASCENDING" },
+        { "fieldPath": "reversesEntryType", "order": "ASCENDING" },
+        { "fieldPath": "category", "order": "ASCENDING" },
+        { "fieldPath": "reversesEntryDate", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [

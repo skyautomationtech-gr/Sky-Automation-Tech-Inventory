@@ -1252,9 +1252,10 @@ service cloud.firestore {
           'accountIds', 'isPreOpening', 'isOpening', 'source', 'createdAt', 'createdBy', 'createdByName'
         ]) &&
         data.keys().hasOnly([
-          'id', 'date', 'type', 'amount', 'category', 'description', 'lines', 'totalDebit', 'totalCredit',
-          'accountIds', 'isPreOpening', 'isOpening', 'sellingBrand', 'reversesEntryId', 'reversedByEntryId',
-          'reversalReason', 'source', 'createdAt', 'createdBy', 'createdByName'
+          'id', 'date', 'type', 'amount', 'category', 'description', 'note', 'lines', 'totalDebit', 'totalCredit',
+          'accountIds', 'isPreOpening', 'isOpening', 'sellingBrand', 'reversesEntryId', 'reversesEntryType',
+          'reversesEntryDate', 'reversedByEntryId', 'reversalReason', 'pairedEntryId', 'batchId',
+          'receiptUrl', 'receiptAttached', 'source', 'createdAt', 'createdBy', 'createdByName'
         ]) &&
         data.id == entryId &&
         data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
@@ -1264,6 +1265,7 @@ service cloud.firestore {
         ] &&
         (!('amount' in data) || (data.amount is number && data.amount > 0)) &&
         (!('category' in data) || (data.category is string && data.category.size() <= 120)) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
         (!('sellingBrand' in data) || (data.sellingBrand is string && data.sellingBrand.size() <= 40)) &&
         data.description is string && data.description.size() >= 1 && data.description.size() <= 400 &&
         data.lines is list && data.lines.size() >= 2 && data.lines.size() <= 30 &&
@@ -1274,7 +1276,16 @@ service cloud.firestore {
         data.isOpening is bool &&
         data.source is map &&
         (!('reversesEntryId' in data) || (data.reversesEntryId is string && data.reversesEntryId.size() <= 128)) &&
+        (!('reversesEntryType' in data) || data.reversesEntryType in [
+          'opening', 'capital', 'income', 'expense', 'loss', 'transfer', 'reversal',
+          'sale', 'advance', 'courier_settlement', 'supplier_payment', 'adjustment'
+        ]) &&
+        (!('reversesEntryDate' in data) || (data.reversesEntryDate is string && data.reversesEntryDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
         (!('reversalReason' in data) || (data.reversalReason is string && data.reversalReason.size() <= 250)) &&
+        (!('pairedEntryId' in data) || (data.pairedEntryId is string && data.pairedEntryId.size() <= 128)) &&
+        (!('batchId' in data) || (data.batchId is string && data.batchId.size() <= 128)) &&
+        (!('receiptUrl' in data) || (data.receiptUrl is string && data.receiptUrl.size() <= 1000)) &&
+        (!('receiptAttached' in data) || data.receiptAttached is bool) &&
         data.createdAt is number &&
         data.createdBy is string && data.createdBy.size() <= 128 &&
         data.createdByName is string && data.createdByName.size() <= 120;
@@ -1292,8 +1303,10 @@ service cloud.firestore {
         data.id == auditId &&
         data.action in [
           'OPENING_CONFIRMED', 'ACCOUNT_CREATED', 'ACCOUNT_UPDATED', 'TRANSFER_POSTED',
-          'ENTRY_REVERSED', 'COURIER_CREATED', 'COURIER_UPDATED', 'SETTINGS_UPDATED',
-          'RECEIVABLE_CREATED', 'LEDGER_POSTED'
+          'SWEEP_POSTED', 'ENTRY_REVERSED', 'COURIER_CREATED', 'COURIER_UPDATED',
+          'CATEGORY_UPDATED', 'SETTINGS_UPDATED', 'RECEIVABLE_CREATED',
+          'RECEIVABLE_UPDATED', 'RECEIVABLE_PAYMENT_RECEIVED', 'BATCH_LEDGER_POSTED',
+          'RECEIPT_ATTACHED', 'LEDGER_POSTED'
         ] &&
         data.targetCollection is string && data.targetCollection.size() <= 64 &&
         data.targetId is string && data.targetId.size() <= 128 &&
@@ -1369,6 +1382,40 @@ service cloud.firestore {
         data.createdBy is string && data.createdBy.size() <= 128;
     }
 
+    function isValidFinCategory(data, categoryId) {
+      return data.keys().hasAll([
+          'id', 'name', 'group', 'coaCode', 'active', 'isDefault', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'group', 'coaCode', 'active', 'isDefault', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == categoryId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.group in ['expense', 'income', 'loss'] &&
+        data.coaCode is string && data.coaCode.size() >= 3 && data.coaCode.size() <= 16 &&
+        data.active is bool &&
+        data.isDefault is bool &&
+        data.sortOrder is number &&
+        data.createdAt is number &&
+        data.updatedAt is number;
+    }
+
+    function isValidFinReceipt(data, entryId) {
+      return data.keys().hasAll([
+          'id', 'entryId', 'url', 'uploadedAt', 'uploadedBy'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'entryId', 'url', 'thumbUrl', 'fileName', 'uploadedAt', 'uploadedBy'
+        ]) &&
+        data.id == entryId &&
+        data.entryId == entryId &&
+        data.url is string && data.url.size() >= 1 && data.url.size() <= 1000 &&
+        (!('thumbUrl' in data) || (data.thumbUrl is string && data.thumbUrl.size() <= 1000)) &&
+        (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 200)) &&
+        data.uploadedAt is number &&
+        data.uploadedBy is string && data.uploadedBy.size() <= 128;
+    }
+
     match /fin_accounts/{accountId} {
       allow read: if isSuperAdmin();
       allow create: if isSuperAdmin() &&
@@ -1430,6 +1477,26 @@ service cloud.firestore {
         isValidId(entryId) &&
         isValidFinReceivable(request.resource.data, entryId) &&
         request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
+    }
+
+    match /fin_categories/{categoryId} {
+      allow read: if isSuperAdmin();
+      allow create: if isSuperAdmin() &&
+        isValidId(categoryId) &&
+        isValidFinCategory(request.resource.data, categoryId);
+      allow update: if isSuperAdmin() &&
+        isValidId(categoryId) &&
+        isValidFinCategory(request.resource.data, categoryId) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
+    }
+
+    match /fin_receipts/{entryId} {
+      allow read: if isSuperAdmin();
+      allow create, update: if isSuperAdmin() &&
+        isValidId(entryId) &&
+        isValidFinReceipt(request.resource.data, entryId);
       allow delete: if false;
     }
   }

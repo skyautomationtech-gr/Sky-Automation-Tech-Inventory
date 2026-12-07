@@ -1216,6 +1216,38 @@
         "createdBy": { "type": "string" }
       },
       "required": ["id", "type", "personName", "status", "isOpening", "date", "createdAt", "updatedAt", "createdBy"]
+    },
+    "FinCategory": {
+      "title": "FinCategory",
+      "description": "Manageable Finance Expense, Income, and Loss categories (Super Admin only)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "group": { "type": "string" },
+        "coaCode": { "type": "string" },
+        "active": { "type": "boolean" },
+        "isDefault": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "name", "group", "coaCode", "active", "isDefault", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "FinReceiptAttachment": {
+      "title": "FinReceiptAttachment",
+      "description": "Background-uploaded receipt attachment metadata linked to an immutable fin_ledger entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "entryId": { "type": "string" },
+        "url": { "type": "string" },
+        "thumbUrl": { "type": "string" },
+        "fileName": { "type": "string" },
+        "uploadedAt": { "type": "number" },
+        "uploadedBy": { "type": "string" }
+      },
+      "required": ["id", "entryId", "url", "uploadedAt", "uploadedBy"]
     }
   },
   "firestore": {
@@ -1454,6 +1486,14 @@
     "/fin_receivables/{entryId}": {
       "schema": "FinReceivable",
       "description": "New Finance Module: Opening & other receivables registry (Super Admin only)"
+    },
+    "/fin_categories/{categoryId}": {
+      "schema": "FinCategory",
+      "description": "New Finance Module: Manageable Expense/Income/Loss categories (Super Admin only)"
+    },
+    "/fin_receipts/{entryId}": {
+      "schema": "FinReceiptAttachment",
+      "description": "New Finance Module: Receipt attachments linked by ledger entryId (Super Admin only)"
     }
   }
 }

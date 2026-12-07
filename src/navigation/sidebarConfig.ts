@@ -274,20 +274,8 @@ export function buildSidebarGroups({
             id: 'finance',
             title: 'Finance',
             icon: Landmark,
-            items: [
-              {
-                id: 'finance_accounts',
-                label: 'Accounts',
-                tab: 'fin_accounts',
-                keywords: 'finance accounts bank cash bkash nagad rocket redotpay transfer',
-              },
-              {
-                id: 'finance_transactions',
-                label: 'Transactions',
-                tab: 'fin_transactions',
-                keywords: 'finance ledger transactions double entry journal reversal',
-              },
-            ],
+            singleTab: 'finance',
+            items: [],
           },
         ]
       : []),
@@ -413,7 +401,11 @@ export function findActiveNavigationMatch(
   currentSubAction?: string
 ): { group: SidebarGroup; subItem?: SidebarSubItem } | null {
   for (const group of groups) {
-    if (group.singleTab && group.singleTab === currentTab) {
+    if (
+      group.singleTab &&
+      (group.singleTab === currentTab ||
+        (group.singleTab === 'finance' && currentTab.startsWith('fin_')))
+    ) {
       return { group };
     }
     for (const subItem of group.items) {

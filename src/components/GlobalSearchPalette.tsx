@@ -49,6 +49,7 @@ import {
   normalizePreOrderItems,
 } from '../preOrders/constants';
 import { buildSidebarGroups } from '../navigation/sidebarConfig';
+import { FINANCE_TAB_REGISTRY } from '../finance/tabRegistry';
 import { formatBrandBadgeMeta, getUserAllowedSubBrandIds } from '../utils/subBrands';
 import {
   doesProductMatchQuery,

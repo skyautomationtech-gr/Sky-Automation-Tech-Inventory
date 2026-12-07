@@ -36,18 +36,29 @@ export const COA_CODES = {
   DELIVERY_INCOME: '4100',
   DELIVERY_MARGIN: '4200',
   OTHER_INCOME: '4900',
+  INCOME_REFUND: '4910',
+  INCOME_SUPPLIER_REFUND: '4920',
 
   // Expenses
   COGS: '5000',
   EXPENSE_PAYMENT_CARD: '5100',
+  EXPENSE_MFS_CHARGE: '5150',
   EXPENSE_TRANSPORT: '5200',
+  EXPENSE_COURIER: '5250',
   EXPENSE_PACKAGING: '5300',
   EXPENSE_OFFICE_SUPPLIES: '5400',
   EXPENSE_MARKETING: '5500',
+  EXPENSE_SALARY: '5600',
+  EXPENSE_RENT: '5650',
+  EXPENSE_UTILITIES: '5700',
   EXPENSE_GENERAL: '5900',
 
   // Losses
   LOSSES: '6000',
+  LOSS_DAMAGED_STOCK: '6100',
+  LOSS_LOST_STOLEN: '6200',
+  LOSS_EQUIPMENT: '6300',
+  LOSS_SALES: '6400',
 } as const;
 
 export const COA_ACCOUNTS: Record<string, FinCoaAccount> = {
@@ -177,6 +188,18 @@ export const COA_ACCOUNTS: Record<string, FinCoaAccount> = {
     category: 'income',
     normalSide: 'credit',
   },
+  [COA_CODES.INCOME_REFUND]: {
+    code: COA_CODES.INCOME_REFUND,
+    name: 'Refund Received',
+    category: 'income',
+    normalSide: 'credit',
+  },
+  [COA_CODES.INCOME_SUPPLIER_REFUND]: {
+    code: COA_CODES.INCOME_SUPPLIER_REFUND,
+    name: 'Supplier Refund',
+    category: 'income',
+    normalSide: 'credit',
+  },
   [COA_CODES.COGS]: {
     code: COA_CODES.COGS,
     name: 'Cost of Goods Sold',
@@ -189,9 +212,21 @@ export const COA_ACCOUNTS: Record<string, FinCoaAccount> = {
     category: 'expense',
     normalSide: 'debit',
   },
+  [COA_CODES.EXPENSE_MFS_CHARGE]: {
+    code: COA_CODES.EXPENSE_MFS_CHARGE,
+    name: 'MFS Transfer Charge',
+    category: 'expense',
+    normalSide: 'debit',
+  },
   [COA_CODES.EXPENSE_TRANSPORT]: {
     code: COA_CODES.EXPENSE_TRANSPORT,
     name: 'Transport',
+    category: 'expense',
+    normalSide: 'debit',
+  },
+  [COA_CODES.EXPENSE_COURIER]: {
+    code: COA_CODES.EXPENSE_COURIER,
+    name: 'Courier',
     category: 'expense',
     normalSide: 'debit',
   },
@@ -213,6 +248,24 @@ export const COA_ACCOUNTS: Record<string, FinCoaAccount> = {
     category: 'expense',
     normalSide: 'debit',
   },
+  [COA_CODES.EXPENSE_SALARY]: {
+    code: COA_CODES.EXPENSE_SALARY,
+    name: 'Salary',
+    category: 'expense',
+    normalSide: 'debit',
+  },
+  [COA_CODES.EXPENSE_RENT]: {
+    code: COA_CODES.EXPENSE_RENT,
+    name: 'Rent',
+    category: 'expense',
+    normalSide: 'debit',
+  },
+  [COA_CODES.EXPENSE_UTILITIES]: {
+    code: COA_CODES.EXPENSE_UTILITIES,
+    name: 'Utilities',
+    category: 'expense',
+    normalSide: 'debit',
+  },
   [COA_CODES.EXPENSE_GENERAL]: {
     code: COA_CODES.EXPENSE_GENERAL,
     name: 'General Expense',
@@ -222,6 +275,30 @@ export const COA_ACCOUNTS: Record<string, FinCoaAccount> = {
   [COA_CODES.LOSSES]: {
     code: COA_CODES.LOSSES,
     name: 'Losses',
+    category: 'loss',
+    normalSide: 'debit',
+  },
+  [COA_CODES.LOSS_DAMAGED_STOCK]: {
+    code: COA_CODES.LOSS_DAMAGED_STOCK,
+    name: 'Damaged Stock Loss',
+    category: 'loss',
+    normalSide: 'debit',
+  },
+  [COA_CODES.LOSS_LOST_STOLEN]: {
+    code: COA_CODES.LOSS_LOST_STOLEN,
+    name: 'Lost / Stolen',
+    category: 'loss',
+    normalSide: 'debit',
+  },
+  [COA_CODES.LOSS_EQUIPMENT]: {
+    code: COA_CODES.LOSS_EQUIPMENT,
+    name: 'Printer / Equipment Loss',
+    category: 'loss',
+    normalSide: 'debit',
+  },
+  [COA_CODES.LOSS_SALES]: {
+    code: COA_CODES.LOSS_SALES,
+    name: 'Sales Loss',
     category: 'loss',
     normalSide: 'debit',
   },
@@ -399,4 +476,294 @@ export function assertUniqueLedgerEntryId(
     }
   }
 }
+
+export const NON_CASH_LOSS_ACCOUNT_ID = '__non_cash_asset__';
+
+export function buildManualIncomeExpenseLossLines(params: {
+  entryType: 'expense' | 'income' | 'loss';
+  amount: number;
+  categoryName: string;
+  coaCode?: string;
+  account: Pick<FinAccount, 'id' | 'name'> | null;
+  memo?: string;
+}): FinLedgerLine[] {
+  const safeAmount = roundMoney2(params.amount);
+  if (!(safeAmount > 0)) {
+    throw new Error('Amount must be greater than zero.');
+  }
+
+  if (params.entryType === 'income') {
+    if (!params.account) {
+      throw new Error('Deposit account is required for income.');
+    }
+    const accCoa = resolveCoaForCashAccount(params.account);
+    const incCode = params.coaCode || COA_CODES.OTHER_INCOME;
+    const incMeta = COA_ACCOUNTS[incCode];
+    const lines: FinLedgerLine[] = [
+      {
+        coaCode: accCoa.code,
+        coaName: params.account.name,
+        category: 'asset',
+        debit: safeAmount,
+        credit: 0,
+        cashAccountId: params.account.id,
+        memo: params.memo,
+      },
+      {
+        coaCode: incCode,
+        coaName: params.categoryName || incMeta?.name || 'Other Income',
+        category: 'income',
+        debit: 0,
+        credit: safeAmount,
+        memo: params.memo,
+      },
+    ];
+    assertBalancedLines(lines);
+    return lines;
+  }
+
+  const coaCategory = params.entryType === 'loss' ? 'loss' : 'expense';
+  const defaultCode = params.entryType === 'loss' ? COA_CODES.LOSSES : COA_CODES.EXPENSE_GENERAL;
+  const resolvedCode = params.coaCode || defaultCode;
+  const meta = COA_ACCOUNTS[resolvedCode];
+
+  const creditLine: FinLedgerLine =
+    params.account && params.account.id !== NON_CASH_LOSS_ACCOUNT_ID
+      ? {
+          coaCode: resolveCoaForCashAccount(params.account).code,
+          coaName: params.account.name,
+          category: 'asset',
+          debit: 0,
+          credit: safeAmount,
+          cashAccountId: params.account.id,
+          memo: params.memo,
+        }
+      : {
+          coaCode: COA_CODES.INVENTORY_AT_COST,
+          coaName: 'Inventory / Non-Cash Asset',
+          category: 'asset',
+          debit: 0,
+          credit: safeAmount,
+          memo: params.memo || 'Non-cash asset write-off',
+        };
+
+  const lines: FinLedgerLine[] = [
+    {
+      coaCode: resolvedCode,
+      coaName: params.categoryName || meta?.name || (params.entryType === 'loss' ? 'Losses' : 'Expense'),
+      category: coaCategory,
+      debit: safeAmount,
+      credit: 0,
+      memo: params.memo,
+    },
+    creditLine,
+  ];
+  assertBalancedLines(lines);
+  return lines;
+}
+
+export function buildSweepAndFeeLines(params: {
+  sourceAccount: Pick<FinAccount, 'id' | 'name'>;
+  cityBankAccount: Pick<FinAccount, 'id' | 'name'>;
+  amount: number;
+  fee?: number;
+  memo?: string;
+}): {
+  transferLines: FinLedgerLine[];
+  feeExpenseLines: FinLedgerLine[] | null;
+} {
+  const safeAmount = roundMoney2(params.amount);
+  const safeFee = roundMoney2(params.fee ?? 0);
+  if (!(safeAmount > 0)) {
+    throw new Error('Sweep amount must be greater than zero.');
+  }
+  if (safeFee < 0) {
+    throw new Error('MFS transfer fee cannot be negative.');
+  }
+
+  const transferLines = buildTransferLedgerLines({
+    fromAccount: params.sourceAccount,
+    toAccount: params.cityBankAccount,
+    amount: safeAmount,
+    memo: params.memo,
+  });
+
+  if (safeFee <= 0) {
+    return { transferLines, feeExpenseLines: null };
+  }
+
+  const feeExpenseLines = buildManualIncomeExpenseLossLines({
+    entryType: 'expense',
+    amount: safeFee,
+    categoryName: 'MFS transfer charge',
+    coaCode: COA_CODES.EXPENSE_MFS_CHARGE,
+    account: params.sourceAccount,
+    memo: params.memo ? `Fee for sweep: ${params.memo}` : `MFS transfer charge (${params.sourceAccount.name})`,
+  });
+
+  return { transferLines, feeExpenseLines };
+}
+
+export function resolveCoaForReceivableType(type: string): {
+  code: string;
+  name: string;
+  isLiability: boolean;
+} {
+  if (type === 'supplier_payable_opening') {
+    return { code: COA_CODES.SUPPLIER_PAYABLE, name: 'Supplier Payable', isLiability: true };
+  }
+  if (type === 'customer_due_opening') {
+    return { code: COA_CODES.CUSTOMER_DUE, name: 'Customer Due', isLiability: false };
+  }
+  if (type === 'courier_receivable_opening') {
+    return { code: COA_CODES.COURIER_RECEIVABLE, name: 'Courier Receivable', isLiability: false };
+  }
+  return { code: COA_CODES.OTHER_RECEIVABLES, name: 'Other Receivables', isLiability: false };
+}
+
+export function buildReceivableAdjustmentLines(params: {
+  receivableType: string;
+  personName: string;
+  deltaAmount: number; // positive increases receivable/payable; negative reduces
+  fundingAccount?: Pick<FinAccount, 'id' | 'name'> | null;
+  memo?: string;
+}): FinLedgerLine[] {
+  const delta = roundMoney2(params.deltaAmount);
+  if (delta === 0) {
+    throw new Error('Adjustment amount change must be non-zero.');
+  }
+  const absAmount = Math.abs(delta);
+  const recMeta = resolveCoaForReceivableType(params.receivableType);
+  const partyLabel = `${recMeta.name} (${params.personName})`;
+  const counterLineForCash = params.fundingAccount
+    ? {
+        coaCode: resolveCoaForCashAccount(params.fundingAccount).code,
+        coaName: params.fundingAccount.name,
+        category: 'asset' as const,
+        cashAccountId: params.fundingAccount.id,
+      }
+    : {
+        coaCode: COA_CODES.OPENING_ADJUSTMENT,
+        coaName: 'Opening Adjustment',
+        category: 'equity' as const,
+      };
+
+  const isIncrease = delta > 0;
+  let lines: FinLedgerLine[];
+
+  if (recMeta.isLiability) {
+    // Liability increases on Credit, decreases on Debit
+    lines = isIncrease
+      ? [
+          {
+            ...counterLineForCash,
+            debit: absAmount,
+            credit: 0,
+            memo: params.memo,
+          },
+          {
+            coaCode: recMeta.code,
+            coaName: partyLabel,
+            category: 'liability',
+            debit: 0,
+            credit: absAmount,
+            memo: params.memo,
+          },
+        ]
+      : [
+          {
+            coaCode: recMeta.code,
+            coaName: partyLabel,
+            category: 'liability',
+            debit: absAmount,
+            credit: 0,
+            memo: params.memo,
+          },
+          {
+            ...counterLineForCash,
+            debit: 0,
+            credit: absAmount,
+            memo: params.memo,
+          },
+        ];
+  } else {
+    // Asset Receivable increases on Debit, decreases on Credit
+    lines = isIncrease
+      ? [
+          {
+            coaCode: recMeta.code,
+            coaName: partyLabel,
+            category: 'asset',
+            debit: absAmount,
+            credit: 0,
+            memo: params.memo,
+          },
+          {
+            ...counterLineForCash,
+            debit: 0,
+            credit: absAmount,
+            memo: params.memo,
+          },
+        ]
+      : [
+          {
+            ...counterLineForCash,
+            debit: absAmount,
+            credit: 0,
+            memo: params.memo,
+          },
+          {
+            coaCode: recMeta.code,
+            coaName: partyLabel,
+            category: 'asset',
+            debit: 0,
+            credit: absAmount,
+            memo: params.memo,
+          },
+        ];
+  }
+
+  assertBalancedLines(lines);
+  return lines;
+}
+
+export function buildReceivableReceiptLines(params: {
+  receivableType: string;
+  personName: string;
+  amount: number;
+  depositAccount: Pick<FinAccount, 'id' | 'name'>;
+  memo?: string;
+}): FinLedgerLine[] {
+  const safeAmount = roundMoney2(params.amount);
+  if (!(safeAmount > 0)) {
+    throw new Error('Received amount must be greater than zero.');
+  }
+  const recMeta = resolveCoaForReceivableType(params.receivableType);
+  if (recMeta.isLiability) {
+    throw new Error('Use Pay Payable for supplier payables rather than Received.');
+  }
+  const accCoa = resolveCoaForCashAccount(params.depositAccount);
+  const lines: FinLedgerLine[] = [
+    {
+      coaCode: accCoa.code,
+      coaName: params.depositAccount.name,
+      category: 'asset',
+      debit: safeAmount,
+      credit: 0,
+      cashAccountId: params.depositAccount.id,
+      memo: params.memo,
+    },
+    {
+      coaCode: recMeta.code,
+      coaName: `${recMeta.name} (${params.personName})`,
+      category: 'asset',
+      debit: 0,
+      credit: safeAmount,
+      memo: params.memo,
+    },
+  ];
+  assertBalancedLines(lines);
+  return lines;
+}
+
 

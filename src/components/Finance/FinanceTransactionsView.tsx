@@ -10,26 +10,38 @@ import {
   ChevronRight,
   AlertCircle,
   CheckCircle2,
+  FileImage,
   X,
 } from 'lucide-react';
 import type {
   FinAccount,
+  FinCategory,
   FinLedgerEntry,
   FinLedgerEntryType,
+  FinLedgerSummaryAggregations,
   FinSettings,
   UserProfile,
 } from '../../types';
 import {
   getDefaultFinSettings,
   getFinAccounts,
+  getFinCategories,
+  getFinLedgerSummaryAggregations,
   getFinSettings,
   getLedgerPage,
   getReversedEntryIdsSet,
   reverseLedgerEntryTransaction,
 } from '../../finance/finDb';
 import { formatBDTAmount, formatFinDateLabel } from '../../finance/format';
+import {
+  getDhakaDayRange,
+  getDhakaMonthRange,
+  getDhakaWeekRange,
+} from '../../utils/dhakaDate';
 import { Badge, Button, Card, EmptyState, Modal, useToast } from '../../design-system';
 import { FinanceHeaderBar, FinanceTabId } from './FinanceHeaderBar';
+import { FinReceiptModal } from './FinReceiptModal';
+import { FinSummaryStrip } from './FinSummaryStrip';
 
 interface FinanceTransactionsViewProps {
   user: UserProfile;
@@ -61,17 +73,22 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
   const { showToast } = useToast();
   const [settings, setSettings] = useState<FinSettings>(getDefaultFinSettings);
   const [accounts, setAccounts] = useState<FinAccount[]>([]);
+  const [categories, setCategories] = useState<FinCategory[]>([]);
   const [entries, setEntries] = useState<FinLedgerEntry[]>([]);
   const [reversedIds, setReversedIds] = useState<Set<string>>(() => new Set());
+  const [summary, setSummary] = useState<FinLedgerSummaryAggregations | null>(null);
   const [loading, setLoading] = useState(true);
+  const [summaryLoading, setSummaryLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Filters
+  const [datePreset, setDatePreset] = useState<'today' | 'week' | 'month' | 'all' | 'custom'>('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [accountFilter, setAccountFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState<FinLedgerEntryType | 'all'>('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
   const [searchText, setSearchText] = useState('');
 
   // Cursor pagination state
@@ -80,31 +97,37 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
   const [hasMore, setHasMore] = useState(false);
   const [lastDoc, setLastDoc] = useState<DocumentSnapshot | null>(null);
 
-  // Row expansion & Reversal modal
+  // Row expansion, Receipt & Reversal modal
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [receiptTarget, setReceiptTarget] = useState<FinLedgerEntry | null>(null);
   const [reverseTarget, setReverseTarget] = useState<FinLedgerEntry | null>(null);
   const [reverseReason, setReverseReason] = useState('');
   const [reversing, setReversing] = useState(false);
   const [reverseError, setReverseError] = useState<string | null>(null);
 
   const loadMeta = useCallback(async (forceRefresh = false) => {
-    const [loadedSettings, loadedAccounts, loadedReversed] = await Promise.all([
+    const [loadedSettings, loadedAccounts, loadedCategories, loadedReversed] = await Promise.all([
       getFinSettings({ forceRefresh }),
       getFinAccounts({ forceRefresh }),
+      getFinCategories({ forceRefresh }),
       getReversedEntryIdsSet({ forceRefresh }),
     ]);
     setSettings(loadedSettings);
     setAccounts(loadedAccounts);
+    setCategories(loadedCategories);
     setReversedIds(loadedReversed);
+    return loadedReversed;
   }, []);
 
   const loadPage = useCallback(
     async (targetPageIndex: number, cursor: DocumentSnapshot | null, forceMetaRefresh = false) => {
       setLoading(true);
+      setSummaryLoading(true);
       setErrorMsg(null);
       try {
-        if (forceMetaRefresh || accounts.length === 0) {
-          await loadMeta(forceMetaRefresh);
+        let revSet = reversedIds;
+        if (forceMetaRefresh || accounts.length === 0 || categories.length === 0) {
+          revSet = await loadMeta(forceMetaRefresh);
         }
         const page = await getLedgerPage({
           pageSize: PAGE_SIZE,
@@ -113,11 +136,25 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
           endDate: endDate || undefined,
           accountId: accountFilter,
           type: typeFilter,
+          category: categoryFilter,
         });
         setEntries(page.entries);
         setHasMore(page.hasMore);
         setLastDoc(page.lastDoc);
         setPageIndex(targetPageIndex);
+
+        const agg = await getFinLedgerSummaryAggregations({
+          startDate: startDate || undefined,
+          endDate: endDate || undefined,
+          accountId: accountFilter,
+          type: typeFilter,
+          category: categoryFilter,
+          loadedPageEntries: targetPageIndex === 0 ? page.entries : undefined,
+          loadedHasMore: targetPageIndex === 0 ? page.hasMore : undefined,
+          reversedIds: revSet,
+          forceRefresh: forceMetaRefresh,
+        });
+        setSummary(agg);
       } catch (err: any) {
         let msg = err?.message || 'Failed to load ledger transactions.';
         try {
@@ -130,16 +167,28 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
         showToast(msg, 'error');
       } finally {
         setLoading(false);
+        setSummaryLoading(false);
       }
     },
-    [accounts.length, accountFilter, endDate, loadMeta, showToast, startDate, typeFilter]
+    [
+      accounts.length,
+      accountFilter,
+      categories.length,
+      categoryFilter,
+      endDate,
+      loadMeta,
+      reversedIds,
+      showToast,
+      startDate,
+      typeFilter,
+    ]
   );
 
   useEffect(() => {
     setCursorStack([null]);
     void loadPage(0, null, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startDate, endDate, accountFilter, typeFilter]);
+  }, [startDate, endDate, accountFilter, typeFilter, categoryFilter]);
 
   useEffect(() => {
     if (!toastMsg) return;
@@ -197,11 +246,33 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
     void loadPage(0, null, true);
   };
 
+  const applyDatePreset = (preset: 'today' | 'week' | 'month' | 'all' | 'custom') => {
+    setDatePreset(preset);
+    if (preset === 'today') {
+      const r = getDhakaDayRange();
+      setStartDate(r.startIso);
+      setEndDate(r.endIso);
+    } else if (preset === 'week') {
+      const r = getDhakaWeekRange(new Date(), 6);
+      setStartDate(r.startIso);
+      setEndDate(r.endIso);
+    } else if (preset === 'month') {
+      const r = getDhakaMonthRange();
+      setStartDate(r.startIso);
+      setEndDate(r.endIso);
+    } else if (preset === 'all') {
+      setStartDate('');
+      setEndDate('');
+    }
+  };
+
   const clearFilters = () => {
+    setDatePreset('all');
     setStartDate('');
     setEndDate('');
     setAccountFilter('all');
     setTypeFilter('all');
+    setCategoryFilter('all');
     setSearchText('');
   };
 
@@ -256,11 +327,24 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
     return 'gold';
   };
 
+  const allCategoryFilterOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const c of categories) {
+      if (!seen.has(c.name)) {
+        seen.add(c.name);
+        out.push(c.name);
+      }
+    }
+    return out;
+  }, [categories]);
+
   const hasActiveFilters =
     Boolean(startDate) ||
     Boolean(endDate) ||
     accountFilter !== 'all' ||
     typeFilter !== 'all' ||
+    categoryFilter !== 'all' ||
     Boolean(searchText.trim());
 
   return (
@@ -288,87 +372,154 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
         </div>
       )}
 
+      {/* Shared Summary Strip (matches Income & Expense aggregations) */}
+      <FinSummaryStrip
+        summary={summary}
+        loading={summaryLoading}
+        numberFormat={settings.numberFormat}
+        activeCategoryFilter={categoryFilter}
+        onCategoryClick={(cat) => setCategoryFilter(cat)}
+        showTransferTotal
+      />
+
       {/* Filter Toolbar */}
       <Card padding="sm">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              From Date
-            </label>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              To Date
-            </label>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              Account
-            </label>
-            <select
-              value={accountFilter}
-              onChange={(e) => setAccountFilter(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
-            >
-              <option value="all">All Accounts</option>
-              {accounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {acc.name}
-                </option>
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-slate-950/80 p-1 rounded-xl border border-slate-200/80 dark:border-slate-800">
+              {(
+                [
+                  { id: 'all', label: 'All Time' },
+                  { id: 'today', label: 'Today' },
+                  { id: 'week', label: 'This Week (Sat)' },
+                  { id: 'month', label: 'This Month' },
+                  { id: 'custom', label: 'Custom' },
+                ] as const
+              ).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => applyDatePreset(p.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                    datePreset === p.id
+                      ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {p.label}
+                </button>
               ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              Entry Type
-            </label>
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value as FinLedgerEntryType | 'all')}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
-            >
-              {ENTRY_TYPE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="lg:col-span-2 flex items-center gap-2">
-            <div className="relative flex-1">
-              <Search
-                size={13}
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
-              />
-              <input
-                type="text"
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                placeholder="Search description, COA, PO..."
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-              />
             </div>
+
             {hasActiveFilters && (
               <Button variant="ghost" size="xs" onClick={clearFilters} leftIcon={<X size={12} />}>
                 Clear
               </Button>
             )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                From Date
+              </label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => {
+                  setDatePreset('custom');
+                  setStartDate(e.target.value);
+                }}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                To Date
+              </label>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => {
+                  setDatePreset('custom');
+                  setEndDate(e.target.value);
+                }}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                Account
+              </label>
+              <select
+                value={accountFilter}
+                onChange={(e) => setAccountFilter(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              >
+                <option value="all">All Accounts</option>
+                {accounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                Entry Type
+              </label>
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value as FinLedgerEntryType | 'all')}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              >
+                {ENTRY_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                Category
+              </label>
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              >
+                <option value="all">All Categories</option>
+                {allCategoryFilterOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                Search
+              </label>
+              <div className="relative">
+                <Search
+                  size={13}
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  type="text"
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                  placeholder="Search description, COA, PO..."
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+                />
+              </div>
+            </div>
           </div>
         </div>
       </Card>
@@ -495,6 +646,16 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                           </td>
                           <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1">
+                              {(entry.receiptUrl || entry.receiptAttached) && (
+                                <Button
+                                  variant="ghost"
+                                  size="xs"
+                                  onClick={() => setReceiptTarget(entry)}
+                                  leftIcon={<FileImage size={12} />}
+                                >
+                                  Receipt
+                                </Button>
+                              )}
                               <Button
                                 variant="ghost"
                                 size="xs"
@@ -618,14 +779,26 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                     </div>
 
                     <div className="flex items-center justify-between pt-1">
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={() => setExpandedId(isExpanded ? null : entry.id)}
-                        leftIcon={isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                      >
-                        {isExpanded ? 'Hide Dr/Cr' : 'Inspect Dr/Cr'}
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => setExpandedId(isExpanded ? null : entry.id)}
+                          leftIcon={isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                        >
+                          {isExpanded ? 'Hide Dr/Cr' : 'Inspect Dr/Cr'}
+                        </Button>
+                        {(entry.receiptUrl || entry.receiptAttached) && (
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            onClick={() => setReceiptTarget(entry)}
+                            leftIcon={<FileImage size={12} />}
+                          >
+                            Receipt
+                          </Button>
+                        )}
+                      </div>
                       {!isReversed && !isReversal && (
                         <Button
                           variant="ghost"
@@ -737,6 +910,9 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
           </div>
         </form>
       </Modal>
+
+      {/* Lazy Receipt Viewer Modal */}
+      <FinReceiptModal entry={receiptTarget} onClose={() => setReceiptTarget(null)} />
     </div>
   );
 };

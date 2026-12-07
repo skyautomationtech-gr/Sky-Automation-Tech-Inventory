@@ -5,12 +5,30 @@ import {
   roundMoney2,
 } from '../src/finance/format';
 import {
+  NON_CASH_LOSS_ACCOUNT_ID,
   assertBalancedLines,
   assertUniqueLedgerEntryId,
+  buildManualIncomeExpenseLossLines,
+  buildReceivableAdjustmentLines,
+  buildReceivableReceiptLines,
   buildReversalLines,
+  buildSweepAndFeeLines,
   buildTransferLedgerLines,
   computeAccountBalanceFromLedger,
+  computeCashAccountDeltaForLines,
 } from '../src/finance/chartOfAccounts';
+import {
+  EXPENSE_CATEGORIES_DEFAULT,
+  INCOME_CATEGORIES_DEFAULT,
+  LOSS_CATEGORIES_DEFAULT,
+  mergeCategoriesWithDefaults,
+} from '../src/finance/categories';
+import {
+  FINANCE_TAB_REGISTRY,
+  getFinanceTabBySlug,
+  parseFinanceRouteFromUrl,
+} from '../src/finance/tabRegistry';
+import { computeSummaryFromEntries } from '../src/finance/finDb';
 import {
   buildOpeningLedgerEntries,
   buildSeededAccounts,
@@ -23,11 +41,11 @@ import {
   hasPermission,
   mergeWithDefaultRolePermissions,
 } from '../src/preOrders/constants';
-import { buildSidebarGroups } from '../src/navigation/sidebarConfig';
+import { buildSidebarGroups, findActiveNavigationMatch } from '../src/navigation/sidebarConfig';
 import type { FinLedgerEntry, UserProfile } from '../src/types';
 
 function run() {
-  console.log('--- Verifying SAT Finance Prompt 1 Foundation ---');
+  console.log('--- Verifying SAT Finance Prompt 1 + Prompt 2 ---');
 
   // 1. Bangla & English digit formatting & flexible input parsing
   assert.equal(formatBDTAmount(1234.5, 'bn'), '৳১,২৩৪.৫০');
@@ -41,7 +59,7 @@ function run() {
   assert.equal(parseFlexibleNumber('not-a-number'), null);
   console.log('✓ Bangla/English formatter & parser verified');
 
-  // 2. RBAC locks: finView/finManage strictly Super Admin only
+  // 2. RBAC locks & Single-item Finance Sidebar navigation
   const superAdminUser: UserProfile = {
     id: 'sa_1',
     name: 'Owner',
@@ -95,17 +113,66 @@ function run() {
   const staffSidebar = buildSidebarGroups({ user: staffUser, rolePermissions: mergedPerms });
 
   const finGroup = superAdminSidebar.find((g) => g.id === 'finance');
-  assert.ok(finGroup, 'Super Admin sidebar must include Finance group');
-  assert.deepEqual(
-    finGroup?.items.map((i) => i.tab),
-    ['fin_accounts', 'fin_transactions']
-  );
+  assert.ok(finGroup, 'Super Admin sidebar must include single Finance group');
+  assert.equal(finGroup?.singleTab, 'finance');
+  assert.equal(finGroup?.items.length, 0, 'Sidebar must have exactly ONE Finance item and no sub-items');
+  assert.equal(findActiveNavigationMatch(superAdminSidebar, 'fin_income_expense')?.group.id, 'finance');
+  assert.equal(findActiveNavigationMatch(superAdminSidebar, 'finance')?.group.id, 'finance');
   assert.equal(adminSidebar.some((g) => g.id === 'finance'), false);
   assert.equal(managerSidebar.some((g) => g.id === 'finance'), false);
   assert.equal(staffSidebar.some((g) => g.id === 'finance'), false);
-  console.log('✓ RBAC locks & Sidebar menu hiding verified (Super Admin only)');
+  console.log('✓ RBAC locks & Single-item Finance sidebar verified');
 
-  // 3. Double-entry validator rejects unbalanced entries
+  // 3. Finance Tab Registry, exact tab ordering & URL routing
+  assert.deepEqual(
+    FINANCE_TAB_REGISTRY.map((t) => t.id),
+    ['fin_accounts', 'fin_transactions', 'fin_income_expense', 'fin_opening', 'fin_settings']
+  );
+  assert.equal(getFinanceTabBySlug('income-expense')?.id, 'fin_income_expense');
+  assert.equal(
+    parseFinanceRouteFromUrl({ pathname: '/finance/income-expense', search: '' })?.tabId,
+    'fin_income_expense'
+  );
+  assert.equal(
+    parseFinanceRouteFromUrl({ pathname: '/', search: '?tab=fin_transactions' })?.tabId,
+    'fin_transactions'
+  );
+  console.log('✓ Single Finance tab registry & URL routing verified');
+
+  // 4. Default Categories (11 expense, 3 income, 5 loss) + Custom Merge
+  assert.equal(EXPENSE_CATEGORIES_DEFAULT.length, 11);
+  assert.equal(INCOME_CATEGORIES_DEFAULT.length, 3);
+  assert.equal(LOSS_CATEGORIES_DEFAULT.length, 5);
+  const mergedCats = mergeCategoriesWithDefaults([
+    {
+      id: 'exp_marketing',
+      name: 'Facebook & Ads',
+      group: 'expense',
+      coaCode: '5500',
+      active: false,
+      isDefault: true,
+      sortOrder: 10,
+      createdAt: 100,
+      updatedAt: 200,
+    },
+    {
+      id: 'exp_custom_internet',
+      name: 'Fiber Internet',
+      group: 'expense',
+      coaCode: '5700',
+      active: true,
+      isDefault: false,
+      sortOrder: 120,
+      createdAt: 100,
+      updatedAt: 100,
+    },
+  ]);
+  assert.equal(mergedCats.find((c) => c.id === 'exp_marketing')?.active, false);
+  assert.equal(mergedCats.find((c) => c.id === 'exp_marketing')?.name, 'Facebook & Ads');
+  assert.ok(mergedCats.some((c) => c.id === 'exp_custom_internet'));
+  console.log('✓ Manageable Income/Expense/Loss categories verified');
+
+  // 5. Double-entry validator rejects unbalanced entries
   assert.throws(() =>
     assertBalancedLines([
       { coaCode: '1010', coaName: 'City Bank', category: 'asset', debit: 100, credit: 0 },
@@ -114,7 +181,7 @@ function run() {
   );
   console.log('✓ Double-entry balance validator verified');
 
-  // 4. Opening defaults, seeded accounts/couriers, pre-opening separation, and reconciliation math
+  // 6. Opening defaults, seeded accounts/couriers, pre-opening separation, and reconciliation math
   const payload = createDefaultOpeningPayload();
   assert.equal(payload.openingDate, '2026-12-01');
   assert.equal(payload.sakibulAmount, null, 'Sakibul must default to empty (null)');
@@ -145,13 +212,10 @@ function run() {
     createdAt: 1733000000000,
   });
 
-  // Should create 1 capital + 1 city bank opening + 7 expenses + 2 losses = 11 entries
   assert.equal(openingEntries.length, 11);
   for (const entry of openingEntries) {
     assertBalancedLines(entry.lines);
   }
-
-  // City Bank ledger balance must equal 2117.27 and pre-opening expenses must touch ZERO accounts
   assert.equal(computeAccountBalanceFromLedger('city_bank', openingEntries), 2117.27);
   const preOpeningOutflows = openingEntries.filter((e) => e.type === 'expense' || e.type === 'loss');
   assert.equal(preOpeningOutflows.length, 9);
@@ -172,7 +236,154 @@ function run() {
   assert.equal(recon.unexplainedDifference, roundMoney2(31381.0 - 11517.27));
   console.log('✓ Opening wizard totals, pre-opening isolation & reconciliation math verified');
 
-  // 5. Transfer & Reversal cash balance round-trip invariance
+  // 7. Manual Expense / Income / Loss (cash & non-cash) + Summary Parity
+  const expLines = buildManualIncomeExpenseLossLines({
+    entryType: 'expense',
+    amount: 250.5,
+    categoryName: 'Marketing',
+    coaCode: '5500',
+    account: { id: 'city_bank', name: 'City Bank' },
+    memo: 'FB Boost',
+  });
+  assert.equal(computeCashAccountDeltaForLines('city_bank', expLines), -250.5);
+
+  const incLines = buildManualIncomeExpenseLossLines({
+    entryType: 'income',
+    amount: 400,
+    categoryName: 'Refund received',
+    coaCode: '4910',
+    account: { id: 'bkash', name: 'bKash' },
+    memo: 'Courier refund',
+  });
+  assert.equal(computeCashAccountDeltaForLines('bkash', incLines), 400);
+
+  const nonCashLossLines = buildManualIncomeExpenseLossLines({
+    entryType: 'loss',
+    amount: 1200,
+    categoryName: 'Damaged stock',
+    coaCode: '6100',
+    account: { id: NON_CASH_LOSS_ACCOUNT_ID, name: 'Non-cash' },
+    memo: 'Damaged printer stock',
+  });
+  assert.equal(computeCashAccountDeltaForLines('city_bank', nonCashLossLines), 0);
+  assert.equal(computeCashAccountDeltaForLines('bkash', nonCashLossLines), 0);
+
+  const sampleEntries: FinLedgerEntry[] = [
+    {
+      id: 'exp_1',
+      date: '2026-12-06',
+      type: 'expense',
+      amount: 250.5,
+      category: 'Marketing',
+      description: 'FB Boost',
+      lines: expLines,
+      totalDebit: 250.5,
+      totalCredit: 250.5,
+      accountIds: ['city_bank'],
+      isPreOpening: false,
+      isOpening: false,
+      source: { type: 'manual_expense' },
+      createdAt: 100,
+      createdBy: 'sa_1',
+      createdByName: 'Owner',
+    },
+    {
+      id: 'inc_1',
+      date: '2026-12-06',
+      type: 'income',
+      amount: 400,
+      category: 'Refund received',
+      description: 'Courier refund',
+      lines: incLines,
+      totalDebit: 400,
+      totalCredit: 400,
+      accountIds: ['bkash'],
+      isPreOpening: false,
+      isOpening: false,
+      source: { type: 'manual_income' },
+      createdAt: 200,
+      createdBy: 'sa_1',
+      createdByName: 'Owner',
+    },
+    {
+      id: 'los_1',
+      date: '2026-12-06',
+      type: 'loss',
+      amount: 1200,
+      category: 'Damaged stock',
+      description: 'Damaged printer stock',
+      lines: nonCashLossLines,
+      totalDebit: 1200,
+      totalCredit: 1200,
+      accountIds: [],
+      isPreOpening: false,
+      isOpening: false,
+      source: { type: 'manual_loss' },
+      createdAt: 300,
+      createdBy: 'sa_1',
+      createdByName: 'Owner',
+    },
+  ];
+  const summaryBeforeRev = computeSummaryFromEntries(sampleEntries);
+  assert.equal(summaryBeforeRev.totalExpense, 250.5);
+  assert.equal(summaryBeforeRev.totalIncome, 400);
+  assert.equal(summaryBeforeRev.totalLoss, 1200);
+  assert.equal(summaryBeforeRev.topCategories[0].category, 'Damaged stock');
+
+  const summaryWithRev = computeSummaryFromEntries([
+    ...sampleEntries,
+    {
+      ...sampleEntries[0],
+      id: 'rev_exp_1',
+      type: 'reversal',
+      reversesEntryId: 'exp_1',
+      reversesEntryType: 'expense',
+      reversesEntryDate: '2026-12-06',
+      lines: buildReversalLines(expLines),
+    },
+  ]);
+  assert.equal(summaryWithRev.totalExpense, 0);
+  assert.equal(summaryWithRev.expenseCount, 0);
+  console.log('✓ Income/Expense/Loss COA lines, non-cash loss, and reversal-aware summary verified');
+
+  // 8. Sweep to City Bank + MFS Transfer Charge Fee accounting & pair reversal
+  const { transferLines: sweepTransfer, feeExpenseLines: sweepFee } = buildSweepAndFeeLines({
+    sourceAccount: { id: 'bkash', name: 'bKash' },
+    cityBankAccount: { id: 'city_bank', name: 'City Bank' },
+    amount: 1000,
+    fee: 18.5,
+    memo: 'bKash bank settlement',
+  });
+  assert.ok(sweepFee, 'Fee expense lines must be generated when fee > 0');
+  assert.equal(computeCashAccountDeltaForLines('city_bank', sweepTransfer), 1000);
+  assert.equal(computeCashAccountDeltaForLines('bkash', sweepTransfer), -1000);
+  assert.equal(computeCashAccountDeltaForLines('bkash', sweepFee!), -18.5);
+  assert.equal(sweepFee![0].coaCode, '5150');
+  assert.equal(sweepFee![0].category, 'expense');
+  assert.equal(sweepTransfer.some((l) => l.category === 'income' || l.category === 'expense'), false);
+  console.log('✓ Sweep to City Bank + MFS transfer charge COA (5150) verified');
+
+  // 9. Receivable Ledger Adjustment & Record Received
+  const recAdjLines = buildReceivableAdjustmentLines({
+    receivableType: 'other_receivable',
+    personName: 'Sakibul',
+    deltaAmount: 1500,
+    fundingAccount: { id: 'cash_in_hand', name: 'Cash in Hand' },
+    memo: 'Entered Sakibul receivable',
+  });
+  assert.equal(computeCashAccountDeltaForLines('cash_in_hand', recAdjLines), -1500);
+
+  const recPayLines = buildReceivableReceiptLines({
+    receivableType: 'other_receivable',
+    personName: 'Sakibul',
+    amount: 500,
+    depositAccount: { id: 'city_bank', name: 'City Bank' },
+    memo: 'Partial settlement',
+  });
+  assert.equal(computeCashAccountDeltaForLines('city_bank', recPayLines), 500);
+  console.log('✓ Ledger-backed receivable adjustments & Record Received verified');
+
+  // 10. Transfer & Reversal cash balance round-trip invariance
   const transferLines = buildTransferLedgerLines({
     fromAccount: { id: 'city_bank', name: 'City Bank' },
     toAccount: { id: 'bkash', name: 'bKash' },
@@ -220,7 +431,7 @@ function run() {
   );
   console.log('✓ Transfer, Reversal invariance & duplicate deterministic ID guard verified');
 
-  // 6. Reserved Prompt 3 order calculation formulas
+  // 11. Reserved Prompt 3 order calculation formulas
   const extOrder = calculateReservedOrderFinancials({
     invoiceTotal: 1570,
     deliveryChargeBilled: 70,
@@ -269,7 +480,7 @@ function run() {
   assert.equal(skyExpressOrder.deliveryMargin, 0);
   console.log('✓ Reserved Prompt 3 order/courier formulas verified');
 
-  console.log('ALL FIN FOUNDATION CHECKS PASSED!');
+  console.log('ALL FIN PROMPT 1 + PROMPT 2 CHECKS PASSED!');
 }
 
 run();

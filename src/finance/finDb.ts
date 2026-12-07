@@ -1,7 +1,9 @@
 import {
   collection,
   collectionGroup,
+  count,
   doc,
+  getAggregateFromServer,
   getDoc,
   getDocs,
   limit,
@@ -10,7 +12,7 @@ import {
   runTransaction,
   setDoc,
   startAfter,
-  updateDoc,
+  sum,
   where,
   writeBatch,
   type DocumentSnapshot,
@@ -25,25 +27,40 @@ import type {
   FinAccountType,
   FinAuditAction,
   FinAuditEntry,
+  FinCategory,
+  FinCategoryGroup,
+  FinCategoryTotalBreakdown,
   FinCourier,
   FinCourierDeliveryType,
   FinLedgerEntry,
   FinLedgerEntryType,
+  FinLedgerSummaryAggregations,
   FinNumberDisplayFormat,
   FinOpeningLinkedPaymentMatch,
   FinOpeningWizardPayload,
+  FinReceiptAttachment,
   FinReceivableEntry,
   FinReceivableType,
   FinSettings,
   UserProfile,
 } from '../types';
 import {
+  NON_CASH_LOSS_ACCOUNT_ID,
   assertBalancedLines,
+  buildManualIncomeExpenseLossLines,
+  buildReceivableAdjustmentLines,
+  buildReceivableReceiptLines,
   buildReversalLines,
+  buildSweepAndFeeLines,
   buildTransferLedgerLines,
   computeCashAccountDeltaForLines,
   extractAccountIdsFromLines,
 } from './chartOfAccounts';
+import {
+  DEFAULT_FIN_CATEGORIES,
+  getDefaultCoaForCategoryGroup,
+  mergeCategoriesWithDefaults,
+} from './categories';
 import { roundMoney2 } from './format';
 import {
   buildOpeningLedgerEntries,
@@ -59,6 +76,8 @@ export const FIN_COLLECTIONS = {
   SETTINGS: 'fin_settings',
   COURIERS: 'fin_couriers',
   RECEIVABLES: 'fin_receivables',
+  CATEGORIES: 'fin_categories',
+  RECEIPTS: 'fin_receipts',
 } as const;
 
 const CACHE_TTL_MS = 60 * 1000;
@@ -74,31 +93,54 @@ const finMemoryCache: {
   couriers: CachedValue<FinCourier[]> | null;
   receivables: CachedValue<FinReceivableEntry[]> | null;
   reversedIds: CachedValue<string[]> | null;
+  categories: CachedValue<FinCategory[]> | null;
+  aggregations: Map<string, CachedValue<FinLedgerSummaryAggregations>>;
+  receipts: Map<string, CachedValue<FinReceiptAttachment | null>>;
 } = {
   settings: null,
   accounts: null,
   couriers: null,
   receivables: null,
   reversedIds: null,
+  categories: null,
+  aggregations: new Map(),
+  receipts: new Map(),
 };
 
-function isCacheFresh<T>(entry: CachedValue<T> | null): entry is CachedValue<T> {
+function isCacheFresh<T>(entry: CachedValue<T> | null | undefined): entry is CachedValue<T> {
   return Boolean(entry && Date.now() - entry.fetchedAt < CACHE_TTL_MS);
 }
 
-export function invalidateFinCache(
-  keys?: Array<'settings' | 'accounts' | 'couriers' | 'receivables' | 'reversedIds'>
-): void {
+export type FinCacheKey =
+  | 'settings'
+  | 'accounts'
+  | 'couriers'
+  | 'receivables'
+  | 'reversedIds'
+  | 'categories'
+  | 'aggregations'
+  | 'receipts';
+
+export function invalidateFinCache(keys?: FinCacheKey[]): void {
   if (!keys || keys.length === 0) {
     finMemoryCache.settings = null;
     finMemoryCache.accounts = null;
     finMemoryCache.couriers = null;
     finMemoryCache.receivables = null;
     finMemoryCache.reversedIds = null;
+    finMemoryCache.categories = null;
+    finMemoryCache.aggregations.clear();
+    finMemoryCache.receipts.clear();
     return;
   }
   for (const key of keys) {
-    finMemoryCache[key] = null;
+    if (key === 'aggregations') {
+      finMemoryCache.aggregations.clear();
+    } else if (key === 'receipts') {
+      finMemoryCache.receipts.clear();
+    } else {
+      finMemoryCache[key] = null;
+    }
   }
 }
 
@@ -344,7 +386,7 @@ export async function createFinAccount(
     batch.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
 
     await batch.commit();
-    invalidateFinCache(['accounts']);
+    invalidateFinCache(['accounts', 'aggregations']);
     return newAccount;
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
@@ -397,6 +439,463 @@ export async function updateFinAccount(
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
+
+// ==========================================
+// CATEGORIES CRUD (ZERO WRITES ON VIEW OPEN)
+// ==========================================
+
+export async function getFinCategories(options?: {
+  forceRefresh?: boolean;
+}): Promise<FinCategory[]> {
+  if (!options?.forceRefresh && isCacheFresh(finMemoryCache.categories)) {
+    return finMemoryCache.categories.data;
+  }
+  try {
+    const snap = await getDocs(
+      query(collection(db, FIN_COLLECTIONS.CATEGORIES), orderBy('sortOrder', 'asc'), limit(100))
+    );
+    const customDocs = snap.docs.map((d) => ({ ...(d.data() as FinCategory), id: d.id }));
+    const merged = mergeCategoriesWithDefaults(customDocs);
+    finMemoryCache.categories = { data: merged, fetchedAt: Date.now() };
+    return merged;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.CATEGORIES);
+  }
+}
+
+export async function saveFinCategory(
+  input: {
+    id?: string;
+    name: string;
+    group: FinCategoryGroup;
+    coaCode?: string;
+    active?: boolean;
+  },
+  user: Pick<UserProfile, 'id' | 'email' | 'name'>
+): Promise<FinCategory> {
+  const cleanName = input.name.trim();
+  if (!cleanName) throw new Error('Category name is required.');
+  const now = Date.now();
+  const isNew = !input.id;
+  const categoryId =
+    input.id ||
+    `cat_${input.group}_${normalizeIdFragment(cleanName) || 'item'}_${buildRandomSuffix()}`;
+  const path = `${FIN_COLLECTIONS.CATEGORIES}/${categoryId}`;
+
+  try {
+    const existingList = await getFinCategories({ forceRefresh: true });
+    const dup = existingList.find(
+      (c) =>
+        c.group === input.group &&
+        c.id !== categoryId &&
+        c.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (dup) {
+      throw new Error(`Category "${cleanName}" already exists under ${input.group}.`);
+    }
+
+    const existing = existingList.find((c) => c.id === categoryId);
+    const groupMaxSort = existingList
+      .filter((c) => c.group === input.group)
+      .reduce((m, c) => Math.max(m, c.sortOrder || 0), 100);
+
+    const record: FinCategory = {
+      id: categoryId,
+      name: cleanName.slice(0, 80),
+      group: existing?.group || input.group,
+      coaCode: input.coaCode || existing?.coaCode || getDefaultCoaForCategoryGroup(input.group),
+      active: input.active ?? existing?.active ?? true,
+      isDefault: existing?.isDefault ?? false,
+      sortOrder: existing?.sortOrder ?? groupMaxSort + 10,
+      createdAt: existing?.createdAt && existing.createdAt > 0 ? existing.createdAt : now,
+      updatedAt: now,
+    };
+
+    const existingSnap = await getDoc(doc(db, FIN_COLLECTIONS.CATEGORIES, categoryId));
+    const batch = writeBatch(db);
+    if (existingSnap.exists()) {
+      batch.update(doc(db, FIN_COLLECTIONS.CATEGORIES, categoryId), sanitizeData(record));
+    } else {
+      batch.set(doc(db, FIN_COLLECTIONS.CATEGORIES, categoryId), sanitizeData(record));
+    }
+
+    const audit = buildAuditEntry({
+      action: 'CATEGORY_UPDATED',
+      targetCollection: FIN_COLLECTIONS.CATEGORIES,
+      targetId: categoryId,
+      summary: `${isNew ? 'Added' : 'Updated'} ${record.group} category "${record.name}"`,
+      details: { categoryId, group: record.group, active: record.active },
+      user,
+      createdAt: now,
+    });
+    batch.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+
+    await batch.commit();
+    invalidateFinCache(['categories']);
+    return record;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function toggleFinCategoryActive(
+  category: FinCategory,
+  active: boolean,
+  user: Pick<UserProfile, 'id' | 'email' | 'name'>
+): Promise<FinCategory> {
+  return saveFinCategory(
+    {
+      id: category.id,
+      name: category.name,
+      group: category.group,
+      coaCode: category.coaCode,
+      active,
+    },
+    user
+  );
+}
+
+// ==========================================
+// MANUAL INCOME / EXPENSE / LOSS / BATCH
+// ==========================================
+
+export async function postIncomeExpenseLossTransaction(
+  params: {
+    entryType: 'expense' | 'income' | 'loss';
+    amount: number;
+    date?: string;
+    accountId: string;
+    categoryName: string;
+    coaCode?: string;
+    description: string;
+    note?: string;
+    receiptUrl?: string;
+    idempotencyKey?: string;
+  },
+  user: Pick<UserProfile, 'id' | 'email' | 'name'>
+): Promise<FinLedgerEntry> {
+  const amount = roundMoney2(params.amount);
+  const cleanDesc = params.description.trim();
+  const cleanCat = params.categoryName.trim() || 'Other';
+  if (!(amount > 0)) {
+    throw new Error('Amount must be greater than zero.');
+  }
+  if (!cleanDesc) {
+    throw new Error('Description is required.');
+  }
+  if (params.entryType === 'income' && params.accountId === NON_CASH_LOSS_ACCOUNT_ID) {
+    throw new Error('Select a valid Cash / Bank / MFS account for income.');
+  }
+
+  const now = Date.now();
+  const date = params.date || getDhakaIsoDate(new Date(now));
+  const prefix = params.entryType === 'expense' ? 'exp' : params.entryType === 'income' ? 'inc' : 'los';
+  const ledgerId = params.idempotencyKey
+    ? `${prefix}_${normalizeIdFragment(params.idempotencyKey)}`
+    : `${prefix}_${now}_${buildRandomSuffix()}`;
+  const path = `${FIN_COLLECTIONS.LEDGER}/${ledgerId}`;
+  const isNonCashLoss =
+    params.entryType === 'loss' && params.accountId === NON_CASH_LOSS_ACCOUNT_ID;
+
+  try {
+    const createdEntry = await runTransaction(db, async (tx) => {
+      const ledgerRef = doc(db, FIN_COLLECTIONS.LEDGER, ledgerId);
+      const ledgerSnap = await tx.get(ledgerRef);
+      if (ledgerSnap.exists()) {
+        throw new Error(`Duplicate entry rejected (${ledgerId}).`);
+      }
+
+      let targetAcc: FinAccount | null = null;
+      if (!isNonCashLoss) {
+        if (!params.accountId) {
+          throw new Error('Please select an account.');
+        }
+        const accRef = doc(db, FIN_COLLECTIONS.ACCOUNTS, params.accountId);
+        const accSnap = await tx.get(accRef);
+        if (!accSnap.exists()) {
+          throw new Error('Selected account could not be found.');
+        }
+        targetAcc = { ...(accSnap.data() as FinAccount), id: accSnap.id };
+        if (!targetAcc.active) {
+          throw new Error(`Account "${targetAcc.name}" is inactive.`);
+        }
+        if (
+          (params.entryType === 'expense' || params.entryType === 'loss') &&
+          roundMoney2(targetAcc.currentBalance) < amount
+        ) {
+          throw new Error(
+            `Insufficient balance in ${targetAcc.name} (available ৳${roundMoney2(targetAcc.currentBalance).toFixed(2)}).`
+          );
+        }
+      }
+
+      const lines = buildManualIncomeExpenseLossLines({
+        entryType: params.entryType,
+        amount,
+        categoryName: cleanCat,
+        coaCode: params.coaCode,
+        account: targetAcc,
+        memo: params.note?.trim() || cleanDesc,
+      });
+      const totals = assertBalancedLines(lines);
+      const accountIds = extractAccountIdsFromLines(lines);
+
+      if (targetAcc) {
+        const delta = computeCashAccountDeltaForLines(targetAcc.id, lines);
+        tx.update(doc(db, FIN_COLLECTIONS.ACCOUNTS, targetAcc.id), {
+          currentBalance: roundMoney2((targetAcc.currentBalance || 0) + delta),
+          updatedAt: now,
+          updatedBy: user.id,
+        });
+      }
+
+      const sourceType =
+        params.entryType === 'expense'
+          ? 'manual_expense'
+          : params.entryType === 'income'
+          ? 'manual_income'
+          : 'manual_loss';
+
+      const entry: FinLedgerEntry = {
+        id: ledgerId,
+        date,
+        type: params.entryType,
+        amount: totals.totalDebit,
+        category: cleanCat.slice(0, 120),
+        description: cleanDesc.slice(0, 400),
+        ...(params.note?.trim() ? { note: params.note.trim().slice(0, 300) } : {}),
+        ...(params.receiptUrl ? { receiptUrl: params.receiptUrl, receiptAttached: true } : {}),
+        lines,
+        totalDebit: totals.totalDebit,
+        totalCredit: totals.totalCredit,
+        accountIds,
+        isPreOpening: false,
+        isOpening: false,
+        source: {
+          type: sourceType,
+          note: params.note?.trim() || undefined,
+        },
+        createdAt: now,
+        createdBy: user.id,
+        createdByName: user.name || user.email || 'Super Admin',
+      };
+
+      const audit = buildAuditEntry({
+        action: 'LEDGER_POSTED',
+        targetCollection: FIN_COLLECTIONS.LEDGER,
+        targetId: ledgerId,
+        summary: `Posted ${params.entryType} [${cleanCat}] ৳${amount.toFixed(2)}: ${cleanDesc.slice(0, 120)}`,
+        details: {
+          entryType: params.entryType,
+          category: cleanCat,
+          accountId: targetAcc?.id || 'non_cash',
+          amount,
+          date,
+        },
+        user,
+        createdAt: now,
+      });
+
+      tx.set(ledgerRef, sanitizeData(entry));
+      tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      return entry;
+    });
+
+    invalidateFinCache(['accounts', 'aggregations']);
+    return createdEntry;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export interface FinBatchRowInput {
+  date: string;
+  title: string;
+  amount: number;
+  categoryName: string;
+  coaCode?: string;
+  accountId: string;
+  note?: string;
+}
+
+export async function postBatchIncomeExpenseTransaction(
+  params: {
+    entryType: 'expense' | 'income' | 'loss';
+    rows: FinBatchRowInput[];
+  },
+  user: Pick<UserProfile, 'id' | 'email' | 'name'>
+): Promise<{ batchId: string; entries: FinLedgerEntry[]; totalAmount: number }> {
+  const { entryType, rows } = params;
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error('Add at least one row before submitting the batch.');
+  }
+  if (rows.length > 25) {
+    throw new Error('Batch is limited to 25 rows at a time to preserve atomic commits.');
+  }
+
+  const now = Date.now();
+  const batchId = `batch_${now}_${buildRandomSuffix()}`;
+  const prefix = entryType === 'expense' ? 'exp' : entryType === 'income' ? 'inc' : 'los';
+
+  rows.forEach((row, idx) => {
+    if (!row.title.trim()) {
+      throw new Error(`Row #${idx + 1}: Title / description is required.`);
+    }
+    if (!(roundMoney2(row.amount) > 0)) {
+      throw new Error(`Row #${idx + 1}: Amount must be greater than zero.`);
+    }
+    if (!row.date) {
+      throw new Error(`Row #${idx + 1}: Date is required.`);
+    }
+    if (entryType === 'income' && row.accountId === NON_CASH_LOSS_ACCOUNT_ID) {
+      throw new Error(`Row #${idx + 1}: Select a Cash / Bank / MFS account for income.`);
+    }
+    if (!row.accountId) {
+      throw new Error(`Row #${idx + 1}: Account is required.`);
+    }
+  });
+
+  const uniqueAccountIds = Array.from(
+    new Set(
+      rows
+        .map((r) => r.accountId)
+        .filter((id) => Boolean(id) && id !== NON_CASH_LOSS_ACCOUNT_ID)
+    )
+  );
+
+  const path = FIN_COLLECTIONS.LEDGER;
+
+  try {
+    const result = await runTransaction(db, async (tx) => {
+      const accountMap = new Map<string, FinAccount>();
+      for (const accId of uniqueAccountIds) {
+        const snap = await tx.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId));
+        if (!snap.exists()) {
+          throw new Error(`Account "${accId}" was not found.`);
+        }
+        const acc = { ...(snap.data() as FinAccount), id: snap.id };
+        if (!acc.active) {
+          throw new Error(`Account "${acc.name}" is inactive.`);
+        }
+        accountMap.set(accId, acc);
+      }
+
+      const accountDeltas = new Map<string, number>();
+      const createdEntries: FinLedgerEntry[] = [];
+      let totalAmount = 0;
+
+      rows.forEach((row, idx) => {
+        const safeAmount = roundMoney2(row.amount);
+        totalAmount = roundMoney2(totalAmount + safeAmount);
+        const isNonCash = entryType === 'loss' && row.accountId === NON_CASH_LOSS_ACCOUNT_ID;
+        const targetAcc = isNonCash ? null : accountMap.get(row.accountId) || null;
+        if (!isNonCash && !targetAcc) {
+          throw new Error(`Row #${idx + 1}: Selected account missing.`);
+        }
+
+        const cleanDesc = row.title.trim();
+        const cleanCat = row.categoryName.trim() || 'Other';
+        const lines = buildManualIncomeExpenseLossLines({
+          entryType,
+          amount: safeAmount,
+          categoryName: cleanCat,
+          coaCode: row.coaCode,
+          account: targetAcc,
+          memo: row.note?.trim() || cleanDesc,
+        });
+        const totals = assertBalancedLines(lines);
+
+        if (targetAcc) {
+          const delta = computeCashAccountDeltaForLines(targetAcc.id, lines);
+          accountDeltas.set(
+            targetAcc.id,
+            roundMoney2((accountDeltas.get(targetAcc.id) || 0) + delta)
+          );
+        }
+
+        const ledgerId = `${prefix}_${now}_b${idx + 1}_${buildRandomSuffix()}`;
+        const entry: FinLedgerEntry = {
+          id: ledgerId,
+          date: row.date,
+          type: entryType,
+          amount: totals.totalDebit,
+          category: cleanCat.slice(0, 120),
+          description: cleanDesc.slice(0, 400),
+          ...(row.note?.trim() ? { note: row.note.trim().slice(0, 300) } : {}),
+          lines,
+          totalDebit: totals.totalDebit,
+          totalCredit: totals.totalCredit,
+          accountIds: extractAccountIdsFromLines(lines),
+          isPreOpening: false,
+          isOpening: false,
+          batchId,
+          source: {
+            type: 'manual_batch',
+            id: batchId,
+            note: row.note?.trim() || undefined,
+          },
+          createdAt: now + idx,
+          createdBy: user.id,
+          createdByName: user.name || user.email || 'Super Admin',
+        };
+        createdEntries.push(entry);
+      });
+
+      // Verify combined deltas never overdraft any touched account
+      for (const [accId, delta] of accountDeltas.entries()) {
+        const acc = accountMap.get(accId)!;
+        const projected = roundMoney2((acc.currentBalance || 0) + delta);
+        if (projected < 0) {
+          throw new Error(
+            `Insufficient combined balance in ${acc.name} (available ৳${roundMoney2(acc.currentBalance).toFixed(2)}, net change ৳${delta.toFixed(2)}).`
+          );
+        }
+      }
+
+      for (const [accId, delta] of accountDeltas.entries()) {
+        if (delta === 0) continue;
+        const acc = accountMap.get(accId)!;
+        tx.update(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId), {
+          currentBalance: roundMoney2((acc.currentBalance || 0) + delta),
+          updatedAt: now,
+          updatedBy: user.id,
+        });
+      }
+
+      for (const entry of createdEntries) {
+        tx.set(doc(db, FIN_COLLECTIONS.LEDGER, entry.id), sanitizeData(entry));
+      }
+
+      const audit = buildAuditEntry({
+        id: `audit_${batchId}`,
+        action: 'BATCH_LEDGER_POSTED',
+        targetCollection: FIN_COLLECTIONS.LEDGER,
+        targetId: batchId,
+        summary: `Posted batch of ${createdEntries.length} ${entryType} entries totaling ৳${totalAmount.toFixed(2)}`,
+        details: {
+          batchId,
+          entryType,
+          rowCount: createdEntries.length,
+          totalAmount,
+        },
+        user,
+        createdAt: now,
+      });
+      tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+
+      return { batchId, entries: createdEntries, totalAmount };
+    });
+
+    invalidateFinCache(['accounts', 'aggregations']);
+    return result;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+// ==========================================
+// TRANSFER & SWEEP TO CITY BANK
+// ==========================================
 
 export async function postTransferTransaction(
   params: {
@@ -478,6 +977,7 @@ export async function postTransferTransaction(
         amount: totals.totalDebit,
         category: 'Internal Transfer',
         description: `Transfer: ${fromAcc.name} → ${toAcc.name}${noteSuffix}`.slice(0, 380),
+        ...(params.note?.trim() ? { note: params.note.trim().slice(0, 300) } : {}),
         lines,
         totalDebit: totals.totalDebit,
         totalCredit: totals.totalCredit,
@@ -519,12 +1019,200 @@ export async function postTransferTransaction(
       return entry;
     });
 
-    invalidateFinCache(['accounts']);
+    invalidateFinCache(['accounts', 'aggregations']);
     return createdEntry;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
+
+export async function postSweepToCityBankTransaction(
+  params: {
+    fromAccountId: string;
+    toAccountId?: string;
+    amount: number;
+    fee?: number;
+    date?: string;
+    note?: string;
+  },
+  user: Pick<UserProfile, 'id' | 'email' | 'name'>
+): Promise<{ transferEntry: FinLedgerEntry; feeEntry: FinLedgerEntry | null }> {
+  const fromAccountId = params.fromAccountId;
+  const toAccountId = params.toAccountId || 'city_bank';
+  const amount = roundMoney2(params.amount);
+  const fee = roundMoney2(params.fee ?? 0);
+
+  if (!fromAccountId || !toAccountId) {
+    throw new Error('Source and destination bank account are required.');
+  }
+  if (fromAccountId === toAccountId) {
+    throw new Error('Cannot sweep an account into itself.');
+  }
+  if (!(amount > 0)) {
+    throw new Error('Sweep amount must be greater than zero.');
+  }
+  if (fee < 0) {
+    throw new Error('Transfer fee cannot be negative.');
+  }
+
+  const now = Date.now();
+  const date = params.date || getDhakaIsoDate(new Date(now));
+  const transferId = `swp_${now}_${buildRandomSuffix()}`;
+  const feeId = fee > 0 ? `swpfee_${now}_${buildRandomSuffix()}` : null;
+  const path = `${FIN_COLLECTIONS.LEDGER}/${transferId}`;
+
+  try {
+    const result = await runTransaction(db, async (tx) => {
+      const fromRef = doc(db, FIN_COLLECTIONS.ACCOUNTS, fromAccountId);
+      const toRef = doc(db, FIN_COLLECTIONS.ACCOUNTS, toAccountId);
+      const transferRef = doc(db, FIN_COLLECTIONS.LEDGER, transferId);
+      const feeRef = feeId ? doc(db, FIN_COLLECTIONS.LEDGER, feeId) : null;
+
+      const [fromSnap, toSnap, transferSnap, feeSnap] = await Promise.all([
+        tx.get(fromRef),
+        tx.get(toRef),
+        tx.get(transferRef),
+        feeRef ? tx.get(feeRef) : Promise.resolve(null),
+      ]);
+
+      if (transferSnap.exists() || (feeSnap && feeSnap.exists())) {
+        throw new Error('Duplicate sweep rejected.');
+      }
+      if (!fromSnap.exists() || !toSnap.exists()) {
+        throw new Error('Source wallet or City Bank account could not be found.');
+      }
+
+      const fromAcc = { ...(fromSnap.data() as FinAccount), id: fromSnap.id };
+      const toAcc = { ...(toSnap.data() as FinAccount), id: toSnap.id };
+
+      if (!fromAcc.active || !toAcc.active) {
+        throw new Error('Both accounts must be active to complete sweep.');
+      }
+
+      const totalWalletDeduction = roundMoney2(amount + fee);
+      const available = roundMoney2(fromAcc.currentBalance);
+      if (available < totalWalletDeduction) {
+        throw new Error(
+          `Overdraft blocked: ${fromAcc.name} balance is ৳${available.toFixed(2)}, which is less than ৳${totalWalletDeduction.toFixed(2)} (৳${amount.toFixed(2)} sweep${fee > 0 ? ` + ৳${fee.toFixed(2)} fee` : ''}).`
+        );
+      }
+
+      const { transferLines, feeExpenseLines } = buildSweepAndFeeLines({
+        sourceAccount: fromAcc,
+        cityBankAccount: toAcc,
+        amount,
+        fee,
+        memo: params.note?.trim(),
+      });
+      const transferTotals = assertBalancedLines(transferLines);
+
+      const isCashDeposit = fromAcc.role === 'cash' || fromAcc.type === 'cash';
+      const actionVerb = isCashDeposit ? 'Cash Deposit' : 'Sweep';
+      const noteSuffix = params.note?.trim() ? ` — ${params.note.trim()}` : '';
+
+      const transferEntry: FinLedgerEntry = {
+        id: transferId,
+        date,
+        type: 'transfer',
+        amount: transferTotals.totalDebit,
+        category: isCashDeposit ? 'Cash Deposit to Bank' : 'Sweep to City Bank',
+        description: `${actionVerb} to ${toAcc.name}: from ${fromAcc.name}${noteSuffix}`.slice(0, 380),
+        ...(params.note?.trim() ? { note: params.note.trim().slice(0, 300) } : {}),
+        ...(feeId ? { pairedEntryId: feeId } : {}),
+        lines: transferLines,
+        totalDebit: transferTotals.totalDebit,
+        totalCredit: transferTotals.totalCredit,
+        accountIds: extractAccountIdsFromLines(transferLines),
+        isPreOpening: false,
+        isOpening: false,
+        source: {
+          type: 'manual_sweep',
+          note: params.note?.trim() || undefined,
+        },
+        createdAt: now,
+        createdBy: user.id,
+        createdByName: user.name || user.email || 'Super Admin',
+      };
+
+      let feeEntry: FinLedgerEntry | null = null;
+      if (feeRef && feeId && feeExpenseLines) {
+        const feeTotals = assertBalancedLines(feeExpenseLines);
+        feeEntry = {
+          id: feeId,
+          date,
+          type: 'expense',
+          amount: feeTotals.totalDebit,
+          category: 'MFS transfer charge',
+          description: `MFS transfer charge for ${fromAcc.name} sweep to ${toAcc.name}${noteSuffix}`.slice(0, 380),
+          ...(params.note?.trim() ? { note: params.note.trim().slice(0, 300) } : {}),
+          pairedEntryId: transferId,
+          lines: feeExpenseLines,
+          totalDebit: feeTotals.totalDebit,
+          totalCredit: feeTotals.totalCredit,
+          accountIds: extractAccountIdsFromLines(feeExpenseLines),
+          isPreOpening: false,
+          isOpening: false,
+          source: {
+            type: 'manual_sweep',
+            id: transferId,
+            note: params.note?.trim() || undefined,
+          },
+          createdAt: now + 1,
+          createdBy: user.id,
+          createdByName: user.name || user.email || 'Super Admin',
+        };
+      }
+
+      const nextFromBal = roundMoney2(available - totalWalletDeduction);
+      const nextToBal = roundMoney2((toAcc.currentBalance || 0) + amount);
+
+      const audit = buildAuditEntry({
+        id: `audit_${transferId}`,
+        action: 'SWEEP_POSTED',
+        targetCollection: FIN_COLLECTIONS.LEDGER,
+        targetId: transferId,
+        summary: `${actionVerb} ৳${amount.toFixed(2)} from ${fromAcc.name} to ${toAcc.name}${fee > 0 ? ` (+ ৳${fee.toFixed(2)} MFS transfer charge)` : ''}`,
+        details: {
+          fromAccountId,
+          toAccountId,
+          amount,
+          fee,
+          feeEntryId: feeId,
+          date,
+        },
+        user,
+        createdAt: now,
+      });
+
+      tx.update(fromRef, {
+        currentBalance: nextFromBal,
+        updatedAt: now,
+        updatedBy: user.id,
+      });
+      tx.update(toRef, {
+        currentBalance: nextToBal,
+        updatedAt: now,
+        updatedBy: user.id,
+      });
+      tx.set(transferRef, sanitizeData(transferEntry));
+      if (feeRef && feeEntry) {
+        tx.set(feeRef, sanitizeData(feeEntry));
+      }
+      tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+
+      return { transferEntry, feeEntry };
+    });
+
+    invalidateFinCache(['accounts', 'aggregations']);
+    return result;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+// ==========================================
+// LEDGER-BACKED REVERSALS (PAIR AWARE)
+// ==========================================
 
 export async function reverseLedgerEntryTransaction(
   params: {
@@ -560,23 +1248,52 @@ export async function reverseLedgerEntryTransaction(
         throw new Error('Cannot reverse a reversal entry.');
       }
 
+      // Check linked paired entry (e.g. Sweep transfer + MFS transfer charge fee)
+      let pairedEntry: FinLedgerEntry | null = null;
+      let revPairedId: string | null = null;
+      if (original.pairedEntryId) {
+        const pairedRef = doc(db, FIN_COLLECTIONS.LEDGER, original.pairedEntryId);
+        const candidateRevPairedId = `rev_${original.pairedEntryId}`;
+        const revPairedRef = doc(db, FIN_COLLECTIONS.LEDGER, candidateRevPairedId);
+        const [pairedSnap, revPairedSnap] = await Promise.all([
+          tx.get(pairedRef),
+          tx.get(revPairedRef),
+        ]);
+        if (pairedSnap.exists() && !revPairedSnap.exists()) {
+          pairedEntry = { ...(pairedSnap.data() as FinLedgerEntry), id: pairedSnap.id };
+          revPairedId = candidateRevPairedId;
+        }
+      }
+
       const reversalLines = buildReversalLines(original.lines);
       const totals = assertBalancedLines(reversalLines);
-      const affectedAccountIds = extractAccountIdsFromLines(reversalLines);
+      const pairedReversalLines = pairedEntry ? buildReversalLines(pairedEntry.lines) : null;
+      const pairedTotals = pairedReversalLines ? assertBalancedLines(pairedReversalLines) : null;
 
-      const accountSnaps = await Promise.all(
-        affectedAccountIds.map((accId) => tx.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId)))
+      const allAffectedAccountIds = Array.from(
+        new Set([
+          ...extractAccountIdsFromLines(reversalLines),
+          ...(pairedReversalLines ? extractAccountIdsFromLines(pairedReversalLines) : []),
+        ])
       );
 
-      for (let i = 0; i < affectedAccountIds.length; i += 1) {
-        const accId = affectedAccountIds[i];
+      const accountSnaps = await Promise.all(
+        allAffectedAccountIds.map((accId) => tx.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId)))
+      );
+
+      for (let i = 0; i < allAffectedAccountIds.length; i += 1) {
+        const accId = allAffectedAccountIds[i];
         const accSnap = accountSnaps[i];
         if (!accSnap.exists()) continue;
         const acc = accSnap.data() as FinAccount;
-        const delta = computeCashAccountDeltaForLines(accId, reversalLines);
-        if (delta !== 0) {
+        const deltaPrimary = computeCashAccountDeltaForLines(accId, reversalLines);
+        const deltaPaired = pairedReversalLines
+          ? computeCashAccountDeltaForLines(accId, pairedReversalLines)
+          : 0;
+        const combinedDelta = roundMoney2(deltaPrimary + deltaPaired);
+        if (combinedDelta !== 0) {
           tx.update(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId), {
-            currentBalance: roundMoney2((acc.currentBalance || 0) + delta),
+            currentBalance: roundMoney2((acc.currentBalance || 0) + combinedDelta),
             updatedAt: now,
             updatedBy: user.id,
           });
@@ -593,12 +1310,15 @@ export async function reverseLedgerEntryTransaction(
         lines: reversalLines,
         totalDebit: totals.totalDebit,
         totalCredit: totals.totalCredit,
-        accountIds: affectedAccountIds,
+        accountIds: extractAccountIdsFromLines(reversalLines),
         isPreOpening: original.isPreOpening,
         isOpening: original.isOpening,
         ...(original.sellingBrand ? { sellingBrand: original.sellingBrand } : {}),
         reversesEntryId: original.id,
+        reversesEntryType: original.type,
+        reversesEntryDate: original.date,
         reversalReason: cleanReason.slice(0, 250),
+        ...(revPairedId ? { pairedEntryId: revPairedId } : {}),
         source: {
           type: 'manual_reversal',
           id: original.id,
@@ -609,31 +1329,121 @@ export async function reverseLedgerEntryTransaction(
         createdByName: user.name || user.email || 'Super Admin',
       };
 
+      tx.set(revRef, sanitizeData(reversalEntry));
+
+      if (pairedEntry && revPairedId && pairedReversalLines && pairedTotals) {
+        const pairedRevEntry: FinLedgerEntry = {
+          id: revPairedId,
+          date: today,
+          type: 'reversal',
+          amount: pairedTotals.totalDebit,
+          category: pairedEntry.category || 'Reversal',
+          description: `Reversal of [${pairedEntry.description}]: ${cleanReason}`.slice(0, 390),
+          lines: pairedReversalLines,
+          totalDebit: pairedTotals.totalDebit,
+          totalCredit: pairedTotals.totalCredit,
+          accountIds: extractAccountIdsFromLines(pairedReversalLines),
+          isPreOpening: pairedEntry.isPreOpening,
+          isOpening: pairedEntry.isOpening,
+          reversesEntryId: pairedEntry.id,
+          reversesEntryType: pairedEntry.type,
+          reversesEntryDate: pairedEntry.date,
+          reversalReason: cleanReason.slice(0, 250),
+          pairedEntryId: reversalId,
+          source: {
+            type: 'manual_reversal',
+            id: pairedEntry.id,
+            note: cleanReason.slice(0, 250),
+          },
+          createdAt: now + 1,
+          createdBy: user.id,
+          createdByName: user.name || user.email || 'Super Admin',
+        };
+        tx.set(doc(db, FIN_COLLECTIONS.LEDGER, revPairedId), sanitizeData(pairedRevEntry));
+      }
+
       const audit = buildAuditEntry({
         action: 'ENTRY_REVERSED',
         targetCollection: FIN_COLLECTIONS.LEDGER,
         targetId: reversalId,
-        summary: `Reversed ledger entry ${original.id}: ${cleanReason.slice(0, 120)}`,
+        summary: `Reversed ledger entry ${original.id}${pairedEntry ? ' & paired fee' : ''}: ${cleanReason.slice(0, 120)}`,
         details: {
           reversesEntryId: original.id,
+          pairedReversedId: pairedEntry?.id || null,
           reason: cleanReason,
           amount: totals.totalDebit,
         },
         user,
         createdAt: now,
       });
-
-      tx.set(revRef, sanitizeData(reversalEntry));
       tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+
       return reversalEntry;
     });
 
-    invalidateFinCache(['accounts', 'reversedIds']);
+    invalidateFinCache(['accounts', 'reversedIds', 'aggregations']);
     return created;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
+
+// ==========================================
+// RECEIPT ATTACHMENTS (BACKGROUND NON-BLOCKING)
+// ==========================================
+
+export async function saveFinReceiptAttachment(
+  params: {
+    entryId: string;
+    url: string;
+    thumbUrl?: string;
+    fileName?: string;
+  },
+  user: Pick<UserProfile, 'id' | 'email' | 'name'>
+): Promise<FinReceiptAttachment> {
+  const now = Date.now();
+  const docData: FinReceiptAttachment = {
+    id: params.entryId,
+    entryId: params.entryId,
+    url: params.url.slice(0, 1000),
+    ...(params.thumbUrl ? { thumbUrl: params.thumbUrl.slice(0, 1000) } : {}),
+    ...(params.fileName ? { fileName: params.fileName.slice(0, 200) } : {}),
+    uploadedAt: now,
+    uploadedBy: user.id,
+  };
+  const path = `${FIN_COLLECTIONS.RECEIPTS}/${params.entryId}`;
+  try {
+    await setDoc(doc(db, FIN_COLLECTIONS.RECEIPTS, params.entryId), sanitizeData(docData), {
+      merge: true,
+    });
+    finMemoryCache.receipts.set(params.entryId, { data: docData, fetchedAt: now });
+    return docData;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function getFinReceiptAttachment(
+  entryId: string
+): Promise<FinReceiptAttachment | null> {
+  const cached = finMemoryCache.receipts.get(entryId);
+  if (isCacheFresh(cached)) {
+    return cached.data;
+  }
+  const path = `${FIN_COLLECTIONS.RECEIPTS}/${entryId}`;
+  try {
+    const snap = await getDoc(doc(db, FIN_COLLECTIONS.RECEIPTS, entryId));
+    const resolved = snap.exists() ? (snap.data() as FinReceiptAttachment) : null;
+    finMemoryCache.receipts.set(entryId, { data: resolved, fetchedAt: Date.now() });
+    return resolved;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+// ==========================================
+// PAGINATION & FIRESTORE AGGREGATIONS
+// ==========================================
 
 export interface FinLedgerPageResult {
   entries: FinLedgerEntry[];
@@ -648,15 +1458,25 @@ export async function getLedgerPage(params: {
   endDate?: string;
   accountId?: string;
   type?: FinLedgerEntryType | 'all';
+  typesIn?: FinLedgerEntryType[];
+  category?: string;
 }): Promise<FinLedgerPageResult> {
   const pageSize = Math.min(Math.max(params.pageSize ?? 30, 10), 50);
   const constraints: QueryConstraint[] = [];
 
-  if (params.accountId && params.accountId !== 'all') {
+  const hasAccountFilter = Boolean(params.accountId && params.accountId !== 'all');
+  if (hasAccountFilter) {
     constraints.push(where('accountIds', 'array-contains', params.accountId));
   }
   if (params.type && params.type !== 'all') {
     constraints.push(where('type', '==', params.type));
+  } else if (!hasAccountFilter && params.typesIn && params.typesIn.length > 0) {
+    // Only combine `in` when `array-contains` is NOT present (Firestore constraint)
+    constraints.push(where('type', 'in', params.typesIn));
+  }
+
+  if (params.category && params.category !== 'all') {
+    constraints.push(where('category', '==', params.category));
   }
   if (params.startDate) {
     constraints.push(where('date', '>=', params.startDate));
@@ -705,6 +1525,291 @@ export async function getReversedEntryIdsSet(options?: {
       .filter(Boolean);
     finMemoryCache.reversedIds = { data: ids, fetchedAt: Date.now() };
     return new Set(ids);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.LEDGER);
+  }
+}
+
+/**
+ * Pure aggregation formula (shared by tests & single-page category breakdown fallback)
+ * so totals on Income & Expense and Transactions stay 100% consistent.
+ */
+export function computeSummaryFromEntries(
+  entries: FinLedgerEntry[],
+  reversedIds: Set<string> = new Set(),
+  filters?: {
+    startDate?: string;
+    endDate?: string;
+    accountId?: string;
+    type?: FinLedgerEntryType | 'all';
+    category?: string;
+  }
+): FinLedgerSummaryAggregations {
+  const activeReversed = new Set<string>(reversedIds);
+  for (const e of entries) {
+    if (e.type === 'reversal' && e.reversesEntryId) {
+      activeReversed.add(e.reversesEntryId);
+    }
+  }
+
+  let totalExpense = 0;
+  let expenseCount = 0;
+  let totalIncome = 0;
+  let incomeCount = 0;
+  let totalLoss = 0;
+  let lossCount = 0;
+  let totalTransfer = 0;
+  let transferCount = 0;
+
+  const catBuckets = new Map<string, FinCategoryTotalBreakdown>();
+
+  for (const entry of entries) {
+    if (entry.type === 'reversal') continue;
+    if (activeReversed.has(entry.id) || entry.reversedByEntryId) continue;
+
+    if (filters?.startDate && entry.date < filters.startDate) continue;
+    if (filters?.endDate && entry.date > filters.endDate) continue;
+    if (
+      filters?.accountId &&
+      filters.accountId !== 'all' &&
+      !(entry.accountIds || []).includes(filters.accountId)
+    ) {
+      continue;
+    }
+    if (filters?.type && filters.type !== 'all' && entry.type !== filters.type) continue;
+    if (filters?.category && filters.category !== 'all' && entry.category !== filters.category) continue;
+
+    const amt = roundMoney2(entry.amount || entry.totalDebit || 0);
+    if (entry.type === 'expense') {
+      totalExpense = roundMoney2(totalExpense + amt);
+      expenseCount += 1;
+    } else if (entry.type === 'income') {
+      totalIncome = roundMoney2(totalIncome + amt);
+      incomeCount += 1;
+    } else if (entry.type === 'loss') {
+      totalLoss = roundMoney2(totalLoss + amt);
+      lossCount += 1;
+    } else if (entry.type === 'transfer') {
+      totalTransfer = roundMoney2(totalTransfer + amt);
+      transferCount += 1;
+    }
+
+    if (entry.type === 'expense' || entry.type === 'income' || entry.type === 'loss') {
+      const catName = (entry.category || 'Other').trim() || 'Other';
+      const bucketKey = `${entry.type}::${catName}`;
+      const existing = catBuckets.get(bucketKey) || {
+        category: catName,
+        type: entry.type,
+        totalAmount: 0,
+        count: 0,
+      };
+      existing.totalAmount = roundMoney2(existing.totalAmount + amt);
+      existing.count += 1;
+      catBuckets.set(bucketKey, existing);
+    }
+  }
+
+  const topCategories = Array.from(catBuckets.values())
+    .sort((a, b) => b.totalAmount - a.totalAmount)
+    .slice(0, 6);
+
+  return {
+    totalExpense,
+    expenseCount,
+    totalIncome,
+    incomeCount,
+    totalLoss,
+    lossCount,
+    totalTransfer,
+    transferCount,
+    topCategories,
+  };
+}
+
+/**
+ * Fetches server-side sum('amount') & count() via Firestore getAggregateFromServer
+ * for the selected filter range — never by downloading all documents.
+ * Subtracts matching reversal sums so reversed entries never inflate totals.
+ */
+export async function getFinLedgerSummaryAggregations(params: {
+  startDate?: string;
+  endDate?: string;
+  accountId?: string;
+  type?: FinLedgerEntryType | 'all';
+  category?: string;
+  loadedPageEntries?: FinLedgerEntry[];
+  loadedHasMore?: boolean;
+  reversedIds?: Set<string>;
+  categories?: FinCategory[];
+  forceRefresh?: boolean;
+}): Promise<FinLedgerSummaryAggregations> {
+  const filterKey = JSON.stringify({
+    s: params.startDate || '',
+    e: params.endDate || '',
+    a: params.accountId || 'all',
+    t: params.type || 'all',
+    c: params.category || 'all',
+  });
+
+  if (!params.forceRefresh) {
+    const cached = finMemoryCache.aggregations.get(filterKey);
+    if (isCacheFresh(cached)) {
+      return cached.data;
+    }
+  }
+
+  const buildTypeAgg = async (
+    targetType: 'expense' | 'income' | 'loss' | 'transfer'
+  ): Promise<{ total: number; count: number }> => {
+    if (params.type && params.type !== 'all' && params.type !== targetType) {
+      return { total: 0, count: 0 };
+    }
+
+    const baseConstraints: QueryConstraint[] = [];
+    if (params.accountId && params.accountId !== 'all') {
+      baseConstraints.push(where('accountIds', 'array-contains', params.accountId));
+    }
+    baseConstraints.push(where('type', '==', targetType));
+    if (params.category && params.category !== 'all') {
+      baseConstraints.push(where('category', '==', params.category));
+    }
+    if (params.startDate) baseConstraints.push(where('date', '>=', params.startDate));
+    if (params.endDate) baseConstraints.push(where('date', '<=', params.endDate));
+
+    const revConstraints: QueryConstraint[] = [];
+    if (params.accountId && params.accountId !== 'all') {
+      revConstraints.push(where('accountIds', 'array-contains', params.accountId));
+    }
+    revConstraints.push(where('type', '==', 'reversal'));
+    revConstraints.push(where('reversesEntryType', '==', targetType));
+    if (params.category && params.category !== 'all') {
+      revConstraints.push(where('category', '==', params.category));
+    }
+    if (params.startDate) revConstraints.push(where('reversesEntryDate', '>=', params.startDate));
+    if (params.endDate) revConstraints.push(where('reversesEntryDate', '<=', params.endDate));
+
+    const [grossSnap, revSnap] = await Promise.all([
+      getAggregateFromServer(query(collection(db, FIN_COLLECTIONS.LEDGER), ...baseConstraints), {
+        totalAmount: sum('amount'),
+        totalCount: count(),
+      }),
+      getAggregateFromServer(query(collection(db, FIN_COLLECTIONS.LEDGER), ...revConstraints), {
+        totalAmount: sum('amount'),
+        totalCount: count(),
+      }),
+    ]);
+
+    const grossData = grossSnap.data();
+    const revData = revSnap.data();
+
+    const grossAmt = Number(grossData?.totalAmount || 0);
+    const revAmt = Number(revData?.totalAmount || 0);
+    const grossCnt = Number(grossData?.totalCount || 0);
+    const revCnt = Number(revData?.totalCount || 0);
+
+    return {
+      total: Math.max(0, roundMoney2(grossAmt - revAmt)),
+      count: Math.max(0, grossCnt - revCnt),
+    };
+  };
+
+  try {
+    const [expRes, incRes, losRes, trfRes] = await Promise.all([
+      buildTypeAgg('expense'),
+      buildTypeAgg('income'),
+      buildTypeAgg('loss'),
+      buildTypeAgg('transfer'),
+    ]);
+
+    let topCategories: FinCategoryTotalBreakdown[] = [];
+
+    if (params.loadedPageEntries && params.loadedHasMore === false) {
+      // All matching docs are already in page 1: zero extra reads needed for category bar!
+      topCategories = computeSummaryFromEntries(
+        params.loadedPageEntries,
+        params.reversedIds || new Set(),
+        {
+          startDate: params.startDate,
+          endDate: params.endDate,
+          accountId: params.accountId,
+          type: params.type,
+          category: params.category,
+        }
+      ).topCategories;
+    } else if (params.loadedPageEntries && params.loadedPageEntries.length > 0) {
+      // Multi-page dataset (>30 entries): run bounded server aggregation per seen top category (max 6)
+      const seenCats = new Map<string, FinCategoryGroup>();
+      for (const e of params.loadedPageEntries) {
+        if (e.type === 'expense' || e.type === 'income' || e.type === 'loss') {
+          const cname = (e.category || 'Other').trim() || 'Other';
+          if (!seenCats.has(`${e.type}::${cname}`) && seenCats.size < 6) {
+            seenCats.set(`${e.type}::${cname}`, e.type);
+          }
+        }
+      }
+      const catBreakdownList = await Promise.all(
+        Array.from(seenCats.entries()).map(async ([key, grp]) => {
+          const catName = key.split('::').slice(1).join('::');
+          const cConstraints: QueryConstraint[] = [];
+          if (params.accountId && params.accountId !== 'all') {
+            cConstraints.push(where('accountIds', 'array-contains', params.accountId));
+          }
+          cConstraints.push(where('type', '==', grp));
+          cConstraints.push(where('category', '==', catName));
+          if (params.startDate) cConstraints.push(where('date', '>=', params.startDate));
+          if (params.endDate) cConstraints.push(where('date', '<=', params.endDate));
+
+          const rConstraints: QueryConstraint[] = [];
+          if (params.accountId && params.accountId !== 'all') {
+            rConstraints.push(where('accountIds', 'array-contains', params.accountId));
+          }
+          rConstraints.push(where('type', '==', 'reversal'));
+          rConstraints.push(where('reversesEntryType', '==', grp));
+          rConstraints.push(where('category', '==', catName));
+          if (params.startDate) rConstraints.push(where('reversesEntryDate', '>=', params.startDate));
+          if (params.endDate) rConstraints.push(where('reversesEntryDate', '<=', params.endDate));
+
+          const [gSnap, rSnap] = await Promise.all([
+            getAggregateFromServer(query(collection(db, FIN_COLLECTIONS.LEDGER), ...cConstraints), {
+              totalAmount: sum('amount'),
+              totalCount: count(),
+            }),
+            getAggregateFromServer(query(collection(db, FIN_COLLECTIONS.LEDGER), ...rConstraints), {
+              totalAmount: sum('amount'),
+              totalCount: count(),
+            }),
+          ]);
+          return {
+            category: catName,
+            type: grp,
+            totalAmount: Math.max(
+              0,
+              roundMoney2(Number(gSnap.data()?.totalAmount || 0) - Number(rSnap.data()?.totalAmount || 0))
+            ),
+            count: Math.max(0, Number(gSnap.data()?.totalCount || 0) - Number(rSnap.data()?.totalCount || 0)),
+          };
+        })
+      );
+      topCategories = catBreakdownList
+        .filter((b) => b.totalAmount > 0 && b.count > 0)
+        .sort((a, b) => b.totalAmount - a.totalAmount)
+        .slice(0, 6);
+    }
+
+    const summary: FinLedgerSummaryAggregations = {
+      totalExpense: expRes.total,
+      expenseCount: expRes.count,
+      totalIncome: incRes.total,
+      incomeCount: incRes.count,
+      totalLoss: losRes.total,
+      lossCount: losRes.count,
+      totalTransfer: trfRes.total,
+      transferCount: trfRes.count,
+      topCategories,
+    };
+
+    finMemoryCache.aggregations.set(filterKey, { data: summary, fetchedAt: Date.now() });
+    return summary;
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.LEDGER);
   }
@@ -811,6 +1916,326 @@ export async function getFinReceivables(options?: {
     return list;
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.RECEIVABLES);
+  }
+}
+
+/**
+ * Ledger-backed Receivable/Payable add or amount adjustment.
+ * Direct edits without ledger entries are prohibited.
+ */
+export async function postReceivableAdjustmentTransaction(
+  input: {
+    id?: string;
+    type: FinReceivableType;
+    personName: string;
+    description: string;
+    targetAmount: number;
+    fundingAccountId?: string | null; // optional: if lent out from a cash/bank account today
+    date?: string;
+    note?: string;
+  },
+  user: Pick<UserProfile, 'id' | 'email' | 'name'>
+): Promise<{ receivable: FinReceivableEntry; ledgerEntry: FinLedgerEntry }> {
+  const cleanName = input.personName.trim();
+  if (!cleanName) throw new Error('Party or person name is required.');
+
+  const targetAmount = roundMoney2(input.targetAmount);
+  if (targetAmount < 0) {
+    throw new Error('Amount cannot be negative.');
+  }
+
+  const now = Date.now();
+  const date = input.date || getDhakaIsoDate(new Date(now));
+  const recId =
+    input.id || `rec_${normalizeIdFragment(cleanName) || 'item'}_${now}_${buildRandomSuffix()}`;
+  const ledgerId = `led_recadj_${now}_${buildRandomSuffix()}`;
+  const path = `${FIN_COLLECTIONS.RECEIVABLES}/${recId}`;
+
+  try {
+    const result = await runTransaction(db, async (tx) => {
+      const recRef = doc(db, FIN_COLLECTIONS.RECEIVABLES, recId);
+      const ledgerRef = doc(db, FIN_COLLECTIONS.LEDGER, ledgerId);
+      const fundingRef =
+        input.fundingAccountId && input.fundingAccountId !== 'opening_adjustment'
+          ? doc(db, FIN_COLLECTIONS.ACCOUNTS, input.fundingAccountId)
+          : null;
+
+      const [recSnap, ledgerSnap, fundingSnap] = await Promise.all([
+        tx.get(recRef),
+        tx.get(ledgerRef),
+        fundingRef ? tx.get(fundingRef) : Promise.resolve(null),
+      ]);
+
+      if (ledgerSnap.exists()) {
+        throw new Error('Duplicate receivable ledger adjustment rejected.');
+      }
+
+      const existing = recSnap.exists() ? (recSnap.data() as FinReceivableEntry) : null;
+      const previousAmount = existing?.amount ?? 0;
+      const deltaAmount = roundMoney2(targetAmount - previousAmount);
+
+      if (deltaAmount === 0) {
+        throw new Error(
+          'No amount change entered. Balance changes require a non-zero ledger adjustment.'
+        );
+      }
+
+      let fundingAcc: FinAccount | null = null;
+      if (fundingRef) {
+        if (!fundingSnap?.exists()) {
+          throw new Error('Selected funding account was not found.');
+        }
+        fundingAcc = { ...(fundingSnap.data() as FinAccount), id: fundingSnap.id };
+        if (!fundingAcc.active) {
+          throw new Error(`Account "${fundingAcc.name}" is inactive.`);
+        }
+      }
+
+      const lines = buildReceivableAdjustmentLines({
+        receivableType: input.type,
+        personName: cleanName,
+        deltaAmount,
+        fundingAccount: fundingAcc,
+        memo: input.note?.trim() || input.description.trim() || cleanName,
+      });
+      const totals = assertBalancedLines(lines);
+
+      if (fundingAcc) {
+        const cashDelta = computeCashAccountDeltaForLines(fundingAcc.id, lines);
+        const projected = roundMoney2((fundingAcc.currentBalance || 0) + cashDelta);
+        if (projected < 0) {
+          throw new Error(
+            `Insufficient balance in ${fundingAcc.name} (available ৳${roundMoney2(fundingAcc.currentBalance).toFixed(2)}).`
+          );
+        }
+        if (cashDelta !== 0) {
+          tx.update(fundingRef!, {
+            currentBalance: projected,
+            updatedAt: now,
+            updatedBy: user.id,
+          });
+        }
+      }
+
+      const isOpeningEntry = existing ? existing.isOpening && !fundingAcc : !fundingAcc;
+      const nextReceivable: FinReceivableEntry = {
+        id: recId,
+        type: existing?.type || input.type,
+        personName: cleanName.slice(0, 120),
+        description: (input.description || cleanName).trim().slice(0, 300),
+        amount: targetAmount,
+        status: targetAmount === 0 ? 'settled' : 'open',
+        isOpening: existing?.isOpening ?? false,
+        date: existing?.date || date,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        createdBy: existing?.createdBy || user.id,
+      };
+
+      const actionWord = existing
+        ? deltaAmount > 0
+          ? `Increased ${cleanName} by ৳${deltaAmount.toFixed(2)}`
+          : `Adjusted ${cleanName} down by ৳${Math.abs(deltaAmount).toFixed(2)}`
+        : `Recorded ${cleanName} (৳${targetAmount.toFixed(2)})`;
+
+      const ledgerEntry: FinLedgerEntry = {
+        id: ledgerId,
+        date,
+        type: 'adjustment',
+        amount: totals.totalDebit,
+        category: 'Receivable Adjustment',
+        description: `${actionWord}${input.note?.trim() ? ` — ${input.note.trim()}` : ''}`.slice(0, 390),
+        ...(input.note?.trim() ? { note: input.note.trim().slice(0, 300) } : {}),
+        lines,
+        totalDebit: totals.totalDebit,
+        totalCredit: totals.totalCredit,
+        accountIds: extractAccountIdsFromLines(lines),
+        isPreOpening: false,
+        isOpening: isOpeningEntry,
+        source: {
+          type: 'receivable_adjustment',
+          id: recId,
+          note: input.note?.trim() || undefined,
+        },
+        createdAt: now,
+        createdBy: user.id,
+        createdByName: user.name || user.email || 'Super Admin',
+      };
+
+      const audit = buildAuditEntry({
+        id: `audit_${ledgerId}`,
+        action: existing ? 'RECEIVABLE_UPDATED' : 'RECEIVABLE_CREATED',
+        targetCollection: FIN_COLLECTIONS.RECEIVABLES,
+        targetId: recId,
+        summary: `${actionWord} via ledger ${ledgerId}`,
+        details: {
+          recId,
+          previousAmount,
+          newAmount: targetAmount,
+          deltaAmount,
+          fundingAccountId: fundingAcc?.id || 'opening_adjustment',
+          ledgerId,
+        },
+        user,
+        createdAt: now,
+      });
+
+      if (existing) {
+        tx.update(recRef, sanitizeData(nextReceivable));
+      } else {
+        tx.set(recRef, sanitizeData(nextReceivable));
+      }
+      tx.set(ledgerRef, sanitizeData(ledgerEntry));
+      tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+
+      return { receivable: nextReceivable, ledgerEntry };
+    });
+
+    invalidateFinCache(['receivables', 'accounts', 'aggregations']);
+    return result;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function recordReceivableReceivedTransaction(
+  params: {
+    receivableId: string;
+    receivedAmount: number;
+    depositAccountId: string;
+    date?: string;
+    note?: string;
+  },
+  user: Pick<UserProfile, 'id' | 'email' | 'name'>
+): Promise<{ receivable: FinReceivableEntry; ledgerEntry: FinLedgerEntry }> {
+  const receivedAmount = roundMoney2(params.receivedAmount);
+  if (!(receivedAmount > 0)) {
+    throw new Error('Received amount must be greater than zero.');
+  }
+  if (!params.depositAccountId) {
+    throw new Error('Select the destination Cash / Bank / MFS account.');
+  }
+
+  const now = Date.now();
+  const date = params.date || getDhakaIsoDate(new Date(now));
+  const ledgerId = `led_recpay_${now}_${buildRandomSuffix()}`;
+  const path = `${FIN_COLLECTIONS.RECEIVABLES}/${params.receivableId}`;
+
+  try {
+    const result = await runTransaction(db, async (tx) => {
+      const recRef = doc(db, FIN_COLLECTIONS.RECEIVABLES, params.receivableId);
+      const accRef = doc(db, FIN_COLLECTIONS.ACCOUNTS, params.depositAccountId);
+      const ledgerRef = doc(db, FIN_COLLECTIONS.LEDGER, ledgerId);
+
+      const [recSnap, accSnap, ledgerSnap] = await Promise.all([
+        tx.get(recRef),
+        tx.get(accRef),
+        tx.get(ledgerRef),
+      ]);
+
+      if (ledgerSnap.exists()) {
+        throw new Error('Duplicate receipt rejected.');
+      }
+      if (!recSnap.exists()) {
+        throw new Error('Receivable record was not found.');
+      }
+      if (!accSnap.exists()) {
+        throw new Error('Selected deposit account was not found.');
+      }
+
+      const rec = { ...(recSnap.data() as FinReceivableEntry), id: recSnap.id };
+      const acc = { ...(accSnap.data() as FinAccount), id: accSnap.id };
+
+      if (!acc.active) {
+        throw new Error(`Account "${acc.name}" is inactive.`);
+      }
+      if (rec.type === 'supplier_payable_opening') {
+        throw new Error('Supplier payables cannot use Record Received.');
+      }
+      const currentDue = roundMoney2(rec.amount ?? 0);
+      if (!(currentDue > 0)) {
+        throw new Error(`${rec.personName} has no remaining balance to receive.`);
+      }
+      if (receivedAmount > currentDue) {
+        throw new Error(
+          `Received amount (৳${receivedAmount.toFixed(2)}) exceeds remaining receivable (৳${currentDue.toFixed(2)}).`
+        );
+      }
+
+      const lines = buildReceivableReceiptLines({
+        receivableType: rec.type,
+        personName: rec.personName,
+        amount: receivedAmount,
+        depositAccount: acc,
+        memo: params.note?.trim(),
+      });
+      const totals = assertBalancedLines(lines);
+
+      const remaining = roundMoney2(currentDue - receivedAmount);
+      const nextReceivable: FinReceivableEntry = {
+        ...rec,
+        amount: remaining,
+        status: remaining === 0 ? 'settled' : 'open',
+        updatedAt: now,
+      };
+
+      const ledgerEntry: FinLedgerEntry = {
+        id: ledgerId,
+        date,
+        type: 'adjustment',
+        amount: totals.totalDebit,
+        category: 'Receivable Collection',
+        description: `Received ৳${receivedAmount.toFixed(2)} from ${rec.personName} into ${acc.name}${params.note?.trim() ? ` — ${params.note.trim()}` : ''}`.slice(0, 390),
+        ...(params.note?.trim() ? { note: params.note.trim().slice(0, 300) } : {}),
+        lines,
+        totalDebit: totals.totalDebit,
+        totalCredit: totals.totalCredit,
+        accountIds: extractAccountIdsFromLines(lines),
+        isPreOpening: false,
+        isOpening: false,
+        source: {
+          type: 'receivable_payment',
+          id: rec.id,
+          note: params.note?.trim() || undefined,
+        },
+        createdAt: now,
+        createdBy: user.id,
+        createdByName: user.name || user.email || 'Super Admin',
+      };
+
+      const audit = buildAuditEntry({
+        id: `audit_${ledgerId}`,
+        action: 'RECEIVABLE_PAYMENT_RECEIVED',
+        targetCollection: FIN_COLLECTIONS.RECEIVABLES,
+        targetId: rec.id,
+        summary: `Received ৳${receivedAmount.toFixed(2)} from ${rec.personName} into ${acc.name} (remaining ৳${remaining.toFixed(2)})`,
+        details: {
+          receivableId: rec.id,
+          receivedAmount,
+          remaining,
+          depositAccountId: acc.id,
+          ledgerId,
+        },
+        user,
+        createdAt: now,
+      });
+
+      tx.update(accRef, {
+        currentBalance: roundMoney2((acc.currentBalance || 0) + receivedAmount),
+        updatedAt: now,
+        updatedBy: user.id,
+      });
+      tx.update(recRef, sanitizeData(nextReceivable));
+      tx.set(ledgerRef, sanitizeData(ledgerEntry));
+      tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+
+      return { receivable: nextReceivable, ledgerEntry };
+    });
+
+    invalidateFinCache(['receivables', 'accounts', 'aggregations']);
+    return result;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
@@ -1029,66 +2454,3 @@ export async function confirmOpeningBalancesBatch(params: {
     handleFirestoreError(err, OperationType.WRITE, settingsPath);
   }
 }
-
-export async function upsertFinReceivable(
-  input: {
-    id?: string;
-    type: FinReceivableType;
-    personName: string;
-    description: string;
-    amount: number | null;
-    date?: string;
-  },
-  user: Pick<UserProfile, 'id' | 'email' | 'name'>
-): Promise<FinReceivableEntry> {
-  const cleanName = input.personName.trim();
-  if (!cleanName) throw new Error('Party or person name is required.');
-  const now = Date.now();
-  const entryId =
-    input.id || `rec_${normalizeIdFragment(cleanName) || 'item'}_${now}_${buildRandomSuffix()}`;
-  const path = `${FIN_COLLECTIONS.RECEIVABLES}/${entryId}`;
-
-  try {
-    const existingSnap = input.id ? await getDoc(doc(db, FIN_COLLECTIONS.RECEIVABLES, entryId)) : null;
-    const existing = existingSnap?.exists() ? (existingSnap.data() as FinReceivableEntry) : null;
-    const nextRecord: FinReceivableEntry = {
-      id: entryId,
-      type: input.type,
-      personName: cleanName.slice(0, 120),
-      description: (input.description || cleanName).trim().slice(0, 300),
-      amount:
-        input.amount !== null && Number.isFinite(input.amount)
-          ? roundMoney2(Math.max(0, input.amount))
-          : null,
-      status: existing?.status || 'open',
-      isOpening: existing?.isOpening ?? true,
-      date: existing?.date || input.date || FINANCE_OPENING_DATE,
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now,
-      createdBy: existing?.createdBy || user.id,
-    };
-
-    const batch = writeBatch(db);
-    if (existing) {
-      batch.update(doc(db, FIN_COLLECTIONS.RECEIVABLES, entryId), sanitizeData(nextRecord));
-    } else {
-      batch.set(doc(db, FIN_COLLECTIONS.RECEIVABLES, entryId), sanitizeData(nextRecord));
-    }
-    const audit = buildAuditEntry({
-      action: 'RECEIVABLE_CREATED',
-      targetCollection: FIN_COLLECTIONS.RECEIVABLES,
-      targetId: entryId,
-      summary: `${existing ? 'Updated' : 'Recorded'} ${nextRecord.type} for ${nextRecord.personName}`,
-      details: { amount: nextRecord.amount, type: nextRecord.type },
-      user,
-      createdAt: now,
-    });
-    batch.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
-    await batch.commit();
-    invalidateFinCache(['receivables']);
-    return nextRecord;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-  }
-}
-
