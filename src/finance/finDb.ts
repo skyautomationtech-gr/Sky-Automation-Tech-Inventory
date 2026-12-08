@@ -154,6 +154,9 @@ export function getDefaultFinSettings(): FinSettings {
       courierSettlement: false,
       supplierPayments: false,
     },
+    saleRecognitionPoint: 'confirmation',
+    legacyAccountingPostingsEnabled: false,
+    courierUnsettledThresholdDays: 7,
     openingConfirmed: false,
     openingDate: FINANCE_OPENING_DATE,
     updatedAt: 0,
@@ -206,15 +209,27 @@ export async function getFinSettings(options?: { forceRefresh?: boolean }): Prom
   try {
     const snap = await getDoc(doc(db, FIN_COLLECTIONS.SETTINGS, 'config'));
     const defaults = getDefaultFinSettings();
+    const raw = snap.exists() ? (snap.data() as Partial<FinSettings>) : {};
     const resolved: FinSettings = snap.exists()
       ? {
           ...defaults,
-          ...(snap.data() as Partial<FinSettings>),
+          ...raw,
           id: 'config',
-          numberFormat: (snap.data()?.numberFormat === 'en' ? 'en' : 'bn') as FinNumberDisplayFormat,
+          numberFormat: (raw.numberFormat === 'en' ? 'en' : 'bn') as FinNumberDisplayFormat,
+          saleRecognitionPoint: raw.saleRecognitionPoint === 'delivered' ? 'delivered' : 'confirmation',
+          legacyAccountingPostingsEnabled:
+            typeof raw.legacyAccountingPostingsEnabled === 'boolean'
+              ? raw.legacyAccountingPostingsEnabled
+              : defaults.legacyAccountingPostingsEnabled,
+          courierUnsettledThresholdDays:
+            typeof raw.courierUnsettledThresholdDays === 'number' &&
+            Number.isFinite(raw.courierUnsettledThresholdDays) &&
+            raw.courierUnsettledThresholdDays >= 1
+              ? Math.min(90, Math.round(raw.courierUnsettledThresholdDays))
+              : defaults.courierUnsettledThresholdDays,
           autoPosting: {
             ...defaults.autoPosting,
-            ...(snap.data()?.autoPosting || {}),
+            ...(raw.autoPosting || {}),
           },
         }
       : defaults;
@@ -229,6 +244,9 @@ export async function saveFinSettings(
   patch: {
     numberFormat?: FinNumberDisplayFormat;
     autoPosting?: Partial<FinSettings['autoPosting']>;
+    saleRecognitionPoint?: 'confirmation' | 'delivered';
+    legacyAccountingPostingsEnabled?: boolean;
+    courierUnsettledThresholdDays?: number;
   },
   user: Pick<UserProfile, 'id' | 'email' | 'name'>
 ): Promise<FinSettings> {
@@ -236,9 +254,20 @@ export async function saveFinSettings(
   try {
     const current = await getFinSettings({ forceRefresh: true });
     const now = Date.now();
+    const resolvedThreshold =
+      typeof patch.courierUnsettledThresholdDays === 'number' &&
+      Number.isFinite(patch.courierUnsettledThresholdDays)
+        ? Math.max(1, Math.min(90, Math.round(patch.courierUnsettledThresholdDays)))
+        : (current.courierUnsettledThresholdDays ?? 7);
     const next: FinSettings = {
       ...current,
       numberFormat: patch.numberFormat ?? current.numberFormat,
+      saleRecognitionPoint: patch.saleRecognitionPoint ?? current.saleRecognitionPoint ?? 'confirmation',
+      legacyAccountingPostingsEnabled:
+        typeof patch.legacyAccountingPostingsEnabled === 'boolean'
+          ? patch.legacyAccountingPostingsEnabled
+          : (current.legacyAccountingPostingsEnabled ?? false),
+      courierUnsettledThresholdDays: resolvedThreshold,
       autoPosting: {
         ...current.autoPosting,
         ...(patch.autoPosting || {}),
@@ -252,8 +281,14 @@ export async function saveFinSettings(
       action: 'SETTINGS_UPDATED',
       targetCollection: FIN_COLLECTIONS.SETTINGS,
       targetId: 'config',
-      summary: `Updated Finance settings (digits: ${next.numberFormat})`,
-      details: { numberFormat: next.numberFormat, autoPosting: next.autoPosting },
+      summary: `Updated Finance settings (digits: ${next.numberFormat}, saleRecognition: ${next.saleRecognitionPoint}, courierThresholdDays: ${next.courierUnsettledThresholdDays})`,
+      details: {
+        numberFormat: next.numberFormat,
+        saleRecognitionPoint: next.saleRecognitionPoint,
+        legacyAccountingPostingsEnabled: next.legacyAccountingPostingsEnabled,
+        courierUnsettledThresholdDays: next.courierUnsettledThresholdDays,
+        autoPosting: next.autoPosting,
+      },
       user,
       createdAt: now,
     });

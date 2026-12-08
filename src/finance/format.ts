@@ -23,6 +23,14 @@ export function toEnglishDigits(input: string): string {
   return String(input).replace(/[০-৯]/g, (digit) => BANGLA_TO_ENGLISH_MAP[digit] ?? digit);
 }
 
+export function formatDigits(
+  input: string | number,
+  format: FinNumberDisplayFormat = 'bn'
+): string {
+  const str = String(input ?? '');
+  return format === 'bn' ? toBanglaDigits(str) : toEnglishDigits(str);
+}
+
 export function roundMoney2(value: number): number {
   const num = Number(value);
   if (!Number.isFinite(num)) return 0;

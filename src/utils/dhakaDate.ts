@@ -133,6 +133,18 @@ export function getDhakaDayEndMs(dateOrIso: string | Date | number = new Date())
   return Date.UTC(parts.year, parts.monthIndex, parts.day, 23, 59, 59, 999) - DHAKA_OFFSET_MS;
 }
 
+/**
+ * Exact integer calendar-day difference (`to - from`) in Asia/Dhaka timezone.
+ */
+export function getDhakaDayDiff(
+  fromDateOrIso: string | Date | number,
+  toDateOrIso: string | Date | number = new Date()
+): number {
+  const fromMs = getDhakaDayStartMs(fromDateOrIso);
+  const toMs = getDhakaDayStartMs(toDateOrIso);
+  return Math.round((toMs - fromMs) / (24 * 60 * 60 * 1000));
+}
+
 export function getDhakaDayRange(dateOrIso: string | Date | number = new Date()): DhakaDateRange {
   const iso =
     typeof dateOrIso === 'string' && /^\d{4}-\d{2}-\d{2}/.test(dateOrIso.trim())

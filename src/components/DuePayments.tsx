@@ -29,6 +29,8 @@ import {
   isLegacySatCode,
   matchesGlobalBrandFilter,
 } from '../utils/subBrands';
+import { useToast } from '../design-system';
+import { computeStaffCourierDue } from '../finance/salesPosting';
 
 interface DuePaymentsProps {
   user: UserProfile | null;
@@ -39,6 +41,7 @@ interface DuePaymentsProps {
 }
 
 export default function DuePayments({ user, requireCheckIn, subBrands, globalBrandFilter = 'ALL', companySettings }: DuePaymentsProps) {
+  const { showToast } = useToast();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -70,7 +73,8 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
   
   // Form fields
   const [paymentAmount, setPaymentAmount] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'bKash' | 'Nagad' | 'Bank'>('Cash');
+  const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'bKash' | 'Nagad' | 'Rocket' | 'Bank'>('Cash');
+  const [paymentRef, setPaymentRef] = useState('');
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery), 250);
@@ -138,17 +142,23 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
         amt,
         paymentMethod,
         user?.id || 'sys',
-        user?.name || 'Operator'
+        user?.name || 'Operator',
+        paymentMethod !== 'Cash' && paymentRef.trim() ? { referenceNo: paymentRef.trim() } : undefined
       );
 
-      setSuccess(`Successfully recorded a payment of ৳${amt.toLocaleString()} via ${paymentMethod} for ${selectedOrderForPayment.customerName}.`);
+      const okMsg = `Successfully recorded a payment of ৳${amt.toLocaleString()} via ${paymentMethod} for ${selectedOrderForPayment.customerName}.`;
+      setSuccess(okMsg);
+      showToast(okMsg, 'success');
       setSelectedOrderForPayment(null);
       setPaymentAmount('');
+      setPaymentRef('');
       
       await fetchData();
     } catch (err: any) {
       console.error('Failed to record payment:', err);
-      setError('Could not save payment to transaction logs. Please try again.');
+      const errMsg = err?.message || 'Could not save payment to transaction logs. Please try again.';
+      setError(errMsg);
+      showToast(errMsg, 'error');
     }
   };
 
@@ -162,14 +172,18 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
         deletePaymentConfirm.orderId,
         deletePaymentConfirm.paymentIndex
       );
-      setSuccess(`Payment record of ৳${deletePaymentConfirm.amount.toLocaleString()} (${deletePaymentConfirm.method}) deleted successfully. Due balance restored.`);
+      const okMsg = `Payment record of ৳${deletePaymentConfirm.amount.toLocaleString()} (${deletePaymentConfirm.method}) deleted successfully. Due balance restored.`;
+      setSuccess(okMsg);
+      showToast(okMsg, 'success');
       setSelectedOrderForDetails(updatedOrder);
       setOrders(prev => prev.map(o => o.id === updatedOrder.id ? updatedOrder : o));
       setDeletePaymentConfirm(null);
       setTimeout(() => setSuccess(''), 4000);
     } catch (err: any) {
       console.error('Failed to delete payment:', err);
-      setError(`Failed to delete payment entry: ${err.message || err}`);
+      const errMsg = `Failed to delete payment entry: ${err?.message || err}`;
+      setError(errMsg);
+      showToast(errMsg, 'error');
       setTimeout(() => setError(''), 4000);
     } finally {
       setDeletingPayment(false);
@@ -467,7 +481,18 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
                         ৳ {order.amountPaid.toLocaleString()}
                       </td>
                       <td className="py-3 text-right font-black text-rose-600 dark:text-rose-400 tabular-nums font-mono">
-                        ৳ {order.amountDue.toLocaleString()}
+                        <div>৳ {order.amountDue.toLocaleString()}</div>
+                        {(() => {
+                          const calc = computeStaffCourierDue(order);
+                          if (!calc.isOwnDelivery && calc.codAmount > 0) {
+                            return (
+                              <div className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
+                                Courier due: ৳{calc.courierRemit.toLocaleString()}
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
                       </td>
                       <td className="py-3 text-center">
                         <div className="flex items-center justify-center gap-2">
@@ -552,6 +577,18 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
                   <span className="text-slate-500">Outstanding Due:</span>
                   <span className="font-black text-rose-600 dark:text-rose-400 font-mono">৳ {selectedOrderForPayment.amountDue.toLocaleString()}</span>
                 </div>
+                {(() => {
+                  const calc = computeStaffCourierDue(selectedOrderForPayment);
+                  if (!calc.isOwnDelivery && calc.codAmount > 0) {
+                    return (
+                      <div className="flex justify-between pt-1.5 border-t border-slate-200/70 dark:border-slate-700/70">
+                        <span className="text-indigo-600 dark:text-indigo-400 font-semibold">Courier due ({calc.courierName}):</span>
+                        <span className="font-bold text-indigo-600 dark:text-indigo-400 font-mono">৳ {calc.courierRemit.toLocaleString()}</span>
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
 
               <form onSubmit={handleRecordPaymentSubmit} className="mt-6 space-y-4 text-xs">
@@ -577,9 +614,25 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
                     <option value="Cash">Cash</option>
                     <option value="bKash">bKash</option>
                     <option value="Nagad">Nagad</option>
-                    <option value="Bank">Bank Transfer</option>
+                    <option value="Rocket">Rocket</option>
+                    <option value="Bank">City Bank / Transfer</option>
                   </select>
                 </div>
+
+                {paymentMethod !== 'Cash' && (
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Transaction ID / Ref (Duplicate Protected)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. BKASH TrxID or Bank Ref"
+                      value={paymentRef}
+                      onChange={(e) => setPaymentRef(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none font-mono"
+                    />
+                  </div>
+                )}
 
                 <div className="pt-4 flex justify-end gap-2">
                   <button

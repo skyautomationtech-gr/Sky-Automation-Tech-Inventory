@@ -274,8 +274,56 @@ export function buildSidebarGroups({
             id: 'finance',
             title: 'Finance',
             icon: Landmark,
-            singleTab: 'finance',
-            items: [],
+            items: [
+              {
+                id: 'fin_accounts',
+                label: 'Accounts',
+                tab: 'fin_accounts',
+                keywords: 'finance accounts bank cash bkash nagad rocket redotpay sweep',
+              },
+              {
+                id: 'fin_transactions',
+                label: 'Transactions',
+                tab: 'fin_transactions',
+                keywords: 'finance transactions ledger double entry reversal',
+              },
+              {
+                id: 'fin_income_expense',
+                label: 'Income & Expense',
+                tab: 'fin_income_expense',
+                keywords: 'finance income expense loss transfer receipt',
+              },
+              {
+                id: 'fin_sales',
+                label: 'Sales & Collection',
+                tab: 'fin_sales',
+                keywords: 'finance sales collection backfill cogs gross profit',
+              },
+              {
+                id: 'fin_courier',
+                label: 'Courier Settlement',
+                tab: 'fin_courier',
+                keywords: 'finance courier settlement carrybee steadfast paperfly cod dispute',
+              },
+              {
+                id: 'fin_customer_due',
+                label: 'Customer Due',
+                tab: 'fin_customer_due',
+                keywords: 'finance customer due aging advances cod in transit',
+              },
+              {
+                id: 'fin_opening',
+                label: 'Opening Balances',
+                tab: 'fin_opening',
+                keywords: 'finance opening balances wizard capital reconciliation',
+              },
+              {
+                id: 'fin_settings',
+                label: 'Couriers & Settings',
+                tab: 'fin_settings',
+                keywords: 'finance couriers settings digits auto posting threshold',
+              },
+            ],
           },
         ]
       : []),
@@ -412,6 +460,9 @@ export function findActiveNavigationMatch(
       if (isSidebarSubItemActive(subItem, currentTab, currentSubAction)) {
         return { group, subItem };
       }
+    }
+    if (group.id === 'finance' && currentTab === 'finance' && group.items.length > 0) {
+      return { group, subItem: group.items[0] };
     }
   }
   return null;

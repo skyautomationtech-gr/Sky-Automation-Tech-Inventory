@@ -111,7 +111,37 @@ import {
   Supplier,
   UserProfile,
   Variant,
+  FinAccount,
+  FinCourier,
+  FinLedgerEntry,
+  FinSettings,
 } from '../types';
+import {
+  assertBalancedLines,
+  buildReversalLines,
+  extractAccountIdsFromLines,
+} from '../finance/chartOfAccounts';
+import { FIN_COLLECTIONS, invalidateFinCache } from '../finance/finDb';
+import { roundMoney2 } from '../finance/format';
+import {
+  buildOrderSaleRecognitionLines,
+  buildPreOrderAdvanceLines,
+  buildPreOrderSupplierPaymentLines,
+  computeOrderCogsTotal,
+  computeOrderCourierFeeActual,
+  getOrderSaleLedgerId,
+  getPreOrderAdvanceLedgerId,
+  getPreOrderAdvanceReversalLedgerId,
+  getPreOrderRefundLedgerId,
+  getPreOrderSupplierLedgerId,
+  getPreOrderSupplierReversalLedgerId,
+  isPreOrderPaymentCoveredByOpening,
+  isStatusAtOrPastRecognition,
+  normalizeFinSettingsDoc,
+  resolveFinAccountIdForPaymentMethod,
+  resolveFinCourierFromOrder,
+  writeLedgerEntryInTransaction,
+} from '../finance/salesPosting';
 import {
   calculateActualShippingCost,
   calculateMultiItemReceiptCosts,
@@ -822,16 +852,47 @@ export async function createPreOrder(
       : '';
   const initLockRef = initLockId ? doc(db, 'payments_txn_locks', initLockId) : null;
 
+  const initPaymentId = initialAdvanceAmount > 0 && input.initialAdvance ? `PAY_${safeIdempotency}_init` : '';
+  const initAccId =
+    initialAdvanceAmount > 0 && input.initialAdvance
+      ? resolveFinAccountIdForPaymentMethod(input.initialAdvance.method)
+      : '';
+  let postedFinanceOnCreate = false;
+
   await runTransaction(db, async (txn) => {
     // 1. ALL TRANSACTION READS FIRST
-    const [existingPoSnap, phoneIdxSnap, poCounterSnap, custCounterSnap, statsSnap, initLockSnap] = await Promise.all([
+    const [
+      existingPoSnap,
+      phoneIdxSnap,
+      poCounterSnap,
+      custCounterSnap,
+      statsSnap,
+      initLockSnap,
+      finSettingsSnap,
+      openingBankSnap,
+      initAccSnap,
+      initFinAdvSnap,
+    ] = await Promise.all([
       txn.get(preOrderRef),
       txn.get(phoneIndexRef),
       txn.get(preOrderCounterRef),
       txn.get(customerCounterRef),
       txn.get(statsSummaryRef),
       initLockRef ? txn.get(initLockRef) : Promise.resolve(null),
+      txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+      shouldAutoVerify
+        ? txn.get(doc(db, FIN_COLLECTIONS.LEDGER, 'opening_city_bank_2026_12_01'))
+        : Promise.resolve(null),
+      shouldAutoVerify && initAccId
+        ? txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, initAccId))
+        : Promise.resolve(null),
+      shouldAutoVerify && initPaymentId
+        ? txn.get(doc(db, FIN_COLLECTIONS.LEDGER, getPreOrderAdvanceLedgerId(preOrderId, initPaymentId)))
+        : Promise.resolve(null),
     ]);
+    const finSettings = normalizeFinSettingsDoc(
+      finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
+    );
 
     if (existingPoSnap.exists()) {
       const existingData = existingPoSnap.data() as PreOrder;
@@ -1134,17 +1195,85 @@ export async function createPreOrder(
       }
 
       if (shouldAutoVerify) {
-        const advancePosting = buildAdvanceVerifiedPosting({
-          preOrderId,
-          preOrderNumber: createdNumber,
-          subBrand: preOrderDoc.subBrand,
-          paymentId,
-          amount: initialAdvanceAmount,
-          method: input.initialAdvance.method,
-          note: input.initialAdvance.note?.trim() || 'Initial advance payment (auto-verified)',
-          actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
-        });
-        txn.set(doc(db, 'accountingPostings', advancePosting.id), sanitizeData(advancePosting));
+        if (finSettings.legacyAccountingPostingsEnabled !== false) {
+          const advancePosting = buildAdvanceVerifiedPosting({
+            preOrderId,
+            preOrderNumber: createdNumber,
+            subBrand: preOrderDoc.subBrand,
+            paymentId,
+            amount: initialAdvanceAmount,
+            method: input.initialAdvance.method,
+            note: input.initialAdvance.note?.trim() || 'Initial advance payment (auto-verified)',
+            actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
+          });
+          txn.set(doc(db, 'accountingPostings', advancePosting.id), sanitizeData(advancePosting));
+        }
+
+        const openingDate = finSettings.openingDate || '2026-12-01';
+        const payDate = getDhakaIsoDate(new Date(input.initialAdvance.receivedAt || now));
+        const openingEntry =
+          openingBankSnap && openingBankSnap.exists()
+            ? (openingBankSnap.data() as FinLedgerEntry)
+            : null;
+        if (
+          finSettings.autoPosting.advances &&
+          !isPreOrderPaymentCoveredByOpening({
+            paymentId,
+            paymentDate: payDate,
+            openingDate,
+            openingCityBankEntry: openingEntry,
+          }) &&
+          (!initFinAdvSnap || !initFinAdvSnap.exists())
+        ) {
+          if (!initAccSnap || !initAccSnap.exists()) {
+            throw new Error(
+              `Cannot post pre-order advance: Finance account "${initAccId}" was not found.`
+            );
+          }
+          const acc = { ...(initAccSnap.data() as FinAccount), id: initAccSnap.id };
+          const lines = buildPreOrderAdvanceLines({
+            amount: roundMoney2(initialAdvanceAmount),
+            account: acc,
+            isRefund: false,
+            memo: `Pre-Order ${createdNumber} initial advance (${input.initialAdvance.method})`,
+          });
+          const totals = assertBalancedLines(lines);
+          const advLedgerId = getPreOrderAdvanceLedgerId(preOrderId, paymentId);
+          const advEntry: FinLedgerEntry = {
+            id: advLedgerId,
+            date: payDate,
+            type: 'advance',
+            amount: totals.totalDebit,
+            category: 'Pre-Order Advance',
+            description: `Pre-Order ${createdNumber} initial advance ৳${roundMoney2(initialAdvanceAmount).toFixed(2)} via ${acc.name}`,
+            lines,
+            totalDebit: totals.totalDebit,
+            totalCredit: totals.totalCredit,
+            accountIds: extractAccountIdsFromLines(lines),
+            isPreOpening: false,
+            isOpening: false,
+            sellingBrand: preOrderDoc.subBrand,
+            source: {
+              type: 'pre_order_payment',
+              id: paymentId,
+              preOrderId,
+              preOrderNumber: createdNumber,
+              customerName: preOrderDoc.customerName,
+            },
+            createdAt: now,
+            createdBy: actor.id,
+            createdByName: actor.name,
+          };
+          writeLedgerEntryInTransaction({
+            txn,
+            entry: advEntry,
+            accountSnapsById: new Map([[acc.id, acc]]),
+            accountRunningDeltas: new Map(),
+            actor: { id: actor.id, name: actor.name, email: actor.email },
+            now,
+          });
+          postedFinanceOnCreate = true;
+        }
       }
     }
 
@@ -1190,6 +1319,9 @@ export async function createPreOrder(
     localStore.set('customers', [createdNewCustomerRecord, ...prevCached]);
   }
   perfTrackWrite('preOrders/createPreOrder', 3);
+  if (postedFinanceOnCreate) {
+    invalidateFinCache(['accounts', 'aggregations']);
+  }
   invalidatePreOrderStatsSummaryCache();
 
   // Sync sanitized whitelisted snapshot to publicTracking/{token} in background so save returns immediately
@@ -2316,15 +2448,41 @@ export async function collectPreOrderPayment(
 
   let resultPayment!: PreOrderPayment;
   let resultOrder!: PreOrder;
+  const finAccId = resolveFinAccountIdForPaymentMethod(input.method);
+  const finAdvLedgerId = getPreOrderAdvanceLedgerId(preOrderId, paymentId);
+  let postedFinanceOnCollect = false;
 
   await runTransaction(db, async (txn) => {
-    const [orderSnap, existingPaymentSnap, existingLedger, statsSnap, lockSnap] = await Promise.all([
+    const [
+      orderSnap,
+      existingPaymentSnap,
+      existingLedger,
+      statsSnap,
+      lockSnap,
+      finSettingsSnap,
+      openingBankSnap,
+      finAccSnap,
+      finAdvSnap,
+    ] = await Promise.all([
       txn.get(preOrderRef),
       txn.get(paymentRef),
       loadAndLockOrderLedgerInTxn(txn, preOrderId),
       txn.get(doc(db, 'preOrderStats', 'summary')),
       lockRef ? txn.get(lockRef) : Promise.resolve(null),
+      txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+      shouldAutoVerify
+        ? txn.get(doc(db, FIN_COLLECTIONS.LEDGER, 'opening_city_bank_2026_12_01'))
+        : Promise.resolve(null),
+      shouldAutoVerify
+        ? txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, finAccId))
+        : Promise.resolve(null),
+      shouldAutoVerify
+        ? txn.get(doc(db, FIN_COLLECTIONS.LEDGER, finAdvLedgerId))
+        : Promise.resolve(null),
     ]);
+    const finSettings = normalizeFinSettingsDoc(
+      finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
+    );
 
     if (!orderSnap.exists()) throw new Error('Pre-order not found.');
     const order = { ...(orderSnap.data() as PreOrder), id: orderSnap.id };
@@ -2463,17 +2621,84 @@ export async function collectPreOrderPayment(
     txn.update(preOrderRef, sanitizeData(patch));
 
     if (nextStatus === 'verified') {
-      const advancePosting = buildAdvanceVerifiedPosting({
-        preOrderId,
-        preOrderNumber: order.preOrderNumber,
-        subBrand: order.subBrand,
-        paymentId,
-        amount: safeAmount,
-        method: input.method,
-        note: input.note?.trim() || `${input.type} payment (auto-verified)`,
-        actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
-      });
-      txn.set(doc(db, 'accountingPostings', advancePosting.id), sanitizeData(advancePosting));
+      if (finSettings.legacyAccountingPostingsEnabled !== false) {
+        const advancePosting = buildAdvanceVerifiedPosting({
+          preOrderId,
+          preOrderNumber: order.preOrderNumber,
+          subBrand: order.subBrand,
+          paymentId,
+          amount: safeAmount,
+          method: input.method,
+          note: input.note?.trim() || `${input.type} payment (auto-verified)`,
+          actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
+        });
+        txn.set(doc(db, 'accountingPostings', advancePosting.id), sanitizeData(advancePosting));
+      }
+
+      const openingDate = finSettings.openingDate || '2026-12-01';
+      const payDate = getDhakaIsoDate(new Date(input.receivedAt || now));
+      const openingEntry =
+        openingBankSnap && openingBankSnap.exists()
+          ? (openingBankSnap.data() as FinLedgerEntry)
+          : null;
+      if (
+        finSettings.autoPosting.advances &&
+        !isPreOrderPaymentCoveredByOpening({
+          paymentId,
+          paymentDate: payDate,
+          openingDate,
+          openingCityBankEntry: openingEntry,
+        }) &&
+        (!finAdvSnap || !finAdvSnap.exists())
+      ) {
+        if (!finAccSnap || !finAccSnap.exists()) {
+          throw new Error(
+            `Cannot post pre-order payment: Finance account "${finAccId}" was not found.`
+          );
+        }
+        const acc = { ...(finAccSnap.data() as FinAccount), id: finAccSnap.id };
+        const lines = buildPreOrderAdvanceLines({
+          amount: roundMoney2(safeAmount),
+          account: acc,
+          isRefund: false,
+          memo: `Pre-Order ${order.preOrderNumber} ${input.type} (${input.method})`,
+        });
+        const totals = assertBalancedLines(lines);
+        const advEntry: FinLedgerEntry = {
+          id: finAdvLedgerId,
+          date: payDate,
+          type: 'advance',
+          amount: totals.totalDebit,
+          category: 'Pre-Order Advance',
+          description: `Pre-Order ${order.preOrderNumber} ${input.type} ৳${roundMoney2(safeAmount).toFixed(2)} via ${acc.name}`,
+          lines,
+          totalDebit: totals.totalDebit,
+          totalCredit: totals.totalCredit,
+          accountIds: extractAccountIdsFromLines(lines),
+          isPreOpening: false,
+          isOpening: false,
+          ...(order.subBrand ? { sellingBrand: order.subBrand } : {}),
+          source: {
+            type: 'pre_order_payment',
+            id: paymentId,
+            preOrderId,
+            preOrderNumber: order.preOrderNumber,
+            customerName: order.customerName,
+          },
+          createdAt: now,
+          createdBy: actor.id,
+          createdByName: actor.name,
+        };
+        writeLedgerEntryInTransaction({
+          txn,
+          entry: advEntry,
+          accountSnapsById: new Map([[acc.id, acc]]),
+          accountRunningDeltas: new Map(),
+          actor: { id: actor.id, name: actor.name, email: actor.email },
+          now,
+        });
+        postedFinanceOnCollect = true;
+      }
     }
 
     txn.set(
@@ -2579,6 +2804,9 @@ export async function collectPreOrderPayment(
     });
   });
 
+  if (postedFinanceOnCollect) {
+    invalidateFinCache(['accounts', 'aggregations']);
+  }
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
   return {
@@ -2621,14 +2849,22 @@ export async function verifyPreOrderPayment(
   const auditRef = doc(db, 'preOrderAudit', generateId('AUD'));
 
   let updatedOrder!: PreOrder & { trackingSyncWarning?: string };
+  let postedFinanceOnVerify = false;
 
   await runTransaction(db, async (txn) => {
-    const [orderSnap, paySnap, existingLedger, statsSnap] = await Promise.all([
+    const [orderSnap, paySnap, existingLedger, statsSnap, finSettingsSnap, openingBankSnap] = await Promise.all([
       txn.get(preOrderRef),
       txn.get(paymentRef),
       loadAndLockOrderLedgerInTxn(txn, preOrderId),
       txn.get(doc(db, 'preOrderStats', 'summary')),
+      txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+      decision === 'verified'
+        ? txn.get(doc(db, FIN_COLLECTIONS.LEDGER, 'opening_city_bank_2026_12_01'))
+        : Promise.resolve(null),
     ]);
+    const finSettings = normalizeFinSettingsDoc(
+      finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
+    );
 
     if (!orderSnap.exists()) throw new Error('Pre-order not found.');
     if (!paySnap.exists()) throw new Error('Payment record not found.');
@@ -2675,7 +2911,20 @@ export async function verifyPreOrderPayment(
         ? payment.txnLockId || buildPaymentTxnLockId(payment.method, payment.referenceNo)
         : '';
     const lockRef = lockId ? doc(db, 'payments_txn_locks', lockId) : null;
-    const lockSnap = lockRef ? await txn.get(lockRef) : null;
+    const finAccId = resolveFinAccountIdForPaymentMethod(payment.method);
+    const finLedgerId =
+      payment.type === 'refund'
+        ? getPreOrderRefundLedgerId(preOrderId, paymentId)
+        : getPreOrderAdvanceLedgerId(preOrderId, paymentId);
+    const [lockSnap, finAccSnap, finLedgerSnap] = await Promise.all([
+      lockRef ? txn.get(lockRef) : Promise.resolve(null),
+      decision === 'verified' && payment.type !== 'reversal'
+        ? txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, finAccId))
+        : Promise.resolve(null),
+      decision === 'verified' && payment.type !== 'reversal'
+        ? txn.get(doc(db, FIN_COLLECTIONS.LEDGER, finLedgerId))
+        : Promise.resolve(null),
+    ]);
 
     if (decision === 'verified' && lockSnap?.exists()) {
       const lockData = lockSnap.data() as PaymentTxnLock;
@@ -2748,30 +2997,154 @@ export async function verifyPreOrderPayment(
     }
 
     if (decision === 'verified') {
+      const openingDate = finSettings.openingDate || '2026-12-01';
+      const payDate = getDhakaIsoDate(new Date(payment.receivedAt || payment.createdAt || now));
+      const openingEntry =
+        openingBankSnap && openingBankSnap.exists()
+          ? (openingBankSnap.data() as FinLedgerEntry)
+          : null;
+
       if (payment.type === 'refund') {
-        const refundPosting = buildCustomerRefundPosting({
-          preOrderId,
-          preOrderNumber: order.preOrderNumber,
-          subBrand: order.subBrand,
-          paymentId,
-          refundAmount: payment.amount,
-          method: payment.method,
-          note: payment.note || 'Verified customer refund',
-          actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
-        });
-        txn.set(doc(db, 'accountingPostings', refundPosting.id), sanitizeData(refundPosting));
+        if (finSettings.legacyAccountingPostingsEnabled !== false) {
+          const refundPosting = buildCustomerRefundPosting({
+            preOrderId,
+            preOrderNumber: order.preOrderNumber,
+            subBrand: order.subBrand,
+            paymentId,
+            refundAmount: payment.amount,
+            method: payment.method,
+            note: payment.note || 'Verified customer refund',
+            actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
+          });
+          txn.set(doc(db, 'accountingPostings', refundPosting.id), sanitizeData(refundPosting));
+        }
+
+        if (
+          finSettings.autoPosting.advances &&
+          payDate >= openingDate &&
+          (!finLedgerSnap || !finLedgerSnap.exists())
+        ) {
+          if (!finAccSnap || !finAccSnap.exists()) {
+            throw new Error(
+              `Cannot verify pre-order refund: Finance account "${finAccId}" was not found.`
+            );
+          }
+          const acc = { ...(finAccSnap.data() as FinAccount), id: finAccSnap.id };
+          const lines = buildPreOrderAdvanceLines({
+            amount: roundMoney2(payment.amount),
+            account: acc,
+            isRefund: true,
+            memo: `Pre-Order ${order.preOrderNumber} verified refund (${payment.method})`,
+          });
+          const totals = assertBalancedLines(lines);
+          const refEntry: FinLedgerEntry = {
+            id: finLedgerId,
+            date: payDate,
+            type: 'advance',
+            amount: totals.totalDebit,
+            category: 'Pre-Order Customer Refund',
+            description: `Pre-Order ${order.preOrderNumber} refund ৳${roundMoney2(payment.amount).toFixed(2)} via ${acc.name}`,
+            lines,
+            totalDebit: totals.totalDebit,
+            totalCredit: totals.totalCredit,
+            accountIds: extractAccountIdsFromLines(lines),
+            isPreOpening: false,
+            isOpening: false,
+            ...(order.subBrand ? { sellingBrand: order.subBrand } : {}),
+            source: {
+              type: 'pre_order_payment',
+              id: paymentId,
+              preOrderId,
+              preOrderNumber: order.preOrderNumber,
+              customerName: order.customerName,
+            },
+            createdAt: now,
+            createdBy: actor.id,
+            createdByName: actor.name,
+          };
+          writeLedgerEntryInTransaction({
+            txn,
+            entry: refEntry,
+            accountSnapsById: new Map([[acc.id, acc]]),
+            accountRunningDeltas: new Map(),
+            actor: { id: actor.id, name: actor.name, email: actor.email },
+            now,
+          });
+          postedFinanceOnVerify = true;
+        }
       } else if (payment.type !== 'reversal') {
-        const advancePosting = buildAdvanceVerifiedPosting({
-          preOrderId,
-          preOrderNumber: order.preOrderNumber,
-          subBrand: order.subBrand,
-          paymentId,
-          amount: payment.amount,
-          method: payment.method,
-          note: payment.note || `Verified ${payment.type} payment`,
-          actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
-        });
-        txn.set(doc(db, 'accountingPostings', advancePosting.id), sanitizeData(advancePosting));
+        if (finSettings.legacyAccountingPostingsEnabled !== false) {
+          const advancePosting = buildAdvanceVerifiedPosting({
+            preOrderId,
+            preOrderNumber: order.preOrderNumber,
+            subBrand: order.subBrand,
+            paymentId,
+            amount: payment.amount,
+            method: payment.method,
+            note: payment.note || `Verified ${payment.type} payment`,
+            actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
+          });
+          txn.set(doc(db, 'accountingPostings', advancePosting.id), sanitizeData(advancePosting));
+        }
+
+        if (
+          finSettings.autoPosting.advances &&
+          !isPreOrderPaymentCoveredByOpening({
+            paymentId,
+            paymentDate: payDate,
+            openingDate,
+            openingCityBankEntry: openingEntry,
+          }) &&
+          (!finLedgerSnap || !finLedgerSnap.exists())
+        ) {
+          if (!finAccSnap || !finAccSnap.exists()) {
+            throw new Error(
+              `Cannot verify pre-order payment: Finance account "${finAccId}" was not found.`
+            );
+          }
+          const acc = { ...(finAccSnap.data() as FinAccount), id: finAccSnap.id };
+          const lines = buildPreOrderAdvanceLines({
+            amount: roundMoney2(payment.amount),
+            account: acc,
+            isRefund: false,
+            memo: `Pre-Order ${order.preOrderNumber} verified ${payment.type} (${payment.method})`,
+          });
+          const totals = assertBalancedLines(lines);
+          const advEntry: FinLedgerEntry = {
+            id: finLedgerId,
+            date: payDate,
+            type: 'advance',
+            amount: totals.totalDebit,
+            category: 'Pre-Order Advance',
+            description: `Pre-Order ${order.preOrderNumber} verified advance ৳${roundMoney2(payment.amount).toFixed(2)} via ${acc.name}`,
+            lines,
+            totalDebit: totals.totalDebit,
+            totalCredit: totals.totalCredit,
+            accountIds: extractAccountIdsFromLines(lines),
+            isPreOpening: false,
+            isOpening: false,
+            ...(order.subBrand ? { sellingBrand: order.subBrand } : {}),
+            source: {
+              type: 'pre_order_payment',
+              id: paymentId,
+              preOrderId,
+              preOrderNumber: order.preOrderNumber,
+              customerName: order.customerName,
+            },
+            createdAt: now,
+            createdBy: actor.id,
+            createdByName: actor.name,
+          };
+          writeLedgerEntryInTransaction({
+            txn,
+            entry: advEntry,
+            accountSnapsById: new Map([[acc.id, acc]]),
+            accountRunningDeltas: new Map(),
+            actor: { id: actor.id, name: actor.name, email: actor.email },
+            now,
+          });
+          postedFinanceOnVerify = true;
+        }
       }
     }
 
@@ -2892,6 +3265,9 @@ export async function verifyPreOrderPayment(
     );
   });
 
+  if (postedFinanceOnVerify) {
+    invalidateFinCache(['accounts', 'aggregations']);
+  }
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
   return updatedOrder;
@@ -3200,6 +3576,11 @@ export async function reversePreOrderPayment(
 
   let resultPayment!: PreOrderPayment;
   let resultOrder!: PreOrder;
+  const origFinAdvId = getPreOrderAdvanceLedgerId(preOrderId, originalPaymentId);
+  const origFinRefId = getPreOrderRefundLedgerId(preOrderId, originalPaymentId);
+  const revFinAdvId = getPreOrderAdvanceReversalLedgerId(preOrderId, originalPaymentId);
+  const revFinRefId = `rev_${origFinRefId}`.slice(0, 118);
+  let postedFinanceOnReverse = false;
 
   await runTransaction(db, async (txn) => {
     const origCollectionPostingRef = doc(
@@ -3212,16 +3593,36 @@ export async function reversePreOrderPayment(
       'accountingPostings',
       getCustomerRefundPostingId(preOrderId, originalPaymentId)
     );
-    const [orderSnap, origSnap, revSnap, existingLedger, origCollectionPostingSnap, origRefundPostingSnap, statsSnap] =
-      await Promise.all([
-        txn.get(preOrderRef),
-        txn.get(origPaymentRef),
-        txn.get(revPaymentRef),
-        loadAndLockOrderLedgerInTxn(txn, preOrderId),
-        txn.get(origCollectionPostingRef),
-        txn.get(origRefundPostingRef),
-        txn.get(doc(db, 'preOrderStats', 'summary')),
-      ]);
+    const [
+      orderSnap,
+      origSnap,
+      revSnap,
+      existingLedger,
+      origCollectionPostingSnap,
+      origRefundPostingSnap,
+      statsSnap,
+      finSettingsSnap,
+      origFinAdvSnap,
+      origFinRefSnap,
+      revFinAdvSnap,
+      revFinRefSnap,
+    ] = await Promise.all([
+      txn.get(preOrderRef),
+      txn.get(origPaymentRef),
+      txn.get(revPaymentRef),
+      loadAndLockOrderLedgerInTxn(txn, preOrderId),
+      txn.get(origCollectionPostingRef),
+      txn.get(origRefundPostingRef),
+      txn.get(doc(db, 'preOrderStats', 'summary')),
+      txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+      txn.get(doc(db, FIN_COLLECTIONS.LEDGER, origFinAdvId)),
+      txn.get(doc(db, FIN_COLLECTIONS.LEDGER, origFinRefId)),
+      txn.get(doc(db, FIN_COLLECTIONS.LEDGER, revFinAdvId)),
+      txn.get(doc(db, FIN_COLLECTIONS.LEDGER, revFinRefId)),
+    ]);
+    const finSettings = normalizeFinSettingsDoc(
+      finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
+    );
 
     if (!orderSnap.exists()) throw new Error('Pre-order not found.');
     if (!origSnap.exists()) throw new Error('Original payment entry not found.');
@@ -3301,13 +3702,39 @@ export async function reversePreOrderPayment(
 
     const { patch } = buildDerivedOrderFinancialPatch(order, nextLedger, actor.id, now);
 
+    const targetFinOrigSnap = orig.type === 'refund' ? origFinRefSnap : origFinAdvSnap;
+    const targetFinRevSnap = orig.type === 'refund' ? revFinRefSnap : revFinAdvSnap;
+    const targetFinRevId = orig.type === 'refund' ? revFinRefId : revFinAdvId;
+    const origFinEntry = targetFinOrigSnap.exists()
+      ? (targetFinOrigSnap.data() as FinLedgerEntry)
+      : null;
+
+    // Fetch all affected FinAccount snapshots BEFORE any transaction writes
+    const finAccSnaps =
+      origFinEntry && !targetFinRevSnap.exists() && (origFinEntry.accountIds || []).length > 0
+        ? await Promise.all(
+            origFinEntry.accountIds.map((accId) =>
+              txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId))
+            )
+          )
+        : [];
+    const finAccMap = new Map<string, FinAccount>();
+    if (origFinEntry) {
+      (origFinEntry.accountIds || []).forEach((accId, idx) => {
+        const snap = finAccSnaps[idx];
+        if (snap && snap.exists()) {
+          finAccMap.set(accId, { ...(snap.data() as FinAccount), id: snap.id });
+        }
+      });
+    }
+
     // Append-only: NEVER overwrite or delete the original payment doc
     txn.set(revPaymentRef, sanitizeData(reversalDoc));
     txn.update(preOrderRef, sanitizeData(patch));
 
     const targetOrigPostingSnap =
       orig.type === 'refund' ? origRefundPostingSnap : origCollectionPostingSnap;
-    if (targetOrigPostingSnap.exists()) {
+    if (targetOrigPostingSnap.exists() && finSettings.legacyAccountingPostingsEnabled !== false) {
       const revPosting = buildReversalPosting(
         targetOrigPostingSnap.data() as AccountingPosting,
         revId,
@@ -3315,6 +3742,49 @@ export async function reversePreOrderPayment(
         { actorId: actor.id, actorName: actor.name, timestamp: now }
       );
       txn.set(doc(db, 'accountingPostings', revPosting.id), sanitizeData(revPosting));
+    }
+
+    if (origFinEntry && !targetFinRevSnap.exists()) {
+      const revLines = buildReversalLines(origFinEntry.lines);
+      const revTotals = assertBalancedLines(revLines);
+      const revFinEntry: FinLedgerEntry = {
+        id: targetFinRevId,
+        date: getDhakaIsoDate(new Date(now)),
+        type: 'reversal',
+        amount: revTotals.totalDebit,
+        category: 'Pre-Order Payment Reversal',
+        description: `Reversed Pre-Order ${order.preOrderNumber} ${orig.type} (${originalPaymentId}) · ${reason.trim()}`,
+        reversesEntryId: origFinEntry.id,
+        reversesEntryType: origFinEntry.type,
+        reversesEntryDate: origFinEntry.date,
+        reversalReason: reason.trim(),
+        lines: revLines,
+        totalDebit: revTotals.totalDebit,
+        totalCredit: revTotals.totalCredit,
+        accountIds: extractAccountIdsFromLines(revLines),
+        isPreOpening: false,
+        isOpening: false,
+        ...(order.subBrand ? { sellingBrand: order.subBrand } : {}),
+        source: {
+          type: 'pre_order_payment',
+          id: revId,
+          preOrderId,
+          preOrderNumber: order.preOrderNumber,
+          customerName: order.customerName,
+        },
+        createdAt: now,
+        createdBy: actor.id,
+        createdByName: actor.name,
+      };
+      writeLedgerEntryInTransaction({
+        txn,
+        entry: revFinEntry,
+        accountSnapsById: finAccMap,
+        accountRunningDeltas: new Map(),
+        actor: { id: actor.id, name: actor.name, email: actor.email },
+        now,
+      });
+      postedFinanceOnReverse = true;
     }
 
     txn.set(
@@ -3361,6 +3831,9 @@ export async function reversePreOrderPayment(
     });
   });
 
+  if (postedFinanceOnReverse) {
+    invalidateFinCache(['accounts', 'aggregations']);
+  }
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
   return {
@@ -3410,14 +3883,24 @@ export async function refundPreOrderPayment(
 
   let resultPayment!: PreOrderPayment;
   let resultOrder!: PreOrder;
+  const finRefundAccId = resolveFinAccountIdForPaymentMethod(input.method);
+  const finRefundLedgerId = getPreOrderRefundLedgerId(preOrderId, paymentId);
+  let postedFinanceOnRefund = false;
 
   await runTransaction(db, async (txn) => {
-    const [orderSnap, existingPaySnap, existingLedger, statsSnap] = await Promise.all([
-      txn.get(preOrderRef),
-      txn.get(paymentRef),
-      loadAndLockOrderLedgerInTxn(txn, preOrderId),
-      txn.get(doc(db, 'preOrderStats', 'summary')),
-    ]);
+    const [orderSnap, existingPaySnap, existingLedger, statsSnap, finSettingsSnap, finAccSnap, finRefundSnap] =
+      await Promise.all([
+        txn.get(preOrderRef),
+        txn.get(paymentRef),
+        loadAndLockOrderLedgerInTxn(txn, preOrderId),
+        txn.get(doc(db, 'preOrderStats', 'summary')),
+        txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+        txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, finRefundAccId)),
+        txn.get(doc(db, FIN_COLLECTIONS.LEDGER, finRefundLedgerId)),
+      ]);
+    const finSettings = normalizeFinSettingsDoc(
+      finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
+    );
 
     if (!orderSnap.exists()) throw new Error('Pre-order not found.');
     const order = { ...(orderSnap.data() as PreOrder), id: orderSnap.id };
@@ -3471,17 +3954,75 @@ export async function refundPreOrderPayment(
     txn.set(paymentRef, sanitizeData(refundDoc));
     txn.update(preOrderRef, sanitizeData(patch));
 
-    const refundPosting = buildCustomerRefundPosting({
-      preOrderId,
-      preOrderNumber: order.preOrderNumber,
-      subBrand: order.subBrand,
-      paymentId,
-      refundAmount: safeAmount,
-      method: input.method,
-      note: input.reason.trim(),
-      actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
-    });
-    txn.set(doc(db, 'accountingPostings', refundPosting.id), sanitizeData(refundPosting));
+    if (finSettings.legacyAccountingPostingsEnabled !== false) {
+      const refundPosting = buildCustomerRefundPosting({
+        preOrderId,
+        preOrderNumber: order.preOrderNumber,
+        subBrand: order.subBrand,
+        paymentId,
+        refundAmount: safeAmount,
+        method: input.method,
+        note: input.reason.trim(),
+        actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
+      });
+      txn.set(doc(db, 'accountingPostings', refundPosting.id), sanitizeData(refundPosting));
+    }
+
+    const refundDate = getDhakaIsoDate(new Date(input.receivedAt || now));
+    const openingDate = finSettings.openingDate || '2026-12-01';
+    if (
+      finSettings.autoPosting.advances &&
+      refundDate >= openingDate &&
+      !finRefundSnap.exists()
+    ) {
+      if (!finAccSnap.exists()) {
+        throw new Error(
+          `Cannot record pre-order refund: Finance account "${finRefundAccId}" was not found.`
+        );
+      }
+      const acc = { ...(finAccSnap.data() as FinAccount), id: finAccSnap.id };
+      const lines = buildPreOrderAdvanceLines({
+        amount: roundMoney2(safeAmount),
+        account: acc,
+        isRefund: true,
+        memo: `Pre-Order ${order.preOrderNumber} refund (${input.method}): ${input.reason.trim()}`,
+      });
+      const totals = assertBalancedLines(lines);
+      const refEntry: FinLedgerEntry = {
+        id: finRefundLedgerId,
+        date: refundDate,
+        type: 'advance',
+        amount: totals.totalDebit,
+        category: 'Pre-Order Customer Refund',
+        description: `Pre-Order ${order.preOrderNumber} refund ৳${roundMoney2(safeAmount).toFixed(2)} via ${acc.name}`,
+        lines,
+        totalDebit: totals.totalDebit,
+        totalCredit: totals.totalCredit,
+        accountIds: extractAccountIdsFromLines(lines),
+        isPreOpening: false,
+        isOpening: false,
+        ...(order.subBrand ? { sellingBrand: order.subBrand } : {}),
+        source: {
+          type: 'pre_order_payment',
+          id: paymentId,
+          preOrderId,
+          preOrderNumber: order.preOrderNumber,
+          customerName: order.customerName,
+        },
+        createdAt: now,
+        createdBy: actor.id,
+        createdByName: actor.name,
+      };
+      writeLedgerEntryInTransaction({
+        txn,
+        entry: refEntry,
+        accountSnapsById: new Map([[acc.id, acc]]),
+        accountRunningDeltas: new Map(),
+        actor: { id: actor.id, name: actor.name, email: actor.email },
+        now,
+      });
+      postedFinanceOnRefund = true;
+    }
 
     txn.set(
       auditRef,
@@ -3552,6 +4093,9 @@ export async function refundPreOrderPayment(
     });
   });
 
+  if (postedFinanceOnRefund) {
+    invalidateFinCache(['accounts', 'aggregations']);
+  }
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
   return {
@@ -4612,7 +5156,14 @@ export async function updatePreOrderShippingExpenses(
   const auditRef = doc(db, 'preOrderAudit', generateId('AUD'));
 
   await runTransaction(db, async (txn) => {
-    const [orderSnap, costSnap] = await Promise.all([txn.get(preOrderRef), txn.get(costRef)]);
+    const [orderSnap, costSnap, finSettingsSnap] = await Promise.all([
+      txn.get(preOrderRef),
+      txn.get(costRef),
+      txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+    ]);
+    const finSettings = normalizeFinSettingsDoc(
+      finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
+    );
     if (!orderSnap.exists()) throw new Error('Pre-order not found.');
     const order = orderSnap.data() as PreOrder;
     const prevCost = costSnap.exists() ? (costSnap.data() as PreOrderPrivateCost) : null;
@@ -4640,7 +5191,7 @@ export async function updatePreOrderShippingExpenses(
 
     txn.set(costRef, sanitizeData(nextCostPatch), { merge: true });
 
-    if (Math.abs(toPaisa(deltaShipping)) > 0) {
+    if (Math.abs(toPaisa(deltaShipping)) > 0 && finSettings.legacyAccountingPostingsEnabled !== false) {
       const shipPosting = buildShippingExpensePosting({
         preOrderId,
         preOrderNumber: order.preOrderNumber,
@@ -5776,22 +6327,29 @@ export async function addPreOrderSupplierPayment(
   const paymentId = `SUPPAY_${sanitizeIdFragment(input.idempotencyKey.trim())}`;
   const payRef = doc(db, 'preOrderSupplierPayments', paymentId);
 
-  await runTransaction(db, async (txn) => {
-    const existing = await txn.get(payRef);
-    if (existing.exists()) return;
+  const finSupAccId = resolveFinAccountIdForPaymentMethod(input.method);
+  const finSupLedgerId = getPreOrderSupplierLedgerId(primaryPreOrderId, paymentId);
+  let postedFinanceOnSupPay = false;
 
-    // Fetch allocated pre-orders upfront before any writes to resolve exact subBrand
+  await runTransaction(db, async (txn) => {
+    const [existing, finSettingsSnap, finAccSnap, finSupSnap, ...allocSnaps] = await Promise.all([
+      txn.get(payRef),
+      txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+      txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, finSupAccId)),
+      txn.get(doc(db, FIN_COLLECTIONS.LEDGER, finSupLedgerId)),
+      ...cleanAllocations.map((alloc) => txn.get(doc(db, 'preOrders', alloc.preOrderId))),
+    ]);
+    if (existing.exists()) return;
+    const finSettings = normalizeFinSettingsDoc(
+      finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
+    );
+
     const allocSubBrandMap: Record<string, string> = {};
-    if (cleanAllocations.length > 0) {
-      const allocSnaps = await Promise.all(
-        cleanAllocations.map((alloc) => txn.get(doc(db, 'preOrders', alloc.preOrderId)))
-      );
-      allocSnaps.forEach((snap, idx) => {
-        const alloc = cleanAllocations[idx];
-        const sb = snap.exists() ? normalizeSubBrandCode(snap.data()?.subBrand) : '';
-        allocSubBrandMap[alloc.preOrderId] = sb || SHARED_ACCOUNTING_TAG;
-      });
-    }
+    allocSnaps.forEach((snap, idx) => {
+      const alloc = cleanAllocations[idx];
+      const sb = snap.exists() ? normalizeSubBrandCode(snap.data()?.subBrand) : '';
+      allocSubBrandMap[alloc.preOrderId] = sb || SHARED_ACCOUNTING_TAG;
+    });
 
     const record: PreOrderSupplierPayment = {
       id: paymentId,
@@ -5845,17 +6403,19 @@ export async function addPreOrderSupplierPayment(
           })
         );
 
-        const supPosting = buildSupplierPaymentPosting({
-          preOrderId: alloc.preOrderId,
-          preOrderNumber: alloc.preOrderNumber,
-          subBrand: allocSubBrandMap[alloc.preOrderId] || SHARED_ACCOUNTING_TAG,
-          supplierPaymentId: paymentId,
-          amountBdt: alloc.amountBdt,
-          method: input.method,
-          note: `Supplier payment to ${input.supplierName} (${input.method})`,
-          actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
-        });
-        txn.set(doc(db, 'accountingPostings', supPosting.id), sanitizeData(supPosting));
+        if (finSettings.legacyAccountingPostingsEnabled !== false) {
+          const supPosting = buildSupplierPaymentPosting({
+            preOrderId: alloc.preOrderId,
+            preOrderNumber: alloc.preOrderNumber,
+            subBrand: allocSubBrandMap[alloc.preOrderId] || SHARED_ACCOUNTING_TAG,
+            supplierPaymentId: paymentId,
+            amountBdt: alloc.amountBdt,
+            method: input.method,
+            note: `Supplier payment to ${input.supplierName} (${input.method})`,
+            actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
+          });
+          txn.set(doc(db, 'accountingPostings', supPosting.id), sanitizeData(supPosting));
+        }
       }
     } else {
       const auditRef = doc(db, 'preOrderAudit', generateId('AUD'));
@@ -5875,19 +6435,79 @@ export async function addPreOrderSupplierPayment(
         })
       );
 
-      const unallocPosting = buildSupplierPaymentPosting({
-        preOrderId: `SUPPLIER_${input.supplierId}`,
-        preOrderNumber: input.supplierName || 'General Supplier Advance',
-        subBrand: SHARED_ACCOUNTING_TAG,
-        supplierPaymentId: paymentId,
-        amountBdt: safeAmountBdt,
-        method: input.method,
-        note: `Unallocated advance to ${input.supplierName} (${input.method})`,
-        actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
+      if (finSettings.legacyAccountingPostingsEnabled !== false) {
+        const unallocPosting = buildSupplierPaymentPosting({
+          preOrderId: `SUPPLIER_${input.supplierId}`,
+          preOrderNumber: input.supplierName || 'General Supplier Advance',
+          subBrand: SHARED_ACCOUNTING_TAG,
+          supplierPaymentId: paymentId,
+          amountBdt: safeAmountBdt,
+          method: input.method,
+          note: `Unallocated advance to ${input.supplierName} (${input.method})`,
+          actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
+        });
+        txn.set(doc(db, 'accountingPostings', unallocPosting.id), sanitizeData(unallocPosting));
+      }
+    }
+
+    const payDate = input.date || getDhakaIsoDate(new Date(now));
+    const openingDate = finSettings.openingDate || '2026-12-01';
+    if (
+      finSettings.autoPosting.supplierPayments &&
+      payDate >= openingDate &&
+      !finSupSnap.exists()
+    ) {
+      if (!finAccSnap.exists()) {
+        throw new Error(
+          `Cannot record supplier payment: Finance account "${finSupAccId}" was not found.`
+        );
+      }
+      const acc = { ...(finAccSnap.data() as FinAccount), id: finAccSnap.id };
+      const lines = buildPreOrderSupplierPaymentLines({
+        amountBdt: roundMoney2(safeAmountBdt),
+        account: acc,
+        memo: `Supplier payment to ${input.supplierName} (${summaryNumbers})`,
       });
-      txn.set(doc(db, 'accountingPostings', unallocPosting.id), sanitizeData(unallocPosting));
+      const totals = assertBalancedLines(lines);
+      const supEntry: FinLedgerEntry = {
+        id: finSupLedgerId,
+        date: payDate,
+        type: 'supplier_payment',
+        amount: totals.totalDebit,
+        category: 'Pre-Order Supplier Payment',
+        description: `Paid supplier ${input.supplierName} ৳${roundMoney2(safeAmountBdt).toFixed(2)} via ${acc.name} (${summaryNumbers})`,
+        lines,
+        totalDebit: totals.totalDebit,
+        totalCredit: totals.totalCredit,
+        accountIds: extractAccountIdsFromLines(lines),
+        isPreOpening: false,
+        isOpening: false,
+        source: {
+          type: 'supplier_payment',
+          id: paymentId,
+          preOrderId: primaryPreOrderId,
+          preOrderNumber: summaryNumbers,
+          note: input.supplierName,
+        },
+        createdAt: now,
+        createdBy: actor.id,
+        createdByName: actor.name,
+      };
+      writeLedgerEntryInTransaction({
+        txn,
+        entry: supEntry,
+        accountSnapsById: new Map([[acc.id, acc]]),
+        accountRunningDeltas: new Map(),
+        actor: { id: actor.id, name: actor.name, email: actor.email },
+        now,
+      });
+      postedFinanceOnSupPay = true;
     }
   });
+
+  if (postedFinanceOnSupPay) {
+    invalidateFinCache(['accounts', 'aggregations']);
+  }
 
   return paymentId;
 }
@@ -5927,18 +6547,51 @@ export async function reversePreOrderSupplierPayment(
     }
   }
 
+  const finPrimaryPoId = preOrig?.preOrderId || 'UNALLOCATED';
+  const origFinSupId = getPreOrderSupplierLedgerId(finPrimaryPoId, originalPaymentId);
+  const revFinSupId = getPreOrderSupplierReversalLedgerId(finPrimaryPoId, originalPaymentId);
+  let postedFinanceOnSupRev = false;
+
   await runTransaction(db, async (txn) => {
-    const [origSnap, revSnap, ...origPostingSnaps] = await Promise.all([
-      txn.get(origRef),
-      txn.get(revRef),
-      ...candidatePostingKeys.map((pid) => txn.get(doc(db, 'accountingPostings', pid))),
-    ]);
+    const [origSnap, revSnap, finSettingsSnap, origFinSupSnap, revFinSupSnap, ...origPostingSnaps] =
+      await Promise.all([
+        txn.get(origRef),
+        txn.get(revRef),
+        txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+        txn.get(doc(db, FIN_COLLECTIONS.LEDGER, origFinSupId)),
+        txn.get(doc(db, FIN_COLLECTIONS.LEDGER, revFinSupId)),
+        ...candidatePostingKeys.map((pid) => txn.get(doc(db, 'accountingPostings', pid))),
+      ]);
     if (!origSnap.exists()) throw new Error('Original supplier payment not found.');
     if (revSnap.exists()) return;
+    const finSettings = normalizeFinSettingsDoc(
+      finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
+    );
 
     const orig = { ...(origSnap.data() as PreOrderSupplierPayment), id: origSnap.id };
     if (orig.type === 'reversal') {
       throw new Error('A reversal entry cannot itself be reversed.');
+    }
+
+    const origFinEntry = origFinSupSnap.exists()
+      ? (origFinSupSnap.data() as FinLedgerEntry)
+      : null;
+    const finAccSnaps =
+      origFinEntry && !revFinSupSnap.exists() && (origFinEntry.accountIds || []).length > 0
+        ? await Promise.all(
+            origFinEntry.accountIds.map((accId) =>
+              txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId))
+            )
+          )
+        : [];
+    const finAccMap = new Map<string, FinAccount>();
+    if (origFinEntry) {
+      (origFinEntry.accountIds || []).forEach((accId, idx) => {
+        const snap = finAccSnaps[idx];
+        if (snap && snap.exists()) {
+          finAccMap.set(accId, { ...(snap.data() as FinAccount), id: snap.id });
+        }
+      });
     }
 
     const revRecord: PreOrderSupplierPayment = {
@@ -5969,16 +6622,60 @@ export async function reversePreOrderSupplierPayment(
 
     txn.set(revRef, sanitizeData(revRecord));
 
-    for (const pSnap of origPostingSnaps) {
-      if (pSnap.exists()) {
-        const revPosting = buildReversalPosting(
-          pSnap.data() as AccountingPosting,
-          revId,
-          reason.trim(),
-          { actorId: actor.id, actorName: actor.name, timestamp: now }
-        );
-        txn.set(doc(db, 'accountingPostings', revPosting.id), sanitizeData(revPosting));
+    if (finSettings.legacyAccountingPostingsEnabled !== false) {
+      for (const pSnap of origPostingSnaps) {
+        if (pSnap.exists()) {
+          const revPosting = buildReversalPosting(
+            pSnap.data() as AccountingPosting,
+            revId,
+            reason.trim(),
+            { actorId: actor.id, actorName: actor.name, timestamp: now }
+          );
+          txn.set(doc(db, 'accountingPostings', revPosting.id), sanitizeData(revPosting));
+        }
       }
+    }
+
+    if (origFinEntry && !revFinSupSnap.exists()) {
+      const revLines = buildReversalLines(origFinEntry.lines);
+      const revTotals = assertBalancedLines(revLines);
+      const revFinEntry: FinLedgerEntry = {
+        id: revFinSupId,
+        date: getDhakaIsoDate(new Date(now)),
+        type: 'reversal',
+        amount: revTotals.totalDebit,
+        category: 'Pre-Order Supplier Payment Reversal',
+        description: `Reversed supplier payment ${originalPaymentId} (-৳${roundMoney2(orig.amountBdt).toFixed(2)}) · ${reason.trim()}`,
+        reversesEntryId: origFinEntry.id,
+        reversesEntryType: origFinEntry.type,
+        reversesEntryDate: origFinEntry.date,
+        reversalReason: reason.trim(),
+        lines: revLines,
+        totalDebit: revTotals.totalDebit,
+        totalCredit: revTotals.totalCredit,
+        accountIds: extractAccountIdsFromLines(revLines),
+        isPreOpening: false,
+        isOpening: false,
+        source: {
+          type: 'supplier_payment',
+          id: revId,
+          preOrderId: orig.preOrderId,
+          preOrderNumber: orig.preOrderNumber,
+          note: orig.supplierName,
+        },
+        createdAt: now,
+        createdBy: actor.id,
+        createdByName: actor.name,
+      };
+      writeLedgerEntryInTransaction({
+        txn,
+        entry: revFinEntry,
+        accountSnapsById: finAccMap,
+        accountRunningDeltas: new Map(),
+        actor: { id: actor.id, name: actor.name, email: actor.email },
+        now,
+      });
+      postedFinanceOnSupRev = true;
     }
 
     const targetAllocations =
@@ -6016,6 +6713,10 @@ export async function reversePreOrderSupplierPayment(
       );
     }
   });
+
+  if (postedFinanceOnSupRev) {
+    invalidateFinCache(['accounts', 'aggregations']);
+  }
 
   return revId;
 }
@@ -6427,12 +7128,16 @@ export async function receivePreOrderStock(
       )
     );
 
-    const [receiptSnap, costSnap, statsSnap, ...productSnaps] = await Promise.all([
+    const [receiptSnap, costSnap, statsSnap, finSettingsSnap, ...productSnaps] = await Promise.all([
       txn.get(receiptRef),
       txn.get(costRef),
       txn.get(doc(db, 'preOrderStats', 'summary')),
+      txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
       ...uniqueProductIds.map((pid) => txn.get(doc(db, 'products', pid))),
     ]);
+    const finSettings = normalizeFinSettingsDoc(
+      finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
+    );
 
     if (receiptSnap.exists()) {
       const prevReceipt = { ...(receiptSnap.data() as PreOrderReceipt), id: receiptSnap.id };
@@ -6923,17 +7628,19 @@ export async function receivePreOrderStock(
     txn.set(receiptRef, sanitizeData(receiptDoc));
 
     // A4 Accounting Posting
-    const receiptPosting = buildInventoryReceivedPosting({
-      preOrderId,
-      preOrderNumber: prelimOrder.preOrderNumber,
-      subBrand: prelimOrder.subBrand,
-      receiptId,
-      goodLandedCost: multiCost.totalGoodLandedCost,
-      damagedLossCost: multiCost.totalDamagedCostLoss,
-      note: `Received ${totalGoodUnits} good, ${totalDamagedUnits} damaged across ${itemsBreakdown.length} line(s) on ${prelimOrder.preOrderNumber}`,
-      actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
-    });
-    txn.set(doc(db, 'accountingPostings', receiptPosting.id), sanitizeData(receiptPosting));
+    if (finSettings.legacyAccountingPostingsEnabled !== false) {
+      const receiptPosting = buildInventoryReceivedPosting({
+        preOrderId,
+        preOrderNumber: prelimOrder.preOrderNumber,
+        subBrand: prelimOrder.subBrand,
+        receiptId,
+        goodLandedCost: multiCost.totalGoodLandedCost,
+        damagedLossCost: multiCost.totalDamagedCostLoss,
+        note: `Received ${totalGoodUnits} good, ${totalDamagedUnits} damaged across ${itemsBreakdown.length} line(s) on ${prelimOrder.preOrderNumber}`,
+        actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
+      });
+      txn.set(doc(db, 'accountingPostings', receiptPosting.id), sanitizeData(receiptPosting));
+    }
 
     const updatedOrderItems = sanitizePreOrderItemsForDoc(
       orderItems.map((it) => orderItemMap.get(it.itemId) || it)
@@ -7187,19 +7894,48 @@ export async function convertPreOrderToSale(
 
     const uniqueProductIds = Array.from(new Set(convertibleItems.map((e) => e.productId)));
     const customerRef = po.customerId ? doc(db, 'customers', po.customerId) : null;
+    const allocatedOrderRef = doc(collection(db, 'orders'));
+    const allocatedOrderId = allocatedOrderRef.id;
+    const prelimCourierName = input.courier?.trim() || po.courier || 'Hand to Hand';
+    const prelimCourier = resolveFinCourierFromOrder({ courier: prelimCourierName });
 
     // ALL REMAINING READS FIRST
-    const [costSnap, ledger, companySettingsSnap, subBrandSnap, countersSnap, custSnap, statsSnap, ...productSnaps] =
-      await Promise.all([
-        txn.get(costRef),
-        loadAndLockOrderLedgerInTxn(txn, preOrderId),
-        txn.get(companySettingsRef),
-        txn.get(doc(db, 'subBrands', sellingSubBrand)),
-        txn.get(countersRef),
-        customerRef ? txn.get(customerRef) : Promise.resolve(null),
-        txn.get(doc(db, 'preOrderStats', 'summary')),
-        ...uniqueProductIds.map((pid) => txn.get(doc(db, 'products', pid))),
-      ]);
+    const [
+      costSnap,
+      ledger,
+      companySettingsSnap,
+      subBrandSnap,
+      countersSnap,
+      custSnap,
+      statsSnap,
+      finSettingsSnap,
+      finCourierSnap,
+      finSaleLedgerSnap,
+      ...productSnaps
+    ] = await Promise.all([
+      txn.get(costRef),
+      loadAndLockOrderLedgerInTxn(txn, preOrderId),
+      txn.get(companySettingsRef),
+      txn.get(doc(db, 'subBrands', sellingSubBrand)),
+      txn.get(countersRef),
+      customerRef ? txn.get(customerRef) : Promise.resolve(null),
+      txn.get(doc(db, 'preOrderStats', 'summary')),
+      txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+      txn.get(doc(db, FIN_COLLECTIONS.COURIERS, prelimCourier.courierId)),
+      txn.get(doc(db, FIN_COLLECTIONS.LEDGER, getOrderSaleLedgerId(allocatedOrderId))),
+      ...uniqueProductIds.map((pid) => txn.get(doc(db, 'products', pid))),
+    ]);
+    const finSettings = normalizeFinSettingsDoc(
+      finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
+    );
+    const finCourierDoc =
+      finCourierSnap && finCourierSnap.exists()
+        ? ({ ...(finCourierSnap.data() as FinCourier), id: finCourierSnap.id } as FinCourier)
+        : null;
+    const resolvedCourier = resolveFinCourierFromOrder(
+      { courier: prelimCourierName, courierId: prelimCourier.courierId },
+      finCourierDoc ? [finCourierDoc] : undefined
+    );
 
     const productStateMap = new Map<string, { prodData: Product; variants: Variant[] }>();
     uniqueProductIds.forEach((pid, idx) => {
@@ -7358,8 +8094,8 @@ export async function convertPreOrderToSale(
     if (sub === 'RTX') counterPatch.rtxCounter = nextNum;
 
     const invoiceNumber = `${prefix}-${String(nextNum).padStart(4, '0')}`;
-    const orderRef = doc(collection(db, 'orders'));
-    const orderId = orderRef.id;
+    const orderRef = allocatedOrderRef;
+    const orderId = allocatedOrderId;
     const invoiceId = `INV-${now}-${Math.random().toString(36).substring(2, 9)}`;
     const invoiceRef = doc(db, 'invoices', invoiceId);
 
@@ -7411,6 +8147,17 @@ export async function convertPreOrderToSale(
       ? (po.salesChannel as Order['salesChannel'])
       : 'Direct/WhatsApp';
 
+    const convCourierFeeActual = computeOrderCourierFeeActual(
+      {
+        courier: input.courier?.trim() || po.courier || 'Hand to Hand',
+        courierId: resolvedCourier.courierId,
+        deliveryType: resolvedCourier.deliveryType,
+        deliveryChargeBilled: conversionCalc.deliveryCharge,
+      },
+      null,
+      finCourierDoc ? [finCourierDoc] : undefined
+    );
+
     const newOrderDoc: Order = {
       id: orderId,
       customerId: po.customerId || '',
@@ -7423,6 +8170,10 @@ export async function convertPreOrderToSale(
       shippingCharge: conversionCalc.deliveryCharge,
       totalAmount: conversionCalc.totalAmount,
       courier: input.courier?.trim() || po.courier || 'Hand to Hand',
+      courierId: resolvedCourier.courierId,
+      deliveryType: resolvedCourier.deliveryType,
+      deliveryChargeBilled: conversionCalc.deliveryCharge,
+      courierFeeActual: convCourierFeeActual,
       courierTrackingNumber: input.courierTrackingNumber?.trim() || po.trackingNumber || '',
       paymentMethod: orderPaymentMethod,
       paymentStatus: orderPaymentStatus,
@@ -7542,19 +8293,75 @@ export async function convertPreOrderToSale(
     txn.set(convLockRef, sanitizeData(lockDoc));
 
     // A5 Accounting Posting (Sales income, COGS, Profit, settles Customer Advances & Pre-Order Inventory; Cash = 0)
-    const convertPosting = buildConvertToSalePosting({
-      preOrderId,
-      preOrderNumber: po.preOrderNumber,
-      subBrand: po.subBrand,
-      orderId,
-      invoiceNumber,
-      advanceApplied: conversionCalc.advanceApplied,
-      totalSaleAmount: conversionCalc.totalAmount,
-      totalLandedCogs: conversionCalc.totalCogs,
-      note: `Converted ${po.preOrderNumber} -> ${invoiceNumber} (${orderItemsForSale.length} item(s), Sales ৳${conversionCalc.totalAmount}, COGS ৳${conversionCalc.totalCogs})`,
-      actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
-    });
-    txn.set(doc(db, 'accountingPostings', convertPosting.id), sanitizeData(convertPosting));
+    if (finSettings.legacyAccountingPostingsEnabled !== false) {
+      const convertPosting = buildConvertToSalePosting({
+        preOrderId,
+        preOrderNumber: po.preOrderNumber,
+        subBrand: po.subBrand,
+        orderId,
+        invoiceNumber,
+        advanceApplied: conversionCalc.advanceApplied,
+        totalSaleAmount: conversionCalc.totalAmount,
+        totalLandedCogs: conversionCalc.totalCogs,
+        note: `Converted ${po.preOrderNumber} -> ${invoiceNumber} (${orderItemsForSale.length} item(s), Sales ৳${conversionCalc.totalAmount}, COGS ৳${conversionCalc.totalCogs})`,
+        actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
+      });
+      txn.set(doc(db, 'accountingPostings', convertPosting.id), sanitizeData(convertPosting));
+    }
+
+    const convDate = getDhakaIsoDate(new Date(now));
+    const openingDate = finSettings.openingDate || '2026-12-01';
+    if (
+      finSettings.autoPosting.salesPayments &&
+      convDate >= openingDate &&
+      isStatusAtOrPastRecognition('Confirmed', finSettings.saleRecognitionPoint || 'confirmation') &&
+      !finSaleLedgerSnap.exists()
+    ) {
+      const builtSale = buildOrderSaleRecognitionLines({
+        invoiceTotal: roundMoney2(conversionCalc.totalAmount),
+        deliveryChargeBilled: roundMoney2(conversionCalc.deliveryCharge),
+        courierFeeActual: convCourierFeeActual,
+        prepaidApplied: roundMoney2(conversionCalc.advanceApplied),
+        cogsTotal: computeOrderCogsTotal({ items: orderItemsForSale }),
+        isOwnDelivery: resolvedCourier.deliveryType === 'own_delivery',
+        memo: `Pre-Order ${po.preOrderNumber} -> ${invoiceNumber} (${resolvedCourier.courierName})`,
+      });
+      const saleTotals = assertBalancedLines(builtSale.lines);
+      const saleEntry: FinLedgerEntry = {
+        id: getOrderSaleLedgerId(orderId),
+        date: convDate,
+        type: 'sale',
+        amount: saleTotals.totalDebit,
+        category: 'Product Sale',
+        description: `Sale recognized for converted Pre-Order ${po.preOrderNumber} (${invoiceNumber}) · Total ৳${roundMoney2(conversionCalc.totalAmount).toFixed(2)}`,
+        lines: builtSale.lines,
+        totalDebit: saleTotals.totalDebit,
+        totalCredit: saleTotals.totalCredit,
+        accountIds: extractAccountIdsFromLines(builtSale.lines),
+        isPreOpening: false,
+        isOpening: false,
+        sellingBrand: sub,
+        source: {
+          type: 'order',
+          id: orderId,
+          preOrderId,
+          preOrderNumber: po.preOrderNumber,
+          customerName: po.customerName,
+          note: `sale:${resolvedCourier.courierId}`,
+        },
+        createdAt: now,
+        createdBy: actor.id,
+        createdByName: actor.name,
+      };
+      writeLedgerEntryInTransaction({
+        txn,
+        entry: saleEntry,
+        accountSnapsById: new Map(),
+        accountRunningDeltas: new Map(),
+        actor: { id: actor.id, name: actor.name, email: actor.email },
+        now,
+      });
+    }
 
     const updatedConvertedItems = sanitizePreOrderItemsForDoc(
       orderItems.map((it) => {
@@ -7678,6 +8485,7 @@ export async function convertPreOrderToSale(
   dbCache.invoices = null;
   dbCache.products = null;
   dbCache.productsArchived = null;
+  invalidateFinCache(['accounts', 'aggregations']);
   dbCache.customers = null;
 
   invalidatePreOrderStatsSummaryCache();
@@ -7731,6 +8539,14 @@ export async function cancelAndReconcilePreOrder(
 
   let result!: CancelAndReconcileResult;
 
+  const finCancelRefundAccId =
+    input.refundMethod && input.customerResolution !== 'no_refund' && input.customerResolution !== 'none'
+      ? resolveFinAccountIdForPaymentMethod(input.refundMethod)
+      : '';
+  const finCancelRefundPaymentId = `PAY_${safeKey}_refund`;
+  const finCancelRefundLedgerId = getPreOrderRefundLedgerId(preOrderId, finCancelRefundPaymentId);
+  let postedFinanceOnCancel = false;
+
   await runTransaction(db, async (txn) => {
     const preSnap = await txn.get(preOrderRef);
     if (!preSnap.exists()) throw new Error('Pre-order not found.');
@@ -7757,12 +8573,23 @@ export async function cancelAndReconcilePreOrder(
       ])
     );
 
-    const [costSnap, ledger, statsSnap, ...cancelProdSnaps] = await Promise.all([
-      txn.get(costRef),
-      loadAndLockOrderLedgerInTxn(txn, preOrderId),
-      txn.get(doc(db, 'preOrderStats', 'summary')),
-      ...cancelProductIds.map((pid) => txn.get(doc(db, 'products', pid))),
-    ]);
+    const [costSnap, ledger, statsSnap, finSettingsSnap, finCancelAccSnap, finCancelRefSnap, ...cancelProdSnaps] =
+      await Promise.all([
+        txn.get(costRef),
+        loadAndLockOrderLedgerInTxn(txn, preOrderId),
+        txn.get(doc(db, 'preOrderStats', 'summary')),
+        txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+        finCancelRefundAccId
+          ? txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, finCancelRefundAccId))
+          : Promise.resolve(null),
+        finCancelRefundAccId
+          ? txn.get(doc(db, FIN_COLLECTIONS.LEDGER, finCancelRefundLedgerId))
+          : Promise.resolve(null),
+        ...cancelProductIds.map((pid) => txn.get(doc(db, 'products', pid))),
+      ]);
+    const finSettings = normalizeFinSettingsDoc(
+      finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
+    );
 
     const cancelProductMap = new Map<string, { prodData: Product; variants: Variant[] }>();
     cancelProductIds.forEach((pid, idx) => {
@@ -7924,20 +8751,78 @@ export async function cancelAndReconcilePreOrder(
       txn.set(doc(db, 'preOrders', preOrderId, 'payments', refundPaymentId), sanitizeData(refundPaymentDoc));
       updatedLedger.push(refundPaymentDoc);
 
-      const refundPosting = buildCustomerRefundPosting({
-        preOrderId,
-        preOrderNumber: po.preOrderNumber,
-        subBrand: po.subBrand,
-        paymentId: refundPaymentId,
-        refundAmount,
-        method: input.refundMethod,
-        note: `Cancellation refund (${input.refundMethod}): ${input.reason.trim()}`,
-        actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
-      });
-      txn.set(doc(db, 'accountingPostings', refundPosting.id), sanitizeData(refundPosting));
+      if (finSettings.legacyAccountingPostingsEnabled !== false) {
+        const refundPosting = buildCustomerRefundPosting({
+          preOrderId,
+          preOrderNumber: po.preOrderNumber,
+          subBrand: po.subBrand,
+          paymentId: refundPaymentId,
+          refundAmount,
+          method: input.refundMethod,
+          note: `Cancellation refund (${input.refundMethod}): ${input.reason.trim()}`,
+          actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
+        });
+        txn.set(doc(db, 'accountingPostings', refundPosting.id), sanitizeData(refundPosting));
+      }
+
+      const cancelRefDate = getDhakaIsoDate(new Date(now));
+      const openingDate = finSettings.openingDate || '2026-12-01';
+      if (
+        finSettings.autoPosting.advances &&
+        cancelRefDate >= openingDate &&
+        (!finCancelRefSnap || !finCancelRefSnap.exists())
+      ) {
+        if (!finCancelAccSnap || !finCancelAccSnap.exists()) {
+          throw new Error(
+            `Cannot post cancellation refund: Finance account "${finCancelRefundAccId}" was not found.`
+          );
+        }
+        const acc = { ...(finCancelAccSnap.data() as FinAccount), id: finCancelAccSnap.id };
+        const lines = buildPreOrderAdvanceLines({
+          amount: roundMoney2(refundAmount),
+          account: acc,
+          isRefund: true,
+          memo: `Pre-Order ${po.preOrderNumber} cancellation refund (${input.refundMethod})`,
+        });
+        const totals = assertBalancedLines(lines);
+        const cancelRefEntry: FinLedgerEntry = {
+          id: finCancelRefundLedgerId,
+          date: cancelRefDate,
+          type: 'advance',
+          amount: totals.totalDebit,
+          category: 'Pre-Order Customer Refund',
+          description: `Pre-Order ${po.preOrderNumber} cancellation refund ৳${roundMoney2(refundAmount).toFixed(2)} via ${acc.name}`,
+          lines,
+          totalDebit: totals.totalDebit,
+          totalCredit: totals.totalCredit,
+          accountIds: extractAccountIdsFromLines(lines),
+          isPreOpening: false,
+          isOpening: false,
+          ...(po.subBrand ? { sellingBrand: po.subBrand } : {}),
+          source: {
+            type: 'pre_order_payment',
+            id: refundPaymentId,
+            preOrderId,
+            preOrderNumber: po.preOrderNumber,
+            customerName: po.customerName,
+          },
+          createdAt: now,
+          createdBy: actor.id,
+          createdByName: actor.name,
+        };
+        writeLedgerEntryInTransaction({
+          txn,
+          entry: cancelRefEntry,
+          accountSnapsById: new Map([[acc.id, acc]]),
+          accountRunningDeltas: new Map(),
+          actor: { id: actor.id, name: actor.name, email: actor.email },
+          now,
+        });
+        postedFinanceOnCancel = true;
+      }
     }
 
-    if (retainedChargeAmount > 0) {
+    if (retainedChargeAmount > 0 && finSettings.legacyAccountingPostingsEnabled !== false) {
       const chargePosting = buildCancellationChargePosting({
         preOrderId,
         preOrderNumber: po.preOrderNumber,
@@ -7969,16 +8854,18 @@ export async function cancelAndReconcilePreOrder(
       };
       txn.set(recRef, sanitizeData(recDoc));
 
-      const supRecPosting = buildSupplierReceivablePosting({
-        preOrderId,
-        preOrderNumber: po.preOrderNumber,
-        subBrand: po.subBrand,
-        receivableId: supplierReceivableId,
-        amount: settledSupplierAmt,
-        note: `Supplier refund receivable (${po.supplierName || 'China Supplier'})`,
-        actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
-      });
-      txn.set(doc(db, 'accountingPostings', supRecPosting.id), sanitizeData(supRecPosting));
+      if (finSettings.legacyAccountingPostingsEnabled !== false) {
+        const supRecPosting = buildSupplierReceivablePosting({
+          preOrderId,
+          preOrderNumber: po.preOrderNumber,
+          subBrand: po.subBrand,
+          receivableId: supplierReceivableId,
+          amount: settledSupplierAmt,
+          note: `Supplier refund receivable (${po.supplierName || 'China Supplier'})`,
+          actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
+        });
+        txn.set(doc(db, 'accountingPostings', supRecPosting.id), sanitizeData(supRecPosting));
+      }
     } else if (settledSupplierAmt > 0 && input.supplierResolution === 'loss') {
       const lossRef = doc(collection(db, 'companyLosses'));
       supplierLossId = lossRef.id;
@@ -7994,16 +8881,18 @@ export async function cancelAndReconcilePreOrder(
       };
       txn.set(lossRef, sanitizeData(lossDoc));
 
-      const supLossPosting = buildSupplierLossPosting({
-        preOrderId,
-        preOrderNumber: po.preOrderNumber,
-        subBrand: po.subBrand,
-        lossId: supplierLossId,
-        amount: settledSupplierAmt,
-        note: `Unrecoverable supplier/shipping loss on cancelled ${po.preOrderNumber}`,
-        actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
-      });
-      txn.set(doc(db, 'accountingPostings', supLossPosting.id), sanitizeData(supLossPosting));
+      if (finSettings.legacyAccountingPostingsEnabled !== false) {
+        const supLossPosting = buildSupplierLossPosting({
+          preOrderId,
+          preOrderNumber: po.preOrderNumber,
+          subBrand: po.subBrand,
+          lossId: supplierLossId,
+          amount: settledSupplierAmt,
+          note: `Unrecoverable supplier/shipping loss on cancelled ${po.preOrderNumber}`,
+          actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
+        });
+        txn.set(doc(db, 'accountingPostings', supLossPosting.id), sanitizeData(supLossPosting));
+      }
     }
 
     let returnedToSupplierQty = Number(po.stockReturnedToSupplierQty || 0);
@@ -8095,7 +8984,7 @@ export async function cancelAndReconcilePreOrder(
         );
       }
 
-      if (resolvedStockRes === 'release_normal' && goodValue > 0) {
+      if (resolvedStockRes === 'release_normal' && goodValue > 0 && finSettings.legacyAccountingPostingsEnabled !== false) {
         const releasePosting = buildStockReleasedPosting({
           preOrderId,
           preOrderNumber: po.preOrderNumber,
@@ -8121,16 +9010,18 @@ export async function cancelAndReconcilePreOrder(
           };
           txn.set(retRecRef, sanitizeData(retRecDoc));
 
-          const retPosting = buildStockReturnedSupplierPosting({
-            preOrderId,
-            preOrderNumber: po.preOrderNumber,
-            subBrand: po.subBrand,
-            receivableId: retRecRef.id,
-            returnedValue: goodValue,
-            note: `Returned ${goodReceivedQty} unit(s) to supplier for credit/refund`,
-            actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
-          });
-          txn.set(doc(db, 'accountingPostings', retPosting.id), sanitizeData(retPosting));
+          if (finSettings.legacyAccountingPostingsEnabled !== false) {
+            const retPosting = buildStockReturnedSupplierPosting({
+              preOrderId,
+              preOrderNumber: po.preOrderNumber,
+              subBrand: po.subBrand,
+              receivableId: retRecRef.id,
+              returnedValue: goodValue,
+              note: `Returned ${goodReceivedQty} unit(s) to supplier for credit/refund`,
+              actor: { actorId: actor.id, actorName: actor.name, timestamp: now },
+            });
+            txn.set(doc(db, 'accountingPostings', retPosting.id), sanitizeData(retPosting));
+          }
         }
       }
     }
@@ -8277,6 +9168,9 @@ export async function cancelAndReconcilePreOrder(
   dbCache.products = null;
   dbCache.productsArchived = null;
 
+  if (postedFinanceOnCancel) {
+    invalidateFinCache(['accounts', 'aggregations']);
+  }
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
   return result;

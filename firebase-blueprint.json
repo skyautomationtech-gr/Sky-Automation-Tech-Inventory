@@ -1165,11 +1165,14 @@
     },
     "FinSettings": {
       "title": "FinSettings",
-      "description": "Finance module global settings document (number display format, auto-posting toggles, opening confirmation lock)",
+      "description": "Finance module global settings document (number display format, sale recognition timing, auto-posting toggles, legacy dual-write toggle, opening confirmation lock)",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "numberFormat": { "type": "string" },
+        "saleRecognitionPoint": { "type": "string" },
+        "legacyAccountingPostingsEnabled": { "type": "boolean" },
+        "courierUnsettledThresholdDays": { "type": "number" },
         "autoPosting": { "type": "object" },
         "openingConfirmed": { "type": "boolean" },
         "openingDate": { "type": "string" },

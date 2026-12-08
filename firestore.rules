@@ -1322,11 +1322,15 @@ service cloud.firestore {
       return configId == 'config' &&
         data.keys().hasAll(['id', 'numberFormat', 'autoPosting', 'openingConfirmed', 'openingDate', 'updatedAt']) &&
         data.keys().hasOnly([
-          'id', 'numberFormat', 'autoPosting', 'openingConfirmed', 'openingDate',
+          'id', 'numberFormat', 'saleRecognitionPoint', 'legacyAccountingPostingsEnabled',
+          'courierUnsettledThresholdDays', 'autoPosting', 'openingConfirmed', 'openingDate',
           'openingConfirmedAt', 'openingConfirmedBy', 'openingConfirmedByName', 'updatedAt', 'updatedBy'
         ]) &&
         data.id == 'config' &&
         data.numberFormat in ['bn', 'en'] &&
+        (!('saleRecognitionPoint' in data) || data.saleRecognitionPoint in ['confirmation', 'delivered']) &&
+        (!('legacyAccountingPostingsEnabled' in data) || data.legacyAccountingPostingsEnabled is bool) &&
+        (!('courierUnsettledThresholdDays' in data) || (data.courierUnsettledThresholdDays is number && data.courierUnsettledThresholdDays >= 1 && data.courierUnsettledThresholdDays <= 90)) &&
         data.autoPosting is map &&
         data.autoPosting.keys().hasAll(['salesPayments', 'advances', 'courierSettlement', 'supplierPayments']) &&
         data.autoPosting.salesPayments is bool &&
@@ -1417,39 +1421,67 @@ service cloud.firestore {
     }
 
     match /fin_accounts/{accountId} {
-      allow read: if isSuperAdmin();
+      allow get: if isSuperAdmin() || (isValidId(accountId) && isWorkingOrExempt());
+      allow list: if isSuperAdmin();
       allow create: if isSuperAdmin() &&
         isValidId(accountId) &&
         isValidFinAccount(request.resource.data, accountId);
-      allow update: if isSuperAdmin() &&
-        isValidId(accountId) &&
+      allow update: if isValidId(accountId) &&
         isValidFinAccount(request.resource.data, accountId) &&
         request.resource.data.id == resource.data.id &&
         request.resource.data.createdAt == resource.data.createdAt &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'name', 'type', 'role', 'currentBalance', 'active', 'note', 'sortOrder', 'updatedAt', 'updatedBy'
-        ]);
+        (
+          (isSuperAdmin() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'name', 'type', 'role', 'currentBalance', 'active', 'note', 'sortOrder', 'updatedAt', 'updatedBy'
+            ])
+          ) ||
+          (isWorkingOrExempt() &&
+            request.resource.data.updatedBy == request.auth.uid &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'currentBalance', 'updatedAt', 'updatedBy'
+            ])
+          )
+        );
       allow delete: if false;
     }
 
     match /fin_ledger/{entryId} {
-      allow read: if isSuperAdmin();
-      allow create: if isSuperAdmin() &&
-        isValidId(entryId) &&
-        isValidFinLedgerEntry(request.resource.data, entryId);
+      allow get: if isSuperAdmin() || (isValidId(entryId) && isWorkingOrExempt());
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(entryId) &&
+        isValidFinLedgerEntry(request.resource.data, entryId) &&
+        (
+          isSuperAdmin() ||
+          (isWorkingOrExempt() &&
+            request.resource.data.createdBy == request.auth.uid &&
+            request.resource.data.isPreOpening == false &&
+            request.resource.data.isOpening == false &&
+            request.resource.data.type in ['sale', 'advance', 'reversal', 'adjustment', 'supplier_payment'] &&
+            request.resource.data.source.type in ['order', 'pre_order_payment', 'supplier_payment']
+          )
+        );
       allow update, delete: if false;
     }
 
     match /fin_audit/{auditId} {
       allow read: if isSuperAdmin();
-      allow create: if isSuperAdmin() &&
-        isValidId(auditId) &&
-        isValidFinAuditEntry(request.resource.data, auditId);
+      allow create: if isValidId(auditId) &&
+        isValidFinAuditEntry(request.resource.data, auditId) &&
+        (
+          isSuperAdmin() ||
+          (isWorkingOrExempt() &&
+            request.resource.data.actorUid == request.auth.uid &&
+            request.resource.data.action == 'LEDGER_POSTED' &&
+            request.resource.data.targetCollection == 'fin_ledger'
+          )
+        );
       allow update, delete: if false;
     }
 
     match /fin_settings/{configId} {
-      allow read: if isSuperAdmin();
+      allow get: if isSuperAdmin() || (configId == 'config' && isWorkingOrExempt());
+      allow list: if isSuperAdmin();
       allow create, update: if isSuperAdmin() &&
         isValidId(configId) &&
         isValidFinSettings(request.resource.data, configId);
@@ -1457,7 +1489,8 @@ service cloud.firestore {
     }
 
     match /fin_couriers/{courierId} {
-      allow read: if isSuperAdmin();
+      allow get: if isSuperAdmin() || (isValidId(courierId) && isWorkingOrExempt());
+      allow list: if isSuperAdmin();
       allow create: if isSuperAdmin() &&
         isValidId(courierId) &&
         isValidFinCourier(request.resource.data, courierId);

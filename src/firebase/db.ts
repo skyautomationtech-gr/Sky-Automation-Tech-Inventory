@@ -37,6 +37,27 @@ import {
   isLegacySatCode,
   normalizeSubBrandCode,
 } from '../utils/subBrands';
+import type { FinAccount, FinLedgerEntry, FinSettings, OrderPaymentHistory } from '../types';
+import { assertBalancedLines, buildReversalLines, extractAccountIdsFromLines } from '../finance/chartOfAccounts';
+import { FIN_COLLECTIONS, invalidateFinCache } from '../finance/finDb';
+import { roundMoney2 } from '../finance/format';
+import {
+  buildOrderPaymentLines,
+  buildOrderSaleRecognitionLines,
+  computeOrderCogsTotal,
+  computeOrderCourierFeeActual,
+  computeOrderDeliveryBilled,
+  getOrderPaymentLedgerId,
+  getOrderPaymentReversalLedgerId,
+  getOrderSaleLedgerId,
+  getOrderSaleReversalLedgerId,
+  isStatusAtOrPastRecognition,
+  normalizeFinSettingsDoc,
+  resolveFinAccountIdForPaymentMethod,
+  resolveFinCourierFromOrder,
+  writeLedgerEntryInTransaction,
+} from '../finance/salesPosting';
+import { buildPaymentTxnLockId, normalizePaymentTxnRef } from '../preOrders/constants';
 import {
   sanitizeData,
   OperationType,
@@ -2495,31 +2516,220 @@ export async function addOrder(orderData: Omit<Order, 'id'>): Promise<string> {
   }
   dbCache.orders = null;
   dbCache.invoices = null;
+
+  const now = orderData.createdAt || Date.now();
+  const resolvedCourier = resolveFinCourierFromOrder(orderData);
+  const deliveryBilled = computeOrderDeliveryBilled(orderData);
+  const courierFeeActual = computeOrderCourierFeeActual(orderData);
+
+  const initialPaid = roundMoney2(Math.max(0, Number(orderData.amountPaid || 0)));
+  const normalizedHistory: OrderPaymentHistory[] =
+    Array.isArray(orderData.paymentHistory) && orderData.paymentHistory.length > 0
+      ? orderData.paymentHistory.map((h, idx) => ({
+          ...h,
+          id: h.id || (idx === 0 ? 'init' : `pay_${idx}`),
+        }))
+      : initialPaid > 0
+      ? [
+          {
+            id: 'init',
+            amount: initialPaid,
+            method: orderData.paymentMethod || 'Cash',
+            date: now,
+            recordedBy: orderData.createdBy || 'Operator',
+          },
+        ]
+      : [];
+
   const sanitized = sanitizeData({
     ...orderData,
     subBrand: brandCode,
     subBrandId: brandCode,
-    createdAt: orderData.createdAt || Date.now()
+    deliveryType: orderData.deliveryType ?? resolvedCourier.deliveryType,
+    courierId: orderData.courierId ?? resolvedCourier.courierId,
+    deliveryChargeBilled: deliveryBilled,
+    courierFeeActual,
+    paymentHistory: normalizedHistory,
+    createdAt: now,
   });
 
+  const colRef = collection(db, 'orders');
+  const orderRef = doc(colRef);
+  const orderId = orderRef.id;
+  const orderDate = getDhakaIsoDate(new Date(now));
+  const actorUid = auth?.currentUser?.uid || orderData.createdBy || 'staff';
+  const actorEmail = auth?.currentUser?.email || '';
+  const actorName = orderData.createdBy || 'Operator';
+
+  const nonPrePayments = normalizedHistory.filter(
+    (h) => !h.isPreOrderAdvance && roundMoney2(Number(h.amount || 0)) > 0
+  );
+  const neededAccountIds = Array.from(
+    new Set(nonPrePayments.map((h) => resolveFinAccountIdForPaymentMethod(h.method)))
+  );
+
   try {
-    const colRef = collection(db, 'orders');
-    const docRef = await addDoc(colRef, sanitized);
+    let postedFinance = false;
+    await runTransaction(db, async (txn) => {
+      const settingsRef = doc(db, FIN_COLLECTIONS.SETTINGS, 'config');
+      const saleLedgerId = getOrderSaleLedgerId(orderId);
+      const saleLedgerRef = doc(db, FIN_COLLECTIONS.LEDGER, saleLedgerId);
+
+      const [settingsSnap, saleLedgerSnap, ...otherSnaps] = await Promise.all([
+        txn.get(settingsRef),
+        txn.get(saleLedgerRef),
+        ...neededAccountIds.map((accId) => txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId))),
+        ...nonPrePayments.map((h) =>
+          txn.get(doc(db, FIN_COLLECTIONS.LEDGER, getOrderPaymentLedgerId(orderId, h.id || 'init')))
+        ),
+      ]);
+
+      const finSettings = normalizeFinSettingsDoc(
+        settingsSnap.exists() ? (settingsSnap.data() as FinSettings) : null
+      );
+      const openingDate = finSettings.openingDate || '2026-12-01';
+      const shouldAutoPost =
+        Boolean(finSettings.autoPosting.salesPayments) && orderDate >= openingDate;
+
+      const accountMap = new Map<string, FinAccount>();
+      for (let i = 0; i < neededAccountIds.length; i += 1) {
+        const snap = otherSnaps[i];
+        if (snap && snap.exists()) {
+          accountMap.set(neededAccountIds[i], { ...(snap.data() as FinAccount), id: snap.id });
+        }
+      }
+
+      if (shouldAutoPost) {
+        const paySnapOffset = neededAccountIds.length;
+        const deltas = new Map<string, number>();
+
+        for (let i = 0; i < nonPrePayments.length; i += 1) {
+          const p = nonPrePayments[i];
+          const existingPaySnap = otherSnaps[paySnapOffset + i];
+          if (existingPaySnap && existingPaySnap.exists()) continue;
+
+          const accId = resolveFinAccountIdForPaymentMethod(p.method);
+          const acc = accountMap.get(accId);
+          if (!acc) {
+            throw new Error(
+              `Cannot record prepaid order payment: Finance account "${accId}" was not found. Configure Finance accounts first.`
+            );
+          }
+          if (!acc.active) {
+            throw new Error(`Finance account "${acc.name}" is inactive.`);
+          }
+
+          const payAmt = roundMoney2(Number(p.amount));
+          const payKey = p.id || (i === 0 ? 'init' : `pay_${i}`);
+          const ledgerId = getOrderPaymentLedgerId(orderId, payKey);
+          const lines = buildOrderPaymentLines({
+            amount: payAmt,
+            account: acc,
+            isAfterSaleRecognition: false,
+            isOwnDelivery: resolvedCourier.deliveryType === 'own_delivery',
+            memo: `Order ${orderId} prepaid deposit (${p.method})`,
+          });
+          const totals = assertBalancedLines(lines);
+          const payEntry: FinLedgerEntry = {
+            id: ledgerId,
+            date: orderDate,
+            type: 'advance',
+            amount: totals.totalDebit,
+            category: 'Order Prepaid',
+            description: `Prepaid ৳${payAmt.toFixed(2)} via ${acc.name} for Order ${orderId} (${orderData.customerName})`,
+            lines,
+            totalDebit: totals.totalDebit,
+            totalCredit: totals.totalCredit,
+            accountIds: extractAccountIdsFromLines(lines),
+            isPreOpening: false,
+            isOpening: false,
+            sellingBrand: brandCode,
+            source: {
+              type: 'order',
+              id: orderId,
+              customerName: orderData.customerName,
+              note: `payment:${payKey}`,
+            },
+            createdAt: now,
+            createdBy: actorUid,
+            createdByName: actorName,
+          };
+          writeLedgerEntryInTransaction({
+            txn,
+            entry: payEntry,
+            accountSnapsById: accountMap,
+            accountRunningDeltas: deltas,
+            actor: { id: actorUid, name: actorName, email: actorEmail },
+            now,
+          });
+          postedFinance = true;
+        }
+
+        const recognitionPoint = finSettings.saleRecognitionPoint || 'confirmation';
+        if (isStatusAtOrPastRecognition(orderData.status, recognitionPoint) && !saleLedgerSnap.exists()) {
+          const built = buildOrderSaleRecognitionLines({
+            invoiceTotal: roundMoney2(Number(orderData.totalAmount || 0)),
+            deliveryChargeBilled: deliveryBilled,
+            courierFeeActual,
+            prepaidApplied: initialPaid,
+            cogsTotal: computeOrderCogsTotal(orderData as Order),
+            isOwnDelivery: resolvedCourier.deliveryType === 'own_delivery',
+            memo: `Order ${orderId} (${orderData.customerName}) via ${resolvedCourier.courierName}`,
+          });
+          const totals = assertBalancedLines(built.lines);
+          const saleEntry: FinLedgerEntry = {
+            id: saleLedgerId,
+            date: orderDate,
+            type: 'sale',
+            amount: totals.totalDebit,
+            category: 'Product Sale',
+            description: `Sale recognized for Order ${orderId} (${orderData.customerName}) · Total ৳${roundMoney2(orderData.totalAmount || 0).toFixed(2)}`,
+            lines: built.lines,
+            totalDebit: totals.totalDebit,
+            totalCredit: totals.totalCredit,
+            accountIds: extractAccountIdsFromLines(built.lines),
+            isPreOpening: false,
+            isOpening: false,
+            sellingBrand: brandCode,
+            source: {
+              type: 'order',
+              id: orderId,
+              customerName: orderData.customerName,
+              note: `sale:${resolvedCourier.courierId}`,
+            },
+            createdAt: now,
+            createdBy: actorUid,
+            createdByName: actorName,
+          };
+          writeLedgerEntryInTransaction({
+            txn,
+            entry: saleEntry,
+            accountSnapsById: accountMap,
+            accountRunningDeltas: deltas,
+            actor: { id: actorUid, name: actorName, email: actorEmail },
+            now,
+          });
+          postedFinance = true;
+        }
+      }
+
+      txn.set(orderRef, sanitized);
+    });
+
     perfTrackWrite('orders/addOrder', 1);
+    if (postedFinance) {
+      invalidateFinCache(['accounts', 'aggregations']);
+    }
     if (orderData.customerId) {
       updateDoc(doc(db, 'customers', orderData.customerId), {
         brandIds: arrayUnion(brandCode),
       }).catch(() => {});
     }
     const cached = localStore.get<Order[]>('orders') || [];
-    localStore.set('orders', [{ id: docRef.id, ...sanitized } as Order, ...cached]);
-    return docRef.id;
+    localStore.set('orders', [{ id: orderId, ...sanitized } as Order, ...cached]);
+    return orderId;
   } catch (error) {
-    console.warn('addOrder remote save failed, stored locally:', error);
-    const localId = `local_ord_${Date.now()}`;
-    const cached = localStore.get<Order[]>('orders') || [];
-    localStore.set('orders', [{ id: localId, ...sanitized } as Order, ...cached]);
-    return localId;
+    handleFirestoreError(error, OperationType.CREATE, `orders/${orderId}`);
   }
 }
 
@@ -2527,6 +2737,15 @@ export async function deleteOrder(id: string): Promise<void> {
   dbCache.orders = null;
   dbCache.invoices = null;
   try {
+    const [saleSnap, initPaySnap] = await Promise.all([
+      getDoc(doc(db, FIN_COLLECTIONS.LEDGER, getOrderSaleLedgerId(id))),
+      getDoc(doc(db, FIN_COLLECTIONS.LEDGER, getOrderPaymentLedgerId(id, 'init'))),
+    ]);
+    if (saleSnap.exists() || initPaySnap.exists()) {
+      throw new Error(
+        'This order already has immutable Finance ledger entries. Mark it Returned/Cancelled instead of deleting.'
+      );
+    }
     const docRef = doc(db, 'orders', id);
     await deleteDoc(docRef);
     perfTrackWrite('orders/deleteOrder', 1);
@@ -2634,6 +2853,30 @@ export async function updateOrderAndHandleStock(
           custSnapForInvoice = await transaction.get(doc(db, 'customers', updatedOrder.customerId));
         }
       }
+
+      // 3. Read Finance settings, courier override, and deterministic ledger entries
+      const resolvedCourierPrelim = resolveFinCourierFromOrder(updatedOrder);
+      const saleLedgerId = getOrderSaleLedgerId(orderId);
+      const revSaleLedgerId = getOrderSaleReversalLedgerId(orderId);
+      const [finSettingsSnap, finCourierSnap, saleLedgerSnap, revSaleLedgerSnap] = await Promise.all([
+        transaction.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+        transaction.get(doc(db, FIN_COLLECTIONS.COURIERS, resolvedCourierPrelim.courierId)),
+        transaction.get(doc(db, FIN_COLLECTIONS.LEDGER, saleLedgerId)),
+        transaction.get(doc(db, FIN_COLLECTIONS.LEDGER, revSaleLedgerId)),
+      ]);
+      const finSettings = normalizeFinSettingsDoc(
+        finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
+      );
+      const effectiveCourier = finCourierSnap.exists()
+        ? {
+            courierId: finCourierSnap.id,
+            courierName: String(finCourierSnap.data()?.name || resolvedCourierPrelim.courierName),
+            deliveryType:
+              finCourierSnap.data()?.deliveryType === 'own_delivery'
+                ? ('own_delivery' as const)
+                : ('external_courier' as const),
+          }
+        : resolvedCourierPrelim;
       
       // --- ALL WRITES MUST GO HERE ---
       // 1. Handle stock updates and stock logs
@@ -2804,12 +3047,120 @@ export async function updateOrderAndHandleStock(
         transaction.set(invoiceDocRef, sanitizeData(invoiceData));
         updatedOrder.invoiceId = invoiceId;
       }
+
+      // 3. Finance Sale Recognition or Return/Cancel Reversal (atomic in same transaction)
+      const nowFin = Date.now();
+      const orderDate = getDhakaIsoDate(new Date(updatedOrder.createdAt || nowFin));
+      const openingDate = finSettings.openingDate || '2026-12-01';
+      const recognitionPoint = finSettings.saleRecognitionPoint || 'confirmation';
+      const canAutoPostSale =
+        Boolean(finSettings.autoPosting.salesPayments) && orderDate >= openingDate;
+
+      if (canAutoPostSale && isStatusAtOrPastRecognition(newStatus, recognitionPoint) && !saleLedgerSnap.exists()) {
+        const deliveryBilled = computeOrderDeliveryBilled(updatedOrder);
+        const courierFeeActual = computeOrderCourierFeeActual(
+          {
+            ...updatedOrder,
+            courierId: effectiveCourier.courierId,
+            deliveryType: effectiveCourier.deliveryType,
+          },
+          null,
+          undefined
+        );
+        const built = buildOrderSaleRecognitionLines({
+          invoiceTotal: roundMoney2(Number(updatedOrder.totalAmount || 0)),
+          deliveryChargeBilled: deliveryBilled,
+          courierFeeActual,
+          prepaidApplied: roundMoney2(Number(updatedOrder.amountPaid || 0)),
+          cogsTotal: computeOrderCogsTotal(updatedOrder),
+          isOwnDelivery: effectiveCourier.deliveryType === 'own_delivery',
+          memo: `Order ${orderId} (${updatedOrder.customerName}) via ${effectiveCourier.courierName}`,
+        });
+        const totals = assertBalancedLines(built.lines);
+        const saleEntry: FinLedgerEntry = {
+          id: saleLedgerId,
+          date: orderDate,
+          type: 'sale',
+          amount: totals.totalDebit,
+          category: 'Product Sale',
+          description: `Sale recognized for Order ${orderId} (${updatedOrder.customerName}) · Total ৳${roundMoney2(updatedOrder.totalAmount || 0).toFixed(2)} (${effectiveCourier.courierName})`,
+          lines: built.lines,
+          totalDebit: totals.totalDebit,
+          totalCredit: totals.totalCredit,
+          accountIds: extractAccountIdsFromLines(built.lines),
+          isPreOpening: false,
+          isOpening: false,
+          ...(updatedOrder.subBrand ? { sellingBrand: normalizeSubBrandCode(updatedOrder.subBrand) } : {}),
+          source: {
+            type: 'order',
+            id: orderId,
+            customerName: updatedOrder.customerName,
+            note: `sale:${effectiveCourier.courierId}`,
+          },
+          createdAt: nowFin,
+          createdBy: userId,
+          createdByName: userName,
+        };
+        writeLedgerEntryInTransaction({
+          txn: transaction,
+          entry: saleEntry,
+          accountSnapsById: new Map(),
+          accountRunningDeltas: new Map(),
+          actor: { id: userId, name: userName, email: auth?.currentUser?.email || '' },
+          now: nowFin,
+        });
+        updatedOrder.deliveryType = effectiveCourier.deliveryType;
+        updatedOrder.courierId = effectiveCourier.courierId;
+        updatedOrder.deliveryChargeBilled = deliveryBilled;
+        updatedOrder.courierFeeActual = courierFeeActual;
+      } else if (newStatus === 'Returned/Cancelled' && saleLedgerSnap.exists() && !revSaleLedgerSnap.exists()) {
+        const origSale = saleLedgerSnap.data() as FinLedgerEntry;
+        const revLines = buildReversalLines(origSale.lines);
+        const revTotals = assertBalancedLines(revLines);
+        const revEntry: FinLedgerEntry = {
+          id: revSaleLedgerId,
+          date: getDhakaIsoDate(new Date(nowFin)),
+          type: 'reversal',
+          amount: revTotals.totalDebit,
+          category: 'Sale Reversal',
+          description: `Reversal of sale for Returned/Cancelled Order ${orderId} (${updatedOrder.customerName})`,
+          reversesEntryId: origSale.id,
+          reversesEntryType: origSale.type,
+          reversesEntryDate: origSale.date,
+          reversalReason: 'Order Returned/Cancelled',
+          lines: revLines,
+          totalDebit: revTotals.totalDebit,
+          totalCredit: revTotals.totalCredit,
+          accountIds: extractAccountIdsFromLines(revLines),
+          isPreOpening: false,
+          isOpening: false,
+          ...(origSale.sellingBrand ? { sellingBrand: origSale.sellingBrand } : {}),
+          source: {
+            type: 'order',
+            id: orderId,
+            customerName: updatedOrder.customerName,
+            note: 'cancel_reversal',
+          },
+          createdAt: nowFin,
+          createdBy: userId,
+          createdByName: userName,
+        };
+        writeLedgerEntryInTransaction({
+          txn: transaction,
+          entry: revEntry,
+          accountSnapsById: new Map(),
+          accountRunningDeltas: new Map(),
+          actor: { id: userId, name: userName, email: auth?.currentUser?.email || '' },
+          now: nowFin,
+        });
+      }
       
-      // 3. Update the order itself
+      // 4. Update the order itself
       const sanitizedOrder = sanitizeData(updatedOrder);
       delete sanitizedOrder.id;
       transaction.update(orderDocRef, sanitizedOrder);
     });
+    invalidateFinCache(['accounts', 'aggregations']);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, 'orders/' + orderId);
   }
@@ -3380,11 +3731,20 @@ export async function recordOrderPayment(
   amount: number,
   method: string,
   userId: string,
-  userName: string
+  userName: string,
+  options?: { referenceNo?: string }
 ): Promise<void> {
   let linkedPreOrderId = '';
+  const now = Date.now();
+  const payId = `ordpay_${now}_${Math.random().toString(36).slice(2, 7)}`;
+  const payLedgerId = getOrderPaymentLedgerId(orderId, payId);
+  const targetAccountId = resolveFinAccountIdForPaymentMethod(method);
+  const trimmedRef = options?.referenceNo?.trim() || '';
+  const lockId = buildPaymentTxnLockId(method, trimmedRef);
+
   try {
     const orderRef = doc(db, 'orders', orderId);
+    const lockRef = lockId ? doc(db, 'payments_txn_locks', lockId) : null;
     await runTransaction(db, async (transaction) => {
       const orderSnap = await transaction.get(orderRef);
       if (!orderSnap.exists()) {
@@ -3394,28 +3754,151 @@ export async function recordOrderPayment(
       const order = orderSnap.data() as Order;
       
       // Perform all reads first!
-      let invoiceSnap = null;
-      if (order.invoiceId) {
-        const invoiceRef = doc(db, 'invoices', order.invoiceId);
-        invoiceSnap = await transaction.get(invoiceRef);
-      }
-
-      let preOrderSnap = null;
+      const invoiceRef = order.invoiceId ? doc(db, 'invoices', order.invoiceId) : null;
       const preOrderRef =
         order.source === 'pre_order' && order.preOrderId
           ? doc(db, 'preOrders', order.preOrderId)
           : null;
-      if (preOrderRef) {
-        preOrderSnap = await transaction.get(preOrderRef);
+      const saleLedgerRef = doc(db, FIN_COLLECTIONS.LEDGER, getOrderSaleLedgerId(orderId));
+      const finSettingsRef = doc(db, FIN_COLLECTIONS.SETTINGS, 'config');
+      const finAccRef = doc(db, FIN_COLLECTIONS.ACCOUNTS, targetAccountId);
+      const payLedgerRef = doc(db, FIN_COLLECTIONS.LEDGER, payLedgerId);
+
+      const [
+        invoiceSnap,
+        preOrderSnap,
+        finSettingsSnap,
+        saleLedgerSnap,
+        finAccSnap,
+        payLedgerSnap,
+        lockSnap,
+      ] = await Promise.all([
+        invoiceRef ? transaction.get(invoiceRef) : Promise.resolve(null),
+        preOrderRef ? transaction.get(preOrderRef) : Promise.resolve(null),
+        transaction.get(finSettingsRef),
+        transaction.get(saleLedgerRef),
+        transaction.get(finAccRef),
+        transaction.get(payLedgerRef),
+        lockRef ? transaction.get(lockRef) : Promise.resolve(null),
+      ]);
+
+      if (lockRef && lockSnap?.exists()) {
+        const existingLock = lockSnap.data() as {
+          preOrderNumber?: string;
+          orderId?: string;
+          invoiceNumber?: string;
+          amount?: number;
+        };
+        const targetLabel = existingLock.preOrderNumber
+          ? `Pre-Order ${existingLock.preOrderNumber}`
+          : existingLock.invoiceNumber
+          ? `Invoice ${existingLock.invoiceNumber}`
+          : existingLock.orderId
+          ? `Order ${existingLock.orderId}`
+          : 'another payment';
+        throw new Error(
+          `DUPLICATE_TXN: Transaction ID "${trimmedRef}" (${method}) is already used on ${targetLabel}${
+            existingLock.amount ? ` (৳${Number(existingLock.amount).toLocaleString()})` : ''
+          }.`
+        );
+      }
+
+      const finSettings = normalizeFinSettingsDoc(
+        finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
+      );
+      const payDate = getDhakaIsoDate(new Date(now));
+      const openingDate = finSettings.openingDate || '2026-12-01';
+      const shouldAutoPost =
+        Boolean(finSettings.autoPosting.salesPayments) && payDate >= openingDate;
+
+      if (shouldAutoPost && !payLedgerSnap.exists()) {
+        if (!finAccSnap.exists()) {
+          throw new Error(
+            `Cannot record payment: Finance account "${targetAccountId}" was not found. Configure accounts in Finance first.`
+          );
+        }
+        const finAcc = { ...(finAccSnap.data() as FinAccount), id: finAccSnap.id };
+        if (!finAcc.active) {
+          throw new Error(`Cannot record payment: Finance account "${finAcc.name}" is inactive.`);
+        }
+        const resolvedCourier = resolveFinCourierFromOrder(order);
+        const isAfterSaleRecognition = saleLedgerSnap.exists();
+        const lines = buildOrderPaymentLines({
+          amount: roundMoney2(amount),
+          account: finAcc,
+          isAfterSaleRecognition,
+          isOwnDelivery: resolvedCourier.deliveryType === 'own_delivery',
+          memo: `Order ${orderId} collection (${method}${trimmedRef ? ` · ${trimmedRef}` : ''}) - ${order.customerName}`,
+        });
+        const totals = assertBalancedLines(lines);
+        const entry: FinLedgerEntry = {
+          id: payLedgerId,
+          date: payDate,
+          type: isAfterSaleRecognition ? 'sale' : 'advance',
+          amount: totals.totalDebit,
+          category: isAfterSaleRecognition ? 'Sales Collection' : 'Order Prepaid',
+          description: `${isAfterSaleRecognition ? 'Collected due' : 'Prepaid'} ৳${roundMoney2(amount).toFixed(2)} via ${finAcc.name} for Order ${orderId} (${order.customerName})${trimmedRef ? ` · TrxID: ${trimmedRef}` : ''}`,
+          lines,
+          totalDebit: totals.totalDebit,
+          totalCredit: totals.totalCredit,
+          accountIds: extractAccountIdsFromLines(lines),
+          isPreOpening: false,
+          isOpening: false,
+          ...(order.subBrand ? { sellingBrand: normalizeSubBrandCode(order.subBrand) } : {}),
+          source: {
+            type: 'order',
+            id: orderId,
+            customerName: order.customerName,
+            note: trimmedRef ? `payment:${payId}:${trimmedRef}` : `payment:${payId}`,
+          },
+          createdAt: now,
+          createdBy: userId,
+          createdByName: userName,
+        };
+        writeLedgerEntryInTransaction({
+          txn: transaction,
+          entry,
+          accountSnapsById: new Map([[finAcc.id, finAcc]]),
+          accountRunningDeltas: new Map(),
+          actor: { id: userId, name: userName, email: auth?.currentUser?.email || '' },
+          now,
+        });
+      }
+
+      if (lockRef && lockId) {
+        transaction.set(
+          lockRef,
+          sanitizeData({
+            id: lockId,
+            method,
+            normalizedMethod: lockId.split('_')[0] || method.toUpperCase(),
+            normalizedReferenceNo: normalizePaymentTxnRef(trimmedRef),
+            referenceNo: trimmedRef,
+            source: 'order',
+            orderId,
+            ...(order.invoiceId ? { invoiceNumber: order.invoiceId } : {}),
+            paymentId: payId,
+            amount: roundMoney2(amount),
+            status: 'verified',
+            createdBy: userId,
+            createdByName: userName,
+            createdAt: now,
+            verifiedBy: userId,
+            verifiedByName: userName,
+            verifiedAt: now,
+          })
+        );
       }
       
-      // Now perform all calculations and writes
+      // Now perform order/invoice/preOrder writes atomically
       const paymentHistory = order.paymentHistory || [];
-      const newHistoryEntry = {
+      const newHistoryEntry: OrderPaymentHistory = {
+        id: payId,
         amount,
         method,
-        date: Date.now(),
-        recordedBy: userName
+        ...(trimmedRef ? { referenceNo: trimmedRef } : {}),
+        date: now,
+        recordedBy: userName,
       };
       
       const updatedHistory = [...paymentHistory, newHistoryEntry];
@@ -3437,8 +3920,7 @@ export async function recordOrderPayment(
       });
       
       // Update active invoice if exists
-      if (invoiceSnap && invoiceSnap.exists() && !invoiceSnap.data().voided) {
-        const invoiceRef = doc(db, 'invoices', order.invoiceId!);
+      if (invoiceSnap && invoiceSnap.exists() && !invoiceSnap.data().voided && invoiceRef) {
         transaction.update(invoiceRef, {
           amountPaid: newAmountPaid,
           amountDue: newAmountDue,
@@ -3455,16 +3937,17 @@ export async function recordOrderPayment(
             advancePaid: newAmountPaid,
             dueAmount: newAmountDue,
             paymentState: newAmountDue <= 0 ? 'fully_paid' : newAmountPaid > 0 ? 'partially_paid' : 'unpaid',
-            updatedAt: Date.now(),
+            updatedAt: now,
             updatedBy: userId,
           })
         );
       }
     });
 
-    // Invalidate caches to ensure real-time accounting & dashboard sync
+    // Invalidate caches to ensure real-time sync
     dbCache.orders = null;
     dbCache.invoices = null;
+    invalidateFinCache(['accounts', 'aggregations']);
     perfTrackWrite('orders/recordPayment', 1);
 
     if (linkedPreOrderId) {
@@ -3480,33 +3963,46 @@ export async function deleteOrderPayment(
   paymentIndex: number
 ): Promise<Order> {
   let linkedPreOrderId = '';
+  const now = Date.now();
   try {
     const orderRef = doc(db, 'orders', orderId);
     let updatedOrderResult: Order | null = null;
 
+    // Pre-fetch order briefly to know deterministic payment ledger key so ALL reads in transaction happen cleanly upfront
+    const preSnap = await getDoc(orderRef);
+    if (!preSnap.exists()) {
+      throw new Error('Order not found');
+    }
+    const prelimOrder = preSnap.data() as Order;
+    const prelimHistory = prelimOrder.paymentHistory || [];
+    const targetPay = prelimHistory[paymentIndex];
+    const prelimPayKey = targetPay?.id || (paymentIndex === 0 ? 'init' : `h_${paymentIndex}`);
+    const origLedgerId = getOrderPaymentLedgerId(orderId, prelimPayKey);
+    const revLedgerId = getOrderPaymentReversalLedgerId(orderId, prelimPayKey);
+    const fallbackAccId = resolveFinAccountIdForPaymentMethod(targetPay?.method);
+
     await runTransaction(db, async (transaction) => {
-      const orderSnap = await transaction.get(orderRef);
+      const invoiceRef = prelimOrder.invoiceId ? doc(db, 'invoices', prelimOrder.invoiceId) : null;
+      const preOrderRef =
+        prelimOrder.source === 'pre_order' && prelimOrder.preOrderId
+          ? doc(db, 'preOrders', prelimOrder.preOrderId)
+          : null;
+
+      const [orderSnap, invoiceSnap, preOrderSnap, origLedgerSnap, revLedgerSnap, fallbackAccSnap] =
+        await Promise.all([
+          transaction.get(orderRef),
+          invoiceRef ? transaction.get(invoiceRef) : Promise.resolve(null),
+          preOrderRef ? transaction.get(preOrderRef) : Promise.resolve(null),
+          transaction.get(doc(db, FIN_COLLECTIONS.LEDGER, origLedgerId)),
+          transaction.get(doc(db, FIN_COLLECTIONS.LEDGER, revLedgerId)),
+          transaction.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, fallbackAccId)),
+        ]);
+
       if (!orderSnap.exists()) {
         throw new Error('Order not found');
       }
 
       const order = orderSnap.data() as Order;
-
-      let invoiceSnap = null;
-      if (order.invoiceId) {
-        const invoiceRef = doc(db, 'invoices', order.invoiceId);
-        invoiceSnap = await transaction.get(invoiceRef);
-      }
-
-      let preOrderSnap = null;
-      const preOrderRef =
-        order.source === 'pre_order' && order.preOrderId
-          ? doc(db, 'preOrders', order.preOrderId)
-          : null;
-      if (preOrderRef) {
-        preOrderSnap = await transaction.get(preOrderRef);
-      }
-
       const paymentHistory = [...(order.paymentHistory || [])];
       if (paymentIndex < 0 || paymentIndex >= paymentHistory.length) {
         throw new Error('Payment record index out of range');
@@ -3516,6 +4012,54 @@ export async function deleteOrderPayment(
         throw new Error(
           'Pre-Order advance entry cannot be deleted from Order payment history. Manage pre-order reversals from Pre-Order Management.'
         );
+      }
+
+      if (origLedgerSnap.exists() && !revLedgerSnap.exists()) {
+        const origEntry = origLedgerSnap.data() as FinLedgerEntry;
+        const accMap = new Map<string, FinAccount>();
+        if (fallbackAccSnap && fallbackAccSnap.exists()) {
+          accMap.set(fallbackAccSnap.id, { ...(fallbackAccSnap.data() as FinAccount), id: fallbackAccSnap.id });
+        }
+        const revLines = buildReversalLines(origEntry.lines);
+        const revTotals = assertBalancedLines(revLines);
+        const actorUid = auth?.currentUser?.uid || 'staff';
+        const actorEmail = auth?.currentUser?.email || '';
+        const revEntry: FinLedgerEntry = {
+          id: revLedgerId,
+          date: getDhakaIsoDate(new Date(now)),
+          type: 'reversal',
+          amount: revTotals.totalDebit,
+          category: 'Payment Reversal',
+          description: `Reversal of deleted order payment ৳${origEntry.amount.toFixed(2)} on Order ${orderId}`,
+          reversesEntryId: origEntry.id,
+          reversesEntryType: origEntry.type,
+          reversesEntryDate: origEntry.date,
+          reversalReason: 'Order payment entry deleted',
+          lines: revLines,
+          totalDebit: revTotals.totalDebit,
+          totalCredit: revTotals.totalCredit,
+          accountIds: extractAccountIdsFromLines(revLines),
+          isPreOpening: false,
+          isOpening: false,
+          ...(origEntry.sellingBrand ? { sellingBrand: origEntry.sellingBrand } : {}),
+          source: {
+            type: 'order',
+            id: orderId,
+            customerName: order.customerName,
+            note: `payment_deleted:${prelimPayKey}`,
+          },
+          createdAt: now,
+          createdBy: actorUid,
+          createdByName: actorEmail || 'Staff',
+        };
+        writeLedgerEntryInTransaction({
+          txn: transaction,
+          entry: revEntry,
+          accountSnapsById: accMap,
+          accountRunningDeltas: new Map(),
+          actor: { id: actorUid, name: actorEmail || 'Staff', email: actorEmail },
+          now,
+        });
       }
 
       // Remove payment record at paymentIndex
@@ -3542,8 +4086,7 @@ export async function deleteOrderPayment(
 
       transaction.update(orderRef, orderUpdates);
 
-      if (invoiceSnap && invoiceSnap.exists() && !invoiceSnap.data().voided) {
-        const invoiceRef = doc(db, 'invoices', order.invoiceId!);
+      if (invoiceSnap && invoiceSnap.exists() && !invoiceSnap.data().voided && invoiceRef) {
         transaction.update(invoiceRef, {
           amountPaid: newAmountPaid,
           amountDue: newAmountDue,
@@ -3559,7 +4102,7 @@ export async function deleteOrderPayment(
             advancePaid: newAmountPaid,
             dueAmount: newAmountDue,
             paymentState: newAmountDue <= 0 ? 'fully_paid' : newAmountPaid > 0 ? 'partially_paid' : 'unpaid',
-            updatedAt: Date.now(),
+            updatedAt: now,
           })
         );
       }
@@ -3578,6 +4121,7 @@ export async function deleteOrderPayment(
     }
     dbCache.orders = null;
     dbCache.invoices = null;
+    invalidateFinCache(['accounts', 'aggregations']);
     perfTrackWrite('orders/deletePayment', 1);
 
     if (linkedPreOrderId) {

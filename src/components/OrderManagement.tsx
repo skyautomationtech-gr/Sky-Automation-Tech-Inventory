@@ -39,7 +39,8 @@ import {
   PaymentMethod,
   PaymentStatus,
   SubBrand,
-  CompanySettings
+  CompanySettings,
+  FinAccount
 } from '../types';
 import type { QueryDocumentSnapshot, DocumentData } from '../firebase/meteredFirestore';
 import { 
@@ -77,6 +78,14 @@ import {
   resolveVariantCostPrice,
   resolveVariantSellingPrice,
 } from '../utils/productVariants';
+import { getDhakaIsoDate } from '../utils/dhakaDate';
+import { getFinAccounts } from '../finance/finDb';
+import {
+  computeStaffCourierDue,
+  manualPostOrderToFinanceTransaction,
+  recordOrderPayCourierFeeTransaction,
+  recordOrderReturnCourierCostTransaction,
+} from '../finance/salesPosting';
 import { useToast } from '../design-system';
 
 interface OrderManagementProps {
@@ -200,6 +209,24 @@ export default function OrderManagement({
   const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'bKash' | 'Nagad' | 'Bank'>('Cash');
   const [paymentSubmitting, setPaymentSubmitting] = useState(false);
   const [invoiceGenerating, setInvoiceGenerating] = useState(false);
+
+  // Finance courier fee / return cost / manual post modal states (Super Admin only)
+  const [finAccounts, setFinAccounts] = useState<FinAccount[]>([]);
+  const [payCourierModalOpen, setPayCourierModalOpen] = useState(false);
+  const [payCourierFeeInput, setPayCourierFeeInput] = useState('');
+  const [payCourierAccountId, setPayCourierAccountId] = useState('city_bank');
+  const [payCourierDate, setPayCourierDate] = useState(() => getDhakaIsoDate());
+  const [payCourierNote, setPayCourierNote] = useState('');
+  const [payCourierSubmitting, setPayCourierSubmitting] = useState(false);
+
+  const [returnCostModalOpen, setReturnCostModalOpen] = useState(false);
+  const [returnCostAmount, setReturnCostAmount] = useState('');
+  const [returnCostAccountId, setReturnCostAccountId] = useState('courier_payable');
+  const [returnCostDate, setReturnCostDate] = useState(() => getDhakaIsoDate());
+  const [returnCostNote, setReturnCostNote] = useState('');
+  const [returnCostSubmitting, setReturnCostSubmitting] = useState(false);
+
+  const [manualPostingOrder, setManualPostingOrder] = useState(false);
 
   // Edit Order Modal States
   const [showEditModal, setShowEditModal] = useState(false);
@@ -608,7 +635,9 @@ export default function OrderManagement({
       resetWizard();
     } catch (err: any) {
       console.error('OrderManagement: Create order failed:', err);
-      setError('Failed to record order inside Firestore database.');
+      const errMsg = err?.message || 'Failed to record order inside Firestore database.';
+      setError(errMsg);
+      showToast(errMsg, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -689,7 +718,9 @@ export default function OrderManagement({
           setEditingTracking(false);
         } catch (err: any) {
           console.error('OrderManagement: Status advance failed:', err);
-          setError(`Could not perform transactional state change: ${err.message || err}`);
+          const errMsg = err?.message || `Could not perform transactional state change: ${err}`;
+          setError(errMsg);
+          showToast(errMsg, 'error');
         } finally {
           setSubmitting(false);
         }
@@ -834,9 +865,12 @@ export default function OrderManagement({
       setOrders(prev => prev.map(o => o.id === selectedOrder.id ? updatedOrder : o));
       setShowPaymentModal(false);
       setPaymentAmount('');
+      showToast(`Recorded payment of ৳${amt.toLocaleString()} via ${paymentMethod}.`, 'success');
     } catch (err: any) {
       console.error('Error recording payment on order:', err);
-      setError('Failed to record payment.');
+      const errMsg = err?.message || 'Failed to record payment.';
+      setError(errMsg);
+      showToast(errMsg, 'error');
     } finally {
       setPaymentSubmitting(false);
     }
@@ -866,9 +900,157 @@ export default function OrderManagement({
       setSelectedOrder(updated);
       setOrders(prev => prev.map(o => o.id === updated.id ? updated : o));
       setPaymentToDelete(null);
+      showToast(`Payment entry of ৳${paymentToDelete.amount.toLocaleString()} reversed.`, 'success');
     } catch (err: any) {
       console.error('Error deleting payment entry:', err);
-      setError(`Failed to delete payment entry: ${err.message || err}`);
+      const errMsg = err?.message || `Failed to delete payment entry: ${err}`;
+      setError(errMsg);
+      showToast(errMsg, 'error');
+    }
+  };
+
+  const loadFinanceAccountsIfSuper = async (): Promise<FinAccount[]> => {
+    if (!isSuperAdmin) return [];
+    if (finAccounts.length > 0) return finAccounts;
+    const loaded = await getFinAccounts();
+    const activeOnes = loaded.filter((a) => a.active);
+    setFinAccounts(activeOnes);
+    return activeOnes;
+  };
+
+  const openPayCourierModal = async () => {
+    if (!selectedOrder || !isSuperAdmin) return;
+    const calc = computeStaffCourierDue(selectedOrder);
+    const suggested =
+      calc.courierShortfallPayable > 0
+        ? calc.courierShortfallPayable
+        : calc.courierFeeActual || calc.deliveryChargeBilled || 0;
+    setPayCourierFeeInput(suggested > 0 ? String(suggested) : '');
+    setPayCourierDate(getDhakaIsoDate());
+    setPayCourierNote('');
+    setPayCourierModalOpen(true);
+    try {
+      const accs = await loadFinanceAccountsIfSuper();
+      if (accs.length > 0 && !accs.some((a) => a.id === payCourierAccountId)) {
+        setPayCourierAccountId(accs[0].id);
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Could not load Finance accounts.', 'error');
+    }
+  };
+
+  const handleSubmitPayCourierFee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrder || !user) return;
+    const feeVal = parseFloat(payCourierFeeInput);
+    if (isNaN(feeVal) || feeVal <= 0) {
+      showToast('Enter a valid positive courier fee amount.', 'error');
+      return;
+    }
+    setPayCourierSubmitting(true);
+    setError('');
+    try {
+      await recordOrderPayCourierFeeTransaction(
+        {
+          orderId: selectedOrder.id,
+          courierFeeActual: feeVal,
+          paymentAccountId: payCourierAccountId,
+          date: payCourierDate,
+          note: payCourierNote,
+        },
+        user
+      );
+      const updated: Order = {
+        ...selectedOrder,
+        courierFeeActual: feeVal,
+        courierFeePaid: feeVal,
+        courierFeePaidAccountId: payCourierAccountId,
+      };
+      setSelectedOrder(updated);
+      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      setPayCourierModalOpen(false);
+      showToast(`Paid courier fee ৳${feeVal.toFixed(2)} for Order #${selectedOrder.id.substring(0, 8).toUpperCase()}.`, 'success');
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to pay courier fee.';
+      setError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setPayCourierSubmitting(false);
+    }
+  };
+
+  const openReturnCostModal = async () => {
+    if (!selectedOrder || !isSuperAdmin) return;
+    const calc = computeStaffCourierDue(selectedOrder);
+    setReturnCostAmount(calc.courierFeeActual > 0 ? String(calc.courierFeeActual) : '');
+    setReturnCostAccountId('courier_payable');
+    setReturnCostDate(getDhakaIsoDate());
+    setReturnCostNote('');
+    setReturnCostModalOpen(true);
+    try {
+      await loadFinanceAccountsIfSuper();
+    } catch (err: any) {
+      showToast(err?.message || 'Could not load Finance accounts.', 'error');
+    }
+  };
+
+  const handleSubmitReturnCost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrder || !user) return;
+    const amtVal = parseFloat(returnCostAmount);
+    if (isNaN(amtVal) || amtVal <= 0) {
+      showToast('Enter a valid positive return courier cost.', 'error');
+      return;
+    }
+    setReturnCostSubmitting(true);
+    setError('');
+    try {
+      const accountIdOrNull = returnCostAccountId === 'courier_payable' ? null : returnCostAccountId;
+      await recordOrderReturnCourierCostTransaction(
+        {
+          orderId: selectedOrder.id,
+          amount: amtVal,
+          paymentAccountId: accountIdOrNull,
+          date: returnCostDate,
+          note: returnCostNote,
+        },
+        user
+      );
+      const updated: Order = {
+        ...selectedOrder,
+        returnCourierCost: amtVal,
+        returnCourierCostAccountId: returnCostAccountId,
+      };
+      setSelectedOrder(updated);
+      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      setReturnCostModalOpen(false);
+      showToast(`Recorded return courier cost ৳${amtVal.toFixed(2)}.`, 'success');
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to post return courier cost.';
+      setError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setReturnCostSubmitting(false);
+    }
+  };
+
+  const handleManualPostOrderToFinance = async () => {
+    if (!selectedOrder || !user || !isSuperAdmin) return;
+    setManualPostingOrder(true);
+    setError('');
+    try {
+      const res = await manualPostOrderToFinanceTransaction({ orderId: selectedOrder.id }, user);
+      if (res.postedEntries.length === 0) {
+        showToast('Order ledger entries are already up to date (or status has not reached recognition point yet).', 'info');
+      } else {
+        showToast(`Posted ${res.postedEntries.length} ledger entry(ies) for Order #${selectedOrder.id.substring(0, 8).toUpperCase()}.`, 'success');
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to post order to Finance ledger.';
+      setError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setManualPostingOrder(false);
     }
   };
 
@@ -1081,7 +1263,9 @@ export default function OrderManagement({
       setEditingOrder(null);
     } catch (err: any) {
       console.error('Error updating order:', err);
-      setError(`Failed to update order: ${err.message || err}`);
+      const errMsg = `Failed to update order: ${err?.message || err}`;
+      setError(errMsg);
+      showToast(errMsg, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -1442,7 +1626,18 @@ export default function OrderManagement({
                             {itemCount}
                           </td>
                           <td className="py-3 px-4 text-right font-mono font-black text-slate-950">
-                            ৳{order.totalAmount.toLocaleString()}
+                            <div>৳{order.totalAmount.toLocaleString()}</div>
+                            {(() => {
+                              const courierCalc = computeStaffCourierDue(order);
+                              if (!courierCalc.isOwnDelivery && courierCalc.codAmount > 0 && order.status !== 'Returned/Cancelled') {
+                                return (
+                                  <div className="text-[10px] font-bold text-indigo-700 mt-0.5">
+                                    Courier due: ৳{courierCalc.courierRemit.toLocaleString()}
+                                  </div>
+                                );
+                              }
+                              return null;
+                            })()}
                           </td>
                           <td className="py-3 px-4 text-center">
                             <span className={`inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full ${
@@ -1763,6 +1958,44 @@ export default function OrderManagement({
                       </div>
                     </div>
 
+                    {(() => {
+                      const calc = computeStaffCourierDue(selectedOrder);
+                      if (selectedOrder.status === 'Returned/Cancelled') return null;
+                      if (!calc.isOwnDelivery && calc.codAmount > 0) {
+                        return (
+                          <div className="p-2.5 rounded-xl bg-indigo-50/80 border border-indigo-200/80 text-xs space-y-0.5">
+                            <div className="flex items-center justify-between font-bold text-indigo-900">
+                              <span>Courier due ({calc.courierName})</span>
+                              <span className="font-mono">৳{calc.courierRemit.toLocaleString()}</span>
+                            </div>
+                            <div className="text-[10px] text-indigo-700">
+                              COD ৳{calc.codAmount.toLocaleString()} − Fee ৳{calc.courierFeeActual.toLocaleString()} (Customer invoice: ৳{calc.invoiceTotal.toLocaleString()})
+                            </div>
+                            {calc.courierShortfallPayable > 0 && (
+                              <div className="text-[10px] font-bold text-rose-700">
+                                Shortfall owed to courier: ৳{calc.courierShortfallPayable.toLocaleString()}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
+                      if (!calc.isOwnDelivery && calc.codAmount === 0 && (calc.deliveryChargeBilled > 0 || calc.courierFeeActual > 0)) {
+                        return (
+                          <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200/80 text-xs text-amber-900">
+                            <span className="font-bold">Prepaid Order (COD ৳0)</span> · Billed delivery ৳{calc.deliveryChargeBilled.toLocaleString()}
+                          </div>
+                        );
+                      }
+                      if (calc.isOwnDelivery) {
+                        return (
+                          <div className="p-2 rounded-xl bg-slate-100 border border-slate-200 text-[11px] text-slate-700">
+                            Own Delivery (Sky Express · ৳0 courier fee)
+                          </div>
+                        );
+                      }
+                      return null;
+                    })()}
+
                     <div className="flex flex-col gap-2 pt-2 border-t border-slate-200/50">
                       {selectedOrder.invoiceId ? (
                         <div className="bg-amber-50/40 p-2 rounded-xl border border-amber-100/30 flex items-center justify-between">
@@ -1791,6 +2024,64 @@ export default function OrderManagement({
                           Record Partial Payment
                         </button>
                       )}
+
+                      {isSuperAdmin && (() => {
+                        const calc = computeStaffCourierDue(selectedOrder);
+                        const canPayCourierFee =
+                          !calc.isOwnDelivery &&
+                          selectedOrder.status !== 'Returned/Cancelled' &&
+                          (!selectedOrder.courierFeePaid || selectedOrder.courierFeePaid <= 0);
+                        const courierFeeAlreadyPaid =
+                          !calc.isOwnDelivery && (selectedOrder.courierFeePaid || 0) > 0;
+                        const canLogReturnCost =
+                          selectedOrder.status === 'Returned/Cancelled' &&
+                          (!selectedOrder.returnCourierCost || selectedOrder.returnCourierCost <= 0);
+                        const returnCostAlreadyLogged =
+                          selectedOrder.status === 'Returned/Cancelled' && (selectedOrder.returnCourierCost || 0) > 0;
+
+                        return (
+                          <div className="pt-2 mt-1 border-t border-slate-200/60 space-y-1.5">
+                            {canPayCourierFee && (
+                              <button
+                                type="button"
+                                onClick={openPayCourierModal}
+                                className="w-full py-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-bold rounded-xl text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                              >
+                                <Truck size={13} /> Pay courier fee
+                              </button>
+                            )}
+                            {courierFeeAlreadyPaid && (
+                              <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800">
+                                ✓ Courier fee paid: ৳{Number(selectedOrder.courierFeePaid).toLocaleString()}
+                              </div>
+                            )}
+
+                            {canLogReturnCost && (
+                              <button
+                                type="button"
+                                onClick={openReturnCostModal}
+                                className="w-full py-2 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 font-bold rounded-xl text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                              >
+                                <RotateCcw size={13} /> Return courier cost
+                              </button>
+                            )}
+                            {returnCostAlreadyLogged && (
+                              <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800">
+                                ✓ Return courier cost: ৳{Number(selectedOrder.returnCourierCost).toLocaleString()}
+                              </div>
+                            )}
+
+                            <button
+                              type="button"
+                              disabled={manualPostingOrder}
+                              onClick={handleManualPostOrderToFinance}
+                              className="w-full py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 font-bold rounded-xl text-[11px] transition-all cursor-pointer disabled:opacity-50"
+                            >
+                              {manualPostingOrder ? 'Posting to Finance...' : 'Post / Sync to Finance Ledger'}
+                            </button>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -3314,7 +3605,9 @@ export default function OrderManagement({
                   setSelectedOrder(updatedOrder);
                   setOrders(prev => prev.map(o => o.id === updatedOrder.id ? updatedOrder : o));
                 } catch (err: any) {
-                  setError(`Could not deliver order: ${err?.message || err}`);
+                  const msg = `Could not deliver order: ${err?.message || err}`;
+                  setError(msg);
+                  showToast(msg, 'error');
                 } finally {
                   setSubmitting(false);
                 }
@@ -3324,6 +3617,216 @@ export default function OrderManagement({
               Confirm Delivery Override
             </button>
           </div>
+        </div>
+      </div>
+    )}
+
+    {/* Super Admin: Pay Courier Fee Modal */}
+    {payCourierModalOpen && selectedOrder && (
+      <div className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl w-full max-w-md p-6 shadow-2xl border border-slate-100 space-y-4">
+          <div className="flex justify-between items-center pb-3 border-b border-slate-100">
+            <h3 className="text-sm font-bold text-slate-900 uppercase tracking-tight flex items-center gap-1.5">
+              <Truck size={16} className="text-indigo-600" />
+              Pay Courier Fee
+            </h3>
+            <button
+              type="button"
+              onClick={() => setPayCourierModalOpen(false)}
+              className="text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <form onSubmit={handleSubmitPayCourierFee} className="space-y-3.5 text-xs">
+            <div className="bg-slate-50 p-3 rounded-2xl border border-slate-100 space-y-1 text-slate-600">
+              <div className="flex justify-between">
+                <span>Order:</span>
+                <strong className="font-mono text-slate-900">#{selectedOrder.id.substring(0, 8).toUpperCase()}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span>Customer / Courier:</span>
+                <strong className="text-slate-900">{selectedOrder.customerName} ({selectedOrder.courier})</strong>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Actual Courier Fee (৳) *</label>
+              <input
+                type="number"
+                step="any"
+                min="0.01"
+                required
+                value={payCourierFeeInput}
+                onChange={(e) => setPayCourierFeeInput(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm font-mono font-bold text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Pay From Account *</label>
+              <select
+                value={payCourierAccountId}
+                onChange={(e) => setPayCourierAccountId(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-semibold text-slate-800"
+              >
+                {finAccounts.length > 0 ? (
+                  finAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name} (৳{Number(acc.currentBalance || 0).toFixed(2)})
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    <option value="city_bank">City Bank</option>
+                    <option value="cash_in_hand">Cash in Hand</option>
+                    <option value="bkash">bKash</option>
+                  </>
+                )}
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Payment Date *</label>
+              <input
+                type="date"
+                required
+                value={payCourierDate}
+                onChange={(e) => setPayCourierDate(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-mono text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Note (Optional)</label>
+              <input
+                type="text"
+                value={payCourierNote}
+                onChange={(e) => setPayCourierNote(e.target.value)}
+                placeholder="e.g., Paid Carrybee fee from City Bank"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs text-slate-800"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setPayCourierModalOpen(false)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={payCourierSubmitting}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl font-bold cursor-pointer"
+              >
+                {payCourierSubmitting ? 'Posting...' : 'Confirm & Post Fee'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    )}
+
+    {/* Super Admin: Return Courier Cost Modal */}
+    {returnCostModalOpen && selectedOrder && (
+      <div className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl w-full max-w-md p-6 shadow-2xl border border-slate-100 space-y-4">
+          <div className="flex justify-between items-center pb-3 border-b border-slate-100">
+            <h3 className="text-sm font-bold text-slate-900 uppercase tracking-tight flex items-center gap-1.5">
+              <RotateCcw size={16} className="text-rose-600" />
+              Return Courier Cost
+            </h3>
+            <button
+              type="button"
+              onClick={() => setReturnCostModalOpen(false)}
+              className="text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <form onSubmit={handleSubmitReturnCost} className="space-y-3.5 text-xs">
+            <div className="bg-slate-50 p-3 rounded-2xl border border-slate-100 space-y-1 text-slate-600">
+              <div className="flex justify-between">
+                <span>Order:</span>
+                <strong className="font-mono text-slate-900">#{selectedOrder.id.substring(0, 8).toUpperCase()}</strong>
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Debits <strong>Return Courier Cost (5260)</strong> and credits either your paying account or <strong>Courier Payable (2300)</strong>.
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Return Courier Cost (৳) *</label>
+              <input
+                type="number"
+                step="any"
+                min="0.01"
+                required
+                value={returnCostAmount}
+                onChange={(e) => setReturnCostAmount(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm font-mono font-bold text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Settlement Source *</label>
+              <select
+                value={returnCostAccountId}
+                onChange={(e) => setReturnCostAccountId(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-semibold text-slate-800"
+              >
+                <option value="courier_payable">Owed to Courier (Credit Courier Payable 2300)</option>
+                {finAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    Paid now from {acc.name} (৳{Number(acc.currentBalance || 0).toFixed(2)})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Date *</label>
+              <input
+                type="date"
+                required
+                value={returnCostDate}
+                onChange={(e) => setReturnCostDate(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-mono text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Note (Optional)</label>
+              <input
+                type="text"
+                value={returnCostNote}
+                onChange={(e) => setReturnCostNote(e.target.value)}
+                placeholder="e.g., Carrybee return charge"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs text-slate-800"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setReturnCostModalOpen(false)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={returnCostSubmitting}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl font-bold cursor-pointer"
+              >
+                {returnCostSubmitting ? 'Posting...' : 'Record Return Cost'}
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     )}

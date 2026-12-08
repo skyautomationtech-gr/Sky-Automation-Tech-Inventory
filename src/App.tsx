@@ -1583,6 +1583,9 @@ function AppContent() {
     'fin_accounts',
     'fin_transactions',
     'fin_income_expense',
+    'fin_sales',
+    'fin_courier',
+    'fin_customer_due',
     'fin_opening',
     'fin_settings',
   ]);
@@ -2784,7 +2787,10 @@ function AppContent() {
               <ActiveFinComponent
                 user={user}
                 products={products}
+                subBrands={subBrands}
+                companySettings={companySettings}
                 onNavigate={(nextTab) => performNavigate(nextTab)}
+                onOpenOrder={(orderId) => performNavigate('orders', 'list', orderId)}
               />
             </ErrorBoundary>
           );

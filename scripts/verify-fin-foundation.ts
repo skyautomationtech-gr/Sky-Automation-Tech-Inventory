@@ -113,25 +113,54 @@ function run() {
   const staffSidebar = buildSidebarGroups({ user: staffUser, rolePermissions: mergedPerms });
 
   const finGroup = superAdminSidebar.find((g) => g.id === 'finance');
-  assert.ok(finGroup, 'Super Admin sidebar must include single Finance group');
-  assert.equal(finGroup?.singleTab, 'finance');
-  assert.equal(finGroup?.items.length, 0, 'Sidebar must have exactly ONE Finance item and no sub-items');
+  assert.ok(finGroup, 'Super Admin sidebar must include Finance group');
+  assert.deepEqual(
+    finGroup?.items.map((i) => i.tab),
+    [
+      'fin_accounts',
+      'fin_transactions',
+      'fin_income_expense',
+      'fin_sales',
+      'fin_courier',
+      'fin_customer_due',
+      'fin_opening',
+      'fin_settings',
+    ],
+    'Finance sidebar items must match the exact Prompt 3B order'
+  );
   assert.equal(findActiveNavigationMatch(superAdminSidebar, 'fin_income_expense')?.group.id, 'finance');
+  assert.equal(findActiveNavigationMatch(superAdminSidebar, 'fin_courier')?.group.id, 'finance');
+  assert.equal(findActiveNavigationMatch(superAdminSidebar, 'fin_customer_due')?.group.id, 'finance');
   assert.equal(findActiveNavigationMatch(superAdminSidebar, 'finance')?.group.id, 'finance');
   assert.equal(adminSidebar.some((g) => g.id === 'finance'), false);
   assert.equal(managerSidebar.some((g) => g.id === 'finance'), false);
   assert.equal(staffSidebar.some((g) => g.id === 'finance'), false);
-  console.log('✓ RBAC locks & Single-item Finance sidebar verified');
+  console.log('✓ RBAC locks & 8-item Finance sidebar verified');
 
   // 3. Finance Tab Registry, exact tab ordering & URL routing
   assert.deepEqual(
     FINANCE_TAB_REGISTRY.map((t) => t.id),
-    ['fin_accounts', 'fin_transactions', 'fin_income_expense', 'fin_opening', 'fin_settings']
+    [
+      'fin_accounts',
+      'fin_transactions',
+      'fin_income_expense',
+      'fin_sales',
+      'fin_courier',
+      'fin_customer_due',
+      'fin_opening',
+      'fin_settings',
+    ]
   );
   assert.equal(getFinanceTabBySlug('income-expense')?.id, 'fin_income_expense');
+  assert.equal(getFinanceTabBySlug('courier-settlement')?.id, 'fin_courier');
+  assert.equal(getFinanceTabBySlug('customer-due')?.id, 'fin_customer_due');
   assert.equal(
     parseFinanceRouteFromUrl({ pathname: '/finance/income-expense', search: '' })?.tabId,
     'fin_income_expense'
+  );
+  assert.equal(
+    parseFinanceRouteFromUrl({ pathname: '/finance/courier-settlement', search: '' })?.tabId,
+    'fin_courier'
   );
   assert.equal(
     parseFinanceRouteFromUrl({ pathname: '/', search: '?tab=fin_transactions' })?.tabId,
@@ -139,10 +168,10 @@ function run() {
   );
   console.log('✓ Single Finance tab registry & URL routing verified');
 
-  // 4. Default Categories (11 expense, 3 income, 5 loss) + Custom Merge
-  assert.equal(EXPENSE_CATEGORIES_DEFAULT.length, 11);
+  // 4. Default Categories (12 expense, 3 income, 6 loss) + Custom Merge
+  assert.equal(EXPENSE_CATEGORIES_DEFAULT.length, 12);
   assert.equal(INCOME_CATEGORIES_DEFAULT.length, 3);
-  assert.equal(LOSS_CATEGORIES_DEFAULT.length, 5);
+  assert.equal(LOSS_CATEGORIES_DEFAULT.length, 6);
   const mergedCats = mergeCategoriesWithDefaults([
     {
       id: 'exp_marketing',

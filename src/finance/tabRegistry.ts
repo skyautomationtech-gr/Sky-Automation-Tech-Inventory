@@ -3,23 +3,32 @@ import {
   Landmark,
   BookOpen,
   ReceiptText,
+  ShoppingBag,
+  Truck,
+  UserCheck,
   ClipboardCheck,
   Settings2,
 } from 'lucide-react';
-import type { Product, UserProfile } from '../types';
+import type { CompanySettings, Product, SubBrand, UserProfile } from '../types';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 
 export type FinanceTabId =
   | 'fin_accounts'
   | 'fin_transactions'
   | 'fin_income_expense'
+  | 'fin_sales'
+  | 'fin_courier'
+  | 'fin_customer_due'
   | 'fin_opening'
   | 'fin_settings';
 
 export interface FinanceTabCommonProps {
   user: UserProfile;
   products?: Product[];
+  subBrands?: SubBrand[];
+  companySettings?: CompanySettings | null;
   onNavigate: (tab: FinanceTabId) => void;
+  onOpenOrder?: (orderId: string) => void;
 }
 
 export interface FinanceTabDefinition {
@@ -51,6 +60,24 @@ const FinanceIncomeExpenseView = lazyWithRetry<ComponentType<FinanceTabCommonPro
   { label: 'Finance Income & Expense' }
 );
 
+const FinanceSalesCollectionView = lazyWithRetry<ComponentType<FinanceTabCommonProps>>(
+  () => import('../components/Finance/FinanceSalesCollectionView'),
+  'src/components/Finance/FinanceSalesCollectionView.tsx',
+  { label: 'Finance Sales & Collection' }
+);
+
+const FinanceCourierSettlementView = lazyWithRetry<ComponentType<FinanceTabCommonProps>>(
+  () => import('../components/Finance/FinanceCourierSettlementView'),
+  'src/components/Finance/FinanceCourierSettlementView.tsx',
+  { label: 'Finance Courier Settlement' }
+);
+
+const FinanceCustomerDueView = lazyWithRetry<ComponentType<FinanceTabCommonProps>>(
+  () => import('../components/Finance/FinanceCustomerDueView'),
+  'src/components/Finance/FinanceCustomerDueView.tsx',
+  { label: 'Finance Customer Due' }
+);
+
 const FinanceOpeningWizard = lazyWithRetry<ComponentType<FinanceTabCommonProps>>(
   () => import('../components/Finance/FinanceOpeningWizard'),
   'src/components/Finance/FinanceOpeningWizard.tsx',
@@ -65,13 +92,13 @@ const FinanceSettingsView = lazyWithRetry<ComponentType<FinanceTabCommonProps>>(
 
 /**
  * Single shared Finance tab registry.
- * Final planned order (only built tabs are registered now — no future or "coming soon" tabs):
+ * Order:
  *  10 Accounts
  *  20 Transactions
  *  30 Income & Expense
- *  40 (Sales & Collection — future prompt)
- *  50 (Courier Settlement — future prompt)
- *  60 (Customer Due — future prompt)
+ *  40 Sales & Collection
+ *  50 Courier Settlement
+ *  60 Customer Due
  *  70 (Purchases & Suppliers — future prompt)
  *  80 Opening Balances
  *  90 Couriers & Settings
@@ -108,6 +135,36 @@ const RAW_FINANCE_TABS: FinanceTabDefinition[] = [
     component: FinanceIncomeExpenseView,
   },
   {
+    id: 'fin_sales',
+    slug: 'sales',
+    label: 'Sales & Collection',
+    route: '/finance/sales',
+    order: 40,
+    icon: ShoppingBag,
+    keywords: 'sales collection backfill orders advances courier fee delivery gross profit',
+    component: FinanceSalesCollectionView,
+  },
+  {
+    id: 'fin_courier',
+    slug: 'courier-settlement',
+    label: 'Courier Settlement',
+    route: '/finance/courier-settlement',
+    order: 50,
+    icon: Truck,
+    keywords: 'courier settlement carrybee steadfast paperfly cod remit dispute return',
+    component: FinanceCourierSettlementView,
+  },
+  {
+    id: 'fin_customer_due',
+    slug: 'customer-due',
+    label: 'Customer Due',
+    route: '/finance/customer-due',
+    order: 60,
+    icon: UserCheck,
+    keywords: 'customer due aging advances held cod in transit collection',
+    component: FinanceCustomerDueView,
+  },
+  {
     id: 'fin_opening',
     slug: 'opening-balances',
     label: 'Opening Balances',
@@ -124,7 +181,7 @@ const RAW_FINANCE_TABS: FinanceTabDefinition[] = [
     route: '/finance/settings',
     order: 90,
     icon: Settings2,
-    keywords: 'couriers settings bangla english digits auto posting',
+    keywords: 'couriers settings bangla english digits auto posting threshold',
     component: FinanceSettingsView,
   },
 ];

@@ -559,14 +559,23 @@ export interface OrderStatusHistory {
 }
 
 export interface OrderPaymentHistory {
+  id?: string;
   amount: number;
   method: string;
+  referenceNo?: string;
   date: number;
   recordedBy: string;
   label?: string;
   isPreOrderAdvance?: boolean;
   preOrderPaymentId?: string;
 }
+
+export type OrderCourierSettlementStatus =
+  | 'with_courier'
+  | 'delivered_unsettled'
+  | 'settled'
+  | 'returned'
+  | 'disputed';
 
 export interface Order {
   id: string;
@@ -582,6 +591,30 @@ export interface Order {
   totalAmount: number;
   courier: CourierName;
   courierTrackingNumber?: string;
+  deliveryType?: FinCourierDeliveryType;
+  courierId?: string;
+  deliveryChargeBilled?: number;
+  courierFeeActual?: number;
+  courierFeePaid?: number;
+  courierFeePaidAccountId?: string;
+  returnCourierCost?: number;
+  returnCourierCostAccountId?: string;
+  courierSettlementStatus?: OrderCourierSettlementStatus;
+  courierSettledAt?: number;
+  courierSettledDate?: string;
+  courierExpectedRemit?: number;
+  courierActualReceived?: number;
+  courierShortfallAmount?: number;
+  courierExcessAmount?: number;
+  courierSettlementLedgerId?: string;
+  courierSettlementBatchId?: string;
+  courierSettlementRef?: string;
+  courierSettlementAccountId?: string;
+  courierDisputeResolvedAt?: number;
+  courierDisputeResolution?: 'received_later' | 'written_off';
+  courierDisputeReason?: string;
+  courierReturnOutcome?: string;
+  courierReturnAt?: number;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
   amountPaid: number;
@@ -2596,6 +2629,9 @@ export interface FinSettings {
   id: 'config';
   numberFormat: FinNumberDisplayFormat;
   autoPosting: FinAutoPostingFlags;
+  saleRecognitionPoint?: 'confirmation' | 'delivered';
+  legacyAccountingPostingsEnabled?: boolean;
+  courierUnsettledThresholdDays?: number;
   openingConfirmed: boolean;
   openingDate: string;
   openingConfirmedAt?: number;

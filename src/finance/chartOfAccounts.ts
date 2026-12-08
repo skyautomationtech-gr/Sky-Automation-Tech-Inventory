@@ -18,12 +18,14 @@ export const COA_CODES = {
 
   // Other Assets
   INVENTORY_AT_COST: '1200',
+  INVENTORY_IN_TRANSIT: '1250',
   COURIER_RECEIVABLE: '1300',
   CUSTOMER_DUE: '1310',
   OTHER_RECEIVABLES: '1320',
 
   // Liabilities
   CUSTOMER_ADVANCES: '2100',
+  DELIVERY_CHARGES_HELD: '2150',
   SUPPLIER_PAYABLE: '2200',
   COURIER_PAYABLE: '2300',
 
@@ -45,6 +47,7 @@ export const COA_CODES = {
   EXPENSE_MFS_CHARGE: '5150',
   EXPENSE_TRANSPORT: '5200',
   EXPENSE_COURIER: '5250',
+  EXPENSE_RETURN_COURIER: '5260',
   EXPENSE_PACKAGING: '5300',
   EXPENSE_OFFICE_SUPPLIES: '5400',
   EXPENSE_MARKETING: '5500',
@@ -59,6 +62,7 @@ export const COA_CODES = {
   LOSS_LOST_STOLEN: '6200',
   LOSS_EQUIPMENT: '6300',
   LOSS_SALES: '6400',
+  LOSS_COURIER_SHORTFALL: '6450',
 } as const;
 
 export const COA_ACCOUNTS: Record<string, FinCoaAccount> = {
@@ -116,6 +120,12 @@ export const COA_ACCOUNTS: Record<string, FinCoaAccount> = {
     category: 'asset',
     normalSide: 'debit',
   },
+  [COA_CODES.INVENTORY_IN_TRANSIT]: {
+    code: COA_CODES.INVENTORY_IN_TRANSIT,
+    name: 'Inventory in Transit',
+    category: 'asset',
+    normalSide: 'debit',
+  },
   [COA_CODES.COURIER_RECEIVABLE]: {
     code: COA_CODES.COURIER_RECEIVABLE,
     name: 'Courier Receivable',
@@ -137,6 +147,12 @@ export const COA_ACCOUNTS: Record<string, FinCoaAccount> = {
   [COA_CODES.CUSTOMER_ADVANCES]: {
     code: COA_CODES.CUSTOMER_ADVANCES,
     name: 'Customer Advances',
+    category: 'liability',
+    normalSide: 'credit',
+  },
+  [COA_CODES.DELIVERY_CHARGES_HELD]: {
+    code: COA_CODES.DELIVERY_CHARGES_HELD,
+    name: 'Delivery Charges Held',
     category: 'liability',
     normalSide: 'credit',
   },
@@ -230,6 +246,12 @@ export const COA_ACCOUNTS: Record<string, FinCoaAccount> = {
     category: 'expense',
     normalSide: 'debit',
   },
+  [COA_CODES.EXPENSE_RETURN_COURIER]: {
+    code: COA_CODES.EXPENSE_RETURN_COURIER,
+    name: 'Return courier cost',
+    category: 'expense',
+    normalSide: 'debit',
+  },
   [COA_CODES.EXPENSE_PACKAGING]: {
     code: COA_CODES.EXPENSE_PACKAGING,
     name: 'Packaging',
@@ -299,6 +321,12 @@ export const COA_ACCOUNTS: Record<string, FinCoaAccount> = {
   [COA_CODES.LOSS_SALES]: {
     code: COA_CODES.LOSS_SALES,
     name: 'Sales Loss',
+    category: 'loss',
+    normalSide: 'debit',
+  },
+  [COA_CODES.LOSS_COURIER_SHORTFALL]: {
+    code: COA_CODES.LOSS_COURIER_SHORTFALL,
+    name: 'Courier shortfall',
     category: 'loss',
     normalSide: 'debit',
   },

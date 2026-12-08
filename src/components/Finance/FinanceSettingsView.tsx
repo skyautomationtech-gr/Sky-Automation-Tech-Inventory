@@ -42,22 +42,22 @@ const AUTO_POSTING_META: Array<{
   {
     key: 'salesPayments',
     label: 'Sales Payments Auto-Posting',
-    description: 'Post verified order collections & COD remits automatically to fin_ledger (Prompt 3).',
+    description: 'Post verified order revenue, COGS, collections, courier receivable & due settlements atomically to fin_ledger.',
   },
   {
     key: 'advances',
     label: 'Pre-Order Advances Auto-Posting',
-    description: 'Post new Pre-Order customer deposits into Customer Advances liability (Prompt 3).',
+    description: 'Post new & verified Pre-Order customer deposits/refunds into Customer Advances liability (2100).',
   },
   {
     key: 'courierSettlement',
     label: 'Courier Settlement Auto-Posting',
-    description: 'Post courier payout batches & delivery margin settlements automatically (Prompt 3).',
+    description: 'Apply external courier COD remit, held delivery charges (2150), and shortfall payable (2300) rules.',
   },
   {
     key: 'supplierPayments',
     label: 'Supplier Payments Auto-Posting',
-    description: 'Post stock-in & China supplier disbursements against Supplier Payable (Prompt 4).',
+    description: 'Post Pre-Order China supplier payments into Inventory in Transit (1250) from the paying account.',
   },
 ];
 
@@ -153,6 +153,70 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
       showToast(msg, 'success');
     } catch (err: any) {
       const msg = err?.message || 'Failed to update auto-posting switch.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleSaleRecognitionChange = async (nextPoint: 'confirmation' | 'delivered') => {
+    if ((settings.saleRecognitionPoint || 'confirmation') === nextPoint || savingSettings) return;
+    setSavingSettings(true);
+    setErrorMsg(null);
+    try {
+      const saved = await saveFinSettings({ saleRecognitionPoint: nextPoint }, user);
+      setSettings(saved);
+      const msg =
+        nextPoint === 'confirmation'
+          ? 'Sales & COGS now recognize on Order Confirmation.'
+          : 'Sales & COGS now recognize on Delivery.';
+      setToastMsg(msg);
+      showToast(msg, 'success');
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to save sale recognition point.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleToggleLegacySync = async () => {
+    if (savingSettings) return;
+    setSavingSettings(true);
+    setErrorMsg(null);
+    try {
+      const currentVal = settings.legacyAccountingPostingsEnabled === true;
+      const nextVal = !currentVal;
+      const saved = await saveFinSettings({ legacyAccountingPostingsEnabled: nextVal }, user);
+      setSettings(saved);
+      const msg = `Legacy accountingPostings sync turned ${nextVal ? 'ON' : 'OFF'}.`;
+      setToastMsg(msg);
+      showToast(msg, 'success');
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to update legacy sync toggle.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleThresholdDaysChange = async (days: number) => {
+    if (savingSettings) return;
+    const clamped = Math.max(1, Math.min(90, Math.round(days || 7)));
+    if ((settings.courierUnsettledThresholdDays ?? 7) === clamped) return;
+    setSavingSettings(true);
+    setErrorMsg(null);
+    try {
+      const saved = await saveFinSettings({ courierUnsettledThresholdDays: clamped }, user);
+      setSettings(saved);
+      const msg = `Courier unsettled alert threshold set to ${clamped} days.`;
+      setToastMsg(msg);
+      showToast(msg, 'success');
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to save courier alert threshold.';
       setErrorMsg(msg);
       showToast(msg, 'error');
     } finally {
@@ -365,6 +429,137 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
           </div>
         </Card>
       </div>
+
+      {/* Sale Recognition Timing & Legacy Sync */}
+      <Card
+        header={
+          <div className="flex items-center justify-between w-full">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+              Sale Recognition Timing &amp; Legacy Sync
+            </h2>
+            <Badge variant="gold" size="xs">
+              {(settings.saleRecognitionPoint || 'confirmation') === 'confirmation'
+                ? 'On Confirmation'
+                : 'On Delivered'}
+            </Badge>
+          </div>
+        }
+        padding="md"
+      >
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+          <div className="space-y-2.5">
+            <div className="text-xs font-bold text-slate-900 dark:text-white">
+              Recognize Revenue &amp; COGS on:
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Determines when confirmed sales orders post Revenue (4000) and Cost of Goods Sold (5000). Prepayments always book into Customer Advances (2100) until recognition.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => void handleSaleRecognitionChange('confirmation')}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  (settings.saleRecognitionPoint || 'confirmation') === 'confirmation'
+                    ? 'border-[#D4AF37] bg-[#D4AF37]/10 dark:bg-[#D4AF37]/15 ring-1 ring-[#D4AF37]/40'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    Confirmation (Default)
+                  </span>
+                  {(settings.saleRecognitionPoint || 'confirmation') === 'confirmation' && (
+                    <Badge variant="gold" size="xs">Active</Badge>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  Posts sale + COGS immediately when order is Confirmed (or placed Confirmed / Pre-Order converted).
+                </p>
+              </button>
+
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => void handleSaleRecognitionChange('delivered')}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  settings.saleRecognitionPoint === 'delivered'
+                    ? 'border-[#D4AF37] bg-[#D4AF37]/10 dark:bg-[#D4AF37]/15 ring-1 ring-[#D4AF37]/40'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    Delivered
+                  </span>
+                  {settings.saleRecognitionPoint === 'delivered' && (
+                    <Badge variant="gold" size="xs">Active</Badge>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  Holds receipts in Customer Advances (2100) until order status reaches Delivered.
+                </p>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-xs font-bold text-slate-900 dark:text-white">
+                  Legacy Dual-Write (`accountingPostings`)
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                  Keep OFF so Pre-Order and Order events write solely to the new <span className="font-mono">fin_ledger</span> without writing legacy <span className="font-mono">accountingPostings</span> docs.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => void handleToggleLegacySync()}
+                className={`px-3 py-1 rounded-lg text-[11px] font-bold shrink-0 transition-colors cursor-pointer ${
+                  settings.legacyAccountingPostingsEnabled === true
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
+                    : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-300 dark:border-slate-700'
+                }`}
+              >
+                {settings.legacyAccountingPostingsEnabled === true ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="text-xs font-bold text-slate-900 dark:text-white">
+                  Courier Unsettled Age Alert Threshold
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Highlight delivered COD orders awaiting settlement older than this many days (default 7).
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1.5">
+                {[3, 5, 7, 14].map((d) => {
+                  const active = (settings.courierUnsettledThresholdDays ?? 7) === d;
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      disabled={savingSettings}
+                      onClick={() => void handleThresholdDaysChange(d)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950'
+                          : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {d}d
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      </Card>
 
       {/* Couriers Registry */}
       <Card
