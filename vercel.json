@@ -4,11 +4,6 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "framework": "vite",
-  "functions": {
-    "api/**/*.ts": {
-      "maxDuration": 15
-    }
-  },
   "headers": [
     {
       "source": "/(index\\.html|sw\\.js|version\\.json)",
@@ -53,15 +48,11 @@
   ],
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api/$1"
-    },
-    {
       "source": "/track/(.*)",
       "destination": "/index.html"
     },
     {
-      "source": "/((?!api/|assets/|sw\\.js|version\\.json|favicon\\.ico|robots\\.txt|pwa-|icon\\.svg|manifest\\.webmanifest).*([.].*)?)",
+      "source": "/((?!api/|assets/|sw\\.js|workbox-|version\\.json|favicon\\.ico|robots\\.txt|pwa-|icon\\.svg|manifest\\.webmanifest).*)",
       "destination": "/index.html"
     }
   ]
