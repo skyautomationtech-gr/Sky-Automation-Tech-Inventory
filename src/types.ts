@@ -2802,4 +2802,122 @@ export interface FinOpeningReconciliation {
   unexplainedDifference: number;
 }
 
+export interface FinSummaryBrandRollup {
+  sales: number;
+  cogs: number;
+  collected: number;
+  orders: number;
+}
+
+export interface FinSummaryCategoryRollup {
+  category: string;
+  type: FinCategoryGroup;
+  totalAmount: number;
+  count: number;
+}
+
+export interface FinGlobalSummaryDoc {
+  id: 'global';
+  coa1300Balance: number;
+  coa2100Balance: number;
+  coa2150Balance: number;
+  coa2300Balance: number;
+  totalIncome: number;
+  incomeCount: number;
+  totalExpense: number;
+  expenseCount: number;
+  totalLoss: number;
+  lossCount: number;
+  totalTransfer: number;
+  transferCount: number;
+  topCategories: Record<string, FinSummaryCategoryRollup>;
+  productSalesRevenue?: number;
+  cogs?: number;
+  totalCollected?: number;
+  deliveryMarginNet?: number;
+  dueCreatedNet?: number;
+  recognizedOrderCount?: number;
+  belowCostCount?: number;
+  byBrand?: Record<string, FinSummaryBrandRollup>;
+  collectedByAccount?: Record<string, number>;
+  ledgerCount: number;
+  lastLedgerEntryId?: string;
+  lastLedgerDate?: string;
+  updatedAt: number;
+  rebuiltAt?: number;
+  rebuiltFromDate?: string;
+  rebuiltToDate?: string;
+}
+
+export interface FinDailySummaryDoc {
+  id: string; // daily_{YYYY-MM-DD}
+  date: string; // YYYY-MM-DD
+  totalIncome: number;
+  incomeCount: number;
+  totalExpense: number;
+  expenseCount: number;
+  totalLoss: number;
+  lossCount: number;
+  totalTransfer: number;
+  transferCount: number;
+  categories: Record<string, FinSummaryCategoryRollup>;
+  productSalesRevenue: number;
+  cogs: number;
+  totalCollected: number;
+  deliveryHeldNet: number;
+  deliveryMarginNet: number;
+  courierDueNet: number;
+  dueCreatedNet: number;
+  recognizedOrderCount: number;
+  belowCostCount: number;
+  byBrand: Record<string, FinSummaryBrandRollup>;
+  collectedByAccount: Record<string, number>;
+  updatedAt: number;
+}
+
+export interface FinBalanceIntegrityAccountCheck {
+  accountId: string;
+  accountName: string;
+  storedCurrentBalance: number;
+  openingBalance: number;
+  ledgerDeltaInRange: number;
+  computedFromOpeningAndRange: number;
+  ledgerComputedBalance: number;
+  difference: number;
+  drift: number;
+  hasDrift: boolean;
+}
+
+export interface FinBalanceIntegrityReport {
+  startDate: string;
+  endDate: string;
+  scannedEntries: number;
+  reversedEntriesInScan: number;
+  truncated: boolean;
+  fullRangeFromOpening: boolean;
+  accountChecks: FinBalanceIntegrityAccountCheck[];
+  computedCoa: {
+    coa1300Balance: number;
+    coa2100Balance: number;
+    coa2150Balance: number;
+    coa2300Balance: number;
+  };
+  storedGlobalSummary: {
+    coa1300Balance: number;
+    coa2100Balance: number;
+    coa2150Balance: number;
+    coa2300Balance: number;
+  };
+  unbalancedEntriesCount: number;
+  unbalancedEntries: Array<{
+    id: string;
+    date: string;
+    type: string;
+    totalDebits: number;
+    totalCredits: number;
+  }>;
+  checkedAt: number;
+}
+
+
 

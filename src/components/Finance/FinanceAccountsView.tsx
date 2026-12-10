@@ -13,11 +13,17 @@ import {
   ClipboardCheck,
   CheckCircle2,
   ShieldCheck,
+  ShieldAlert,
+  RefreshCw,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import type {
   FinAccount,
   FinAccountRole,
   FinAccountType,
+  FinBalanceIntegrityReport,
+  FinGlobalSummaryDoc,
   FinReceivableEntry,
   FinReceivableType,
   FinSettings,
@@ -29,12 +35,20 @@ import {
   getFinAccounts,
   getFinReceivables,
   getFinSettings,
+  getFinSummaryGlobal,
   postReceivableAdjustmentTransaction,
   postSweepToCityBankTransaction,
   postTransferTransaction,
+  rebuildFinSummariesFromLedgerBounded,
   recordReceivableReceivedTransaction,
+  runManualBalanceIntegrityCheck,
   updateFinAccount,
 } from '../../finance/finDb';
+import { FINANCE_OPENING_DATE } from '../../finance/openingDefaults';
+import {
+  setKillSwitchEnabled,
+  useQuotaGuardConfig,
+} from '../../firebase/quotaGuardConfig';
 import { formatBDTAmount, roundMoney2 } from '../../finance/format';
 import { getDhakaIsoDate } from '../../utils/dhakaDate';
 import { Badge, Button, Card, EmptyState, Modal, useToast } from '../../design-system';
@@ -65,12 +79,24 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
   onNavigate,
 }) => {
   const { showToast } = useToast();
+  const quotaConfig = useQuotaGuardConfig();
   const [settings, setSettings] = useState<FinSettings>(getDefaultFinSettings);
   const [accounts, setAccounts] = useState<FinAccount[]>([]);
+  const [summaryGlobal, setSummaryGlobal] = useState<FinGlobalSummaryDoc | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [showInactive, setShowInactive] = useState(false);
+
+  // Manual Bounded Balance Integrity & Summary Rebuild Panel (Zero reads until triggered)
+  const [integrityOpen, setIntegrityOpen] = useState(false);
+  const [auditStartDate, setAuditStartDate] = useState(FINANCE_OPENING_DATE);
+  const [auditEndDate, setAuditEndDate] = useState(() => getDhakaIsoDate());
+  const [auditMaxDocs, setAuditMaxDocs] = useState<number>(200);
+  const [auditRunning, setAuditRunning] = useState(false);
+  const [rebuildRunning, setRebuildRunning] = useState(false);
+  const [integrityReport, setIntegrityReport] = useState<FinBalanceIntegrityReport | null>(null);
+  const [confirmScannerModal, setConfirmScannerModal] = useState<'integrity' | 'rebuild' | null>(null);
 
   // Lazy-loaded Other Receivables & Opening Dues panel (zero extra reads on initial Accounts open)
   const [receivablesOpen, setReceivablesOpen] = useState(false);
@@ -138,12 +164,19 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       setLoading(true);
       setErrorMsg(null);
       try {
-        const [loadedSettings, loadedAccounts] = await Promise.all([
+        const [loadedSettings, loadedAccounts, loadedSummaryGlobal] = await Promise.all([
           getFinSettings({ forceRefresh }),
           getFinAccounts({ forceRefresh }),
+          getFinSummaryGlobal({ forceRefresh }),
         ]);
         setSettings(loadedSettings);
         setAccounts(loadedAccounts);
+        setSummaryGlobal(loadedSummaryGlobal);
+        if (loadedSettings.openingDate) {
+          setAuditStartDate((prev) =>
+            prev === FINANCE_OPENING_DATE ? loadedSettings.openingDate || FINANCE_OPENING_DATE : prev
+          );
+        }
       } catch (err: any) {
         const msg = err?.message || 'Failed to load Finance accounts.';
         setErrorMsg(msg);
@@ -329,8 +362,10 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     const totalPendingToBank = roundMoney2(
       pendingSweepWallets.reduce((sum, a) => sum + roundMoney2(a.currentBalance), 0)
     );
-    // Customer advance held baseline from Opening Wizard (৳600.00 once confirmed; updated dynamically in Prompts 2-4)
-    const customerAdvanceHeld = settings.openingConfirmed ? 600.0 : 0;
+    // Customer advance held dynamically sourced from atomic `fin_summary/global` (COA 2100 balance)
+    const customerAdvanceHeld = settings.openingConfirmed
+      ? roundMoney2(Math.max(0, summaryGlobal?.coa2100Balance ?? 0))
+      : 0;
     const cityBankOwnMoney = cityBank
       ? roundMoney2(cityBank.currentBalance - customerAdvanceHeld)
       : 0;
@@ -343,7 +378,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       cityBankOwnMoney,
       totalOwnMoney,
     };
-  }, [activeAccounts, cityBank, pendingSweepWallets, settings.openingConfirmed]);
+  }, [activeAccounts, cityBank, pendingSweepWallets, settings.openingConfirmed, summaryGlobal]);
 
   const openSweepModal = (acc: FinAccount) => {
     setSweepTarget(acc);
@@ -557,6 +592,51 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       const msg = err?.message || 'Could not update account status.';
       setErrorMsg(msg);
       showToast(msg, 'error');
+    }
+  };
+
+  const handleRunIntegrityAudit = async () => {
+    if (auditRunning) return;
+    setConfirmScannerModal(null);
+    setAuditRunning(true);
+    try {
+      const report = await runManualBalanceIntegrityCheck({
+        startDate: auditStartDate,
+        endDate: auditEndDate,
+        maxDocs: auditMaxDocs,
+      });
+      setIntegrityReport(report);
+      showToast(
+        `Scanned ${report.scannedEntries} ledger entries (${report.accountChecks.filter((a) => a.hasDrift).length} drifted accounts).`,
+        report.unbalancedEntriesCount > 0 || report.accountChecks.some((a) => a.hasDrift) ? 'warning' : 'success'
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Balance integrity check failed.', 'error');
+    } finally {
+      setAuditRunning(false);
+    }
+  };
+
+  const handleRunSummaryRebuild = async () => {
+    if (rebuildRunning) return;
+    setConfirmScannerModal(null);
+    setRebuildRunning(true);
+    try {
+      const res = await rebuildFinSummariesFromLedgerBounded({
+        startDate: auditStartDate,
+        endDate: auditEndDate,
+        maxDocs: auditMaxDocs,
+        user,
+      });
+      showToast(
+        `Rebuilt ${res.updatedDailyDocs} daily summaries from ${res.scannedEntries} ledger entries${res.rebuiltGlobal ? ' + global summary' : ''}.`,
+        'success'
+      );
+      await loadData(true);
+    } catch (err: any) {
+      showToast(err?.message || 'Summary rebuild failed.', 'error');
+    } finally {
+      setRebuildRunning(false);
     }
   };
 
@@ -1691,6 +1771,226 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
             </div>
           </form>
         )}
+      </Modal>
+
+      {/* Manual Bounded Integrity Audit & Summary Rebuild Panel (Default OFF, Zero Reads on Open) */}
+      <Card padding="sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldAlert size={15} className="text-[#D4AF37] shrink-0" />
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+                Ledger Balance Integrity Audit &amp; Summary Rebuild (Manual)
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Recompute balances from fin_ledger or rebuild fin_summary rollups on demand. Bounded by date range &amp; doc cap.
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => setIntegrityOpen((o) => !o)}
+            rightIcon={integrityOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          >
+            {integrityOpen ? 'Hide Tools' : 'Open Manual Tools'}
+          </Button>
+        </div>
+
+        {integrityOpen && (
+          <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                  Start Date
+                </label>
+                <input
+                  type="date"
+                  value={auditStartDate}
+                  onChange={(e) => setAuditStartDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                  End Date
+                </label>
+                <input
+                  type="date"
+                  value={auditEndDate}
+                  onChange={(e) => setAuditEndDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                  Max Ledger Docs
+                </label>
+                <select
+                  value={auditMaxDocs}
+                  onChange={(e) => setAuditMaxDocs(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono"
+                >
+                  <option value={100}>100 docs max</option>
+                  <option value={200}>200 docs max</option>
+                  <option value={350}>350 docs max</option>
+                  <option value={500}>500 docs max (Hard Cap)</option>
+                </select>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {quotaConfig.killSwitches.financeIntegrityCheck ? (
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    isLoading={auditRunning}
+                    onClick={() => setConfirmScannerModal('integrity')}
+                    leftIcon={<ClipboardCheck size={12} />}
+                  >
+                    Run Integrity Audit
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    disabled={quotaConfig.safeMode}
+                    onClick={() => {
+                      setKillSwitchEnabled('financeIntegrityCheck', true);
+                      showToast('Finance Integrity Scanner enabled for manual run.', 'warning');
+                    }}
+                  >
+                    Enable Audit Switch
+                  </Button>
+                )}
+
+                {quotaConfig.killSwitches.financeSummaryRebuild ? (
+                  <Button
+                    variant="primary"
+                    size="xs"
+                    isLoading={rebuildRunning}
+                    onClick={() => setConfirmScannerModal('rebuild')}
+                    leftIcon={<RefreshCw size={12} />}
+                  >
+                    Rebuild Summaries
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    disabled={quotaConfig.safeMode}
+                    onClick={() => {
+                      setKillSwitchEnabled('financeSummaryRebuild', true);
+                      showToast('Finance Summary Rebuild enabled for manual run.', 'warning');
+                    }}
+                  >
+                    Enable Rebuild Switch
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {!summaryGlobal && settings.openingConfirmed && (
+              <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300">
+                <code>fin_summary/global</code> is not initialized yet. After your daily quota resets, enable Summary Rebuild above and rebuild from{' '}
+                <span className="font-mono">{settings.openingDate || FINANCE_OPENING_DATE}</span> to today to populate instant cached totals.
+              </div>
+            )}
+
+            {integrityReport && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-slate-900 dark:text-white">
+                    Integrity Audit Result ({integrityReport.startDate} .. {integrityReport.endDate})
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge variant="neutral" size="xs">
+                      Scanned: {integrityReport.scannedEntries} docs
+                    </Badge>
+                    <Badge variant={integrityReport.unbalancedEntriesCount > 0 ? 'danger' : 'success'} size="xs">
+                      Unbalanced: {integrityReport.unbalancedEntriesCount}
+                    </Badge>
+                    {integrityReport.truncated && (
+                      <Badge variant="warning" size="xs">
+                        Truncated at doc cap
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+
+                {integrityReport.fullRangeFromOpening && (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-[11px] border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                          <th className="py-1.5 px-2">Account</th>
+                          <th className="py-1.5 px-2 text-right">Ledger Computed</th>
+                          <th className="py-1.5 px-2 text-right">Stored Balance</th>
+                          <th className="py-1.5 px-2 text-right">Drift</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
+                        {integrityReport.accountChecks.map((ac) => (
+                          <tr key={ac.accountId}>
+                            <td className="py-1.5 px-2 font-sans font-semibold text-slate-800 dark:text-slate-200">
+                              {ac.accountName}
+                            </td>
+                            <td className="py-1.5 px-2 text-right">{fmt(ac.ledgerComputedBalance)}</td>
+                            <td className="py-1.5 px-2 text-right">{fmt(ac.storedCurrentBalance)}</td>
+                            <td
+                              className={`py-1.5 px-2 text-right font-bold ${
+                                ac.hasDrift ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600'
+                              }`}
+                            >
+                              {fmt(ac.drift)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+
+      {/* Confirmation Modal Before Running Bounded Scan */}
+      <Modal
+        isOpen={Boolean(confirmScannerModal)}
+        onClose={() => setConfirmScannerModal(null)}
+        title={
+          confirmScannerModal === 'rebuild'
+            ? 'Confirm Bounded Summary Rebuild'
+            : 'Confirm Bounded Integrity Audit'
+        }
+        subtitle="Explicit read-budget confirmation to protect Firestore daily quota."
+        size="sm"
+      >
+        <div className="space-y-3 text-xs">
+          <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200">
+            This bounded scan will read up to <strong>{auditMaxDocs}</strong> documents from{' '}
+            <span className="font-mono">fin_ledger</span> for{' '}
+            <span className="font-mono">{auditStartDate}</span> to{' '}
+            <span className="font-mono">{auditEndDate}</span>. Continue?
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <Button variant="ghost" size="sm" onClick={() => setConfirmScannerModal(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              isLoading={auditRunning || rebuildRunning}
+              onClick={() =>
+                void (confirmScannerModal === 'rebuild'
+                  ? handleRunSummaryRebuild()
+                  : handleRunIntegrityAudit())
+              }
+            >
+              Continue ({auditMaxDocs} max reads)
+            </Button>
+          </div>
+        </div>
       </Modal>
 
       <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 px-1">

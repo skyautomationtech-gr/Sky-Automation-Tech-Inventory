@@ -9,7 +9,10 @@ export type BackgroundKillSwitchKey =
   | 'catalogListener'
   | 'globalSearchIndex'
   | 'attendanceReports'
-  | 'preOrderStats';
+  | 'preOrderStats'
+  | 'financeIntegrityCheck'
+  | 'financeBackfillScan'
+  | 'financeSummaryRebuild';
 
 export type KillSwitchesMap = Record<BackgroundKillSwitchKey, boolean>;
 
@@ -50,6 +53,21 @@ export const KILL_SWITCH_DESCRIPTORS: KillSwitchDescriptor[] = [
     label: 'Pre-Order Stats & Reminder Sync',
     description: 'Pre-order stats counter reads, chart scans, and daily reminder generation.',
   },
+  {
+    key: 'financeIntegrityCheck',
+    label: 'Finance Balance Integrity Scanner (Manual)',
+    description: 'Manual bounded ledger integrity audit across date ranges (OFF by default to protect quota).',
+  },
+  {
+    key: 'financeBackfillScan',
+    label: 'Finance Sales & Advance Backfill Scanner (Manual)',
+    description: 'Manual date-bounded scan of orders, invoices, and pre-orders for missing postings (OFF by default).',
+  },
+  {
+    key: 'financeSummaryRebuild',
+    label: 'Finance Summary Recompute / Rebuild (Manual)',
+    description: 'Manual bounded rebuild of fin_summary rollups from ledger history (OFF by default).',
+  },
 ];
 
 export interface QuotaGuardConfig {
@@ -68,6 +86,9 @@ const DEFAULT_KILL_SWITCHES: KillSwitchesMap = {
   globalSearchIndex: true,
   attendanceReports: true,
   preOrderStats: true,
+  financeIntegrityCheck: false,
+  financeBackfillScan: false,
+  financeSummaryRebuild: false,
 };
 
 const ALL_DISABLED_KILL_SWITCHES: KillSwitchesMap = {
@@ -77,6 +98,9 @@ const ALL_DISABLED_KILL_SWITCHES: KillSwitchesMap = {
   globalSearchIndex: false,
   attendanceReports: false,
   preOrderStats: false,
+  financeIntegrityCheck: false,
+  financeBackfillScan: false,
+  financeSummaryRebuild: false,
 };
 
 const subscribers = new Set<() => void>();

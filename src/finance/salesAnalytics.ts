@@ -1,12 +1,15 @@
 import {
   collection,
+  doc,
+  documentId,
   getDocs,
   limit,
   orderBy,
   query,
+  startAfter,
   where,
 } from '../firebase/meteredFirestore';
-import type { QueryConstraint } from 'firebase/firestore';
+import type { DocumentSnapshot, QueryConstraint } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { handleFirestoreError, OperationType } from '../firebase/sessionProfile';
 import {
@@ -27,6 +30,8 @@ import type {
   CompanySettings,
   FinAccount,
   FinCourier,
+  FinDailySummaryDoc,
+  FinGlobalSummaryDoc,
   FinLedgerEntry,
   FinNumberDisplayFormat,
   Order,
@@ -34,7 +39,13 @@ import type {
   SubBrand,
 } from '../types';
 import { COA_CODES, toPaisa } from './chartOfAccounts';
-import { FIN_COLLECTIONS, getReversedEntryIdsSet } from './finDb';
+import {
+  FIN_COLLECTIONS,
+  FIN_CACHE_TTL_MS,
+  getFinSummaryDailyRange,
+  getFinSummaryGlobal,
+  getReversedEntryIdsSet,
+} from './finDb';
 import { formatBDTAmount, formatDigits, roundMoney2 } from './format';
 import {
   computeOrderDeliveryBilled,
@@ -361,46 +372,113 @@ export function buildCustomerDueBreakdown(params: {
   };
 }
 
+export interface CustomerDuePageResult {
+  orders: Order[];
+  preOrders: PreOrder[];
+  orderHasMore: boolean;
+  orderLastDoc: DocumentSnapshot | null;
+  preOrderHasMore: boolean;
+  preOrderLastDoc: DocumentSnapshot | null;
+  coa2100Balance: number;
+}
+
+/**
+ * Low-read cursor-paginated loader for Customer Due & Advances (max 30 + 30 + 1 summary doc = 63 reads on open).
+ * - Uses single-field queries only (`where + orderBy` on the same field, no composite index needed).
+ * - Reads COA 2100 balance from cached `fin_summary/global` (1 doc read instead of scanning 500 fin_ledger docs).
+ */
+export async function fetchCustomerDuePage(params?: {
+  orderCursor?: DocumentSnapshot | null;
+  preOrderCursor?: DocumentSnapshot | null;
+  loadOrders?: boolean;
+  loadPreOrders?: boolean;
+  pageSize?: number;
+  includeSummary?: boolean;
+  forceRefresh?: boolean;
+}): Promise<CustomerDuePageResult> {
+  const pageSize = Math.min(Math.max(params?.pageSize ?? 30, 10), 50);
+  const shouldLoadOrders = params?.loadOrders !== false;
+  const shouldLoadPreOrders = params?.loadPreOrders !== false;
+
+  try {
+    const ordersQ = params?.orderCursor
+      ? query(
+          collection(db, 'orders'),
+          where('amountDue', '>', 0),
+          orderBy('amountDue', 'desc'),
+          startAfter(params.orderCursor),
+          limit(pageSize + 1)
+        )
+      : query(
+          collection(db, 'orders'),
+          where('amountDue', '>', 0),
+          orderBy('amountDue', 'desc'),
+          limit(pageSize + 1)
+        );
+
+    const preOrdersQ = params?.preOrderCursor
+      ? query(
+          collection(db, 'preOrders'),
+          where('advancePaid', '>', 0),
+          orderBy('advancePaid', 'desc'),
+          startAfter(params.preOrderCursor),
+          limit(pageSize + 1)
+        )
+      : query(
+          collection(db, 'preOrders'),
+          where('advancePaid', '>', 0),
+          orderBy('advancePaid', 'desc'),
+          limit(pageSize + 1)
+        );
+
+    const [dueOrdersSnap, activePoSnap, globalSummary] = await Promise.all([
+      shouldLoadOrders ? getDocs(ordersQ) : Promise.resolve(null),
+      shouldLoadPreOrders ? getDocs(preOrdersQ) : Promise.resolve(null),
+      params?.includeSummary !== false
+        ? getFinSummaryGlobal({ forceRefresh: params?.forceRefresh })
+        : Promise.resolve(null),
+    ]);
+
+    const orderDocs = dueOrdersSnap?.docs || [];
+    const orderHasMore = orderDocs.length > pageSize;
+    const trimmedOrders = orderHasMore ? orderDocs.slice(0, pageSize) : orderDocs;
+    const orders = trimmedOrders.map((d) => ({ id: d.id, ...d.data() } as Order));
+    const orderLastDoc = trimmedOrders.length > 0 ? trimmedOrders[trimmedOrders.length - 1] : null;
+
+    const poDocs = activePoSnap?.docs || [];
+    const preOrderHasMore = poDocs.length > pageSize;
+    const trimmedPos = preOrderHasMore ? poDocs.slice(0, pageSize) : poDocs;
+    const preOrders = trimmedPos.map((d) => ({ id: d.id, ...d.data() } as PreOrder));
+    const preOrderLastDoc = trimmedPos.length > 0 ? trimmedPos[trimmedPos.length - 1] : null;
+
+    return {
+      orders,
+      preOrders,
+      orderHasMore,
+      orderLastDoc,
+      preOrderHasMore,
+      preOrderLastDoc,
+      coa2100Balance: roundMoney2(globalSummary?.coa2100Balance || 0),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'orders');
+  }
+}
+
+/**
+ * @deprecated Use `fetchCustomerDuePage` instead. Bounded to 30 orders + 30 pre-orders + fin_summary/global.
+ */
 export async function fetchCustomerDueWorkspaceData(): Promise<{
   orders: Order[];
   preOrders: PreOrder[];
   coa2100Balance: number;
 }> {
-  try {
-    const [dueOrdersSnap, activePoSnap, advLedgerSnap] = await Promise.all([
-      getDocs(query(collection(db, 'orders'), where('amountDue', '>', 0), limit(250))),
-      getDocs(query(collection(db, 'preOrders'), where('advancePaid', '>', 0), limit(200))),
-      getDocs(
-        query(
-          collection(db, FIN_COLLECTIONS.LEDGER),
-          orderBy('date', 'desc'),
-          orderBy('createdAt', 'desc'),
-          limit(500)
-        )
-      ),
-    ]);
-
-    const orders = dueOrdersSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Order));
-    const preOrders = activePoSnap.docs.map((d) => ({ id: d.id, ...d.data() } as PreOrder));
-
-    let coa2100Paisa = 0;
-    for (const d of advLedgerSnap.docs) {
-      const entry = d.data() as FinLedgerEntry;
-      for (const line of entry.lines || []) {
-        if (line.coaCode === COA_CODES.CUSTOMER_ADVANCES) {
-          coa2100Paisa += toPaisa(line.credit) - toPaisa(line.debit);
-        }
-      }
-    }
-
-    return {
-      orders,
-      preOrders,
-      coa2100Balance: roundMoney2(coa2100Paisa / 100),
-    };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'orders');
-  }
+  const page = await fetchCustomerDuePage({ pageSize: 30, includeSummary: true });
+  return {
+    orders: page.orders,
+    preOrders: page.preOrders,
+    coa2100Balance: page.coa2100Balance,
+  };
 }
 
 // ==========================================
@@ -616,22 +694,249 @@ export function computeSalesCollectionAnalyticsFromLedger(params: {
   };
 }
 
-export async function fetchSalesCollectionLedgerAndOrders(params: {
-  startDate?: string;
-  endDate?: string;
+// ==========================================
+// BOUNDED ORDER CACHE & PAGINATED SALES ANALYTICS
+// ==========================================
+
+const ordersByIdCache = new Map<string, { data: Order | null; fetchedAt: number }>();
+
+export function invalidateSalesOrdersCache(orderId?: string): void {
+  if (orderId) {
+    ordersByIdCache.delete(orderId);
+  } else {
+    ordersByIdCache.clear();
+  }
+}
+
+export async function getOrdersByIdsCached(
+  orderIds: string[],
+  options?: { forceRefresh?: boolean }
+): Promise<Map<string, Order>> {
+  const uniqueIds = Array.from(new Set(orderIds.filter(Boolean))).slice(0, 40);
+  const now = Date.now();
+  const result = new Map<string, Order>();
+  const toFetch: string[] = [];
+
+  for (const id of uniqueIds) {
+    const cached = ordersByIdCache.get(id);
+    if (!options?.forceRefresh && cached && now - cached.fetchedAt < FIN_CACHE_TTL_MS) {
+      if (cached.data) result.set(id, cached.data);
+    } else {
+      toFetch.push(id);
+    }
+  }
+
+  if (toFetch.length > 0) {
+    const chunks: string[][] = [];
+    for (let i = 0; i < toFetch.length; i += 30) {
+      chunks.push(toFetch.slice(i, i + 30));
+    }
+    const chunkSnaps = await Promise.all(
+      chunks.map((chunk) =>
+        getDocs(query(collection(db, 'orders'), where(documentId(), 'in', chunk)))
+      )
+    );
+    const fetchedById = new Map<string, Order>();
+    chunkSnaps.forEach((snap) => {
+      snap.docs.forEach((d) => {
+        fetchedById.set(d.id, { id: d.id, ...(d.data() as Omit<Order, 'id'>) } as Order);
+      });
+    });
+    const fetchedAt = Date.now();
+    toFetch.forEach((id) => {
+      const ord = fetchedById.get(id) || null;
+      ordersByIdCache.set(id, { data: ord, fetchedAt });
+      if (ord) result.set(id, ord);
+    });
+  }
+
+  return result;
+}
+
+export function computeSalesKpisFromSummaryDocs(params: {
+  dailyDocs: FinDailySummaryDoc[];
+  globalDoc: FinGlobalSummaryDoc | null;
+  accounts: FinAccount[];
   brandFilter?: string;
-}): Promise<{
+  useGlobal?: boolean;
+}): {
+  kpis: SalesCollectionKpis | null;
+  dailySeries: DailySalesCollectionPoint[];
+} {
+  const brand = normalizeSubBrandCode(params.brandFilter || 'ALL');
+  const isAllBrands = !brand || brand === 'ALL';
+
+  const buildZeroByAccount = (): Record<string, number> => {
+    const map: Record<string, number> = {};
+    for (const acc of params.accounts) map[acc.id] = 0;
+    return map;
+  };
+
+  if (params.useGlobal) {
+    const g = params.globalDoc;
+    if (!g) return { kpis: null, dailySeries: [] };
+
+    if (!isAllBrands) {
+      const b = g.byBrand?.[brand];
+      const salesRevenue = roundMoney2(b?.sales || 0);
+      const cogs = roundMoney2(b?.cogs || 0);
+      return {
+        kpis: {
+          productSalesRevenue: salesRevenue,
+          cogs,
+          grossProfit: roundMoney2(salesRevenue - cogs),
+          deliveryHeldNet: 0,
+          deliveryMarginAndIncome: 0,
+          totalCollected: roundMoney2(b?.collected || 0),
+          collectedByAccount: buildZeroByAccount(),
+          dueCreatedNet: 0,
+          courierDueNet: 0,
+          recognizedOrderCount: b?.orders || 0,
+          belowCostCount: 0,
+        },
+        dailySeries: [],
+      };
+    }
+
+    const salesRevenue = roundMoney2(g.productSalesRevenue || 0);
+    const cogs = roundMoney2(g.cogs || 0);
+    const byAcc = buildZeroByAccount();
+    let totalCollected = 0;
+    Object.entries(g.collectedByAccount || {}).forEach(([accId, val]) => {
+      const rounded = roundMoney2(Number(val) || 0);
+      byAcc[accId] = rounded;
+      totalCollected = roundMoney2(totalCollected + rounded);
+    });
+
+    return {
+      kpis: {
+        productSalesRevenue: salesRevenue,
+        cogs,
+        grossProfit: roundMoney2(salesRevenue - cogs),
+        deliveryHeldNet: roundMoney2(g.coa2150Balance || 0),
+        deliveryMarginAndIncome: roundMoney2(g.deliveryMarginNet || 0),
+        totalCollected: g.totalCollected !== undefined ? roundMoney2(g.totalCollected) : totalCollected,
+        collectedByAccount: byAcc,
+        dueCreatedNet: roundMoney2(g.dueCreatedNet || 0),
+        courierDueNet: roundMoney2(g.coa1300Balance || 0),
+        recognizedOrderCount: g.recognizedOrderCount || 0,
+        belowCostCount: g.belowCostCount || 0,
+      },
+      dailySeries: [],
+    };
+  }
+
+  if (params.dailyDocs.length === 0) {
+    return { kpis: null, dailySeries: [] };
+  }
+
+  const byAcc = buildZeroByAccount();
+  let salesPaisa = 0;
+  let cogsPaisa = 0;
+  let delHeldPaisa = 0;
+  let delMarginPaisa = 0;
+  let dueCreatedPaisa = 0;
+  let courierDuePaisa = 0;
+  let totalCollectedPaisa = 0;
+  let recognizedOrderCount = 0;
+  let belowCostCount = 0;
+
+  const dailySeries: DailySalesCollectionPoint[] = [];
+  const sorted = [...params.dailyDocs].sort((a, b) => a.date.localeCompare(b.date));
+
+  for (const day of sorted) {
+    if (!isAllBrands) {
+      const b = day.byBrand?.[brand];
+      const rev = roundMoney2(b?.sales || 0);
+      const dayCogs = roundMoney2(b?.cogs || 0);
+      const dayCol = roundMoney2(b?.collected || 0);
+      salesPaisa += toPaisa(rev);
+      cogsPaisa += toPaisa(dayCogs);
+      totalCollectedPaisa += toPaisa(dayCol);
+      recognizedOrderCount += b?.orders || 0;
+      dailySeries.push({
+        date: day.date,
+        salesRevenue: rev,
+        collected: dayCol,
+      });
+    } else {
+      const rev = roundMoney2(day.productSalesRevenue || 0);
+      const dayCogs = roundMoney2(day.cogs || 0);
+      salesPaisa += toPaisa(rev);
+      cogsPaisa += toPaisa(dayCogs);
+      delHeldPaisa += toPaisa(day.deliveryHeldNet || 0);
+      delMarginPaisa += toPaisa(day.deliveryMarginNet || 0);
+      dueCreatedPaisa += toPaisa(day.dueCreatedNet || 0);
+      courierDuePaisa += toPaisa(day.courierDueNet || 0);
+      recognizedOrderCount += day.recognizedOrderCount || 0;
+      belowCostCount += day.belowCostCount || 0;
+
+      let dayColPaisa = 0;
+      Object.entries(day.collectedByAccount || {}).forEach(([accId, val]) => {
+        const p = toPaisa(Number(val) || 0);
+        byAcc[accId] = roundMoney2((byAcc[accId] || 0) + p / 100);
+        dayColPaisa += p;
+      });
+      totalCollectedPaisa += dayColPaisa;
+      dailySeries.push({
+        date: day.date,
+        salesRevenue: rev,
+        collected: roundMoney2(dayColPaisa / 100),
+      });
+    }
+  }
+
+  const productSalesRevenue = roundMoney2(salesPaisa / 100);
+  const cogs = roundMoney2(cogsPaisa / 100);
+
+  return {
+    kpis: {
+      productSalesRevenue,
+      cogs,
+      grossProfit: roundMoney2(productSalesRevenue - cogs),
+      deliveryHeldNet: roundMoney2(delHeldPaisa / 100),
+      deliveryMarginAndIncome: roundMoney2(delMarginPaisa / 100),
+      totalCollected: roundMoney2(totalCollectedPaisa / 100),
+      collectedByAccount: byAcc,
+      dueCreatedNet: roundMoney2(dueCreatedPaisa / 100),
+      courierDueNet: roundMoney2(courierDuePaisa / 100),
+      recognizedOrderCount,
+      belowCostCount,
+    },
+    dailySeries,
+  };
+}
+
+export interface SalesCollectionPageResult {
   entries: FinLedgerEntry[];
   reversedIds: Set<string>;
   ordersById: Map<string, Order>;
-}> {
+  hasMore: boolean;
+  lastDoc: DocumentSnapshot | null;
+  dailySummaries: FinDailySummaryDoc[];
+  globalSummary: FinGlobalSummaryDoc | null;
+}
+
+/**
+ * Low-read cursor-paginated loader for Sales & Collection:
+ * - Reads 1 cursor page (`limit(pageSize + 1)`, default 30) from `fin_ledger`.
+ * - Resolves ONLY the order IDs on this page via `getOrdersByIdsCached` (<= 30 docs, 2-min cache).
+ * - Reads pre-aggregated `fin_summary` daily/global docs (<= 7–31 cached docs) for full-period KPIs & chart.
+ */
+export async function fetchSalesCollectionPage(params: {
+  startDate?: string;
+  endDate?: string;
+  brandFilter?: string;
+  pageSize?: number;
+  cursor?: DocumentSnapshot | null;
+  includeSummary?: boolean;
+  forceRefresh?: boolean;
+}): Promise<SalesCollectionPageResult> {
+  const pageSize = Math.min(Math.max(params.pageSize ?? 30, 10), 50);
   const brandCode =
     params.brandFilter && params.brandFilter !== 'ALL'
       ? normalizeSubBrandCode(params.brandFilter)
       : '';
-
-  const buildLedgerQuery = (constraints: QueryConstraint[]) =>
-    getDocs(query(collection(db, FIN_COLLECTIONS.LEDGER), ...constraints));
 
   const constraints: QueryConstraint[] = [];
   if (brandCode) {
@@ -645,25 +950,78 @@ export async function fetchSalesCollectionLedgerAndOrders(params: {
   }
   constraints.push(orderBy('date', 'desc'));
   constraints.push(orderBy('createdAt', 'desc'));
-  constraints.push(limit(500));
+  if (params.cursor) {
+    constraints.push(startAfter(params.cursor));
+  }
+  constraints.push(limit(pageSize + 1));
 
   try {
-    const [ledgerSnap, reversedIds, ordersSnap] = await Promise.all([
-      buildLedgerQuery(constraints),
-      getReversedEntryIdsSet({ forceRefresh: false }),
-      getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(250))),
+    const useDateSummary = Boolean(params.startDate && params.endDate);
+    const [ledgerSnap, reversedIds, dailySummaries, globalSummary] = await Promise.all([
+      getDocs(query(collection(db, FIN_COLLECTIONS.LEDGER), ...constraints)),
+      getReversedEntryIdsSet({ forceRefresh: params.forceRefresh }),
+      params.includeSummary !== false && useDateSummary
+        ? getFinSummaryDailyRange({
+            startDate: params.startDate!,
+            endDate: params.endDate!,
+            forceRefresh: params.forceRefresh,
+          })
+        : Promise.resolve([] as FinDailySummaryDoc[]),
+      params.includeSummary !== false && !useDateSummary
+        ? getFinSummaryGlobal({ forceRefresh: params.forceRefresh })
+        : Promise.resolve(null),
     ]);
 
-    const entries = ledgerSnap.docs.map((d) => ({ ...(d.data() as FinLedgerEntry), id: d.id }));
-    const ordersById = new Map<string, Order>();
-    ordersSnap.docs.forEach((d) => {
-      ordersById.set(d.id, { id: d.id, ...(d.data() as Omit<Order, 'id'>) } as Order);
+    const hasMore = ledgerSnap.docs.length > pageSize;
+    const docs = hasMore ? ledgerSnap.docs.slice(0, pageSize) : ledgerSnap.docs;
+    const entries = docs.map((d) => ({ ...(d.data() as FinLedgerEntry), id: d.id }));
+    const lastDoc = docs.length > 0 ? docs[docs.length - 1] : null;
+
+    const neededOrderIds = entries
+      .filter((e) => e.source?.type === 'order' && e.source?.id)
+      .map((e) => String(e.source!.id));
+    const ordersById = await getOrdersByIdsCached(neededOrderIds, {
+      forceRefresh: params.forceRefresh,
     });
 
-    return { entries, reversedIds, ordersById };
+    return {
+      entries,
+      reversedIds,
+      ordersById,
+      hasMore,
+      lastDoc,
+      dailySummaries,
+      globalSummary,
+    };
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.LEDGER);
   }
+}
+
+/**
+ * @deprecated Use `fetchSalesCollectionPage` instead. Bounded to 30 ledger docs + matching order docs.
+ */
+export async function fetchSalesCollectionLedgerAndOrders(params: {
+  startDate?: string;
+  endDate?: string;
+  brandFilter?: string;
+}): Promise<{
+  entries: FinLedgerEntry[];
+  reversedIds: Set<string>;
+  ordersById: Map<string, Order>;
+}> {
+  const page = await fetchSalesCollectionPage({
+    startDate: params.startDate,
+    endDate: params.endDate,
+    brandFilter: params.brandFilter,
+    pageSize: 30,
+    includeSummary: false,
+  });
+  return {
+    entries: page.entries,
+    reversedIds: page.reversedIds,
+    ordersById: page.ordersById,
+  };
 }
 
 // ==========================================

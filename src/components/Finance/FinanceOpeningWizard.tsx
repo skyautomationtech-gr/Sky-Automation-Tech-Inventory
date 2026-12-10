@@ -84,17 +84,8 @@ export const FinanceOpeningWizard: React.FC<FinanceOpeningWizardProps> = ({
       setLoading(true);
       setErrorMsg(null);
       try {
-        const [loadedSettings, advanceMatch, activeProducts] = await Promise.all([
-          getFinSettings({ forceRefresh }),
-          findExistingPreOrderAdvanceMatch(600),
-          externalProducts && externalProducts.length > 0 && !forceRefresh
-            ? Promise.resolve(externalProducts)
-            : getProducts(false, forceRefresh),
-        ]);
-
+        const loadedSettings = await getFinSettings({ forceRefresh });
         setSettings(loadedSettings);
-        setLinkedPayment(advanceMatch);
-        setCatalogProducts(activeProducts);
 
         if (loadedSettings.openingConfirmed) {
           const [accs, couriers, recs] = await Promise.all([
@@ -105,6 +96,16 @@ export const FinanceOpeningWizard: React.FC<FinanceOpeningWizardProps> = ({
           setConfirmedAccounts(accs);
           setConfirmedCouriers(couriers);
           setConfirmedReceivables(recs);
+          setLinkedPayment(null);
+        } else {
+          const [advanceMatch, activeProducts] = await Promise.all([
+            findExistingPreOrderAdvanceMatch(600),
+            externalProducts && externalProducts.length > 0 && !forceRefresh
+              ? Promise.resolve(externalProducts)
+              : getProducts(false, forceRefresh),
+          ]);
+          setLinkedPayment(advanceMatch);
+          setCatalogProducts(activeProducts);
         }
       } catch (err: any) {
         const msg = err?.message || 'Failed to load opening balance preview.';

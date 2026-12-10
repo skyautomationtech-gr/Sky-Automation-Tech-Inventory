@@ -7,6 +7,8 @@ import {
   AlertCircle,
   CheckCircle2,
   Sliders,
+  ShieldAlert,
+  RotateCcw,
 } from 'lucide-react';
 import type {
   FinAccount,
@@ -26,6 +28,17 @@ import {
   upsertFinCourier,
 } from '../../finance/finDb';
 import { formatBDTAmount } from '../../finance/format';
+import {
+  KILL_SWITCH_DESCRIPTORS,
+  setKillSwitchEnabled,
+  useQuotaGuardConfig,
+  type BackgroundKillSwitchKey,
+} from '../../firebase/quotaGuardConfig';
+import {
+  FINANCE_MAX_READS_PER_MIN,
+  getScreenReadsLastMinute,
+  resetFinanceQuotaCap,
+} from '../../firebase/meteredFirestore';
 import { Badge, Button, Card, EmptyState, Modal, useToast } from '../../design-system';
 import { FinanceHeaderBar, FinanceTabId } from './FinanceHeaderBar';
 
@@ -66,6 +79,7 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
   onNavigate,
 }) => {
   const { showToast } = useToast();
+  const quotaConfig = useQuotaGuardConfig();
   const [settings, setSettings] = useState<FinSettings>(getDefaultFinSettings);
   const [couriers, setCouriers] = useState<FinCourier[]>([]);
   const [accounts, setAccounts] = useState<FinAccount[]>([]);
@@ -73,6 +87,14 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
   const [savingSettings, setSavingSettings] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [readsPerMin, setReadsPerMin] = useState(() => getScreenReadsLastMinute('Finance'));
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setReadsPerMin(getScreenReadsLastMinute('Finance'));
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Add/Edit Courier Modal
   const [courierModalOpen, setCourierModalOpen] = useState(false);
@@ -666,6 +688,87 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
             </table>
           </div>
         )}
+      </Card>
+
+      {/* Quota Safety & Heavy Scanners (Default OFF, Local Browser Guard) */}
+      <Card
+        header={
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+            <div className="flex items-center gap-2">
+              <ShieldAlert size={15} className="text-[#D4AF37]" />
+              <div>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+                  Quota Safety &amp; Heavy Scanners (Local Browser)
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Manual scanners default to OFF to protect the daily Firestore read quota. Enable temporarily only when running an audit or backfill.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge variant={readsPerMin >= FINANCE_MAX_READS_PER_MIN ? 'danger' : 'neutral'} size="xs">
+                Finance Reads: {readsPerMin}/{FINANCE_MAX_READS_PER_MIN} per min
+              </Badge>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  resetFinanceQuotaCap();
+                  setReadsPerMin(getScreenReadsLastMinute('Finance'));
+                  showToast('Finance per-minute quota circuit breaker reset.', 'success');
+                }}
+                leftIcon={<RotateCcw size={11} />}
+              >
+                Reset Guard
+              </Button>
+            </div>
+          </div>
+        }
+        padding="md"
+      >
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          {(
+            ['financeIntegrityCheck', 'financeBackfillScan', 'financeSummaryRebuild'] as BackgroundKillSwitchKey[]
+          ).map((key) => {
+            const desc = KILL_SWITCH_DESCRIPTORS.find((d) => d.key === key);
+            const enabled = quotaConfig.rawKillSwitches[key] === true;
+            return (
+              <div
+                key={key}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 flex flex-col justify-between gap-2.5"
+              >
+                <div>
+                  <div className="font-bold text-slate-900 dark:text-white">
+                    {desc?.label || key}
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                    {desc?.description}
+                  </p>
+                </div>
+                <div className="flex items-center justify-between pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                  <Badge variant={enabled ? 'warning' : 'success'} size="xs">
+                    {enabled ? 'Enabled (Manual)' : 'OFF (Protected)'}
+                  </Badge>
+                  <Button
+                    variant={enabled ? 'outline' : 'secondary'}
+                    size="xs"
+                    disabled={quotaConfig.safeMode}
+                    onClick={() => {
+                      const next = !enabled;
+                      setKillSwitchEnabled(key, next);
+                      showToast(
+                        `${desc?.label || key} turned ${next ? 'ON for manual runs' : 'OFF'}.`,
+                        next ? 'warning' : 'success'
+                      );
+                    }}
+                  >
+                    {enabled ? 'Turn OFF' : 'Enable'}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </Card>
 
       {/* Add / Edit Courier Modal */}

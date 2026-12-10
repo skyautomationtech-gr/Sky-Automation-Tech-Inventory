@@ -40,6 +40,12 @@ import {
 import type { FinAccount, FinLedgerEntry, FinSettings, OrderPaymentHistory } from '../types';
 import { assertBalancedLines, buildReversalLines, extractAccountIdsFromLines } from '../finance/chartOfAccounts';
 import { FIN_COLLECTIONS, invalidateFinCache } from '../finance/finDb';
+import {
+  createSummaryMutableState,
+  getFinSummaryDailyRef,
+  readFinSummaryRefsInTransaction,
+  writeFinSummaryStateInTransaction,
+} from '../finance/finSummary';
 import { roundMoney2 } from '../finance/format';
 import {
   buildOrderPaymentLines,
@@ -2575,9 +2581,10 @@ export async function addOrder(orderData: Omit<Order, 'id'>): Promise<string> {
       const saleLedgerId = getOrderSaleLedgerId(orderId);
       const saleLedgerRef = doc(db, FIN_COLLECTIONS.LEDGER, saleLedgerId);
 
-      const [settingsSnap, saleLedgerSnap, ...otherSnaps] = await Promise.all([
+      const [settingsSnap, saleLedgerSnap, summaryState, ...otherSnaps] = await Promise.all([
         txn.get(settingsRef),
         txn.get(saleLedgerRef),
+        readFinSummaryRefsInTransaction(txn, [orderDate], now),
         ...neededAccountIds.map((accId) => txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId))),
         ...nonPrePayments.map((h) =>
           txn.get(doc(db, FIN_COLLECTIONS.LEDGER, getOrderPaymentLedgerId(orderId, h.id || 'init')))
@@ -2661,6 +2668,7 @@ export async function addOrder(orderData: Omit<Order, 'id'>): Promise<string> {
             accountRunningDeltas: deltas,
             actor: { id: actorUid, name: actorName, email: actorEmail },
             now,
+            summaryState,
           });
           postedFinance = true;
         }
@@ -2708,9 +2716,11 @@ export async function addOrder(orderData: Omit<Order, 'id'>): Promise<string> {
             accountRunningDeltas: deltas,
             actor: { id: actorUid, name: actorName, email: actorEmail },
             now,
+            summaryState,
           });
           postedFinance = true;
         }
+        writeFinSummaryStateInTransaction(txn, summaryState);
       }
 
       txn.set(orderRef, sanitized);
@@ -2718,7 +2728,7 @@ export async function addOrder(orderData: Omit<Order, 'id'>): Promise<string> {
 
     perfTrackWrite('orders/addOrder', 1);
     if (postedFinance) {
-      invalidateFinCache(['accounts', 'aggregations']);
+      invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     }
     if (orderData.customerId) {
       updateDoc(doc(db, 'customers', orderData.customerId), {
@@ -2854,16 +2864,33 @@ export async function updateOrderAndHandleStock(
         }
       }
 
-      // 3. Read Finance settings, courier override, and deterministic ledger entries
+      // 3. Read Finance settings, courier override, deterministic ledger entries, and fin_summary upfront
+      const nowFin = Date.now();
+      const finOrderDate = getDhakaIsoDate(new Date(updatedOrder.createdAt || nowFin));
       const resolvedCourierPrelim = resolveFinCourierFromOrder(updatedOrder);
       const saleLedgerId = getOrderSaleLedgerId(orderId);
       const revSaleLedgerId = getOrderSaleReversalLedgerId(orderId);
-      const [finSettingsSnap, finCourierSnap, saleLedgerSnap, revSaleLedgerSnap] = await Promise.all([
-        transaction.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
-        transaction.get(doc(db, FIN_COLLECTIONS.COURIERS, resolvedCourierPrelim.courierId)),
-        transaction.get(doc(db, FIN_COLLECTIONS.LEDGER, saleLedgerId)),
-        transaction.get(doc(db, FIN_COLLECTIONS.LEDGER, revSaleLedgerId)),
-      ]);
+      const [finSettingsSnap, finCourierSnap, saleLedgerSnap, revSaleLedgerSnap, summaryState] =
+        await Promise.all([
+          transaction.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+          transaction.get(doc(db, FIN_COLLECTIONS.COURIERS, resolvedCourierPrelim.courierId)),
+          transaction.get(doc(db, FIN_COLLECTIONS.LEDGER, saleLedgerId)),
+          transaction.get(doc(db, FIN_COLLECTIONS.LEDGER, revSaleLedgerId)),
+          readFinSummaryRefsInTransaction(transaction, [finOrderDate], nowFin),
+        ]);
+      if (newStatus === 'Returned/Cancelled' && saleLedgerSnap.exists() && !revSaleLedgerSnap.exists()) {
+        const origSaleForDate = saleLedgerSnap.data() as FinLedgerEntry;
+        if (origSaleForDate.date && !summaryState.dailyByDate.has(origSaleForDate.date)) {
+          const extraDaySnap = await transaction.get(getFinSummaryDailyRef(origSaleForDate.date));
+          const merged = createSummaryMutableState(
+            null,
+            new Map([[origSaleForDate.date, extraDaySnap]]),
+            nowFin
+          );
+          const extraDoc = merged.dailyByDate.get(origSaleForDate.date);
+          if (extraDoc) summaryState.dailyByDate.set(origSaleForDate.date, extraDoc);
+        }
+      }
       const finSettings = normalizeFinSettingsDoc(
         finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
       );
@@ -3049,8 +3076,7 @@ export async function updateOrderAndHandleStock(
       }
 
       // 3. Finance Sale Recognition or Return/Cancel Reversal (atomic in same transaction)
-      const nowFin = Date.now();
-      const orderDate = getDhakaIsoDate(new Date(updatedOrder.createdAt || nowFin));
+      const orderDate = finOrderDate;
       const openingDate = finSettings.openingDate || '2026-12-01';
       const recognitionPoint = finSettings.saleRecognitionPoint || 'confirmation';
       const canAutoPostSale =
@@ -3108,6 +3134,7 @@ export async function updateOrderAndHandleStock(
           accountRunningDeltas: new Map(),
           actor: { id: userId, name: userName, email: auth?.currentUser?.email || '' },
           now: nowFin,
+          summaryState,
         });
         updatedOrder.deliveryType = effectiveCourier.deliveryType;
         updatedOrder.courierId = effectiveCourier.courierId;
@@ -3152,15 +3179,19 @@ export async function updateOrderAndHandleStock(
           accountRunningDeltas: new Map(),
           actor: { id: userId, name: userName, email: auth?.currentUser?.email || '' },
           now: nowFin,
+          summaryState,
+          targetEntryForReversal: origSale,
         });
       }
+
+      writeFinSummaryStateInTransaction(transaction, summaryState);
       
       // 4. Update the order itself
       const sanitizedOrder = sanitizeData(updatedOrder);
       delete sanitizedOrder.id;
       transaction.update(orderDocRef, sanitizedOrder);
     });
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, 'orders/' + orderId);
   }
@@ -3764,6 +3795,7 @@ export async function recordOrderPayment(
       const finAccRef = doc(db, FIN_COLLECTIONS.ACCOUNTS, targetAccountId);
       const payLedgerRef = doc(db, FIN_COLLECTIONS.LEDGER, payLedgerId);
 
+      const payDate = getDhakaIsoDate(new Date(now));
       const [
         invoiceSnap,
         preOrderSnap,
@@ -3772,6 +3804,7 @@ export async function recordOrderPayment(
         finAccSnap,
         payLedgerSnap,
         lockSnap,
+        summaryState,
       ] = await Promise.all([
         invoiceRef ? transaction.get(invoiceRef) : Promise.resolve(null),
         preOrderRef ? transaction.get(preOrderRef) : Promise.resolve(null),
@@ -3780,6 +3813,7 @@ export async function recordOrderPayment(
         transaction.get(finAccRef),
         transaction.get(payLedgerRef),
         lockRef ? transaction.get(lockRef) : Promise.resolve(null),
+        readFinSummaryRefsInTransaction(transaction, [payDate], now),
       ]);
 
       if (lockRef && lockSnap?.exists()) {
@@ -3806,7 +3840,6 @@ export async function recordOrderPayment(
       const finSettings = normalizeFinSettingsDoc(
         finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
       );
-      const payDate = getDhakaIsoDate(new Date(now));
       const openingDate = finSettings.openingDate || '2026-12-01';
       const shouldAutoPost =
         Boolean(finSettings.autoPosting.salesPayments) && payDate >= openingDate;
@@ -3862,7 +3895,9 @@ export async function recordOrderPayment(
           accountRunningDeltas: new Map(),
           actor: { id: userId, name: userName, email: auth?.currentUser?.email || '' },
           now,
+          summaryState,
         });
+        writeFinSummaryStateInTransaction(transaction, summaryState);
       }
 
       if (lockRef && lockId) {
@@ -3947,7 +3982,7 @@ export async function recordOrderPayment(
     // Invalidate caches to ensure real-time sync
     dbCache.orders = null;
     dbCache.invoices = null;
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     perfTrackWrite('orders/recordPayment', 1);
 
     if (linkedPreOrderId) {
@@ -4016,6 +4051,11 @@ export async function deleteOrderPayment(
 
       if (origLedgerSnap.exists() && !revLedgerSnap.exists()) {
         const origEntry = origLedgerSnap.data() as FinLedgerEntry;
+        const summaryState = await readFinSummaryRefsInTransaction(
+          transaction,
+          [origEntry.date],
+          now
+        );
         const accMap = new Map<string, FinAccount>();
         if (fallbackAccSnap && fallbackAccSnap.exists()) {
           accMap.set(fallbackAccSnap.id, { ...(fallbackAccSnap.data() as FinAccount), id: fallbackAccSnap.id });
@@ -4059,7 +4099,10 @@ export async function deleteOrderPayment(
           accountRunningDeltas: new Map(),
           actor: { id: actorUid, name: actorEmail || 'Staff', email: actorEmail },
           now,
+          summaryState,
+          targetEntryForReversal: origEntry,
         });
+        writeFinSummaryStateInTransaction(transaction, summaryState);
       }
 
       // Remove payment record at paymentIndex
@@ -4121,7 +4164,7 @@ export async function deleteOrderPayment(
     }
     dbCache.orders = null;
     dbCache.invoices = null;
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     perfTrackWrite('orders/deletePayment', 1);
 
     if (linkedPreOrderId) {

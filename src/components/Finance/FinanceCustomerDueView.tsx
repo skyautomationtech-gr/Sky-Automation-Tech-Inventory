@@ -18,6 +18,7 @@ import {
   Truck,
   UserCheck,
 } from 'lucide-react';
+import type { DocumentSnapshot } from 'firebase/firestore';
 import type {
   FinCourier,
   FinSettings,
@@ -33,7 +34,7 @@ import {
   buildCustomerDueBreakdown,
   exportFinanceTableToExcel,
   exportFinanceTableToPdf,
-  fetchCustomerDueWorkspaceData,
+  fetchCustomerDuePage,
   type CustomerDueOrderItem,
 } from '../../finance/salesAnalytics';
 import type { FinanceTabCommonProps } from '../../finance/tabRegistry';
@@ -60,6 +61,12 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
   const [couriers, setCouriers] = useState<FinCourier[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [preOrders, setPreOrders] = useState<PreOrder[]>([]);
+  const [orderHasMore, setOrderHasMore] = useState(false);
+  const [orderLastDoc, setOrderLastDoc] = useState<DocumentSnapshot | null>(null);
+  const [preOrderHasMore, setPreOrderHasMore] = useState(false);
+  const [preOrderLastDoc, setPreOrderLastDoc] = useState<DocumentSnapshot | null>(null);
+  const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
+  const [loadingMorePos, setLoadingMorePos] = useState(false);
   const [coa2100Balance, setCoa2100Balance] = useState(0);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -87,16 +94,20 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
       setLoading(true);
       setErrorMsg(null);
       try {
-        const [loadedSettings, loadedCouriers, workspace] = await Promise.all([
+        const [loadedSettings, loadedCouriers, page] = await Promise.all([
           getFinSettings({ forceRefresh }),
           getFinCouriers({ forceRefresh }),
-          fetchCustomerDueWorkspaceData(),
+          fetchCustomerDuePage({ pageSize: PAGE_SIZE, includeSummary: true, forceRefresh }),
         ]);
         setSettings(loadedSettings);
         setCouriers(loadedCouriers);
-        setOrders(workspace.orders);
-        setPreOrders(workspace.preOrders);
-        setCoa2100Balance(workspace.coa2100Balance);
+        setOrders(page.orders);
+        setPreOrders(page.preOrders);
+        setOrderHasMore(page.orderHasMore);
+        setOrderLastDoc(page.orderLastDoc);
+        setPreOrderHasMore(page.preOrderHasMore);
+        setPreOrderLastDoc(page.preOrderLastDoc);
+        setCoa2100Balance(page.coa2100Balance);
       } catch (err: any) {
         const msg = err?.message || 'Failed to load Customer Due & Advances workspace.';
         setErrorMsg(msg);
@@ -107,6 +118,54 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
     },
     [showToast]
   );
+
+  const handleLoadMoreOrders = async () => {
+    if (!orderHasMore || !orderLastDoc || loadingMoreOrders) return;
+    setLoadingMoreOrders(true);
+    try {
+      const page = await fetchCustomerDuePage({
+        orderCursor: orderLastDoc,
+        loadOrders: true,
+        loadPreOrders: false,
+        includeSummary: false,
+        pageSize: PAGE_SIZE,
+      });
+      setOrders((prev) => {
+        const seen = new Set(prev.map((o) => o.id));
+        return [...prev, ...page.orders.filter((o) => !seen.has(o.id))];
+      });
+      setOrderHasMore(page.orderHasMore);
+      setOrderLastDoc(page.orderLastDoc);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not load more due orders.', 'error');
+    } finally {
+      setLoadingMoreOrders(false);
+    }
+  };
+
+  const handleLoadMorePreOrders = async () => {
+    if (!preOrderHasMore || !preOrderLastDoc || loadingMorePos) return;
+    setLoadingMorePos(true);
+    try {
+      const page = await fetchCustomerDuePage({
+        preOrderCursor: preOrderLastDoc,
+        loadOrders: false,
+        loadPreOrders: true,
+        includeSummary: false,
+        pageSize: PAGE_SIZE,
+      });
+      setPreOrders((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...page.preOrders.filter((p) => !seen.has(p.id))];
+      });
+      setPreOrderHasMore(page.preOrderHasMore);
+      setPreOrderLastDoc(page.preOrderLastDoc);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not load more pre-order advances.', 'error');
+    } finally {
+      setLoadingMorePos(false);
+    }
+  };
 
   useEffect(() => {
     void loadWorkspace(false);
@@ -545,12 +604,23 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
           </div>
         )}
 
-        {breakdown.customerGroups.length > PAGE_SIZE && (
-          <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+        {(breakdown.customerGroups.length > PAGE_SIZE || orderHasMore) && (
+          <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span>
               Page {formatDigits(duePage + 1, numFmt)} of {formatDigits(dueTotalPages, numFmt)}
+              {orderHasMore ? ' · More due orders in Firestore' : ''}
             </span>
-            <div className="flex gap-1.5">
+            <div className="flex items-center gap-1.5">
+              {orderHasMore && (
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  isLoading={loadingMoreOrders}
+                  onClick={() => void handleLoadMoreOrders()}
+                >
+                  Load More (+{PAGE_SIZE})
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="xs"
@@ -721,12 +791,23 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
           </div>
         )}
 
-        {breakdown.advancesRows.length > PAGE_SIZE && (
-          <div className="px-4 py-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+        {(breakdown.advancesRows.length > PAGE_SIZE || preOrderHasMore) && (
+          <div className="px-4 py-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span>
               Page {formatDigits(advPage + 1, numFmt)} of {formatDigits(advTotalPages, numFmt)}
+              {preOrderHasMore ? ' · More pre-order advances in Firestore' : ''}
             </span>
-            <div className="flex gap-1.5">
+            <div className="flex items-center gap-1.5">
+              {preOrderHasMore && (
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  isLoading={loadingMorePos}
+                  onClick={() => void handleLoadMorePreOrders()}
+                >
+                  Load More (+{PAGE_SIZE})
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="xs"

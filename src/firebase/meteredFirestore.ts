@@ -8,6 +8,7 @@ import {
   deleteDoc as fbDeleteDoc,
   deleteField,
   doc,
+  documentId,
   getAggregateFromServer as fbGetAggregateFromServer,
   getCountFromServer as fbGetCountFromServer,
   getDoc as fbGetDoc,
@@ -64,6 +65,7 @@ export {
   count,
   deleteField,
   doc,
+  documentId,
   getFirestore,
   increment,
   initializeFirestore,
@@ -100,6 +102,7 @@ export type {
 const IS_DEV = Boolean((import.meta as any)?.env?.DEV);
 const METER_STORAGE_KEY = 'sat_dev_fs_meter_enabled';
 const READ_SPIKE_THRESHOLD_PER_MIN = 500;
+export const FINANCE_MAX_READS_PER_MIN = 500;
 const SPIKE_WINDOW_MS = 60 * 1000;
 
 export const CIRCUIT_BREAKER_WINDOW_MS = 10 * 1000;
@@ -133,6 +136,23 @@ export class FirestoreCircuitBreakerError extends Error {
     );
     this.name = 'FirestoreCircuitBreakerError';
     this.trip = trip;
+  }
+}
+
+export class FirestoreQuotaCapError extends Error {
+  screen: string;
+  readsLastMinute: number;
+  maxPerMinute: number;
+  collection: string;
+  constructor(screen: string, readsLastMinute: number, collection: string, maxPerMinute = FINANCE_MAX_READS_PER_MIN) {
+    super(
+      `[Finance Quota Cap] Blocked ${collection} read on "${screen}": ${readsLastMinute}/${maxPerMinute} reads used in the last 60 seconds. Wait up to 60s or reset the meter window.`
+    );
+    this.name = 'FirestoreQuotaCapError';
+    this.screen = screen;
+    this.readsLastMinute = readsLastMinute;
+    this.maxPerMinute = maxPerMinute;
+    this.collection = collection;
   }
 }
 
@@ -188,18 +208,34 @@ export interface FirestoreMeterSnapshot {
   circuitBreakerTrips: CircuitBreakerTrip[];
 }
 
-function readInitialMeterEnabled(): boolean {
-  if (!IS_DEV || typeof window === 'undefined') return false;
+function detectMeterUrlParam(): boolean {
+  if (typeof window === 'undefined') return false;
   try {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('meter') === '1') return true;
-    return window.localStorage?.getItem(METER_STORAGE_KEY) === 'true';
+    return params.get('meter') === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function isFinanceScreenName(screen: string): boolean {
+  return String(screen || '').startsWith('fin_');
+}
+
+function readInitialMeterEnabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (detectMeterUrlParam()) return true;
+    const stored = window.localStorage?.getItem(METER_STORAGE_KEY);
+    if (stored === 'true') return true;
+    return false;
   } catch {
     return false;
   }
 }
 
 let meterEnabled: boolean = readInitialMeterEnabled();
+const meterUrlForced: boolean = detectMeterUrlParam();
 let currentScreen = 'startup';
 let pendingListenerLabel: string | null = null;
 let startedAt = Date.now();
@@ -407,8 +443,66 @@ export function extractFirestoreCollection(target: any): string {
   return 'unknown';
 }
 
+function getWindowReadsForScreen(screen: string, now = Date.now()): number {
+  const list = screenReadTimestamps.get(screen);
+  if (!list || list.length === 0) return 0;
+  const cutoff = now - SPIKE_WINDOW_MS;
+  while (list.length > 0 && list[0].ts < cutoff) {
+    list.shift();
+  }
+  return list.reduce((acc, item) => acc + item.count, 0);
+}
+
+export function getScreenReadsLastMinute(screen?: string): number {
+  const target = screen || currentScreen;
+  return getWindowReadsForScreen(target, Date.now());
+}
+
+export function resetFinanceQuotaCap(screen?: string): void {
+  if (screen) {
+    screenReadTimestamps.delete(screen);
+    lastSpikeWarnedAt.delete(screen);
+  } else {
+    Array.from(screenReadTimestamps.keys()).forEach((k) => {
+      if (isFinanceScreenName(k)) {
+        screenReadTimestamps.delete(k);
+        lastSpikeWarnedAt.delete(k);
+      }
+    });
+  }
+  scheduleNotify();
+}
+
+function checkFinanceQuotaCap(screen: string, collectionName: string): void {
+  if (!isFinanceScreenName(screen)) return;
+  const sumLastMinute = getWindowReadsForScreen(screen, Date.now());
+  if (sumLastMinute >= FINANCE_MAX_READS_PER_MIN) {
+    const now = Date.now();
+    const lastWarn = lastSpikeWarnedAt.get(screen) || 0;
+    if (now - lastWarn > 5 * 1000) {
+      lastSpikeWarnedAt.set(screen, now);
+      const alert: ReadSpikeAlert = {
+        id: `${screen}_${now}`,
+        screen,
+        readsLastMinute: sumLastMinute,
+        at: now,
+        collection: collectionName,
+      };
+      spikeAlerts = [alert, ...spikeAlerts].slice(0, 10);
+      if (typeof window !== 'undefined') {
+        try {
+          window.dispatchEvent(new CustomEvent('sat-firestore-read-spike', { detail: alert }));
+        } catch {}
+      }
+      scheduleNotify();
+    }
+    throw new FirestoreQuotaCapError(screen, sumLastMinute, collectionName, FINANCE_MAX_READS_PER_MIN);
+  }
+}
+
 function recordSpikeCheck(screen: string, collectionName: string, count: number): void {
-  if (!IS_DEV || count <= 0) return;
+  if (count <= 0) return;
+  if (!IS_DEV && !meterEnabled && !isFinanceScreenName(screen)) return;
   const now = Date.now();
   const list = screenReadTimestamps.get(screen) || [];
   list.push({ ts: now, count });
@@ -474,7 +568,8 @@ function recordOp(params: {
     perfTrackWrite(writes, `${params.op}:${params.collection}`);
   }
 
-  if (!meterEnabled) return;
+  const effectiveMeterActive = meterEnabled || meterUrlForced || isFinanceScreenName(screen);
+  if (!effectiveMeterActive) return;
 
   totalCalls += 1;
   totalReads += reads;
@@ -539,6 +634,10 @@ function recordOp(params: {
 
 export function setMeterScreen(screen: string): void {
   currentScreen = screen || 'unknown';
+  if (isFinanceScreenName(currentScreen) && !meterEnabled) {
+    // Auto-record Finance screens in memory even in PROD so the live Finance read meter always stays accurate
+    meterEnabled = true;
+  }
   perfSetScreen(currentScreen);
   scheduleNotify();
 }
@@ -568,7 +667,7 @@ export function withListenerLabel<T>(label: string, fn: () => T): T {
 }
 
 export function isFirestoreMeterEnabled(): boolean {
-  return meterEnabled;
+  return meterEnabled || meterUrlForced;
 }
 
 export function setFirestoreMeterEnabled(enabled: boolean): void {
@@ -671,6 +770,7 @@ export const getDoc = (async (reference: any) => {
   const screenAtCall = currentScreen;
   const label = pendingListenerLabel;
   checkCircuitBreaker(site, 'getDoc', col, screenAtCall);
+  checkFinanceQuotaCap(screenAtCall, col);
   const snap = await fbGetDoc(reference);
   recordOp({
     op: 'getDoc',
@@ -689,6 +789,7 @@ export const getDocFromServer = (async (reference: any) => {
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
   checkCircuitBreaker(site, 'getDocFromServer', col, screenAtCall);
+  checkFinanceQuotaCap(screenAtCall, col);
   const snap = await fbGetDocFromServer(reference);
   recordOp({
     op: 'getDocFromServer',
@@ -723,6 +824,7 @@ export const getDocs = (async (q: any) => {
   const screenAtCall = currentScreen;
   const label = pendingListenerLabel;
   checkCircuitBreaker(site, 'getDocs', col, screenAtCall);
+  checkFinanceQuotaCap(screenAtCall, col);
   const snap = await fbGetDocs(q);
   const fromCache = Boolean(snap?.metadata?.fromCache);
   const docsRead = fromCache ? 0 : Math.max(1, Number(snap?.size || 0));
@@ -760,6 +862,7 @@ export const getCountFromServer = (async (q: any) => {
   const col = extractFirestoreCollection(q);
   const screenAtCall = currentScreen;
   checkCircuitBreaker(site, 'getCountFromServer', col, screenAtCall);
+  checkFinanceQuotaCap(screenAtCall, col);
   const res = await fbGetCountFromServer(q);
   recordOp({
     op: 'getCountFromServer',
@@ -776,6 +879,7 @@ export const getAggregateFromServer = (async (q: any, aggregateSpec: any) => {
   const col = extractFirestoreCollection(q);
   const screenAtCall = currentScreen;
   checkCircuitBreaker(site, 'getAggregateFromServer', col, screenAtCall);
+  checkFinanceQuotaCap(screenAtCall, col);
   const res = await fbGetAggregateFromServer(q, aggregateSpec);
   recordOp({
     op: 'getAggregateFromServer',
@@ -920,10 +1024,12 @@ export const runTransaction = (async (
       txWrites = [];
       const wrappedTx: Transaction = {
         get: (async (ref: any) => {
+          const col = extractFirestoreCollection(ref);
+          checkFinanceQuotaCap(screenAtStart, col);
           const snap = await tx.get(ref);
           recordOp({
             op: 'tx.get',
-            collection: extractFirestoreCollection(ref),
+            collection: col,
             callSite: site,
             reads: 1,
             screenOverride: screenAtStart,
@@ -1146,7 +1252,7 @@ export const onSnapshot = ((...args: any[]) => {
   return fullUnsub;
 }) as unknown as typeof fbOnSnapshot;
 
-if (IS_DEV && typeof window !== 'undefined') {
+if (typeof window !== 'undefined') {
   (window as any).__SAT_FS_METER__ = {
     getSnapshot: getFirestoreMeterSnapshot,
     reset: resetFirestoreMeter,
@@ -1154,8 +1260,11 @@ if (IS_DEV && typeof window !== 'undefined') {
     disable: () => setFirestoreMeterEnabled(false),
     isEnabled: isFirestoreMeterEnabled,
     setScreen: setMeterScreen,
+    getScreenReadsLastMinute,
+    resetFinanceQuotaCap,
     getTrips: getCircuitBreakerTrips,
     resetBreaker: resetCircuitBreaker,
     logTopOffenders: () => console.table(getFirestoreMeterSnapshot().topOffenders),
   };
 }
+

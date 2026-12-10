@@ -1,12 +1,15 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   limit,
   orderBy,
   query,
   runTransaction,
+  startAfter,
   where,
+  type DocumentSnapshot,
 } from '../firebase/meteredFirestore';
 import { db } from '../firebase/config';
 import { handleFirestoreError, OperationType, sanitizeData } from '../firebase/sessionProfile';
@@ -31,7 +34,17 @@ import {
   resolveCoaForCashAccount,
   toPaisa,
 } from './chartOfAccounts';
-import { FIN_COLLECTIONS, getFinCouriers, invalidateFinCache } from './finDb';
+import {
+  FIN_COLLECTIONS,
+  getFinCouriers,
+  getFinSummaryGlobal,
+  invalidateFinCache,
+} from './finDb';
+import {
+  applyLedgerEntryToSummaryState,
+  readFinSummaryRefsInTransaction,
+  writeFinSummaryStateInTransaction,
+} from './finSummary';
 import { roundMoney2 } from './format';
 import {
   buildPayCourierFeeLines,
@@ -495,72 +508,173 @@ export function buildPayCourierPayableLines(params: {
   return lines;
 }
 
+export type CourierSettlementFilterStatus =
+  | 'delivered_unsettled'
+  | 'with_courier'
+  | 'settled'
+  | 'disputed'
+  | 'returned'
+  | 'all';
+
+export interface CourierSettlementPageResult {
+  orders: Order[];
+  hasMore: boolean;
+  lastDoc: DocumentSnapshot | null;
+  courierReceivableNet: number;
+  courierPayableNet: number;
+  deliveryHeldNet: number;
+}
+
 /**
- * Bounded one-shot loader for Courier Settlement view (zero onSnapshot listeners).
- * Fetches latest 250 orders plus open Courier Receivable (1300) / Payable (2300) / Held (2150) balances
- * from bounded fin_ledger slice (`limit(300)`).
+ * Low-read paginated loader for Courier Settlement view (zero onSnapshot listeners).
+ * - Fetches 1 page (30 docs + 1 lookahead) using single-field order queries (no composite index required).
+ * - Reads 1300 / 2300 / 2150 totals from cached `fin_summary/global` (1 doc read, 2-min TTL).
  */
-export async function fetchCourierSettlementWorkspaceData(limitOrders = 250): Promise<{
+export async function fetchCourierSettlementPage(params: {
+  statusFilter?: CourierSettlementFilterStatus;
+  pageSize?: number;
+  cursor?: DocumentSnapshot | null;
+  includeSummary?: boolean;
+}): Promise<CourierSettlementPageResult> {
+  const pageSize = Math.min(Math.max(params.pageSize ?? 30, 10), 50);
+  const filter = params.statusFilter || 'delivered_unsettled';
+
+  let ordQuery: ReturnType<typeof query>;
+  if (filter === 'delivered_unsettled') {
+    ordQuery = params.cursor
+      ? query(
+          collection(db, 'orders'),
+          where('status', '==', 'Delivered'),
+          startAfter(params.cursor),
+          limit(pageSize + 1)
+        )
+      : query(collection(db, 'orders'), where('status', '==', 'Delivered'), limit(pageSize + 1));
+  } else if (filter === 'with_courier') {
+    ordQuery = params.cursor
+      ? query(
+          collection(db, 'orders'),
+          where('status', 'in', ['Confirmed', 'Packed', 'Shipped']),
+          startAfter(params.cursor),
+          limit(pageSize + 1)
+        )
+      : query(
+          collection(db, 'orders'),
+          where('status', 'in', ['Confirmed', 'Packed', 'Shipped']),
+          limit(pageSize + 1)
+        );
+  } else if (filter === 'settled') {
+    ordQuery = params.cursor
+      ? query(
+          collection(db, 'orders'),
+          where('courierSettlementStatus', '==', 'settled'),
+          startAfter(params.cursor),
+          limit(pageSize + 1)
+        )
+      : query(
+          collection(db, 'orders'),
+          where('courierSettlementStatus', '==', 'settled'),
+          limit(pageSize + 1)
+        );
+  } else if (filter === 'disputed') {
+    ordQuery = params.cursor
+      ? query(
+          collection(db, 'orders'),
+          where('courierSettlementStatus', '==', 'disputed'),
+          startAfter(params.cursor),
+          limit(pageSize + 1)
+        )
+      : query(
+          collection(db, 'orders'),
+          where('courierSettlementStatus', '==', 'disputed'),
+          limit(pageSize + 1)
+        );
+  } else if (filter === 'returned') {
+    ordQuery = params.cursor
+      ? query(
+          collection(db, 'orders'),
+          where('status', '==', 'Returned/Cancelled'),
+          startAfter(params.cursor),
+          limit(pageSize + 1)
+        )
+      : query(
+          collection(db, 'orders'),
+          where('status', '==', 'Returned/Cancelled'),
+          limit(pageSize + 1)
+        );
+  } else {
+    ordQuery = params.cursor
+      ? query(
+          collection(db, 'orders'),
+          orderBy('createdAt', 'desc'),
+          startAfter(params.cursor),
+          limit(pageSize + 1)
+        )
+      : query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(pageSize + 1));
+  }
+
+  try {
+    const [ordersSnap, globalSummary] = await Promise.all([
+      getDocs(ordQuery),
+      params.includeSummary !== false ? getFinSummaryGlobal() : Promise.resolve(null),
+    ]);
+
+    const hasMore = ordersSnap.docs.length > pageSize;
+    const docs = hasMore ? ordersSnap.docs.slice(0, pageSize) : ordersSnap.docs;
+    const rawOrders = docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) } as Order));
+    const orders = rawOrders.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    const lastDoc = docs.length > 0 ? docs[docs.length - 1] : null;
+
+    return {
+      orders,
+      hasMore,
+      lastDoc,
+      courierReceivableNet: roundMoney2(globalSummary?.coa1300Balance || 0),
+      courierPayableNet: roundMoney2(globalSummary?.coa2300Balance || 0),
+      deliveryHeldNet: roundMoney2(globalSummary?.coa2150Balance || 0),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'orders');
+  }
+}
+
+/**
+ * Fetches a single settlement ledger entry on-demand (1 document read) when opening
+ * Receipt/Reversal modals instead of downloading recent settlements upfront.
+ */
+export async function getCourierSettlementLedgerEntryById(
+  ledgerId: string
+): Promise<FinLedgerEntry | null> {
+  if (!ledgerId) return null;
+  try {
+    const snap = await getDoc(doc(db, FIN_COLLECTIONS.LEDGER, ledgerId));
+    return snap.exists() ? ({ ...(snap.data() as FinLedgerEntry), id: snap.id } as FinLedgerEntry) : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `${FIN_COLLECTIONS.LEDGER}/${ledgerId}`);
+  }
+}
+
+/**
+ * @deprecated Use `fetchCourierSettlementPage` instead. Bounded to 30 orders + fin_summary/global.
+ */
+export async function fetchCourierSettlementWorkspaceData(limitOrders = 30): Promise<{
   orders: Order[];
   courierReceivableNet: number;
   courierPayableNet: number;
   deliveryHeldNet: number;
   recentSettlementLedger: FinLedgerEntry[];
 }> {
-  const boundedLimit = Math.min(Math.max(limitOrders, 30), 250);
-  try {
-    const [ordersSnap, courierLedgerSnap, saleLedgerSnap] = await Promise.all([
-      getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(boundedLimit))),
-      getDocs(
-        query(
-          collection(db, FIN_COLLECTIONS.LEDGER),
-          where('type', '==', 'courier_settlement'),
-          orderBy('date', 'desc'),
-          orderBy('createdAt', 'desc'),
-          limit(200)
-        )
-      ),
-      getDocs(
-        query(
-          collection(db, FIN_COLLECTIONS.LEDGER),
-          orderBy('date', 'desc'),
-          orderBy('createdAt', 'desc'),
-          limit(300)
-        )
-      ),
-    ]);
-
-    const orders = ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Order));
-    const recentSettlementLedger = courierLedgerSnap.docs.map(
-      (d) => ({ ...(d.data() as FinLedgerEntry), id: d.id })
-    );
-
-    let recvPaisa = 0;
-    let payPaisa = 0;
-    let heldPaisa = 0;
-    for (const d of saleLedgerSnap.docs) {
-      const entry = d.data() as FinLedgerEntry;
-      for (const line of entry.lines || []) {
-        if (line.coaCode === COA_CODES.COURIER_RECEIVABLE) {
-          recvPaisa += toPaisa(line.debit) - toPaisa(line.credit);
-        } else if (line.coaCode === COA_CODES.COURIER_PAYABLE) {
-          payPaisa += toPaisa(line.credit) - toPaisa(line.debit);
-        } else if (line.coaCode === COA_CODES.DELIVERY_CHARGES_HELD) {
-          heldPaisa += toPaisa(line.credit) - toPaisa(line.debit);
-        }
-      }
-    }
-
-    return {
-      orders,
-      courierReceivableNet: roundMoney2(recvPaisa / 100),
-      courierPayableNet: roundMoney2(payPaisa / 100),
-      deliveryHeldNet: roundMoney2(heldPaisa / 100),
-      recentSettlementLedger,
-    };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'orders');
-  }
+  const page = await fetchCourierSettlementPage({
+    statusFilter: 'all',
+    pageSize: Math.min(Math.max(limitOrders, 10), 30),
+    includeSummary: true,
+  });
+  return {
+    orders: page.orders,
+    courierReceivableNet: page.courierReceivableNet,
+    courierPayableNet: page.courierPayableNet,
+    deliveryHeldNet: page.deliveryHeldNet,
+    recentSettlementLedger: [],
+  };
 }
 
 export interface CourierSettlementOrderInput {
@@ -624,8 +738,9 @@ export async function postCourierSettlementTransaction(
   try {
     await runTransaction(db, async (txn) => {
       // 1. ALL READS UPFRONT
-      const [destAccSnap, ...orderReads] = await Promise.all([
+      const [destAccSnap, summaryState, ...orderReads] = await Promise.all([
         txn.get(destAccRef),
+        readFinSummaryRefsInTransaction(txn, [params.receivedDate], now),
         ...params.items.flatMap((it) => {
           const baseId1 = getOrderSettlementLedgerId(it.orderId, 1);
           const revId1 = getCourierSettlementReversalId(baseId1);
@@ -755,6 +870,11 @@ export async function postCourierSettlementTransaction(
       let cashDeltaTotal = 0;
       for (const prep of preparedEntries) {
         txn.set(doc(db, FIN_COLLECTIONS.LEDGER, prep.entry.id), sanitizeData(prep.entry));
+        applyLedgerEntryToSummaryState({
+          state: summaryState,
+          entry: prep.entry,
+          now,
+        });
         cashDeltaTotal = roundMoney2(
           cashDeltaTotal + computeCashAccountDeltaForLines(destAcc.id, prep.entry.lines)
         );
@@ -818,9 +938,10 @@ export async function postCourierSettlementTransaction(
         createdAt: now,
       };
       txn.set(doc(db, FIN_COLLECTIONS.AUDIT, auditDoc.id), sanitizeData(auditDoc));
+      writeFinSummaryStateInTransaction(txn, summaryState);
     });
 
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     return { batchId, ledgerIds, totalReceived, disputedCount, settledCount };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, FIN_COLLECTIONS.LEDGER);
@@ -866,9 +987,11 @@ export async function postDisputeResolutionTransaction(
           ? doc(db, FIN_COLLECTIONS.ACCOUNTS, params.destinationAccountId)
           : null;
 
-      const [orderSnap, accSnap] = await Promise.all([
+      const targetDate = params.mode === 'received_later' ? params.receivedDate : params.date;
+      const [orderSnap, accSnap, summaryState] = await Promise.all([
         txn.get(orderRef),
         accRef ? txn.get(accRef) : Promise.resolve(null),
+        readFinSummaryRefsInTransaction(txn, [targetDate], now),
       ]);
 
       if (!orderSnap.exists()) {
@@ -943,7 +1066,9 @@ export async function postDisputeResolutionTransaction(
           accountRunningDeltas: new Map(),
           actor: { id: user.id, name: user.name || user.email || 'Super Admin', email: user.email },
           now,
+          summaryState,
         });
+        writeFinSummaryStateInTransaction(txn, summaryState);
 
         resultStatus = built.resolved ? 'settled' : 'disputed';
         const nextReceived = roundMoney2((order.courierActualReceived || 0) + params.receivedAmount);
@@ -1009,7 +1134,9 @@ export async function postDisputeResolutionTransaction(
           accountRunningDeltas: new Map(),
           actor: { id: user.id, name: user.name || user.email || 'Super Admin', email: user.email },
           now,
+          summaryState,
         });
+        writeFinSummaryStateInTransaction(txn, summaryState);
 
         resultStatus = 'settled';
         txn.update(
@@ -1025,7 +1152,7 @@ export async function postDisputeResolutionTransaction(
       }
     });
 
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     return { ledgerId, newStatus: resultStatus };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, FIN_COLLECTIONS.LEDGER);
@@ -1091,6 +1218,16 @@ export async function postCourierReturnTransaction(
       const orderLabel = order.invoiceId || order.preOrderNumber || order.id;
       const brandCode = order.subBrand ? normalizeSubBrandCode(order.subBrand) : '';
 
+      const saleEntryForRev =
+        saleSnap.exists() && !revSaleSnap.exists()
+          ? ({ ...(saleSnap.data() as FinLedgerEntry), id: saleSnap.id } as FinLedgerEntry)
+          : null;
+      const summaryState = await readFinSummaryRefsInTransaction(
+        txn,
+        [params.date, ...(saleEntryForRev ? [saleEntryForRev.date] : [])],
+        now
+      );
+
       const accountSnapsById = new Map<string, FinAccount>();
       const accountRunningDeltas = new Map<string, number>();
 
@@ -1139,6 +1276,8 @@ export async function postCourierReturnTransaction(
           accountRunningDeltas,
           actor: { id: user.id, name: user.name || user.email || 'Super Admin', email: user.email },
           now,
+          summaryState,
+          targetEntryForReversal: saleEntry,
         });
         reversedSale = true;
       }
@@ -1184,9 +1323,12 @@ export async function postCourierReturnTransaction(
           accountRunningDeltas,
           actor: { id: user.id, name: user.name || user.email || 'Super Admin', email: user.email },
           now: now + 1,
+          summaryState,
         });
         postedReturnFee = true;
       }
+
+      writeFinSummaryStateInTransaction(txn, summaryState);
 
       txn.update(
         orderRef,
@@ -1204,7 +1346,7 @@ export async function postCourierReturnTransaction(
       );
     });
 
-    invalidateFinCache(['accounts', 'aggregations', 'reversedIds']);
+    invalidateFinCache(['accounts', 'aggregations', 'reversedIds', 'summaryGlobal', 'summaryDaily']);
     return {
       reversedSale,
       postedReturnFee,
@@ -1255,10 +1397,11 @@ export async function postPayCourierBalanceTransaction(
       const existingRef = doc(db, FIN_COLLECTIONS.LEDGER, ledgerId);
       const orderRef = params.mode === 'pay_prepaid_order_fee' ? doc(db, 'orders', params.orderId) : null;
 
-      const [accSnap, existingSnap, orderSnap] = await Promise.all([
+      const [accSnap, existingSnap, orderSnap, summaryState] = await Promise.all([
         txn.get(accRef),
         txn.get(existingRef),
         orderRef ? txn.get(orderRef) : Promise.resolve(null),
+        readFinSummaryRefsInTransaction(txn, [params.date], now),
       ]);
 
       if (existingSnap.exists()) {
@@ -1359,10 +1502,12 @@ export async function postPayCourierBalanceTransaction(
         accountRunningDeltas: new Map(),
         actor: { id: user.id, name: user.name || user.email || 'Super Admin', email: user.email },
         now,
+        summaryState,
       });
+      writeFinSummaryStateInTransaction(txn, summaryState);
     });
 
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     return { ledgerId };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, FIN_COLLECTIONS.LEDGER);
@@ -1407,9 +1552,12 @@ export async function reverseCourierSettlementTransaction(
         throw new Error(`Settlement entry "${params.ledgerEntryId}" was already reversed.`);
       }
       const origEntry = { ...(origSnap.data() as FinLedgerEntry), id: origSnap.id };
-      const accSnaps = await Promise.all(
-        (origEntry.accountIds || []).map((aid) => txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, aid)))
-      );
+      const [accSnaps, summaryState] = await Promise.all([
+        Promise.all(
+          (origEntry.accountIds || []).map((aid) => txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, aid)))
+        ),
+        readFinSummaryRefsInTransaction(txn, [origEntry.date], now),
+      ]);
       const accountSnapsById = new Map<string, FinAccount>();
       for (const s of accSnaps) {
         if (s.exists()) {
@@ -1455,7 +1603,10 @@ export async function reverseCourierSettlementTransaction(
         accountRunningDeltas: new Map(),
         actor: { id: user.id, name: user.name || user.email || 'Super Admin', email: user.email },
         now,
+        summaryState,
+        targetEntryForReversal: origEntry,
       });
+      writeFinSummaryStateInTransaction(txn, summaryState);
 
       if (orderSnap.exists()) {
         const order = orderSnap.data() as Order;
@@ -1481,7 +1632,7 @@ export async function reverseCourierSettlementTransaction(
       }
     });
 
-    invalidateFinCache(['accounts', 'aggregations', 'reversedIds']);
+    invalidateFinCache(['accounts', 'aggregations', 'reversedIds', 'summaryGlobal', 'summaryDaily']);
     return { reversalId: revId };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, FIN_COLLECTIONS.LEDGER);

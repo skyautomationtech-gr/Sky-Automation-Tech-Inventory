@@ -12,8 +12,9 @@ import {
   type Transaction,
 } from '../firebase/meteredFirestore';
 import { db } from '../firebase/config';
+import { isFeatureEnabled } from '../firebase/quotaGuardConfig';
 import { handleFirestoreError, OperationType, sanitizeData } from '../firebase/sessionProfile';
-import { getDhakaDayStartMs, getDhakaIsoDate } from '../utils/dhakaDate';
+import { getDhakaDayEndMs, getDhakaDayStartMs, getDhakaIsoDate } from '../utils/dhakaDate';
 import type {
   FinAccount,
   FinAuditEntry,
@@ -38,7 +39,22 @@ import {
 } from './chartOfAccounts';
 import { calculateReservedOrderFinancials } from './orderReservations';
 import { roundMoney2 } from './format';
-import { FIN_COLLECTIONS, getDefaultFinSettings, invalidateFinCache } from './finDb';
+import {
+  FIN_COLLECTIONS,
+  getDefaultFinSettings,
+  getFinAccounts,
+  getFinCouriers,
+  getFinSettings,
+  invalidateFinCache,
+} from './finDb';
+import {
+  applyLedgerEntryToSummaryState,
+  createSummaryMutableState,
+  getFinSummaryDailyRef,
+  readFinSummaryRefsInTransaction,
+  writeFinSummaryStateInTransaction,
+  type FinSummaryMutableState,
+} from './finSummary';
 import { FINANCE_OPENING_DATE } from './openingDefaults';
 
 function sanitizeIdFragment(val: string, maxLen = 40): string {
@@ -766,8 +782,19 @@ export function writeLedgerEntryInTransaction(params: {
   accountRunningDeltas: Map<string, number>;
   actor: { id: string; name: string; email?: string };
   now: number;
+  summaryState?: FinSummaryMutableState | null;
+  targetEntryForReversal?: FinLedgerEntry | null;
 }): void {
-  const { txn, entry, accountSnapsById, accountRunningDeltas, actor, now } = params;
+  const {
+    txn,
+    entry,
+    accountSnapsById,
+    accountRunningDeltas,
+    actor,
+    now,
+    summaryState,
+    targetEntryForReversal,
+  } = params;
   assertBalancedLines(entry.lines);
 
   const ledgerRef = doc(db, FIN_COLLECTIONS.LEDGER, entry.id);
@@ -793,6 +820,15 @@ export function writeLedgerEntryInTransaction(params: {
         updatedBy: actor.id,
       });
     }
+  }
+
+  if (summaryState) {
+    applyLedgerEntryToSummaryState({
+      state: summaryState,
+      entry,
+      targetEntryForReversal,
+      now,
+    });
   }
 
   const auditId = `audit_${entry.id}`.slice(0, 120);
@@ -847,10 +883,11 @@ export async function recordOrderPayCourierFeeTransaction(
 
   try {
     const created = await runTransaction(db, async (txn) => {
-      const [orderSnap, accSnap, ledgerSnap] = await Promise.all([
+      const [orderSnap, accSnap, ledgerSnap, summaryState] = await Promise.all([
         txn.get(orderRef),
         txn.get(accRef),
         txn.get(ledgerRef),
+        readFinSummaryRefsInTransaction(txn, [date], now),
       ]);
       if (!orderSnap.exists()) throw new Error('Order not found.');
       if (!accSnap.exists()) throw new Error('Selected payment account not found.');
@@ -933,7 +970,9 @@ export async function recordOrderPayCourierFeeTransaction(
         accountRunningDeltas: deltas,
         actor: { id: user.id, name: user.name || 'Super Admin', email: user.email },
         now,
+        summaryState,
       });
+      writeFinSummaryStateInTransaction(txn, summaryState);
 
       txn.update(
         orderRef,
@@ -950,7 +989,7 @@ export async function recordOrderPayCourierFeeTransaction(
       return entry;
     });
 
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     return created;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `${FIN_COLLECTIONS.LEDGER}/${ledgerId}`);
@@ -983,10 +1022,11 @@ export async function recordOrderReturnCourierCostTransaction(
 
   try {
     const created = await runTransaction(db, async (txn) => {
-      const [orderSnap, ledgerSnap, accSnap] = await Promise.all([
+      const [orderSnap, ledgerSnap, accSnap, summaryState] = await Promise.all([
         txn.get(orderRef),
         txn.get(ledgerRef),
         accRef ? txn.get(accRef) : Promise.resolve(null),
+        readFinSummaryRefsInTransaction(txn, [date], now),
       ]);
       if (!orderSnap.exists()) throw new Error('Order not found.');
       if (ledgerSnap.exists()) {
@@ -1049,7 +1089,9 @@ export async function recordOrderReturnCourierCostTransaction(
         accountRunningDeltas: deltas,
         actor: { id: user.id, name: user.name || 'Super Admin', email: user.email },
         now,
+        summaryState,
       });
+      writeFinSummaryStateInTransaction(txn, summaryState);
 
       txn.update(
         orderRef,
@@ -1062,7 +1104,7 @@ export async function recordOrderReturnCourierCostTransaction(
       return entry;
     });
 
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     return created;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `${FIN_COLLECTIONS.LEDGER}/${ledgerId}`);
@@ -1080,22 +1122,17 @@ export async function manualPostOrderToFinanceTransaction(
   user: Pick<UserProfile, 'id' | 'email' | 'name'>
 ): Promise<{ postedEntries: FinLedgerEntry[] }> {
   const orderRef = doc(db, 'orders', params.orderId);
-  const settingsRef = doc(db, FIN_COLLECTIONS.SETTINGS, 'config');
   const now = Date.now();
 
   try {
-    // Pre-fetch order + invoice to know exact deterministic ledger IDs & account IDs needed for runTransaction reads
-    const [preOrderSnap, preSettingsSnap, couriersSnap] = await Promise.all([
+    // Pre-fetch order + cached settings/couriers + invoice to know exact deterministic ledger IDs & account IDs
+    const [preOrderSnap, settings, couriersList] = await Promise.all([
       getDoc(orderRef),
-      getDoc(settingsRef),
-      getDocs(query(collection(db, FIN_COLLECTIONS.COURIERS), limit(50))),
+      getFinSettings(),
+      getFinCouriers(),
     ]);
     if (!preOrderSnap.exists()) throw new Error('Order not found.');
     const prelimOrder = { ...(preOrderSnap.data() as Order), id: preOrderSnap.id };
-    const settings = normalizeFinSettingsDoc(
-      preSettingsSnap.exists() ? (preSettingsSnap.data() as FinSettings) : null
-    );
-    const couriersList = couriersSnap.docs.map((d) => ({ ...(d.data() as FinCourier), id: d.id }));
     const recognitionPoint =
       params.recognitionPointOverride || settings.saleRecognitionPoint || 'confirmation';
 
@@ -1107,23 +1144,30 @@ export async function manualPostOrderToFinanceTransaction(
 
     const payRecords = buildNormalizedOrderPaymentRecords(prelimOrder);
     const neededAccountIds = new Set<string>();
-    for (const p of payRecords) {
-      if (!p.isPreOrderAdvance) {
-        neededAccountIds.add(resolveFinAccountIdForPaymentMethod(p.method));
-      }
+    const nonPrePrelim = payRecords.filter((p) => !p.isPreOrderAdvance);
+    for (const p of nonPrePrelim) {
+      neededAccountIds.add(resolveFinAccountIdForPaymentMethod(p.method));
     }
 
     const saleLedgerId = getOrderSaleLedgerId(prelimOrder.id);
     const revSaleLedgerId = getOrderSaleReversalLedgerId(prelimOrder.id);
+    const candidateDates = Array.from(
+      new Set([
+        getDhakaIsoDate(new Date(prelimOrder.createdAt || now)),
+        getDhakaIsoDate(new Date(now)),
+        ...nonPrePrelim.map((p) => getDhakaIsoDate(new Date(p.date || prelimOrder.createdAt || now))),
+      ])
+    );
 
     const postedEntries = await runTransaction(db, async (txn) => {
       const orderSnap = await txn.get(orderRef);
       if (!orderSnap.exists()) throw new Error('Order not found.');
       const order = { ...(orderSnap.data() as Order), id: orderSnap.id };
 
-      const [saleSnap, revSaleSnap, ...otherSnaps] = await Promise.all([
+      const [saleSnap, revSaleSnap, summaryState, ...otherSnaps] = await Promise.all([
         txn.get(doc(db, FIN_COLLECTIONS.LEDGER, saleLedgerId)),
         txn.get(doc(db, FIN_COLLECTIONS.LEDGER, revSaleLedgerId)),
+        readFinSummaryRefsInTransaction(txn, candidateDates, now),
         ...Array.from(neededAccountIds).map((accId) =>
           txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId))
         ),
@@ -1133,6 +1177,17 @@ export async function manualPostOrderToFinanceTransaction(
             txn.get(doc(db, FIN_COLLECTIONS.LEDGER, getOrderPaymentLedgerId(order.id, p.payKey)))
           ),
       ]);
+
+      // Ensure reversal target date summary doc is fetched before writes if it falls outside candidateDates
+      if (order.status === 'Returned/Cancelled' && saleSnap.exists() && !revSaleSnap.exists()) {
+        const origSale = saleSnap.data() as FinLedgerEntry;
+        if (origSale.date && !summaryState.dailyByDate.has(origSale.date)) {
+          const extraSnap = await txn.get(getFinSummaryDailyRef(origSale.date));
+          const mergedState = createSummaryMutableState(null, new Map([[origSale.date, extraSnap]]), now);
+          const extraDoc = mergedState.dailyByDate.get(origSale.date);
+          if (extraDoc) summaryState.dailyByDate.set(origSale.date, extraDoc);
+        }
+      }
 
       const accIdsArr = Array.from(neededAccountIds);
       const accountMap = new Map<string, FinAccount>();
@@ -1231,6 +1286,7 @@ export async function manualPostOrderToFinanceTransaction(
           accountRunningDeltas: deltas,
           actor: { id: user.id, name: user.name || 'Super Admin', email: user.email },
           now,
+          summaryState,
         });
         created.push(payEntry);
       }
@@ -1286,6 +1342,7 @@ export async function manualPostOrderToFinanceTransaction(
           accountRunningDeltas: deltas,
           actor: { id: user.id, name: user.name || 'Super Admin', email: user.email },
           now,
+          summaryState,
         });
         created.push(saleEntry);
       }
@@ -1330,9 +1387,13 @@ export async function manualPostOrderToFinanceTransaction(
           accountRunningDeltas: deltas,
           actor: { id: user.id, name: user.name || 'Super Admin', email: user.email },
           now,
+          summaryState,
+          targetEntryForReversal: origSale,
         });
         created.push(revEntry);
       }
+
+      writeFinSummaryStateInTransaction(txn, summaryState);
 
       // Persist clean courier metadata onto the Order document if edited or missing
       txn.update(
@@ -1349,7 +1410,7 @@ export async function manualPostOrderToFinanceTransaction(
     });
 
     if (postedEntries.length > 0) {
-      invalidateFinCache(['accounts', 'aggregations']);
+      invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     }
     return { postedEntries };
   } catch (err) {
@@ -1723,18 +1784,28 @@ export function computeBackfillBalancePreviews(
 
 export async function previewBackfillFromDate(
   fromDate: string = FINANCE_OPENING_DATE,
-  actor: Pick<UserProfile, 'id' | 'name' | 'email'>
+  actor: Pick<UserProfile, 'id' | 'name' | 'email'>,
+  options?: { toDate?: string; maxDocsPerCollection?: number }
 ): Promise<{
   preview: BackfillPreviewResult;
   ordersById: Map<string, Order>;
   existingLedgerIds: Set<string>;
 }> {
+  if (!isFeatureEnabled('financeBackfillScan')) {
+    throw new Error(
+      'Backfill scanner is disabled by default to protect Firestore quota. Enable "Finance Sales & Advance Backfill Scanner" in Finance Settings first.'
+    );
+  }
+
+  const toDate = options?.toDate || getDhakaIsoDate();
+  const maxDocs = Math.min(Math.max(Number(options?.maxDocsPerCollection ?? 50), 10), 150);
   const fromStartMs = getDhakaDayStartMs(fromDate);
+  const toEndMs = getDhakaDayEndMs(toDate);
 
   const [
-    settingsSnap,
-    accountsSnap,
-    couriersSnap,
+    settings,
+    accountsBefore,
+    couriers,
     openingBankSnap,
     ledgerSnap,
     ordersSnap,
@@ -1742,51 +1813,58 @@ export async function previewBackfillFromDate(
     preOrdersSnap,
     poPaymentsSnap,
   ] = await Promise.all([
-    getDoc(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
-    getDocs(query(collection(db, FIN_COLLECTIONS.ACCOUNTS), orderBy('sortOrder', 'asc'), limit(100))),
-    getDocs(query(collection(db, FIN_COLLECTIONS.COURIERS), orderBy('sortOrder', 'asc'), limit(100))),
+    getFinSettings(),
+    getFinAccounts(),
+    getFinCouriers(),
     getDoc(doc(db, FIN_COLLECTIONS.LEDGER, 'opening_city_bank_2026_12_01')),
     getDocs(
       query(
         collection(db, FIN_COLLECTIONS.LEDGER),
         where('date', '>=', fromDate),
+        where('date', '<=', toDate),
         orderBy('date', 'desc'),
-        limit(500)
+        orderBy('createdAt', 'desc'),
+        limit(Math.min(500, maxDocs * 4))
       )
     ),
     getDocs(
       query(
         collection(db, 'orders'),
         where('createdAt', '>=', fromStartMs),
+        where('createdAt', '<=', toEndMs),
         orderBy('createdAt', 'desc'),
-        limit(250)
+        limit(maxDocs)
       )
     ),
     getDocs(
       query(
         collection(db, 'invoices'),
         where('generatedAt', '>=', fromStartMs),
+        where('generatedAt', '<=', toEndMs),
         orderBy('generatedAt', 'desc'),
-        limit(250)
+        limit(maxDocs)
       )
     ),
-    getDocs(query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), limit(250))),
+    getDocs(
+      query(
+        collection(db, 'preOrders'),
+        where('createdAt', '<=', toEndMs),
+        orderBy('createdAt', 'desc'),
+        limit(maxDocs)
+      )
+    ),
     getDocs(
       query(
         collectionGroup(db, 'payments'),
         where('createdAt', '>=', fromStartMs),
+        where('createdAt', '<=', toEndMs),
         orderBy('createdAt', 'desc'),
-        limit(250)
+        limit(maxDocs)
       )
     ),
   ]);
 
-  const settings = normalizeFinSettingsDoc(
-    settingsSnap.exists() ? (settingsSnap.data() as FinSettings) : null
-  );
-  const accountsBefore = accountsSnap.docs.map((d) => ({ ...(d.data() as FinAccount), id: d.id }));
   const accountsById = new Map<string, FinAccount>(accountsBefore.map((a) => [a.id, a]));
-  const couriers = couriersSnap.docs.map((d) => ({ ...(d.data() as FinCourier), id: d.id }));
   const openingBankEntry = openingBankSnap.exists()
     ? (openingBankSnap.data() as FinLedgerEntry)
     : null;
@@ -2017,6 +2095,7 @@ export async function applyBackfillEntries(
   const uniqueAccIds = Array.from(
     new Set(allEntries.flatMap((e) => e.accountIds || []))
   );
+  const uniqueDates = Array.from(new Set(allEntries.map((e) => e.date).filter(Boolean)));
   const now = Date.now();
 
   let postedCount = 0;
@@ -2025,9 +2104,10 @@ export async function applyBackfillEntries(
   try {
     await runTransaction(db, async (txn) => {
       // Phase 1: ALL reads before any writes
-      const [accSnaps, ledgerSnaps] = await Promise.all([
+      const [accSnaps, ledgerSnaps, summaryState] = await Promise.all([
         Promise.all(uniqueAccIds.map((id) => txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, id)))),
         Promise.all(allEntries.map((e) => txn.get(doc(db, FIN_COLLECTIONS.LEDGER, e.id)))),
+        readFinSummaryRefsInTransaction(txn, uniqueDates, now),
       ]);
 
       const accountMap = new Map<string, FinAccount>();
@@ -2055,6 +2135,7 @@ export async function applyBackfillEntries(
           accountRunningDeltas: deltas,
           actor: { id: user.id, name: user.name || 'Super Admin', email: user.email },
           now,
+          summaryState,
         });
         postedCount += 1;
       }
@@ -2064,6 +2145,7 @@ export async function applyBackfillEntries(
       }
 
       if (postedCount > 0) {
+        writeFinSummaryStateInTransaction(txn, summaryState);
         const batchAudit: FinAuditEntry = {
           id: `audit_backfill_${now}`,
           action: 'BATCH_LEDGER_POSTED',
@@ -2084,7 +2166,7 @@ export async function applyBackfillEntries(
       }
     });
 
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     return { postedCount, skippedDuplicatesCount };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, FIN_COLLECTIONS.LEDGER);

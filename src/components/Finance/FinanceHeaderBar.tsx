@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   Landmark,
   RefreshCw,
   ShieldCheck,
@@ -11,6 +12,13 @@ import {
   FINANCE_TAB_REGISTRY,
   type FinanceTabId,
 } from '../../finance/tabRegistry';
+import {
+  FINANCE_MAX_READS_PER_MIN,
+  getFirestoreMeterSnapshot,
+  getScreenReadsLastMinute,
+  resetFinanceQuotaCap,
+  subscribeFirestoreMeter,
+} from '../../firebase/meteredFirestore';
 
 export type { FinanceTabId };
 
@@ -35,6 +43,18 @@ export const FinanceHeaderBar: React.FC<FinanceHeaderBarProps> = ({
   const tabButtonRefs = useRef<Partial<Record<FinanceTabId, HTMLButtonElement | null>>>({});
   const [fadeLeft, setFadeLeft] = useState(false);
   const [fadeRight, setFadeRight] = useState(false);
+  const [meterSnap, setMeterSnap] = useState(() => getFirestoreMeterSnapshot());
+  const [tabReadsPerMin, setTabReadsPerMin] = useState(() => getScreenReadsLastMinute(activeTab));
+
+  useEffect(() => {
+    const syncMeter = () => {
+      setMeterSnap(getFirestoreMeterSnapshot());
+      setTabReadsPerMin(getScreenReadsLastMinute(activeTab));
+    };
+    syncMeter();
+    const unsub = subscribeFirestoreMeter(syncMeter);
+    return unsub;
+  }, [activeTab]);
 
   const updateEdgeFades = () => {
     const el = scrollContainerRef.current;
@@ -108,6 +128,31 @@ export const FinanceHeaderBar: React.FC<FinanceHeaderBarProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div
+            title={`Live Finance quota meter: ${tabReadsPerMin}/${FINANCE_MAX_READS_PER_MIN} reads in the last 60s on this tab · Session total: ${meterSnap.totalReads} reads`}
+            className={`inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold px-2 py-1 rounded-lg border whitespace-nowrap shrink-0 ${
+              tabReadsPerMin >= FINANCE_MAX_READS_PER_MIN
+                ? 'bg-rose-500/15 border-rose-500/40 text-rose-700 dark:text-rose-300'
+                : tabReadsPerMin >= 300
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                  : 'bg-slate-100/80 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <Activity size={11} className="shrink-0" />
+            <span>
+              {tabReadsPerMin}/{FINANCE_MAX_READS_PER_MIN}/m · {meterSnap.totalReads}R
+            </span>
+            {tabReadsPerMin >= FINANCE_MAX_READS_PER_MIN && (
+              <button
+                type="button"
+                onClick={() => resetFinanceQuotaCap(activeTab)}
+                className="underline font-bold ml-1 cursor-pointer"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+
           {settings.openingConfirmed ? (
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 px-2 py-1 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/60 whitespace-nowrap shrink-0">
               <CheckCircle2 size={12} />

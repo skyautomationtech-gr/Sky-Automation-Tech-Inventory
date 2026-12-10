@@ -19,6 +19,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import type { DocumentSnapshot } from 'firebase/firestore';
 import type {
   FinAccount,
   FinCourier,
@@ -40,7 +41,8 @@ import {
   buildDisputeWriteOffLines,
   buildPayCourierPayableLines,
   computeOrderSettlementSnapshot,
-  fetchCourierSettlementWorkspaceData,
+  fetchCourierSettlementPage,
+  getCourierSettlementLedgerEntryById,
   postCourierReturnTransaction,
   postCourierSettlementTransaction,
   postDisputeResolutionTransaction,
@@ -92,16 +94,19 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
   const [accounts, setAccounts] = useState<FinAccount[]>([]);
   const [couriers, setCouriers] = useState<FinCourier[]>([]);
   const [orders, setOrders] = useState<OrderSettlementSnapshot['order'][]>([]);
-  const [recentSettlementLedger, setRecentSettlementLedger] = useState<FinLedgerEntry[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [lastDoc, setLastDoc] = useState<DocumentSnapshot | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
   const [courierReceivableNet, setCourierReceivableNet] = useState(0);
   const [courierPayableNet, setCourierPayableNet] = useState(0);
   const [deliveryHeldNet, setDeliveryHeldNet] = useState(0);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Filters & Pagination
+  // Filters & Pagination (default to delivered_unsettled to minimize reads)
   const [courierFilter, setCourierFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('delivered_unsettled');
   const [brandFilter, setBrandFilter] = useState<string>('ALL');
   const [searchText, setSearchText] = useState('');
   const [pageIndex, setPageIndex] = useState(0);
@@ -174,20 +179,26 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
       setLoading(true);
       setErrorMsg(null);
       try {
-        const [loadedSettings, loadedAccounts, loadedCouriers, workspace] = await Promise.all([
+        const [loadedSettings, loadedAccounts, loadedCouriers, page] = await Promise.all([
           getFinSettings({ forceRefresh }),
           getFinAccounts({ forceRefresh }),
           getFinCouriers({ forceRefresh }),
-          fetchCourierSettlementWorkspaceData(250),
+          fetchCourierSettlementPage({
+            statusFilter,
+            pageSize: PAGE_SIZE,
+            cursor: null,
+            includeSummary: true,
+          }),
         ]);
         setSettings(loadedSettings);
         setAccounts(loadedAccounts);
         setCouriers(loadedCouriers);
-        setOrders(workspace.orders);
-        setRecentSettlementLedger(workspace.recentSettlementLedger);
-        setCourierReceivableNet(workspace.courierReceivableNet);
-        setCourierPayableNet(workspace.courierPayableNet);
-        setDeliveryHeldNet(workspace.deliveryHeldNet);
+        setOrders(page.orders);
+        setHasMore(page.hasMore);
+        setLastDoc(page.lastDoc);
+        setCourierReceivableNet(page.courierReceivableNet);
+        setCourierPayableNet(page.courierPayableNet);
+        setDeliveryHeldNet(page.deliveryHeldNet);
         setSelectedOrderIds(new Set());
       } catch (err: any) {
         const msg = err?.message || 'Failed to load Courier Settlement workspace.';
@@ -197,8 +208,48 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
         setLoading(false);
       }
     },
-    [showToast]
+    [statusFilter, showToast]
   );
+
+  const handleLoadMoreOrders = async () => {
+    if (!hasMore || !lastDoc || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await fetchCourierSettlementPage({
+        statusFilter,
+        pageSize: PAGE_SIZE,
+        cursor: lastDoc,
+        includeSummary: false,
+      });
+      setOrders((prev) => {
+        const seen = new Set(prev.map((o) => o.id));
+        return [...prev, ...page.orders.filter((o) => !seen.has(o.id))];
+      });
+      setHasMore(page.hasMore);
+      setLastDoc(page.lastDoc);
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to load more courier orders.', 'error');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const handleOpenLazyReceipt = async (ledgerId: string) => {
+    if (!ledgerId || loadingReceiptId) return;
+    setLoadingReceiptId(ledgerId);
+    try {
+      const entry = await getCourierSettlementLedgerEntryById(ledgerId);
+      if (!entry) {
+        showToast('Settlement ledger entry not found.', 'warning');
+        return;
+      }
+      setReceiptModalEntry(entry);
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to load settlement receipt.', 'error');
+    } finally {
+      setLoadingReceiptId(null);
+    }
+  };
 
   useEffect(() => {
     void loadWorkspace(false);
@@ -217,14 +268,6 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
     () => couriers.filter((c) => c.deliveryType === 'external_courier' && c.active !== false),
     [couriers]
   );
-
-  const ledgerById = useMemo(() => {
-    const map = new Map<string, FinLedgerEntry>();
-    for (const entry of recentSettlementLedger) {
-      map.set(entry.id, entry);
-    }
-    return map;
-  }, [recentSettlementLedger]);
 
   const todayIso = useMemo(() => getDhakaIsoDate(), []);
 
@@ -1104,9 +1147,7 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
                   const disabledBatch =
                     !canBatch ||
                     (activeBatchCourierId !== null && activeBatchCourierId !== snap.courierId);
-                  const settlementLedger = snap.order.courierSettlementLedgerId
-                    ? ledgerById.get(snap.order.courierSettlementLedgerId) || null
-                    : null;
+                  const settlementLedgerId = snap.order.courierSettlementLedgerId || '';
 
                   return (
                     <tr
@@ -1243,18 +1284,17 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
                           )}
 
                           {(snap.settlementStatus === 'settled' || snap.settlementStatus === 'disputed') &&
-                            snap.order.courierSettlementLedgerId && (
+                            settlementLedgerId && (
                               <>
-                                {settlementLedger?.receiptAttached && (
-                                  <Button
-                                    variant="ghost"
-                                    size="xs"
-                                    onClick={() => setReceiptModalEntry(settlementLedger)}
-                                    leftIcon={<FileImage size={11} />}
-                                  >
-                                    Receipt
-                                  </Button>
-                                )}
+                                <Button
+                                  variant="ghost"
+                                  size="xs"
+                                  isLoading={loadingReceiptId === settlementLedgerId}
+                                  onClick={() => void handleOpenLazyReceipt(settlementLedgerId)}
+                                  leftIcon={<FileImage size={11} />}
+                                >
+                                  Receipt
+                                </Button>
                                 <Button
                                   variant="ghost"
                                   size="xs"
@@ -1280,13 +1320,24 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
         )}
 
         {/* Pagination Footer */}
-        {filteredSnapshots.length > PAGE_SIZE && (
-          <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
+        {(filteredSnapshots.length > PAGE_SIZE || hasMore) && (
+          <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
             <span>
               Page {formatDigits(pageIndex + 1, numFmt)} of {formatDigits(totalPages, numFmt)} (
-              {formatDigits(filteredSnapshots.length, numFmt)} orders)
+              {formatDigits(filteredSnapshots.length, numFmt)} orders
+              {hasMore ? ' · More in Firestore' : ''})
             </span>
             <div className="flex items-center gap-1.5">
+              {hasMore && (
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  isLoading={loadingMore}
+                  onClick={() => void handleLoadMoreOrders()}
+                >
+                  Load More (+{PAGE_SIZE})
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="xs"

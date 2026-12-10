@@ -1532,5 +1532,35 @@ service cloud.firestore {
         isValidFinReceipt(request.resource.data, entryId);
       allow delete: if false;
     }
+
+    function isValidFinSummary(data, summaryId) {
+      return data.id == summaryId &&
+        data.updatedAt is number &&
+        (
+          (summaryId == 'global' &&
+            data.coa1300Balance is number &&
+            data.coa2100Balance is number &&
+            data.coa2150Balance is number &&
+            data.coa2300Balance is number &&
+            data.ledgerCount is number
+          ) ||
+          (summaryId.matches('^daily_[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+            data.date is string &&
+            data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+            data.productSalesRevenue is number &&
+            data.cogs is number &&
+            data.totalCollected is number
+          )
+        );
+    }
+
+    match /fin_summary/{summaryId} {
+      allow get: if isSuperAdmin() || (isValidId(summaryId) && isWorkingOrExempt());
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidId(summaryId) &&
+        (isSuperAdmin() || isWorkingOrExempt()) &&
+        isValidFinSummary(request.resource.data, summaryId);
+      allow delete: if false;
+    }
   }
 }

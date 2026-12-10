@@ -18,9 +18,12 @@ import {
   Truck,
   Wallet,
 } from 'lucide-react';
+import type { DocumentSnapshot } from 'firebase/firestore';
 import type {
   FinAccount,
   FinCourier,
+  FinDailySummaryDoc,
+  FinGlobalSummaryDoc,
   FinLedgerEntry,
   FinSettings,
   Order,
@@ -32,9 +35,10 @@ import {
 } from '../../finance/finDb';
 import {
   computeSalesCollectionAnalyticsFromLedger,
+  computeSalesKpisFromSummaryDocs,
   exportFinanceTableToExcel,
   exportFinanceTableToPdf,
-  fetchSalesCollectionLedgerAndOrders,
+  fetchSalesCollectionPage,
   resolveSalesDatePresetRange,
   type SalesDatePreset,
 } from '../../finance/salesAnalytics';
@@ -51,6 +55,8 @@ import {
 import type { FinanceTabCommonProps } from '../../finance/tabRegistry';
 import { formatBDTAmount, formatDigits, formatFinDateLabel, roundMoney2 } from '../../finance/format';
 import { FINANCE_OPENING_DATE } from '../../finance/openingDefaults';
+import { setKillSwitchEnabled, useQuotaGuardConfig } from '../../firebase/quotaGuardConfig';
+import { getDhakaIsoDate } from '../../utils/dhakaDate';
 import { formatBrandBadgeMeta, getSellingSubBrands } from '../../utils/subBrands';
 import { Badge, Button, Card, EmptyState, Modal, useToast } from '../../design-system';
 import { FinanceHeaderBar } from './FinanceHeaderBar';
@@ -68,29 +74,39 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
   onOpenOrder,
 }) => {
   const { showToast } = useToast();
+  const quotaConfig = useQuotaGuardConfig();
 
   const [subMode, setSubMode] = useState<SalesSubMode>('ledger');
   const [settings, setSettings] = useState<FinSettings>(getDefaultFinSettings);
 
   // ==========================================
-  // 1. PRIMARY: SALES & COLLECTION LEDGER VIEW
+  // 1. PRIMARY: SALES & COLLECTION LEDGER VIEW (Default: This Week in Asia/Dhaka)
   // ==========================================
-  const [datePreset, setDatePreset] = useState<SalesDatePreset>('this_month');
-  const [startDate, setStartDate] = useState(() => resolveSalesDatePresetRange('this_month').startIso);
-  const [endDate, setEndDate] = useState(() => resolveSalesDatePresetRange('this_month').endIso);
+  const [datePreset, setDatePreset] = useState<SalesDatePreset>('this_week');
+  const [startDate, setStartDate] = useState(() => resolveSalesDatePresetRange('this_week').startIso);
+  const [endDate, setEndDate] = useState(() => resolveSalesDatePresetRange('this_week').endIso);
   const [brandFilter, setBrandFilter] = useState<string>('ALL');
   const [ledgerLoading, setLedgerLoading] = useState(true);
+  const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
   const [ledgerError, setLedgerError] = useState<string | null>(null);
   const [accounts, setAccounts] = useState<FinAccount[]>([]);
   const [ledgerEntries, setLedgerEntries] = useState<FinLedgerEntry[]>([]);
   const [reversedIds, setReversedIds] = useState<Set<string>>(() => new Set());
   const [ordersById, setOrdersById] = useState<Map<string, Order>>(() => new Map());
+  const [dailySummaries, setDailySummaries] = useState<FinDailySummaryDoc[]>([]);
+  const [globalSummary, setGlobalSummary] = useState<FinGlobalSummaryDoc | null>(null);
+  const [ledgerHasMore, setLedgerHasMore] = useState(false);
+  const [ledgerLastDoc, setLedgerLastDoc] = useState<DocumentSnapshot | null>(null);
   const [ordersPage, setOrdersPage] = useState(0);
   const [exporting, setExporting] = useState<'excel' | 'pdf' | null>(null);
 
   // ==========================================
-  // 2. SECONDARY: 2026-12-01 BACKFILL DRY-RUN QUEUE
+  // 2. SECONDARY: MANUAL BOUNDED BACKFILL DRY-RUN QUEUE
   // ==========================================
+  const [bfFromDate, setBfFromDate] = useState(FINANCE_OPENING_DATE);
+  const [bfToDate, setBfToDate] = useState(() => getDhakaIsoDate());
+  const [bfMaxDocs, setBfMaxDocs] = useState<number>(50);
+  const [bfScanConfirmOpen, setBfScanConfirmOpen] = useState(false);
   const [bfLoading, setBfLoading] = useState(false);
   const [bfLoadedOnce, setBfLoadedOnce] = useState(false);
   const [bfErrorMsg, setBfErrorMsg] = useState<string | null>(null);
@@ -110,17 +126,30 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
         const [loadedSettings, loadedAccounts, fetched] = await Promise.all([
           getFinSettings({ forceRefresh }),
           getFinAccounts({ forceRefresh }),
-          fetchSalesCollectionLedgerAndOrders({
+          fetchSalesCollectionPage({
             startDate: startDate || undefined,
             endDate: endDate || undefined,
             brandFilter,
+            pageSize: PAGE_SIZE,
+            cursor: null,
+            includeSummary: true,
+            forceRefresh,
           }),
         ]);
         setSettings(loadedSettings);
+        if (loadedSettings.openingDate) {
+          setBfFromDate((prev) =>
+            prev === FINANCE_OPENING_DATE ? loadedSettings.openingDate || FINANCE_OPENING_DATE : prev
+          );
+        }
         setAccounts(loadedAccounts);
         setLedgerEntries(fetched.entries);
         setReversedIds(fetched.reversedIds);
         setOrdersById(fetched.ordersById);
+        setDailySummaries(fetched.dailySummaries);
+        setGlobalSummary(fetched.globalSummary);
+        setLedgerHasMore(fetched.hasMore);
+        setLedgerLastDoc(fetched.lastDoc);
       } catch (err: any) {
         const msg = err?.message || 'Failed to load Sales & Collection ledger analytics.';
         setLedgerError(msg);
@@ -132,19 +161,54 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
     [startDate, endDate, brandFilter, showToast]
   );
 
+  const handleLoadMoreSales = async () => {
+    if (!ledgerHasMore || !ledgerLastDoc || loadingMoreOrders) return;
+    setLoadingMoreOrders(true);
+    try {
+      const next = await fetchSalesCollectionPage({
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+        brandFilter,
+        pageSize: PAGE_SIZE,
+        cursor: ledgerLastDoc,
+        includeSummary: false,
+      });
+      setLedgerEntries((prev) => {
+        const seen = new Set(prev.map((e) => e.id));
+        return [...prev, ...next.entries.filter((e) => !seen.has(e.id))];
+      });
+      setOrdersById((prev) => {
+        const merged = new Map(prev);
+        next.ordersById.forEach((v, k) => merged.set(k, v));
+        return merged;
+      });
+      setLedgerHasMore(next.hasMore);
+      setLedgerLastDoc(next.lastDoc);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not load more sales entries.', 'error');
+    } finally {
+      setLoadingMoreOrders(false);
+    }
+  };
+
   useEffect(() => {
     void loadSalesLedger(false);
   }, [loadSalesLedger]);
 
+  // Manual bounded scan ONLY — never auto-runs on tab switch
   const loadBackfillPreview = useCallback(
     async (forceRefresh = false) => {
+      setBfScanConfirmOpen(false);
       setBfLoading(true);
       setBfErrorMsg(null);
       try {
         const loadedSettings = await getFinSettings({ forceRefresh });
         setSettings(loadedSettings);
-        const fromDate = loadedSettings.openingDate || FINANCE_OPENING_DATE;
-        const res = await previewBackfillFromDate(fromDate, user);
+        const fromDate = bfFromDate || loadedSettings.openingDate || FINANCE_OPENING_DATE;
+        const res = await previewBackfillFromDate(fromDate, user, {
+          toDate: bfToDate || undefined,
+          maxDocsPerCollection: bfMaxDocs,
+        });
         setPreviewData(res.preview);
         setDraftItems(res.preview.items);
         setBfOrdersById(res.ordersById);
@@ -158,14 +222,8 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
         setBfLoading(false);
       }
     },
-    [user, showToast]
+    [bfFromDate, bfToDate, bfMaxDocs, user, showToast]
   );
-
-  useEffect(() => {
-    if (subMode === 'backfill' && !bfLoadedOnce && !bfLoading) {
-      void loadBackfillPreview(false);
-    }
-  }, [subMode, bfLoadedOnce, bfLoading, loadBackfillPreview]);
 
   const numFmt = settings.numberFormat;
   const fmt = useCallback((amt: number) => formatBDTAmount(amt, numFmt), [numFmt]);
@@ -184,19 +242,33 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
     setOrdersPage(0);
   };
 
-  const analytics = useMemo(
-    () =>
-      computeSalesCollectionAnalyticsFromLedger({
-        entries: ledgerEntries,
-        reversedIds,
-        ordersById,
-        accounts,
-        startDate: startDate || undefined,
-        endDate: endDate || undefined,
-        brandFilter,
-      }),
-    [ledgerEntries, reversedIds, ordersById, accounts, startDate, endDate, brandFilter]
-  );
+  const analytics = useMemo(() => {
+    const ledgerComputed = computeSalesCollectionAnalyticsFromLedger({
+      entries: ledgerEntries,
+      reversedIds,
+      ordersById,
+      accounts,
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
+      brandFilter,
+    });
+    const useGlobal = !startDate || !endDate;
+    const summaryBased = computeSalesKpisFromSummaryDocs({
+      dailyDocs: dailySummaries,
+      globalDoc: globalSummary,
+      accounts,
+      brandFilter,
+      useGlobal,
+    });
+    if (summaryBased.kpis) {
+      return {
+        kpis: summaryBased.kpis,
+        dailySeries: summaryBased.dailySeries.length > 0 ? summaryBased.dailySeries : ledgerComputed.dailySeries,
+        orderRows: ledgerComputed.orderRows,
+      };
+    }
+    return ledgerComputed;
+  }, [ledgerEntries, reversedIds, ordersById, accounts, startDate, endDate, brandFilter, dailySummaries, globalSummary]);
 
   const ordersTotalPages = Math.max(1, Math.ceil(analytics.orderRows.length / PAGE_SIZE));
   const pagedOrderRows = useMemo(() => {
@@ -397,9 +469,17 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
         onNavigate={onNavigate}
         settings={settings}
         loading={subMode === 'ledger' ? ledgerLoading : bfLoading}
-        onRefresh={() =>
-          void (subMode === 'ledger' ? loadSalesLedger(true) : loadBackfillPreview(true))
-        }
+        onRefresh={() => {
+          if (subMode === 'ledger') {
+            void loadSalesLedger(true);
+          } else {
+            if (!quotaConfig.killSwitches.financeBackfillScan) {
+              showToast('Enable Backfill Scanner first to scan Firestore.', 'warning');
+              return;
+            }
+            setBfScanConfirmOpen(true);
+          }
+        }}
         numberFormat={numFmt}
       />
 
@@ -832,13 +912,24 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
               </div>
             )}
 
-            {analytics.orderRows.length > PAGE_SIZE && (
-              <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+            {(analytics.orderRows.length > PAGE_SIZE || ledgerHasMore) && (
+              <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span>
                   Page {formatDigits(ordersPage + 1, numFmt)} of{' '}
                   {formatDigits(ordersTotalPages, numFmt)}
+                  {ledgerHasMore ? ' · More sales entries in Firestore' : ''}
                 </span>
-                <div className="flex gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  {ledgerHasMore && (
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      isLoading={loadingMoreOrders}
+                      onClick={() => void handleLoadMoreSales()}
+                    >
+                      Load More (+{PAGE_SIZE})
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="xs"
@@ -864,9 +955,81 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
         </>
       ) : (
         /* ==========================================
-         * SECONDARY VIEW: 2026-12-01 BACKFILL DRY-RUN
+         * SECONDARY VIEW: MANUAL BOUNDED BACKFILL DRY-RUN
          * ========================================== */
         <>
+          {/* Bounded Manual Scan Controls (Zero reads until user clicks & confirms) */}
+          <Card padding="sm">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end text-xs">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                  From Date
+                </label>
+                <input
+                  type="date"
+                  value={bfFromDate}
+                  onChange={(e) => setBfFromDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                  To Date
+                </label>
+                <input
+                  type="date"
+                  value={bfToDate}
+                  onChange={(e) => setBfToDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                  Max Docs / Collection
+                </label>
+                <select
+                  value={bfMaxDocs}
+                  onChange={(e) => setBfMaxDocs(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono"
+                >
+                  <option value={25}>25/coll (~125 reads max)</option>
+                  <option value={50}>50/coll (~250 reads max)</option>
+                  <option value={100}>100/coll (~500 reads max)</option>
+                  <option value={150}>150/coll (~750 reads max)</option>
+                </select>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {quotaConfig.killSwitches.financeBackfillScan ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    isLoading={bfLoading}
+                    onClick={() => setBfScanConfirmOpen(true)}
+                    leftIcon={<Play size={13} />}
+                  >
+                    Run Backfill Preview
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={quotaConfig.safeMode}
+                    onClick={() => {
+                      setKillSwitchEnabled('financeBackfillScan', true);
+                      showToast('Backfill Scanner enabled for manual preview.', 'warning');
+                    }}
+                  >
+                    Enable Backfill Scanner
+                  </Button>
+                )}
+              </div>
+            </div>
+            {!bfLoadedOnce && (
+              <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                Quota Protection: Backfill never scans automatically when switching tabs. Pick a bounded date window above and click &ldquo;Run Backfill Preview&rdquo; manually when needed.
+              </p>
+            )}
+          </Card>
           {bfSuccessMsg && (
             <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
               <CheckCircle2 size={14} className="shrink-0" />
@@ -1058,6 +1221,12 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
               <div className="py-10 text-center text-xs text-slate-500">
                 Scanning Orders, Invoices, Pre-Orders, and Ledger...
               </div>
+            ) : !bfLoadedOnce ? (
+              <EmptyState
+                icon={<Play size={26} className="text-[#D4AF37]" />}
+                title="Manual Bounded Scan Ready"
+                description="No Firestore documents were read yet. Use the date range and document cap above to preview missing sales or advance postings."
+              />
             ) : draftItems.length === 0 ? (
               <EmptyState
                 icon={<CheckCircle2 size={26} className="text-emerald-500" />}
@@ -1395,6 +1564,37 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
           </Modal>
         </>
       )}
+
+      {/* Confirmation Before Running Bounded Backfill Scan */}
+      <Modal
+        isOpen={bfScanConfirmOpen}
+        onClose={() => !bfLoading && setBfScanConfirmOpen(false)}
+        title="Confirm Bounded Backfill Scan"
+        subtitle="Explicit read-budget confirmation to protect Firestore daily quota."
+        size="sm"
+      >
+        <div className="space-y-3 text-xs">
+          <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200">
+            This bounded scan will read up to <strong>~{bfMaxDocs * 5}</strong> documents (max{' '}
+            {bfMaxDocs} each across orders, invoices, preOrders, payments &amp; fin_ledger) for{' '}
+            <span className="font-mono">{bfFromDate}</span> to{' '}
+            <span className="font-mono">{bfToDate}</span>. Continue?
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <Button variant="ghost" size="sm" onClick={() => setBfScanConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              isLoading={bfLoading}
+              onClick={() => void loadBackfillPreview(false)}
+            >
+              Continue Scan
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

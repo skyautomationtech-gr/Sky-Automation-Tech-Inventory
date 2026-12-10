@@ -1251,6 +1251,66 @@
         "uploadedBy": { "type": "string" }
       },
       "required": ["id", "entryId", "url", "uploadedAt", "uploadedBy"]
+    },
+    "FinGlobalSummary": {
+      "title": "FinGlobalSummary",
+      "description": "Atomic Finance module global rollup document (COA 1300/2100/2150/2300 balances, cumulative totals, top categories)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "coa1300Balance": { "type": "number" },
+        "coa2100Balance": { "type": "number" },
+        "coa2150Balance": { "type": "number" },
+        "coa2300Balance": { "type": "number" },
+        "totalIncome": { "type": "number" },
+        "incomeCount": { "type": "number" },
+        "totalExpense": { "type": "number" },
+        "expenseCount": { "type": "number" },
+        "totalLoss": { "type": "number" },
+        "lossCount": { "type": "number" },
+        "totalTransfer": { "type": "number" },
+        "transferCount": { "type": "number" },
+        "topCategories": { "type": "object" },
+        "ledgerCount": { "type": "number" },
+        "lastLedgerEntryId": { "type": "string" },
+        "lastLedgerDate": { "type": "string" },
+        "updatedAt": { "type": "number" },
+        "rebuiltAt": { "type": "number" },
+        "rebuiltFromDate": { "type": "string" },
+        "rebuiltToDate": { "type": "string" }
+      },
+      "required": ["id", "coa1300Balance", "coa2100Balance", "coa2150Balance", "coa2300Balance", "ledgerCount", "updatedAt"]
+    },
+    "FinDailySummary": {
+      "title": "FinDailySummary",
+      "description": "Atomic Finance module daily rollup document (daily_{YYYY-MM-DD}) for Sales & Collection, COGS, brand breakdown, and categories",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string" },
+        "totalIncome": { "type": "number" },
+        "incomeCount": { "type": "number" },
+        "totalExpense": { "type": "number" },
+        "expenseCount": { "type": "number" },
+        "totalLoss": { "type": "number" },
+        "lossCount": { "type": "number" },
+        "totalTransfer": { "type": "number" },
+        "transferCount": { "type": "number" },
+        "categories": { "type": "object" },
+        "productSalesRevenue": { "type": "number" },
+        "cogs": { "type": "number" },
+        "totalCollected": { "type": "number" },
+        "deliveryHeldNet": { "type": "number" },
+        "deliveryMarginNet": { "type": "number" },
+        "courierDueNet": { "type": "number" },
+        "dueCreatedNet": { "type": "number" },
+        "recognizedOrderCount": { "type": "number" },
+        "belowCostCount": { "type": "number" },
+        "byBrand": { "type": "object" },
+        "collectedByAccount": { "type": "object" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "date", "productSalesRevenue", "cogs", "totalCollected", "updatedAt"]
     }
   },
   "firestore": {
@@ -1497,6 +1557,10 @@
     "/fin_receipts/{entryId}": {
       "schema": "FinReceiptAttachment",
       "description": "New Finance Module: Receipt attachments linked by ledger entryId (Super Admin only)"
+    },
+    "/fin_summary/{summaryId}": {
+      "schema": "FinGlobalSummary",
+      "description": "New Finance Module: Pre-aggregated global and daily_{YYYY-MM-DD} financial summary documents updated atomically inside ledger transactions"
     }
   }
 }

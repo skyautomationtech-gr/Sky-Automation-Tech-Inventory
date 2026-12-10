@@ -14,8 +14,12 @@ import {
 } from 'lucide-react';
 import {
   dismissReadSpikeAlerts,
+  FINANCE_MAX_READS_PER_MIN,
   getFirestoreMeterSnapshot,
+  getScreenReadsLastMinute,
+  isFinanceScreenName,
   resetCircuitBreaker,
+  resetFinanceQuotaCap,
   resetFirestoreMeter,
   setFirestoreMeterEnabled,
   subscribeFirestoreMeter,
@@ -74,6 +78,11 @@ export const DevFirestoreMeterPanel: React.FC<DevFirestoreMeterPanelProps> = ({ 
   const disabledSwitchesCount = Object.values(guardConfig.killSwitches).filter(
     (enabled) => !enabled
   ).length;
+  const financeWindowReads = isFinanceScreenName(snapshot.currentScreen)
+    ? getScreenReadsLastMinute(snapshot.currentScreen)
+    : 0;
+  const meterDetailedVisible =
+    IS_DEV || snapshot.enabled || isFinanceScreenName(snapshot.currentScreen);
 
   return (
     <div className="relative flex items-center gap-1.5 shrink-0">
@@ -122,8 +131,8 @@ export const DevFirestoreMeterPanel: React.FC<DevFirestoreMeterPanelProps> = ({ 
         </button>
       )}
 
-      {/* Read Spike Warning */}
-      {IS_DEV && latestSpike && (
+      {/* Read Spike / Cap Warning */}
+      {(meterDetailedVisible || Boolean(latestSpike)) && latestSpike && (
         <div
           className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-700 dark:text-rose-300 text-[11px] font-semibold"
           title={`Screen "${latestSpike.screen}" triggered ${latestSpike.readsLastMinute} reads in 60s`}
@@ -133,11 +142,15 @@ export const DevFirestoreMeterPanel: React.FC<DevFirestoreMeterPanelProps> = ({ 
             type="button"
             onClick={() => {
               if (!snapshot.enabled) setFirestoreMeterEnabled(true);
+              setViewMode('offenders');
               setOpen(true);
             }}
             className="underline decoration-dotted cursor-pointer"
           >
-            Spike: {latestSpike.screen} ({latestSpike.readsLastMinute}/min)
+            {isFinanceScreenName(latestSpike.screen) &&
+            latestSpike.readsLastMinute >= FINANCE_MAX_READS_PER_MIN
+              ? `CAP HIT: ${latestSpike.screen} (${latestSpike.readsLastMinute}/min)`
+              : `Spike: ${latestSpike.screen} (${latestSpike.readsLastMinute}/min)`}
           </button>
           <button
             type="button"
@@ -150,14 +163,14 @@ export const DevFirestoreMeterPanel: React.FC<DevFirestoreMeterPanelProps> = ({ 
         </div>
       )}
 
-      {/* Trigger Button (Dev Meter in DEV, Quota Guard in Prod) */}
+      {/* Trigger Button (Dev Meter / ?meter=1 / Finance Usage Monitor) */}
       <button
         type="button"
         onClick={() => {
-          if (!IS_DEV) setViewMode('safemode');
+          if (!meterDetailedVisible) setViewMode('safemode');
           setOpen((prev) => !prev);
         }}
-        title="Firestore Quota Guard, Safe Mode & Dev Usage Meter (Super Admin only)"
+        title="Firestore Quota Guard & Live Usage Meter (Super Admin only, ?meter=1)"
         className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-mono font-semibold transition-colors cursor-pointer ${
           latestTrip
             ? 'bg-red-500/15 border-red-500/50 text-red-700 dark:text-red-300'
@@ -169,16 +182,12 @@ export const DevFirestoreMeterPanel: React.FC<DevFirestoreMeterPanelProps> = ({ 
         }`}
       >
         <Activity size={13} className={snapshot.enabled ? 'text-amber-500' : 'text-slate-400'} />
-        {IS_DEV ? (
-          snapshot.enabled ? (
-            <span>
-              {snapshot.totalReads}R / {snapshot.totalWrites}W
-            </span>
-          ) : (
-            <span>FS Guard</span>
-          )
+        {snapshot.enabled ? (
+          <span>
+            {snapshot.totalReads}R / {snapshot.totalWrites}W
+          </span>
         ) : (
-          <span>Quota Guard</span>
+          <span>{IS_DEV ? 'FS Guard' : 'Quota Guard'}</span>
         )}
       </button>
 
@@ -192,35 +201,37 @@ export const DevFirestoreMeterPanel: React.FC<DevFirestoreMeterPanelProps> = ({ 
                   Firestore Quota Guard & Call-Site Meter
                 </div>
                 <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                  Super Admin · Local-only config (0 Firestore reads) · Screen: {snapshot.currentScreen}
+                  Super Admin · Local-only config (0 reads) · Screen: {snapshot.currentScreen}
+                  {isFinanceScreenName(snapshot.currentScreen)
+                    ? ` · Finance 60s window: ${financeWindowReads}/${FINANCE_MAX_READS_PER_MIN}`
+                    : ''}
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              {IS_DEV && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setFirestoreMeterEnabled(!snapshot.enabled)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold cursor-pointer border ${
-                      snapshot.enabled
-                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                        : 'bg-slate-200 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    <Power size={12} />
-                    Meter: {snapshot.enabled ? 'ON' : 'OFF'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => resetFirestoreMeter()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer font-semibold"
-                  >
-                    <RotateCcw size={12} />
-                    Reset
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                onClick={() => setFirestoreMeterEnabled(!snapshot.enabled)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold cursor-pointer border ${
+                  snapshot.enabled
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-slate-200 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <Power size={12} />
+                Meter: {snapshot.enabled ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  resetFirestoreMeter();
+                  resetFinanceQuotaCap();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer font-semibold"
+              >
+                <RotateCcw size={12} />
+                Reset
+              </button>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
@@ -271,7 +282,7 @@ export const DevFirestoreMeterPanel: React.FC<DevFirestoreMeterPanelProps> = ({ 
           )}
 
           {/* Summary Row */}
-          {IS_DEV && (
+          {meterDetailedVisible && (
             <div className="grid grid-cols-5 gap-2 p-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
               <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
                 <div className="text-[10px] text-slate-500">Calls</div>
@@ -306,9 +317,9 @@ export const DevFirestoreMeterPanel: React.FC<DevFirestoreMeterPanelProps> = ({ 
             </div>
           )}
 
-          {IS_DEV && !snapshot.enabled && viewMode !== 'safemode' && (
+          {!snapshot.enabled && viewMode !== 'safemode' && (
             <div className="px-4 py-2 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
-              <span>Meter recording is OFF by default. Circuit breaker (&gt;30 calls/10s) stays active.</span>
+              <span>Meter recording is OFF by default in non-Finance views. Use ?meter=1 or click Enable Meter.</span>
               <button
                 type="button"
                 onClick={() => setFirestoreMeterEnabled(true)}
@@ -321,7 +332,7 @@ export const DevFirestoreMeterPanel: React.FC<DevFirestoreMeterPanelProps> = ({ 
 
           {/* View Tabs */}
           <div className="px-3 pt-2 flex flex-wrap items-center gap-1 border-b border-slate-200 dark:border-slate-800">
-            {IS_DEV && (
+            {meterDetailedVisible && (
               <>
                 {[
                   { id: 'offenders', label: 'Top 10 Offenders' },
@@ -359,7 +370,7 @@ export const DevFirestoreMeterPanel: React.FC<DevFirestoreMeterPanelProps> = ({ 
           </div>
 
           <div className="p-3 overflow-y-auto flex-1">
-            {viewMode === 'offenders' && IS_DEV && (
+            {viewMode === 'offenders' && meterDetailedVisible && (
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="text-[10px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
@@ -416,7 +427,7 @@ export const DevFirestoreMeterPanel: React.FC<DevFirestoreMeterPanelProps> = ({ 
               </table>
             )}
 
-            {viewMode === 'collections' && IS_DEV && (
+            {viewMode === 'collections' && meterDetailedVisible && (
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="text-[10px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
@@ -454,7 +465,7 @@ export const DevFirestoreMeterPanel: React.FC<DevFirestoreMeterPanelProps> = ({ 
               </table>
             )}
 
-            {viewMode === 'screens' && IS_DEV && (
+            {viewMode === 'screens' && meterDetailedVisible && (
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="text-[10px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
@@ -490,7 +501,7 @@ export const DevFirestoreMeterPanel: React.FC<DevFirestoreMeterPanelProps> = ({ 
               </table>
             )}
 
-            {viewMode === 'listeners' && IS_DEV && (
+            {viewMode === 'listeners' && meterDetailedVisible && (
               <div className="space-y-1.5">
                 {snapshot.activeListeners.length === 0 ? (
                   <div className="py-6 text-center text-slate-400">

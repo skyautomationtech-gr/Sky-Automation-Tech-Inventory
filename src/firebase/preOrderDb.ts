@@ -122,6 +122,10 @@ import {
   extractAccountIdsFromLines,
 } from '../finance/chartOfAccounts';
 import { FIN_COLLECTIONS, invalidateFinCache } from '../finance/finDb';
+import {
+  readFinSummaryRefsInTransaction,
+  writeFinSummaryStateInTransaction,
+} from '../finance/finSummary';
 import { roundMoney2 } from '../finance/format';
 import {
   buildOrderSaleRecognitionLines,
@@ -861,6 +865,10 @@ export async function createPreOrder(
 
   await runTransaction(db, async (txn) => {
     // 1. ALL TRANSACTION READS FIRST
+    const initPayDate =
+      input.initialAdvance && shouldAutoVerify
+        ? getDhakaIsoDate(new Date(input.initialAdvance.receivedAt || now))
+        : '';
     const [
       existingPoSnap,
       phoneIdxSnap,
@@ -872,6 +880,7 @@ export async function createPreOrder(
       openingBankSnap,
       initAccSnap,
       initFinAdvSnap,
+      finSummaryState,
     ] = await Promise.all([
       txn.get(preOrderRef),
       txn.get(phoneIndexRef),
@@ -888,6 +897,9 @@ export async function createPreOrder(
         : Promise.resolve(null),
       shouldAutoVerify && initPaymentId
         ? txn.get(doc(db, FIN_COLLECTIONS.LEDGER, getPreOrderAdvanceLedgerId(preOrderId, initPaymentId)))
+        : Promise.resolve(null),
+      shouldAutoVerify && initPaymentId && initPayDate
+        ? readFinSummaryRefsInTransaction(txn, [initPayDate], now)
         : Promise.resolve(null),
     ]);
     const finSettings = normalizeFinSettingsDoc(
@@ -1271,7 +1283,11 @@ export async function createPreOrder(
             accountRunningDeltas: new Map(),
             actor: { id: actor.id, name: actor.name, email: actor.email },
             now,
+            summaryState: finSummaryState,
           });
+          if (finSummaryState) {
+            writeFinSummaryStateInTransaction(txn, finSummaryState);
+          }
           postedFinanceOnCreate = true;
         }
       }
@@ -1320,7 +1336,7 @@ export async function createPreOrder(
   }
   perfTrackWrite('preOrders/createPreOrder', 3);
   if (postedFinanceOnCreate) {
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
   invalidatePreOrderStatsSummaryCache();
 
@@ -2453,6 +2469,7 @@ export async function collectPreOrderPayment(
   let postedFinanceOnCollect = false;
 
   await runTransaction(db, async (txn) => {
+    const collectPayDate = getDhakaIsoDate(new Date(input.receivedAt || now));
     const [
       orderSnap,
       existingPaymentSnap,
@@ -2463,6 +2480,7 @@ export async function collectPreOrderPayment(
       openingBankSnap,
       finAccSnap,
       finAdvSnap,
+      finSummaryState,
     ] = await Promise.all([
       txn.get(preOrderRef),
       txn.get(paymentRef),
@@ -2478,6 +2496,9 @@ export async function collectPreOrderPayment(
         : Promise.resolve(null),
       shouldAutoVerify
         ? txn.get(doc(db, FIN_COLLECTIONS.LEDGER, finAdvLedgerId))
+        : Promise.resolve(null),
+      shouldAutoVerify
+        ? readFinSummaryRefsInTransaction(txn, [collectPayDate], now)
         : Promise.resolve(null),
     ]);
     const finSettings = normalizeFinSettingsDoc(
@@ -2696,7 +2717,11 @@ export async function collectPreOrderPayment(
           accountRunningDeltas: new Map(),
           actor: { id: actor.id, name: actor.name, email: actor.email },
           now,
+          summaryState: finSummaryState,
         });
+        if (finSummaryState) {
+          writeFinSummaryStateInTransaction(txn, finSummaryState);
+        }
         postedFinanceOnCollect = true;
       }
     }
@@ -2805,7 +2830,7 @@ export async function collectPreOrderPayment(
   });
 
   if (postedFinanceOnCollect) {
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
@@ -2916,13 +2941,17 @@ export async function verifyPreOrderPayment(
       payment.type === 'refund'
         ? getPreOrderRefundLedgerId(preOrderId, paymentId)
         : getPreOrderAdvanceLedgerId(preOrderId, paymentId);
-    const [lockSnap, finAccSnap, finLedgerSnap] = await Promise.all([
+    const verifyPayDate = getDhakaIsoDate(new Date(payment.receivedAt || payment.createdAt || now));
+    const [lockSnap, finAccSnap, finLedgerSnap, finSummaryState] = await Promise.all([
       lockRef ? txn.get(lockRef) : Promise.resolve(null),
       decision === 'verified' && payment.type !== 'reversal'
         ? txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, finAccId))
         : Promise.resolve(null),
       decision === 'verified' && payment.type !== 'reversal'
         ? txn.get(doc(db, FIN_COLLECTIONS.LEDGER, finLedgerId))
+        : Promise.resolve(null),
+      decision === 'verified' && payment.type !== 'reversal'
+        ? readFinSummaryRefsInTransaction(txn, [verifyPayDate], now)
         : Promise.resolve(null),
     ]);
 
@@ -3069,7 +3098,11 @@ export async function verifyPreOrderPayment(
             accountRunningDeltas: new Map(),
             actor: { id: actor.id, name: actor.name, email: actor.email },
             now,
+            summaryState: finSummaryState,
           });
+          if (finSummaryState) {
+            writeFinSummaryStateInTransaction(txn, finSummaryState);
+          }
           postedFinanceOnVerify = true;
         }
       } else if (payment.type !== 'reversal') {
@@ -3142,7 +3175,11 @@ export async function verifyPreOrderPayment(
             accountRunningDeltas: new Map(),
             actor: { id: actor.id, name: actor.name, email: actor.email },
             now,
+            summaryState: finSummaryState,
           });
+          if (finSummaryState) {
+            writeFinSummaryStateInTransaction(txn, finSummaryState);
+          }
           postedFinanceOnVerify = true;
         }
       }
@@ -3266,7 +3303,7 @@ export async function verifyPreOrderPayment(
   });
 
   if (postedFinanceOnVerify) {
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
@@ -3709,15 +3746,20 @@ export async function reversePreOrderPayment(
       ? (targetFinOrigSnap.data() as FinLedgerEntry)
       : null;
 
-    // Fetch all affected FinAccount snapshots BEFORE any transaction writes
-    const finAccSnaps =
-      origFinEntry && !targetFinRevSnap.exists() && (origFinEntry.accountIds || []).length > 0
-        ? await Promise.all(
-            origFinEntry.accountIds.map((accId) =>
-              txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId))
-            )
-          )
-        : [];
+    // Fetch all affected FinAccount snapshots and fin_summary BEFORE any transaction writes
+    const [finAccSnaps, finSummaryState] =
+      origFinEntry && !targetFinRevSnap.exists()
+        ? await Promise.all([
+            (origFinEntry.accountIds || []).length > 0
+              ? Promise.all(
+                  origFinEntry.accountIds.map((accId) =>
+                    txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId))
+                  )
+                )
+              : Promise.resolve([]),
+            readFinSummaryRefsInTransaction(txn, [origFinEntry.date], now),
+          ])
+        : [[], null];
     const finAccMap = new Map<string, FinAccount>();
     if (origFinEntry) {
       (origFinEntry.accountIds || []).forEach((accId, idx) => {
@@ -3783,7 +3825,12 @@ export async function reversePreOrderPayment(
         accountRunningDeltas: new Map(),
         actor: { id: actor.id, name: actor.name, email: actor.email },
         now,
+        summaryState: finSummaryState,
+        targetEntryForReversal: origFinEntry,
       });
+      if (finSummaryState) {
+        writeFinSummaryStateInTransaction(txn, finSummaryState);
+      }
       postedFinanceOnReverse = true;
     }
 
@@ -3832,7 +3879,7 @@ export async function reversePreOrderPayment(
   });
 
   if (postedFinanceOnReverse) {
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
@@ -3887,17 +3934,27 @@ export async function refundPreOrderPayment(
   const finRefundLedgerId = getPreOrderRefundLedgerId(preOrderId, paymentId);
   let postedFinanceOnRefund = false;
 
+  const refundDate = getDhakaIsoDate(new Date(input.receivedAt || now));
   await runTransaction(db, async (txn) => {
-    const [orderSnap, existingPaySnap, existingLedger, statsSnap, finSettingsSnap, finAccSnap, finRefundSnap] =
-      await Promise.all([
-        txn.get(preOrderRef),
-        txn.get(paymentRef),
-        loadAndLockOrderLedgerInTxn(txn, preOrderId),
-        txn.get(doc(db, 'preOrderStats', 'summary')),
-        txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
-        txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, finRefundAccId)),
-        txn.get(doc(db, FIN_COLLECTIONS.LEDGER, finRefundLedgerId)),
-      ]);
+    const [
+      orderSnap,
+      existingPaySnap,
+      existingLedger,
+      statsSnap,
+      finSettingsSnap,
+      finAccSnap,
+      finRefundSnap,
+      finSummaryState,
+    ] = await Promise.all([
+      txn.get(preOrderRef),
+      txn.get(paymentRef),
+      loadAndLockOrderLedgerInTxn(txn, preOrderId),
+      txn.get(doc(db, 'preOrderStats', 'summary')),
+      txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+      txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, finRefundAccId)),
+      txn.get(doc(db, FIN_COLLECTIONS.LEDGER, finRefundLedgerId)),
+      readFinSummaryRefsInTransaction(txn, [refundDate], now),
+    ]);
     const finSettings = normalizeFinSettingsDoc(
       finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
     );
@@ -3968,7 +4025,6 @@ export async function refundPreOrderPayment(
       txn.set(doc(db, 'accountingPostings', refundPosting.id), sanitizeData(refundPosting));
     }
 
-    const refundDate = getDhakaIsoDate(new Date(input.receivedAt || now));
     const openingDate = finSettings.openingDate || '2026-12-01';
     if (
       finSettings.autoPosting.advances &&
@@ -4020,7 +4076,9 @@ export async function refundPreOrderPayment(
         accountRunningDeltas: new Map(),
         actor: { id: actor.id, name: actor.name, email: actor.email },
         now,
+        summaryState: finSummaryState,
       });
+      writeFinSummaryStateInTransaction(txn, finSummaryState);
       postedFinanceOnRefund = true;
     }
 
@@ -4094,7 +4152,7 @@ export async function refundPreOrderPayment(
   });
 
   if (postedFinanceOnRefund) {
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
@@ -6331,12 +6389,14 @@ export async function addPreOrderSupplierPayment(
   const finSupLedgerId = getPreOrderSupplierLedgerId(primaryPreOrderId, paymentId);
   let postedFinanceOnSupPay = false;
 
+  const supPayDate = input.date || getDhakaIsoDate(new Date(now));
   await runTransaction(db, async (txn) => {
-    const [existing, finSettingsSnap, finAccSnap, finSupSnap, ...allocSnaps] = await Promise.all([
+    const [existing, finSettingsSnap, finAccSnap, finSupSnap, finSummaryState, ...allocSnaps] = await Promise.all([
       txn.get(payRef),
       txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
       txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, finSupAccId)),
       txn.get(doc(db, FIN_COLLECTIONS.LEDGER, finSupLedgerId)),
+      readFinSummaryRefsInTransaction(txn, [supPayDate], now),
       ...cleanAllocations.map((alloc) => txn.get(doc(db, 'preOrders', alloc.preOrderId))),
     ]);
     if (existing.exists()) return;
@@ -6500,13 +6560,15 @@ export async function addPreOrderSupplierPayment(
         accountRunningDeltas: new Map(),
         actor: { id: actor.id, name: actor.name, email: actor.email },
         now,
+        summaryState: finSummaryState,
       });
+      writeFinSummaryStateInTransaction(txn, finSummaryState);
       postedFinanceOnSupPay = true;
     }
   });
 
   if (postedFinanceOnSupPay) {
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
 
   return paymentId;
@@ -6576,14 +6638,19 @@ export async function reversePreOrderSupplierPayment(
     const origFinEntry = origFinSupSnap.exists()
       ? (origFinSupSnap.data() as FinLedgerEntry)
       : null;
-    const finAccSnaps =
-      origFinEntry && !revFinSupSnap.exists() && (origFinEntry.accountIds || []).length > 0
-        ? await Promise.all(
-            origFinEntry.accountIds.map((accId) =>
-              txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId))
-            )
-          )
-        : [];
+    const [finAccSnaps, finSummaryState] =
+      origFinEntry && !revFinSupSnap.exists()
+        ? await Promise.all([
+            (origFinEntry.accountIds || []).length > 0
+              ? Promise.all(
+                  origFinEntry.accountIds.map((accId) =>
+                    txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId))
+                  )
+                )
+              : Promise.resolve([]),
+            readFinSummaryRefsInTransaction(txn, [origFinEntry.date], now),
+          ])
+        : [[], null];
     const finAccMap = new Map<string, FinAccount>();
     if (origFinEntry) {
       (origFinEntry.accountIds || []).forEach((accId, idx) => {
@@ -6674,7 +6741,12 @@ export async function reversePreOrderSupplierPayment(
         accountRunningDeltas: new Map(),
         actor: { id: actor.id, name: actor.name, email: actor.email },
         now,
+        summaryState: finSummaryState,
+        targetEntryForReversal: origFinEntry,
       });
+      if (finSummaryState) {
+        writeFinSummaryStateInTransaction(txn, finSummaryState);
+      }
       postedFinanceOnSupRev = true;
     }
 
@@ -6715,7 +6787,7 @@ export async function reversePreOrderSupplierPayment(
   });
 
   if (postedFinanceOnSupRev) {
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
 
   return revId;
@@ -7911,6 +7983,7 @@ export async function convertPreOrderToSale(
       finSettingsSnap,
       finCourierSnap,
       finSaleLedgerSnap,
+      finSummaryState,
       ...productSnaps
     ] = await Promise.all([
       txn.get(costRef),
@@ -7923,6 +7996,7 @@ export async function convertPreOrderToSale(
       txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
       txn.get(doc(db, FIN_COLLECTIONS.COURIERS, prelimCourier.courierId)),
       txn.get(doc(db, FIN_COLLECTIONS.LEDGER, getOrderSaleLedgerId(allocatedOrderId))),
+      readFinSummaryRefsInTransaction(txn, [getDhakaIsoDate(new Date(now))], now),
       ...uniqueProductIds.map((pid) => txn.get(doc(db, 'products', pid))),
     ]);
     const finSettings = normalizeFinSettingsDoc(
@@ -8360,7 +8434,9 @@ export async function convertPreOrderToSale(
         accountRunningDeltas: new Map(),
         actor: { id: actor.id, name: actor.name, email: actor.email },
         now,
+        summaryState: finSummaryState,
       });
+      writeFinSummaryStateInTransaction(txn, finSummaryState);
     }
 
     const updatedConvertedItems = sanitizePreOrderItemsForDoc(
@@ -8485,7 +8561,7 @@ export async function convertPreOrderToSale(
   dbCache.invoices = null;
   dbCache.products = null;
   dbCache.productsArchived = null;
-  invalidateFinCache(['accounts', 'aggregations']);
+  invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   dbCache.customers = null;
 
   invalidatePreOrderStatsSummaryCache();
@@ -8573,20 +8649,32 @@ export async function cancelAndReconcilePreOrder(
       ])
     );
 
-    const [costSnap, ledger, statsSnap, finSettingsSnap, finCancelAccSnap, finCancelRefSnap, ...cancelProdSnaps] =
-      await Promise.all([
-        txn.get(costRef),
-        loadAndLockOrderLedgerInTxn(txn, preOrderId),
-        txn.get(doc(db, 'preOrderStats', 'summary')),
-        txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
-        finCancelRefundAccId
-          ? txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, finCancelRefundAccId))
-          : Promise.resolve(null),
-        finCancelRefundAccId
-          ? txn.get(doc(db, FIN_COLLECTIONS.LEDGER, finCancelRefundLedgerId))
-          : Promise.resolve(null),
-        ...cancelProductIds.map((pid) => txn.get(doc(db, 'products', pid))),
-      ]);
+    const cancelFinDate = getDhakaIsoDate(new Date(now));
+    const [
+      costSnap,
+      ledger,
+      statsSnap,
+      finSettingsSnap,
+      finCancelAccSnap,
+      finCancelRefSnap,
+      finSummaryState,
+      ...cancelProdSnaps
+    ] = await Promise.all([
+      txn.get(costRef),
+      loadAndLockOrderLedgerInTxn(txn, preOrderId),
+      txn.get(doc(db, 'preOrderStats', 'summary')),
+      txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+      finCancelRefundAccId
+        ? txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, finCancelRefundAccId))
+        : Promise.resolve(null),
+      finCancelRefundAccId
+        ? txn.get(doc(db, FIN_COLLECTIONS.LEDGER, finCancelRefundLedgerId))
+        : Promise.resolve(null),
+      finCancelRefundAccId
+        ? readFinSummaryRefsInTransaction(txn, [cancelFinDate], now)
+        : Promise.resolve(null),
+      ...cancelProductIds.map((pid) => txn.get(doc(db, 'products', pid))),
+    ]);
     const finSettings = normalizeFinSettingsDoc(
       finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
     );
@@ -8817,7 +8905,11 @@ export async function cancelAndReconcilePreOrder(
           accountRunningDeltas: new Map(),
           actor: { id: actor.id, name: actor.name, email: actor.email },
           now,
+          summaryState: finSummaryState,
         });
+        if (finSummaryState) {
+          writeFinSummaryStateInTransaction(txn, finSummaryState);
+        }
         postedFinanceOnCancel = true;
       }
     }
@@ -9169,7 +9261,7 @@ export async function cancelAndReconcilePreOrder(
   dbCache.productsArchived = null;
 
   if (postedFinanceOnCancel) {
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);

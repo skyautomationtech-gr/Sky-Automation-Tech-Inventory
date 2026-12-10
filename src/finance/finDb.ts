@@ -1,9 +1,8 @@
 import {
   collection,
   collectionGroup,
-  count,
   doc,
-  getAggregateFromServer,
+  documentId,
   getDoc,
   getDocs,
   limit,
@@ -12,13 +11,13 @@ import {
   runTransaction,
   setDoc,
   startAfter,
-  sum,
   where,
   writeBatch,
   type DocumentSnapshot,
 } from '../firebase/meteredFirestore';
 import type { QueryConstraint } from 'firebase/firestore';
 import { db } from '../firebase/config';
+import { isFeatureEnabled } from '../firebase/quotaGuardConfig';
 import { handleFirestoreError, OperationType, sanitizeData } from '../firebase/sessionProfile';
 import { getDhakaIsoDate } from '../utils/dhakaDate';
 import type {
@@ -27,11 +26,14 @@ import type {
   FinAccountType,
   FinAuditAction,
   FinAuditEntry,
+  FinBalanceIntegrityReport,
   FinCategory,
   FinCategoryGroup,
   FinCategoryTotalBreakdown,
   FinCourier,
   FinCourierDeliveryType,
+  FinDailySummaryDoc,
+  FinGlobalSummaryDoc,
   FinLedgerEntry,
   FinLedgerEntryType,
   FinLedgerSummaryAggregations,
@@ -68,6 +70,22 @@ import {
   buildSeededCouriers,
   FINANCE_OPENING_DATE,
 } from './openingDefaults';
+import {
+  applyLedgerEntryToSummaryState,
+  buildEmptyGlobalSummary,
+  computeBalanceIntegrityReportFromEntries,
+  createSummaryMutableState,
+  enumerateDateRangeIso,
+  fetchBoundedLedgerForIntegrityOrRebuild,
+  FIN_SUMMARY_COLLECTION,
+  FIN_SUMMARY_MAX_DAILY_DOCS,
+  getFinSummaryDailyRef,
+  getFinSummaryGlobalRef,
+  readFinSummaryRefsInTransaction,
+  summaryDailyDocsToLedgerAggregations,
+  summaryGlobalToLedgerAggregations,
+  writeFinSummaryStateInTransaction,
+} from './finSummary';
 
 export const FIN_COLLECTIONS = {
   ACCOUNTS: 'fin_accounts',
@@ -78,9 +96,10 @@ export const FIN_COLLECTIONS = {
   RECEIVABLES: 'fin_receivables',
   CATEGORIES: 'fin_categories',
   RECEIPTS: 'fin_receipts',
+  SUMMARY: FIN_SUMMARY_COLLECTION,
 } as const;
 
-const CACHE_TTL_MS = 60 * 1000;
+export const FIN_CACHE_TTL_MS = 2 * 60 * 1000;
 
 interface CachedValue<T> {
   data: T;
@@ -94,6 +113,8 @@ const finMemoryCache: {
   receivables: CachedValue<FinReceivableEntry[]> | null;
   reversedIds: CachedValue<string[]> | null;
   categories: CachedValue<FinCategory[]> | null;
+  summaryGlobal: CachedValue<FinGlobalSummaryDoc | null> | null;
+  summaryDaily: Map<string, CachedValue<FinDailySummaryDoc | null>>;
   aggregations: Map<string, CachedValue<FinLedgerSummaryAggregations>>;
   receipts: Map<string, CachedValue<FinReceiptAttachment | null>>;
 } = {
@@ -103,12 +124,14 @@ const finMemoryCache: {
   receivables: null,
   reversedIds: null,
   categories: null,
+  summaryGlobal: null,
+  summaryDaily: new Map(),
   aggregations: new Map(),
   receipts: new Map(),
 };
 
 function isCacheFresh<T>(entry: CachedValue<T> | null | undefined): entry is CachedValue<T> {
-  return Boolean(entry && Date.now() - entry.fetchedAt < CACHE_TTL_MS);
+  return Boolean(entry && Date.now() - entry.fetchedAt < FIN_CACHE_TTL_MS);
 }
 
 export type FinCacheKey =
@@ -118,6 +141,8 @@ export type FinCacheKey =
   | 'receivables'
   | 'reversedIds'
   | 'categories'
+  | 'summaryGlobal'
+  | 'summaryDaily'
   | 'aggregations'
   | 'receipts';
 
@@ -129,6 +154,8 @@ export function invalidateFinCache(keys?: FinCacheKey[]): void {
     finMemoryCache.receivables = null;
     finMemoryCache.reversedIds = null;
     finMemoryCache.categories = null;
+    finMemoryCache.summaryGlobal = null;
+    finMemoryCache.summaryDaily.clear();
     finMemoryCache.aggregations.clear();
     finMemoryCache.receipts.clear();
     return;
@@ -138,6 +165,8 @@ export function invalidateFinCache(keys?: FinCacheKey[]): void {
       finMemoryCache.aggregations.clear();
     } else if (key === 'receipts') {
       finMemoryCache.receipts.clear();
+    } else if (key === 'summaryDaily') {
+      finMemoryCache.summaryDaily.clear();
     } else {
       finMemoryCache[key] = null;
     }
@@ -363,9 +392,7 @@ export async function createFinAccount(
       updatedBy: user.id,
     };
 
-    const batch = writeBatch(db);
-    batch.set(doc(db, FIN_COLLECTIONS.ACCOUNTS, accountId), sanitizeData(newAccount));
-
+    let createdLedgerEntry: FinLedgerEntry | null = null;
     if (initialBal > 0) {
       const lines = [
         {
@@ -388,7 +415,7 @@ export async function createFinAccount(
       ];
       const totals = assertBalancedLines(lines);
       const ledgerId = `led_acc_${now}_${buildRandomSuffix()}`;
-      const ledgerEntry: FinLedgerEntry = {
+      createdLedgerEntry = {
         id: ledgerId,
         date: getDhakaIsoDate(new Date(now)),
         type: 'opening',
@@ -406,7 +433,6 @@ export async function createFinAccount(
         createdBy: user.id,
         createdByName: user.name || user.email || 'Super Admin',
       };
-      batch.set(doc(db, FIN_COLLECTIONS.LEDGER, ledgerId), sanitizeData(ledgerEntry));
     }
 
     const audit = buildAuditEntry({
@@ -418,10 +444,25 @@ export async function createFinAccount(
       user,
       createdAt: now,
     });
-    batch.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
 
-    await batch.commit();
-    invalidateFinCache(['accounts', 'aggregations']);
+    if (createdLedgerEntry) {
+      const entryToWrite = createdLedgerEntry;
+      await runTransaction(db, async (tx) => {
+        const summaryState = await readFinSummaryRefsInTransaction(tx, [entryToWrite.date], now);
+        applyLedgerEntryToSummaryState({ state: summaryState, entry: entryToWrite, now });
+        tx.set(doc(db, FIN_COLLECTIONS.ACCOUNTS, accountId), sanitizeData(newAccount));
+        tx.set(doc(db, FIN_COLLECTIONS.LEDGER, entryToWrite.id), sanitizeData(entryToWrite));
+        tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+        writeFinSummaryStateInTransaction(tx, summaryState);
+      });
+    } else {
+      const batch = writeBatch(db);
+      batch.set(doc(db, FIN_COLLECTIONS.ACCOUNTS, accountId), sanitizeData(newAccount));
+      batch.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      await batch.commit();
+    }
+
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     return newAccount;
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
@@ -635,19 +676,23 @@ export async function postIncomeExpenseLossTransaction(
   try {
     const createdEntry = await runTransaction(db, async (tx) => {
       const ledgerRef = doc(db, FIN_COLLECTIONS.LEDGER, ledgerId);
-      const ledgerSnap = await tx.get(ledgerRef);
+      const accRef = !isNonCashLoss && params.accountId ? doc(db, FIN_COLLECTIONS.ACCOUNTS, params.accountId) : null;
+      if (!isNonCashLoss && !params.accountId) {
+        throw new Error('Please select an account.');
+      }
+
+      const [ledgerSnap, accSnap, summaryState] = await Promise.all([
+        tx.get(ledgerRef),
+        accRef ? tx.get(accRef) : Promise.resolve(null),
+        readFinSummaryRefsInTransaction(tx, [date], now),
+      ]);
       if (ledgerSnap.exists()) {
         throw new Error(`Duplicate entry rejected (${ledgerId}).`);
       }
 
       let targetAcc: FinAccount | null = null;
       if (!isNonCashLoss) {
-        if (!params.accountId) {
-          throw new Error('Please select an account.');
-        }
-        const accRef = doc(db, FIN_COLLECTIONS.ACCOUNTS, params.accountId);
-        const accSnap = await tx.get(accRef);
-        if (!accSnap.exists()) {
+        if (!accSnap || !accSnap.exists()) {
           throw new Error('Selected account could not be found.');
         }
         targetAcc = { ...(accSnap.data() as FinAccount), id: accSnap.id };
@@ -731,12 +776,14 @@ export async function postIncomeExpenseLossTransaction(
         createdAt: now,
       });
 
+      applyLedgerEntryToSummaryState({ state: summaryState, entry, now });
       tx.set(ledgerRef, sanitizeData(entry));
       tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      writeFinSummaryStateInTransaction(tx, summaryState);
       return entry;
     });
 
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     return createdEntry;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -802,17 +849,22 @@ export async function postBatchIncomeExpenseTransaction(
 
   try {
     const result = await runTransaction(db, async (tx) => {
+      const uniqueDates = Array.from(new Set(rows.map((r) => r.date).filter(Boolean)));
+      const [accSnaps, summaryState] = await Promise.all([
+        Promise.all(uniqueAccountIds.map((accId) => tx.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId)))),
+        readFinSummaryRefsInTransaction(tx, uniqueDates, now),
+      ]);
       const accountMap = new Map<string, FinAccount>();
-      for (const accId of uniqueAccountIds) {
-        const snap = await tx.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId));
+      for (let i = 0; i < uniqueAccountIds.length; i += 1) {
+        const snap = accSnaps[i];
         if (!snap.exists()) {
-          throw new Error(`Account "${accId}" was not found.`);
+          throw new Error(`Account "${uniqueAccountIds[i]}" was not found.`);
         }
         const acc = { ...(snap.data() as FinAccount), id: snap.id };
         if (!acc.active) {
           throw new Error(`Account "${acc.name}" is inactive.`);
         }
-        accountMap.set(accId, acc);
+        accountMap.set(uniqueAccountIds[i], acc);
       }
 
       const accountDeltas = new Map<string, number>();
@@ -874,6 +926,7 @@ export async function postBatchIncomeExpenseTransaction(
           createdByName: user.name || user.email || 'Super Admin',
         };
         createdEntries.push(entry);
+        applyLedgerEntryToSummaryState({ state: summaryState, entry, now });
       });
 
       // Verify combined deltas never overdraft any touched account
@@ -917,11 +970,12 @@ export async function postBatchIncomeExpenseTransaction(
         createdAt: now,
       });
       tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      writeFinSummaryStateInTransaction(tx, summaryState);
 
       return { batchId, entries: createdEntries, totalAmount };
     });
 
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     return result;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -968,10 +1022,11 @@ export async function postTransferTransaction(
       const toRef = doc(db, FIN_COLLECTIONS.ACCOUNTS, toAccountId);
       const ledgerRef = doc(db, FIN_COLLECTIONS.LEDGER, ledgerId);
 
-      const [fromSnap, toSnap, ledgerSnap] = await Promise.all([
+      const [fromSnap, toSnap, ledgerSnap, summaryState] = await Promise.all([
         tx.get(fromRef),
         tx.get(toRef),
         tx.get(ledgerRef),
+        readFinSummaryRefsInTransaction(tx, [date], now),
       ]);
 
       if (ledgerSnap.exists()) {
@@ -1038,6 +1093,7 @@ export async function postTransferTransaction(
         createdAt: now,
       });
 
+      applyLedgerEntryToSummaryState({ state: summaryState, entry, now });
       tx.update(fromRef, {
         currentBalance: nextFromBal,
         updatedAt: now,
@@ -1050,11 +1106,12 @@ export async function postTransferTransaction(
       });
       tx.set(ledgerRef, sanitizeData(entry));
       tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      writeFinSummaryStateInTransaction(tx, summaryState);
 
       return entry;
     });
 
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     return createdEntry;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -1103,11 +1160,12 @@ export async function postSweepToCityBankTransaction(
       const transferRef = doc(db, FIN_COLLECTIONS.LEDGER, transferId);
       const feeRef = feeId ? doc(db, FIN_COLLECTIONS.LEDGER, feeId) : null;
 
-      const [fromSnap, toSnap, transferSnap, feeSnap] = await Promise.all([
+      const [fromSnap, toSnap, transferSnap, feeSnap, summaryState] = await Promise.all([
         tx.get(fromRef),
         tx.get(toRef),
         tx.get(transferRef),
         feeRef ? tx.get(feeRef) : Promise.resolve(null),
+        readFinSummaryRefsInTransaction(tx, [date], now),
       ]);
 
       if (transferSnap.exists() || (feeSnap && feeSnap.exists())) {
@@ -1219,6 +1277,11 @@ export async function postSweepToCityBankTransaction(
         createdAt: now,
       });
 
+      applyLedgerEntryToSummaryState({ state: summaryState, entry: transferEntry, now });
+      if (feeEntry) {
+        applyLedgerEntryToSummaryState({ state: summaryState, entry: feeEntry, now: now + 1 });
+      }
+
       tx.update(fromRef, {
         currentBalance: nextFromBal,
         updatedAt: now,
@@ -1234,11 +1297,12 @@ export async function postSweepToCityBankTransaction(
         tx.set(feeRef, sanitizeData(feeEntry));
       }
       tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      writeFinSummaryStateInTransaction(tx, summaryState);
 
       return { transferEntry, feeEntry };
     });
 
-    invalidateFinCache(['accounts', 'aggregations']);
+    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     return result;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -1312,9 +1376,14 @@ export async function reverseLedgerEntryTransaction(
         ])
       );
 
-      const accountSnaps = await Promise.all(
-        allAffectedAccountIds.map((accId) => tx.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId)))
-      );
+      const [accountSnaps, summaryState] = await Promise.all([
+        Promise.all(allAffectedAccountIds.map((accId) => tx.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId)))),
+        readFinSummaryRefsInTransaction(
+          tx,
+          [original.date, ...(pairedEntry ? [pairedEntry.date] : [])],
+          now
+        ),
+      ]);
 
       for (let i = 0; i < allAffectedAccountIds.length; i += 1) {
         const accId = allAffectedAccountIds[i];
@@ -1365,6 +1434,12 @@ export async function reverseLedgerEntryTransaction(
       };
 
       tx.set(revRef, sanitizeData(reversalEntry));
+      applyLedgerEntryToSummaryState({
+        state: summaryState,
+        entry: reversalEntry,
+        targetEntryForReversal: original,
+        now,
+      });
 
       if (pairedEntry && revPairedId && pairedReversalLines && pairedTotals) {
         const pairedRevEntry: FinLedgerEntry = {
@@ -1395,6 +1470,12 @@ export async function reverseLedgerEntryTransaction(
           createdByName: user.name || user.email || 'Super Admin',
         };
         tx.set(doc(db, FIN_COLLECTIONS.LEDGER, revPairedId), sanitizeData(pairedRevEntry));
+        applyLedgerEntryToSummaryState({
+          state: summaryState,
+          entry: pairedRevEntry,
+          targetEntryForReversal: pairedEntry,
+          now: now + 1,
+        });
       }
 
       const audit = buildAuditEntry({
@@ -1412,11 +1493,12 @@ export async function reverseLedgerEntryTransaction(
         createdAt: now,
       });
       tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      writeFinSummaryStateInTransaction(tx, summaryState);
 
       return reversalEntry;
     });
 
-    invalidateFinCache(['accounts', 'reversedIds', 'aggregations']);
+    invalidateFinCache(['accounts', 'reversedIds', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     return created;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -1552,7 +1634,7 @@ export async function getReversedEntryIdsSet(options?: {
         where('type', '==', 'reversal'),
         orderBy('date', 'desc'),
         orderBy('createdAt', 'desc'),
-        limit(100)
+        limit(50)
       )
     );
     const ids = snap.docs
@@ -1662,9 +1744,109 @@ export function computeSummaryFromEntries(
 }
 
 /**
- * Fetches server-side sum('amount') & count() via Firestore getAggregateFromServer
- * for the selected filter range — never by downloading all documents.
- * Subtracts matching reversal sums so reversed entries never inflate totals.
+ * Fetches cached `fin_summary/global` (1 document read, 2-min cache).
+ */
+export async function getFinSummaryGlobal(options?: {
+  forceRefresh?: boolean;
+}): Promise<FinGlobalSummaryDoc | null> {
+  if (!options?.forceRefresh && isCacheFresh(finMemoryCache.summaryGlobal)) {
+    return finMemoryCache.summaryGlobal.data;
+  }
+  const path = `${FIN_COLLECTIONS.SUMMARY}/global`;
+  try {
+    const snap = await getDoc(getFinSummaryGlobalRef());
+    const resolved = snap.exists()
+      ? ({ ...(snap.data() as FinGlobalSummaryDoc), id: 'global' } as FinGlobalSummaryDoc)
+      : null;
+    finMemoryCache.summaryGlobal = { data: resolved, fetchedAt: Date.now() };
+    return resolved;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+/**
+ * Fetches bounded `fin_summary/daily_{YYYY-MM-DD}` docs for a date range (2-min cache).
+ * - For 1-7 days, reads individual docs by ID (or cache).
+ * - For 8-62 days, queries `date >= startDate && date <= endDate` (max 62 docs) and warms cache.
+ */
+export async function getFinSummaryDailyRange(params: {
+  startDate: string;
+  endDate: string;
+  forceRefresh?: boolean;
+}): Promise<FinDailySummaryDoc[]> {
+  const days = enumerateDateRangeIso(params.startDate, params.endDate, FIN_SUMMARY_MAX_DAILY_DOCS);
+  if (days.length === 0) return [];
+
+  if (!params.forceRefresh) {
+    const cachedAll: FinDailySummaryDoc[] = [];
+    let allFresh = true;
+    for (const day of days) {
+      const c = finMemoryCache.summaryDaily.get(day);
+      if (!isCacheFresh(c)) {
+        allFresh = false;
+        break;
+      }
+      if (c.data) cachedAll.push(c.data);
+    }
+    if (allFresh) return cachedAll;
+  }
+
+  try {
+    if (days.length <= 7) {
+      const toFetch = params.forceRefresh
+        ? days
+        : days.filter((d) => !isCacheFresh(finMemoryCache.summaryDaily.get(d)));
+      if (toFetch.length > 0) {
+        const targetIds = toFetch.map((d) => getFinSummaryDailyDocId(d));
+        const snap = await getDocs(
+          query(collection(db, FIN_COLLECTIONS.SUMMARY), where(documentId(), 'in', targetIds))
+        );
+        const byId = new Map<string, FinDailySummaryDoc>();
+        snap.docs.forEach((docSnap) => {
+          byId.set(docSnap.id, { ...(docSnap.data() as FinDailySummaryDoc), id: docSnap.id });
+        });
+        const now = Date.now();
+        toFetch.forEach((d) => {
+          const docVal = byId.get(getFinSummaryDailyDocId(d)) || null;
+          finMemoryCache.summaryDaily.set(d, { data: docVal, fetchedAt: now });
+        });
+      }
+      const result: FinDailySummaryDoc[] = [];
+      for (const day of days) {
+        const val = finMemoryCache.summaryDaily.get(day)?.data;
+        if (val) result.push(val);
+      }
+      return result;
+    }
+
+    const snap = await getDocs(
+      query(
+        collection(db, FIN_COLLECTIONS.SUMMARY),
+        where('date', '>=', params.startDate),
+        where('date', '<=', params.endDate),
+        limit(FIN_SUMMARY_MAX_DAILY_DOCS)
+      )
+    );
+    const byDate = new Map<string, FinDailySummaryDoc>();
+    snap.docs.forEach((d) => {
+      const data = { ...(d.data() as FinDailySummaryDoc), id: d.id };
+      if (data.date) byDate.set(data.date, data);
+    });
+    const now = Date.now();
+    for (const day of days) {
+      finMemoryCache.summaryDaily.set(day, { data: byDate.get(day) || null, fetchedAt: now });
+    }
+    return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.SUMMARY);
+  }
+}
+
+/**
+ * Low-read ledger aggregations: reads from atomic `fin_summary` docs (global or daily_*)
+ * or computes directly from the loaded page entries when filtering by a specific cash account.
+ * NEVER fans out multiple `getAggregateFromServer` index scans.
  */
 export async function getFinLedgerSummaryAggregations(params: {
   startDate?: string;
@@ -1693,74 +1875,12 @@ export async function getFinLedgerSummaryAggregations(params: {
     }
   }
 
-  const buildTypeAgg = async (
-    targetType: 'expense' | 'income' | 'loss' | 'transfer'
-  ): Promise<{ total: number; count: number }> => {
-    if (params.type && params.type !== 'all' && params.type !== targetType) {
-      return { total: 0, count: 0 };
-    }
-
-    const baseConstraints: QueryConstraint[] = [];
-    if (params.accountId && params.accountId !== 'all') {
-      baseConstraints.push(where('accountIds', 'array-contains', params.accountId));
-    }
-    baseConstraints.push(where('type', '==', targetType));
-    if (params.category && params.category !== 'all') {
-      baseConstraints.push(where('category', '==', params.category));
-    }
-    if (params.startDate) baseConstraints.push(where('date', '>=', params.startDate));
-    if (params.endDate) baseConstraints.push(where('date', '<=', params.endDate));
-
-    const revConstraints: QueryConstraint[] = [];
-    if (params.accountId && params.accountId !== 'all') {
-      revConstraints.push(where('accountIds', 'array-contains', params.accountId));
-    }
-    revConstraints.push(where('type', '==', 'reversal'));
-    revConstraints.push(where('reversesEntryType', '==', targetType));
-    if (params.category && params.category !== 'all') {
-      revConstraints.push(where('category', '==', params.category));
-    }
-    if (params.startDate) revConstraints.push(where('reversesEntryDate', '>=', params.startDate));
-    if (params.endDate) revConstraints.push(where('reversesEntryDate', '<=', params.endDate));
-
-    const [grossSnap, revSnap] = await Promise.all([
-      getAggregateFromServer(query(collection(db, FIN_COLLECTIONS.LEDGER), ...baseConstraints), {
-        totalAmount: sum('amount'),
-        totalCount: count(),
-      }),
-      getAggregateFromServer(query(collection(db, FIN_COLLECTIONS.LEDGER), ...revConstraints), {
-        totalAmount: sum('amount'),
-        totalCount: count(),
-      }),
-    ]);
-
-    const grossData = grossSnap.data();
-    const revData = revSnap.data();
-
-    const grossAmt = Number(grossData?.totalAmount || 0);
-    const revAmt = Number(revData?.totalAmount || 0);
-    const grossCnt = Number(grossData?.totalCount || 0);
-    const revCnt = Number(revData?.totalCount || 0);
-
-    return {
-      total: Math.max(0, roundMoney2(grossAmt - revAmt)),
-      count: Math.max(0, grossCnt - revCnt),
-    };
-  };
-
   try {
-    const [expRes, incRes, losRes, trfRes] = await Promise.all([
-      buildTypeAgg('expense'),
-      buildTypeAgg('income'),
-      buildTypeAgg('loss'),
-      buildTypeAgg('transfer'),
-    ]);
+    let summary: FinLedgerSummaryAggregations;
 
-    let topCategories: FinCategoryTotalBreakdown[] = [];
-
-    if (params.loadedPageEntries && params.loadedHasMore === false) {
-      // All matching docs are already in page 1: zero extra reads needed for category bar!
-      topCategories = computeSummaryFromEntries(
+    const hasAccountFilter = Boolean(params.accountId && params.accountId !== 'all');
+    if (hasAccountFilter && params.loadedPageEntries) {
+      summary = computeSummaryFromEntries(
         params.loadedPageEntries,
         params.reversedIds || new Set(),
         {
@@ -1770,83 +1890,43 @@ export async function getFinLedgerSummaryAggregations(params: {
           type: params.type,
           category: params.category,
         }
-      ).topCategories;
-    } else if (params.loadedPageEntries && params.loadedPageEntries.length > 0) {
-      // Multi-page dataset (>30 entries): run bounded server aggregation per seen top category (max 6)
-      const seenCats = new Map<string, FinCategoryGroup>();
-      for (const e of params.loadedPageEntries) {
-        if (e.type === 'expense' || e.type === 'income' || e.type === 'loss') {
-          const cname = (e.category || 'Other').trim() || 'Other';
-          if (!seenCats.has(`${e.type}::${cname}`) && seenCats.size < 6) {
-            seenCats.set(`${e.type}::${cname}`, e.type);
-          }
-        }
-      }
-      const catBreakdownList = await Promise.all(
-        Array.from(seenCats.entries()).map(async ([key, grp]) => {
-          const catName = key.split('::').slice(1).join('::');
-          const cConstraints: QueryConstraint[] = [];
-          if (params.accountId && params.accountId !== 'all') {
-            cConstraints.push(where('accountIds', 'array-contains', params.accountId));
-          }
-          cConstraints.push(where('type', '==', grp));
-          cConstraints.push(where('category', '==', catName));
-          if (params.startDate) cConstraints.push(where('date', '>=', params.startDate));
-          if (params.endDate) cConstraints.push(where('date', '<=', params.endDate));
-
-          const rConstraints: QueryConstraint[] = [];
-          if (params.accountId && params.accountId !== 'all') {
-            rConstraints.push(where('accountIds', 'array-contains', params.accountId));
-          }
-          rConstraints.push(where('type', '==', 'reversal'));
-          rConstraints.push(where('reversesEntryType', '==', grp));
-          rConstraints.push(where('category', '==', catName));
-          if (params.startDate) rConstraints.push(where('reversesEntryDate', '>=', params.startDate));
-          if (params.endDate) rConstraints.push(where('reversesEntryDate', '<=', params.endDate));
-
-          const [gSnap, rSnap] = await Promise.all([
-            getAggregateFromServer(query(collection(db, FIN_COLLECTIONS.LEDGER), ...cConstraints), {
-              totalAmount: sum('amount'),
-              totalCount: count(),
-            }),
-            getAggregateFromServer(query(collection(db, FIN_COLLECTIONS.LEDGER), ...rConstraints), {
-              totalAmount: sum('amount'),
-              totalCount: count(),
-            }),
-          ]);
-          return {
-            category: catName,
-            type: grp,
-            totalAmount: Math.max(
-              0,
-              roundMoney2(Number(gSnap.data()?.totalAmount || 0) - Number(rSnap.data()?.totalAmount || 0))
-            ),
-            count: Math.max(0, Number(gSnap.data()?.totalCount || 0) - Number(rSnap.data()?.totalCount || 0)),
-          };
-        })
       );
-      topCategories = catBreakdownList
-        .filter((b) => b.totalAmount > 0 && b.count > 0)
-        .sort((a, b) => b.totalAmount - a.totalAmount)
-        .slice(0, 6);
+    } else if (params.startDate && params.endDate) {
+      const dailyDocs = await getFinSummaryDailyRange({
+        startDate: params.startDate,
+        endDate: params.endDate,
+        forceRefresh: params.forceRefresh,
+      });
+      summary = summaryDailyDocsToLedgerAggregations({
+        dailyDocs,
+        typeFilter: params.type,
+        categoryFilter: params.category,
+      });
+    } else if (!params.startDate && !params.endDate) {
+      const globalDoc = await getFinSummaryGlobal({ forceRefresh: params.forceRefresh });
+      summary = summaryGlobalToLedgerAggregations({
+        globalDoc,
+        typeFilter: params.type,
+        categoryFilter: params.category,
+      });
+    } else {
+      summary = computeSummaryFromEntries(
+        params.loadedPageEntries || [],
+        params.reversedIds || new Set(),
+        {
+          startDate: params.startDate,
+          endDate: params.endDate,
+          accountId: params.accountId,
+          type: params.type,
+          category: params.category,
+        }
+      );
     }
-
-    const summary: FinLedgerSummaryAggregations = {
-      totalExpense: expRes.total,
-      expenseCount: expRes.count,
-      totalIncome: incRes.total,
-      incomeCount: incRes.count,
-      totalLoss: losRes.total,
-      lossCount: losRes.count,
-      totalTransfer: trfRes.total,
-      transferCount: trfRes.count,
-      topCategories,
-    };
 
     finMemoryCache.aggregations.set(filterKey, { data: summary, fetchedAt: Date.now() });
     return summary;
   } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.LEDGER);
+    handleFirestoreError(err, OperationType.GET, FIN_COLLECTIONS.SUMMARY);
   }
 }
 
@@ -1995,10 +2075,11 @@ export async function postReceivableAdjustmentTransaction(
           ? doc(db, FIN_COLLECTIONS.ACCOUNTS, input.fundingAccountId)
           : null;
 
-      const [recSnap, ledgerSnap, fundingSnap] = await Promise.all([
+      const [recSnap, ledgerSnap, fundingSnap, summaryState] = await Promise.all([
         tx.get(recRef),
         tx.get(ledgerRef),
         fundingRef ? tx.get(fundingRef) : Promise.resolve(null),
+        readFinSummaryRefsInTransaction(tx, [date], now),
       ]);
 
       if (ledgerSnap.exists()) {
@@ -2115,6 +2196,8 @@ export async function postReceivableAdjustmentTransaction(
         createdAt: now,
       });
 
+      applyLedgerEntryToSummaryState({ state: summaryState, entry: ledgerEntry, now });
+
       if (existing) {
         tx.update(recRef, sanitizeData(nextReceivable));
       } else {
@@ -2122,11 +2205,12 @@ export async function postReceivableAdjustmentTransaction(
       }
       tx.set(ledgerRef, sanitizeData(ledgerEntry));
       tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      writeFinSummaryStateInTransaction(tx, summaryState);
 
       return { receivable: nextReceivable, ledgerEntry };
     });
 
-    invalidateFinCache(['receivables', 'accounts', 'aggregations']);
+    invalidateFinCache(['receivables', 'accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     return result;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -2162,10 +2246,11 @@ export async function recordReceivableReceivedTransaction(
       const accRef = doc(db, FIN_COLLECTIONS.ACCOUNTS, params.depositAccountId);
       const ledgerRef = doc(db, FIN_COLLECTIONS.LEDGER, ledgerId);
 
-      const [recSnap, accSnap, ledgerSnap] = await Promise.all([
+      const [recSnap, accSnap, ledgerSnap, summaryState] = await Promise.all([
         tx.get(recRef),
         tx.get(accRef),
         tx.get(ledgerRef),
+        readFinSummaryRefsInTransaction(tx, [date], now),
       ]);
 
       if (ledgerSnap.exists()) {
@@ -2255,6 +2340,8 @@ export async function recordReceivableReceivedTransaction(
         createdAt: now,
       });
 
+      applyLedgerEntryToSummaryState({ state: summaryState, entry: ledgerEntry, now });
+
       tx.update(accRef, {
         currentBalance: roundMoney2((acc.currentBalance || 0) + receivedAmount),
         updatedAt: now,
@@ -2263,11 +2350,12 @@ export async function recordReceivableReceivedTransaction(
       tx.update(recRef, sanitizeData(nextReceivable));
       tx.set(ledgerRef, sanitizeData(ledgerEntry));
       tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      writeFinSummaryStateInTransaction(tx, summaryState);
 
       return { receivable: nextReceivable, ledgerEntry };
     });
 
-    invalidateFinCache(['receivables', 'accounts', 'aggregations']);
+    invalidateFinCache(['receivables', 'accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     return result;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -2479,6 +2567,21 @@ export async function confirmOpeningBalancesBatch(params: {
     for (const rec of receivables) {
       batch.set(doc(db, FIN_COLLECTIONS.RECEIVABLES, rec.id), sanitizeData(rec));
     }
+
+    const summaryState = createSummaryMutableState(null, new Map(), now);
+    for (const entry of ledgerEntries) {
+      applyLedgerEntryToSummaryState({ state: summaryState, entry, now });
+    }
+    if (summaryState.globalDirty) {
+      batch.set(getFinSummaryGlobalRef(), sanitizeData(summaryState.global));
+    }
+    for (const dIso of summaryState.dirtyDates) {
+      const dayDoc = summaryState.dailyByDate.get(dIso);
+      if (dayDoc) {
+        batch.set(getFinSummaryDailyRef(dIso), sanitizeData(dayDoc));
+      }
+    }
+
     batch.set(doc(db, FIN_COLLECTIONS.SETTINGS, 'config'), sanitizeData(nextSettings));
     batch.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
 
@@ -2489,3 +2592,128 @@ export async function confirmOpeningBalancesBatch(params: {
     handleFirestoreError(err, OperationType.WRITE, settingsPath);
   }
 }
+
+// ==========================================
+// MANUAL BOUNDED INTEGRITY CHECK & SUMMARY REBUILD (OFF BY DEFAULT)
+// ==========================================
+
+export async function runManualBalanceIntegrityCheck(params: {
+  startDate: string;
+  endDate: string;
+  maxDocs?: number;
+}): Promise<FinBalanceIntegrityReport> {
+  if (!isFeatureEnabled('financeIntegrityCheck')) {
+    throw new Error(
+      'Finance Balance Integrity Scanner is disabled to protect quota. Enable "Finance Balance Integrity Scanner" in Quota Guard or Finance Settings before running manually.'
+    );
+  }
+  const [{ entries, truncated }, accounts, settings, storedGlobal] = await Promise.all([
+    fetchBoundedLedgerForIntegrityOrRebuild({
+      startDate: params.startDate,
+      endDate: params.endDate,
+      maxDocs: params.maxDocs,
+    }),
+    getFinAccounts({ forceRefresh: false }),
+    getFinSettings({ forceRefresh: false }),
+    getFinSummaryGlobal({ forceRefresh: true }),
+  ]);
+
+  return computeBalanceIntegrityReportFromEntries({
+    entries,
+    accounts,
+    storedGlobal,
+    startDate: params.startDate,
+    endDate: params.endDate,
+    openingDate: settings.openingDate || FINANCE_OPENING_DATE,
+    truncated,
+  });
+}
+
+export async function rebuildFinSummariesFromLedgerBounded(params: {
+  startDate: string;
+  endDate: string;
+  maxDocs?: number;
+  user: Pick<UserProfile, 'id' | 'email' | 'name'>;
+}): Promise<{
+  scannedEntries: number;
+  updatedDailyDocs: number;
+  rebuiltGlobal: boolean;
+  truncated: boolean;
+  globalSummary: FinGlobalSummaryDoc | null;
+}> {
+  if (!isFeatureEnabled('financeSummaryRebuild')) {
+    throw new Error(
+      'Finance Summary Recompute / Rebuild is disabled to protect quota. Enable "Finance Summary Recompute / Rebuild" in Quota Guard or Finance Settings before running manually.'
+    );
+  }
+  const [{ entries, truncated }, settings] = await Promise.all([
+    fetchBoundedLedgerForIntegrityOrRebuild({
+      startDate: params.startDate,
+      endDate: params.endDate,
+      maxDocs: params.maxDocs,
+    }),
+    getFinSettings({ forceRefresh: false }),
+  ]);
+
+  const now = Date.now();
+  const byId = new Map<string, FinLedgerEntry>(entries.map((e) => [e.id, e]));
+  const chronological = [...entries].sort(
+    (a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0)
+  );
+  const state = createSummaryMutableState(null, new Map(), now);
+  for (const entry of chronological) {
+    const target = entry.reversesEntryId ? byId.get(entry.reversesEntryId) || null : null;
+    applyLedgerEntryToSummaryState({
+      state,
+      entry,
+      targetEntryForReversal: target,
+      now,
+    });
+  }
+
+  const openingDate = settings.openingDate || FINANCE_OPENING_DATE;
+  const shouldWriteGlobal = params.startDate <= openingDate && !truncated;
+  if (shouldWriteGlobal) {
+    state.global.rebuiltAt = now;
+    state.global.rebuiltFromDate = params.startDate;
+    state.global.rebuiltToDate = params.endDate;
+  }
+
+  // Write via bounded batches (<= 450 writes per batch)
+  const ops: Array<() => void> = [];
+  const batch = writeBatch(db);
+  if (shouldWriteGlobal) {
+    batch.set(getFinSummaryGlobalRef(), sanitizeData(state.global));
+  }
+  let dailyCount = 0;
+  for (const dIso of state.dirtyDates) {
+    if (dailyCount >= 400) break;
+    const dayDoc = state.dailyByDate.get(dIso);
+    if (dayDoc) {
+      batch.set(getFinSummaryDailyRef(dIso), sanitizeData(dayDoc));
+      dailyCount += 1;
+    }
+  }
+  const audit = buildAuditEntry({
+    id: `audit_sum_rebuild_${now}`,
+    action: 'SETTINGS_UPDATED',
+    targetCollection: FIN_COLLECTIONS.SUMMARY,
+    targetId: shouldWriteGlobal ? 'global' : `${params.startDate}_${params.endDate}`,
+    summary: `Manual bounded summary rebuild (${params.startDate}..${params.endDate}): ${entries.length} ledger docs, ${dailyCount} daily summaries${shouldWriteGlobal ? ', global rebuilt' : ''}`,
+    user: params.user,
+    createdAt: now,
+  });
+  batch.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+  void ops;
+  await batch.commit();
+
+  invalidateFinCache(['summaryGlobal', 'summaryDaily', 'aggregations']);
+  return {
+    scannedEntries: entries.length,
+    updatedDailyDocs: dailyCount,
+    rebuiltGlobal: shouldWriteGlobal,
+    truncated,
+    globalSummary: shouldWriteGlobal ? state.global : null,
+  };
+}
+

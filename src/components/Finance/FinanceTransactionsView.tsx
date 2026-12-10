@@ -82,10 +82,10 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Filters
-  const [datePreset, setDatePreset] = useState<'today' | 'week' | 'month' | 'all' | 'custom'>('all');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  // Filters (default: This Month in Asia/Dhaka to avoid full-history reads on open)
+  const [datePreset, setDatePreset] = useState<'today' | 'week' | 'month' | 'all' | 'custom'>('month');
+  const [startDate, setStartDate] = useState(() => getDhakaMonthRange().startIso);
+  const [endDate, setEndDate] = useState(() => getDhakaMonthRange().endIso);
   const [accountFilter, setAccountFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState<FinLedgerEntryType | 'all'>('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -267,9 +267,10 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
   };
 
   const clearFilters = () => {
-    setDatePreset('all');
-    setStartDate('');
-    setEndDate('');
+    const r = getDhakaMonthRange();
+    setDatePreset('month');
+    setStartDate(r.startIso);
+    setEndDate(r.endIso);
     setAccountFilter('all');
     setTypeFilter('all');
     setCategoryFilter('all');
