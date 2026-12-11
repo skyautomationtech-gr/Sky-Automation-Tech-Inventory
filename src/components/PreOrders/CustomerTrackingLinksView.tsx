@@ -192,7 +192,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
   const [drawerOrderId, setDrawerOrderId] = useState<string | null>(null);
   const [bulkGenerating, setBulkGenerating] = useState(false);
   const [bulkResyncing, setBulkResyncing] = useState(false);
-  const [autoExpireDoneOnce, setAutoExpireDoneOnce] = useState(false);
+  const autoExpireDoneRef = useRef(false);
 
   // Confirm modals for sensitive admin actions
   const [regenTarget, setRegenTarget] = useState<PreOrder | null>(null);
@@ -221,6 +221,15 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
   }, []);
 
   const fetchSeqRef = useRef(0);
+  const allowedSubBrandsKey = allowedSubBrands ? allowedSubBrands.join(',') : '';
+  const allowedSubBrandsRef = useRef(allowedSubBrands);
+  allowedSubBrandsRef.current = allowedSubBrands;
+  const companySettingsRef = useRef(companySettings);
+  companySettingsRef.current = companySettings;
+  const userRef = useRef(user);
+  userRef.current = user;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
   const fetchPage = useCallback(
     async (targetPageIdx = pageIndex, explicitCursors = cursorHistory) => {
@@ -238,7 +247,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
           pageSize,
           cursor,
           subBrand: subBrandFilter,
-          allowedSubBrands,
+          allowedSubBrands: allowedSubBrandsRef.current,
           statuses: orderStatusFilter === 'ALL' ? undefined : [orderStatusFilter],
           searchTerm: debouncedSearch,
           sortField: 'createdAt',
@@ -251,20 +260,21 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
         setHasMore(res.hasMore);
         if (res.indexNotice) setIndexNotice(res.indexNotice);
 
+        const settingsNow = companySettingsRef.current;
         // Admin auto-expiry sweep on completed orders older than configured days
         if (
           isAdmin &&
-          !autoExpireDoneOnce &&
-          companySettings?.trackingAutoExpiryEnabled &&
+          !autoExpireDoneRef.current &&
+          settingsNow?.trackingAutoExpiryEnabled &&
           res.items.length > 0
         ) {
-          setAutoExpireDoneOnce(true);
-          checkAndExpireCompletedTrackingLinks(res.items, actorFromUser(user), companySettings)
+          autoExpireDoneRef.current = true;
+          checkAndExpireCompletedTrackingLinks(res.items, actorFromUser(userRef.current), settingsNow)
             .then((expRes) => {
               if (expRes.expiredCount > 0) {
-                toast.info(
+                toastRef.current.info(
                   `Auto-expired ${expRes.expiredCount} completed order tracking link(s) older than ${
-                    companySettings.trackingAutoExpiryDays || 90
+                    settingsNow.trackingAutoExpiryDays || 90
                   } days.`
                 );
                 // Refresh visible rows cleanly
@@ -275,7 +285,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
         }
       } catch (err: any) {
         if (seq !== fetchSeqRef.current) return;
-        toast.error(err?.message || 'Failed to load tracking links.');
+        toastRef.current.error(err?.message || 'Failed to load tracking links.');
       } finally {
         if (seq === fetchSeqRef.current) setLoading(false);
       }
@@ -286,14 +296,10 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
       cursorHistory,
       pageSize,
       subBrandFilter,
-      allowedSubBrands,
+      allowedSubBrandsKey,
       orderStatusFilter,
       debouncedSearch,
       isAdmin,
-      autoExpireDoneOnce,
-      companySettings,
-      user,
-      toast,
     ]
   );
 

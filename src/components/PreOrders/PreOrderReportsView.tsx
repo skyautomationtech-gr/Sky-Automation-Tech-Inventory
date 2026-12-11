@@ -224,6 +224,10 @@ export const PreOrderReportsView: React.FC<PreOrderReportsViewProps> = ({
     }
   }, [permittedTabs, activeReport]);
 
+  const allowedSubBrandsKey = allowedSubBrands ? allowedSubBrands.join(',') : '';
+  const allowedSubBrandsRef = useRef(allowedSubBrands);
+  allowedSubBrandsRef.current = allowedSubBrands;
+
   const fetchDataset = useCallback(async (forceRefresh: boolean = false) => {
     if (!canViewReports) return;
     setLoading(true);
@@ -232,7 +236,7 @@ export const PreOrderReportsView: React.FC<PreOrderReportsViewProps> = ({
       const data = await loadPreOrderReportsDataset({
         canViewProfit,
         canViewSupplier,
-        allowedSubBrands,
+        allowedSubBrands: allowedSubBrandsRef.current,
         forceRefresh,
       });
       setDataset(data);
@@ -242,7 +246,7 @@ export const PreOrderReportsView: React.FC<PreOrderReportsViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [canViewReports, canViewProfit, canViewSupplier, allowedSubBrands]);
+  }, [canViewReports, canViewProfit, canViewSupplier, allowedSubBrandsKey]);
 
   const filterState: ReportFilterState = useMemo(() => {
     const resolved = resolveReportDateRange(datePreset, customDateFrom, customDateTo);

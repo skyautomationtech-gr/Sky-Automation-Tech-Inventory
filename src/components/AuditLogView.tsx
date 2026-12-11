@@ -13,10 +13,10 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ user }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [actionFilter, setActionFilter] = useState<string>('ALL');
 
-  const fetchLogs = async () => {
+  const fetchLogs = async (forceRefresh: boolean = false) => {
     setLoading(true);
     try {
-      const data = await getAuditLogs();
+      const data = await getAuditLogs(forceRefresh);
       setLogs(data);
     } catch (err) {
       console.error('Failed to load audit logs:', err);
@@ -81,7 +81,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ user }) => {
           </div>
         </div>
         <button
-          onClick={fetchLogs}
+          onClick={() => fetchLogs(true)}
           className="flex items-center gap-2 px-4 py-2.5 bg-slate-900 text-white rounded-xl text-sm font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />

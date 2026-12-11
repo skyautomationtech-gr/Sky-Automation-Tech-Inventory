@@ -51,8 +51,16 @@ export default function InvoiceManagement({
 }: InvoiceManagementProps) {
   const [invoices, setInvoices] = useState<Invoice[]>(() => localStore.get<Invoice[]>('invoices') || []);
   const [orders, setOrders] = useState<Order[]>(() => localStore.get<Order[]>('orders') || []);
-  const [products, setProducts] = useState<Product[]>(() => localStore.get<Product[]>('products') || []);
-  const [companySettings, setCompanySettings] = useState<CompanySettings | null>(() => companySettingsProp ?? localStore.get<CompanySettings>('companySettings'));
+  const [products, setProducts] = useState<Product[]>(
+    () =>
+      localStore.get<Product[]>('products_active') ||
+      localStore.get<Product[]>('products_archived') ||
+      localStore.get<Product[]>('products') ||
+      []
+  );
+  const [companySettings, setCompanySettings] = useState<CompanySettings | null>(
+    () => companySettingsProp ?? localStore.get<CompanySettings>('company_settings')
+  );
   const effectiveCompanySettings = companySettingsProp ?? companySettings;
   const [loading, setLoading] = useState<boolean>(() => !(localStore.get<Invoice[]>('invoices')?.length));
   const [lastInvoiceDoc, setLastInvoiceDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);

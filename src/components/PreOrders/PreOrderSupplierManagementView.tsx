@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -142,27 +142,33 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
   const [fStatus, setFStatus] = useState<'active' | 'inactive'>('active');
   const [fNotes, setFNotes] = useState('');
 
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const selectedSupplierIdRef = useRef(selectedSupplier?.id);
+  selectedSupplierIdRef.current = selectedSupplier?.id;
+
   const loadSuppliers = useCallback(async () => {
     setLoading(true);
     try {
       const list = await getSuppliers();
       setSuppliers(list);
-      if (selectedSupplier) {
-        const refreshed = list.find((s) => s.id === selectedSupplier.id);
+      const currentSelectedId = selectedSupplierIdRef.current;
+      if (currentSelectedId) {
+        const refreshed = list.find((s) => s.id === currentSelectedId);
         if (refreshed) setSelectedSupplier(refreshed);
       }
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to load suppliers.');
+      toastRef.current.error(err?.message || 'Failed to load suppliers.');
     } finally {
       setLoading(false);
     }
-  }, [selectedSupplier?.id, toast]);
+  }, []);
 
   useEffect(() => {
     if (canAccess) {
       loadSuppliers();
     }
-  }, [canAccess]);
+  }, [canAccess, loadSuppliers]);
 
   const loadSupplierDetail = useCallback(
     async (sup: Supplier) => {
@@ -177,7 +183,7 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
         const costs = await getPreOrderPrivateCostsMap(orders.slice(0, 25).map((o) => o.id), { maxUncached: 25 });
         setSupplierCostsMap(costs);
       } catch (err: any) {
-        toast.error(err?.message || 'Failed to load supplier pre-order history.');
+        toastRef.current.error(err?.message || 'Failed to load supplier pre-order history.');
       } finally {
         setDetailLoading(false);
       }

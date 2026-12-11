@@ -179,7 +179,7 @@ export async function getAllUsers(forceRefresh: boolean = false): Promise<UserPr
   if (!auth?.currentUser) return cached || [];
   try {
     const colRef = collection(db, 'users');
-    const querySnapshot = await getDocs(colRef);
+    const querySnapshot = await getDocs(query(colRef, limit(250)));
     perfTrackRead('users/getAllUsers', querySnapshot.size || 1);
     const users: UserProfile[] = [];
     querySnapshot.forEach((doc) => {
@@ -849,6 +849,8 @@ export function normalizeProduct(id: string, data: any): Product {
 
 const PRODUCTS_CACHE_TTL_MS = 15 * 60 * 1000;
 const PRODUCTS_BADGE_TTL_MS = 15 * 60 * 1000;
+let productsActiveSyncedAt = 0;
+let productsArchivedSyncedAt = 0;
 
 export interface ProductBadgeCounts {
   outOfStockCount: number;
@@ -867,6 +869,11 @@ export interface CursorPageResult<T> {
 export function invalidateProductsCache(): void {
   dbCache.products = null;
   dbCache.productsArchived = null;
+  productsActiveSyncedAt = 0;
+  productsArchivedSyncedAt = 0;
+  localStore.invalidate('products_active');
+  localStore.invalidate('products_archived');
+  localStore.invalidate('products_badge_counts');
   try {
     localStorage.removeItem('sat_products_active_synced_at');
     localStorage.removeItem('sat_products_all_synced_at');
@@ -929,16 +936,33 @@ export async function getProducts(
   forceRefresh: boolean = false
 ): Promise<Product[]> {
   if (!forceRefresh && includeArchived && dbCache.productsArchived) return dbCache.productsArchived;
-  if (!forceRefresh && !includeArchived && dbCache.products) return dbCache.products;
-  
+  if (!forceRefresh && !includeArchived) {
+    if (dbCache.products) return dbCache.products;
+    if (dbCache.productsArchived) {
+      const derivedActive = dbCache.productsArchived.filter((p) => !p.archived);
+      dbCache.products = derivedActive;
+      return derivedActive;
+    }
+  }
+
   const cacheKey = includeArchived ? 'products_archived' : 'products_active';
   const syncedKey = includeArchived ? 'sat_products_all_synced_at' : 'sat_products_active_synced_at';
+  if (!forceRefresh) {
+    const freshCached = localStore.getFresh<Product[]>(cacheKey, PRODUCTS_CACHE_TTL_MS);
+    if (freshCached && freshCached.length > 0) {
+      if (includeArchived) dbCache.productsArchived = freshCached;
+      else dbCache.products = freshCached;
+      return freshCached;
+    }
+  }
+
   const cached = localStore.get<Product[]>(cacheKey);
   if (!auth?.currentUser) return cached || [];
 
   if (!forceRefresh && cached && cached.length > 0) {
     try {
-      const syncedAt = Number(localStorage.getItem(syncedKey) || '0');
+      const memSyncedAt = includeArchived ? productsArchivedSyncedAt : productsActiveSyncedAt;
+      const syncedAt = memSyncedAt > 0 ? memSyncedAt : Number(localStorage.getItem(syncedKey) || '0');
       if (syncedAt > 0 && Date.now() - syncedAt < PRODUCTS_CACHE_TTL_MS) {
         if (includeArchived) dbCache.productsArchived = cached;
         else dbCache.products = cached;
@@ -961,15 +985,25 @@ export async function getProducts(
       products.push(normalizeProduct(docSnap.id, docSnap.data()));
     });
     perfTrackRead(includeArchived ? 'products/all' : 'products/active', qSnapshot.size || 1);
-    
-    if (includeArchived) dbCache.productsArchived = products;
-    else dbCache.products = products;
+
+    const nowTs = Date.now();
+    if (includeArchived) {
+      dbCache.productsArchived = products;
+      productsArchivedSyncedAt = nowTs;
+      const activeOnly = products.filter((p) => !p.archived);
+      dbCache.products = activeOnly;
+      productsActiveSyncedAt = nowTs;
+      localStore.set('products_active', activeOnly);
+    } else {
+      dbCache.products = products;
+      productsActiveSyncedAt = nowTs;
+    }
 
     localStore.set(cacheKey, products);
     try {
-      localStorage.setItem(syncedKey, String(Date.now()));
+      localStorage.setItem(syncedKey, String(nowTs));
     } catch {}
-    
+
     return products;
   } catch (error: any) {
     console.warn('Error fetching products, falling back to local storage:', error);
@@ -1384,8 +1418,33 @@ export async function migrateProductBarcodes(): Promise<{ updated: number, total
 // STOCK LOG OPERATIONS
 // ==========================================
 
-export async function getStockLogs(productId?: string, maxRows: number = 80): Promise<StockLog[]> {
+const stockLogsMemoryCache = new Map<string, { logs: StockLog[]; ts: number }>();
+const STOCK_LOGS_CACHE_TTL_MS = 3 * 60 * 1000;
+
+export function invalidateStockLogsCache(): void {
+  stockLogsMemoryCache.clear();
+}
+
+export async function getStockLogs(
+  productId?: string,
+  maxRows: number = 80,
+  forceRefresh: boolean = false
+): Promise<StockLog[]> {
   const safeLimit = Math.max(10, Math.min(maxRows, 150));
+  const cacheKey = `${productId || 'ALL'}_${safeLimit}`;
+  if (!forceRefresh) {
+    const mem = stockLogsMemoryCache.get(cacheKey);
+    if (mem && Date.now() - mem.ts < STOCK_LOGS_CACHE_TTL_MS) {
+      return mem.logs;
+    }
+    if (productId) {
+      const allMem = stockLogsMemoryCache.get(`ALL_80`) || stockLogsMemoryCache.get(`ALL_${safeLimit}`);
+      if (allMem && Date.now() - allMem.ts < STOCK_LOGS_CACHE_TTL_MS) {
+        return allMem.logs.filter((l) => l.productId === productId).slice(0, safeLimit);
+      }
+    }
+  }
+  if (!auth?.currentUser) return [];
   try {
     const colRef = collection(db, 'stockLogs');
     let q;
@@ -1395,10 +1454,12 @@ export async function getStockLogs(productId?: string, maxRows: number = 80): Pr
       q = query(colRef, orderBy('timestamp', 'desc'), limit(safeLimit));
     }
     const querySnapshot = await getDocs(q);
+    perfTrackRead(`stockLogs/get(${productId ? 'byProduct' : 'all'})`, querySnapshot.size || 1);
     const logs: StockLog[] = [];
     querySnapshot.forEach((doc) => {
       logs.push({ id: doc.id, ...(doc.data() as any) } as StockLog);
     });
+    stockLogsMemoryCache.set(cacheKey, { logs, ts: Date.now() });
     return logs;
   } catch (error) {
     console.error('Error fetching stock logs:', error);
@@ -1407,13 +1468,16 @@ export async function getStockLogs(productId?: string, maxRows: number = 80): Pr
       const colRef = collection(db, 'stockLogs');
       const qFallback = query(colRef, limit(safeLimit));
       const querySnapshot = await getDocs(qFallback);
+      perfTrackRead('stockLogs/getFallback', querySnapshot.size || 1);
       const logs: StockLog[] = [];
       querySnapshot.forEach((doc) => {
         logs.push({ id: doc.id, ...(doc.data() as any) } as StockLog);
       });
       // Filter & sort
       const filtered = productId ? logs.filter(l => l.productId === productId) : logs;
-      return filtered.sort((a, b) => b.timestamp - a.timestamp);
+      const sorted = filtered.sort((a, b) => b.timestamp - a.timestamp);
+      stockLogsMemoryCache.set(cacheKey, { logs: sorted, ts: Date.now() });
+      return sorted;
     } catch (innerError) {
       console.error('Fallback fetching logs failed:', innerError);
       return [];
@@ -1425,6 +1489,7 @@ export async function getStockLogs(productId?: string, maxRows: number = 80): Pr
  * Adds a stock log and updates the corresponding product's variants stock counts in Firestore.
  */
 export async function addStockLog(log: Omit<StockLog, 'id' | 'timestamp'>): Promise<void> {
+  invalidateStockLogsCache();
   try {
     const logColRef = collection(db, 'stockLogs');
     const sanitizedData = sanitizeData({
@@ -2137,6 +2202,17 @@ export async function getCustomers(options?: { limitCount?: number; forceRefresh
     } else {
       dbCache.setLimitedCustomers(limitCount, list);
       localStore.set('customers_limited', { limitCount, items: list });
+      if (limitCount >= 25) {
+        const existingPage = localStore.getFresh<{ pageSize: number }>('customers_page', TXN_PAGE_TTL_MS);
+        if (!existingPage || existingPage.pageSize < limitCount) {
+          localStore.set('customers_page', {
+            pageSize: limitCount,
+            items: list,
+            hasMore: list.length >= limitCount,
+            lastSortValue: list[list.length - 1]?.createdAt ?? null,
+          });
+        }
+      }
       if (!cached || cached.length === 0) {
         localStore.set('customers', list);
       }
@@ -2151,14 +2227,22 @@ export async function getCustomers(options?: { limitCount?: number; forceRefresh
   }
 }
 
-export async function getCollectionCount(collectionName: string): Promise<number> {
-  if (!auth?.currentUser) return 0;
+export async function getCollectionCount(collectionName: string, forceRefresh: boolean = false): Promise<number> {
+  const countKey = `count_${collectionName}`;
+  if (!forceRefresh) {
+    const freshCount = localStore.getFresh<number>(countKey, TXN_PAGE_TTL_MS);
+    if (typeof freshCount === 'number') return freshCount;
+  }
+  const staleCount = localStore.get<number>(countKey);
+  if (!auth?.currentUser) return typeof staleCount === 'number' ? staleCount : 0;
   try {
     const snap = await getCountFromServer(collection(db, collectionName));
     perfTrackRead(`${collectionName}/count`, 1);
-    return snap.data().count;
+    const total = snap.data().count;
+    localStore.set(countKey, total);
+    return total;
   } catch {
-    return 0;
+    return typeof staleCount === 'number' ? staleCount : 0;
   }
 }
 
@@ -2455,6 +2539,17 @@ export async function getOrders(options?: { limitCount?: number; forceRefresh?: 
     } else {
       dbCache.setLimitedOrders(limitCount, list);
       localStore.set('orders_limited', { limitCount, items: list });
+      if (limitCount >= 25) {
+        const existingPage = localStore.getFresh<{ pageSize: number }>('orders_page', TXN_PAGE_TTL_MS);
+        if (!existingPage || existingPage.pageSize < limitCount) {
+          localStore.set('orders_page', {
+            pageSize: limitCount,
+            items: list,
+            hasMore: list.length >= limitCount,
+            lastSortValue: list[list.length - 1]?.createdAt ?? null,
+          });
+        }
+      }
       if (!cached || cached.length === 0) {
         localStore.set('orders', list);
       }
@@ -3575,6 +3670,17 @@ export async function getInvoices(options?: { limitCount?: number; forceRefresh?
     } else {
       dbCache.setLimitedInvoices(limitCount, list);
       localStore.set('invoices_limited', { limitCount, items: list });
+      if (limitCount >= 25) {
+        const existingPage = localStore.getFresh<{ pageSize: number }>('invoices_page', TXN_PAGE_TTL_MS);
+        if (!existingPage || existingPage.pageSize < limitCount) {
+          localStore.set('invoices_page', {
+            pageSize: limitCount,
+            items: list,
+            hasMore: list.length >= limitCount,
+            lastSortValue: list[list.length - 1]?.generatedAt ?? null,
+          });
+        }
+      }
       if (!cached || cached.length === 0) {
         localStore.set('invoices', list);
       }
@@ -4543,8 +4649,9 @@ export async function getSuppliers(forceRefresh: boolean = false): Promise<Suppl
   const cached = localStore.get<Supplier[]>('suppliers');
   try {
     const colRef = collection(db, 'suppliers');
-    const q = query(colRef, orderBy('createdAt', 'desc'));
+    const q = query(colRef, orderBy('createdAt', 'desc'), limit(250));
     const snapshot = await getDocs(q);
+    perfTrackRead('suppliers/getSuppliers', snapshot.size || 1);
     const list: Supplier[] = [];
     snapshot.forEach((docSnap) => {
       list.push(mapSupplierDoc(docSnap));
@@ -4752,32 +4859,46 @@ export async function deleteSupplier(id: string): Promise<void> {
 }
 
 // Supplier Payments
-export async function getSupplierPayments(supplierId?: string): Promise<SupplierPayment[]> {
-  if (!auth?.currentUser) return [];
+export async function getSupplierPayments(
+  supplierId?: string,
+  forceRefresh: boolean = false
+): Promise<SupplierPayment[]> {
+  const cacheKey = `supplier_payments_${supplierId || 'ALL'}`;
+  if (!forceRefresh) {
+    const freshCached = localStore.getFresh<SupplierPayment[]>(cacheKey, NOTIF_TTL_MS);
+    if (freshCached) return freshCached;
+  }
+  const staleCached = localStore.get<SupplierPayment[]>(cacheKey) || [];
+  if (!auth?.currentUser) return staleCached;
   try {
     const colRef = collection(db, 'supplierPayments');
-    let q = query(colRef, orderBy('createdAt', 'desc'));
-    if (supplierId) {
-      q = query(colRef, where('supplierId', '==', supplierId), orderBy('createdAt', 'desc'));
-    }
+    const q = supplierId
+      ? query(colRef, where('supplierId', '==', supplierId), orderBy('createdAt', 'desc'), limit(150))
+      : query(colRef, orderBy('createdAt', 'desc'), limit(150));
     const snapshot = await getDocs(q);
+    perfTrackRead(`supplierPayments/get(${supplierId ? 'bySupplier' : 'all'})`, snapshot.size || 1);
     const list: SupplierPayment[] = [];
     snapshot.forEach(docSnap => {
       list.push({ id: docSnap.id, ...docSnap.data() } as SupplierPayment);
     });
+    localStore.set(cacheKey, list);
     return list;
   } catch (error) {
     // Fallback if missing index
     try {
       const colRef = collection(db, 'supplierPayments');
-      const snapshot = await getDocs(colRef);
+      const snapshot = await getDocs(query(colRef, limit(150)));
+      perfTrackRead('supplierPayments/getFallback', snapshot.size || 1);
       const list: SupplierPayment[] = [];
       snapshot.forEach(docSnap => {
         list.push({ id: docSnap.id, ...docSnap.data() } as SupplierPayment);
       });
       const filtered = supplierId ? list.filter(p => p.supplierId === supplierId) : list;
-      return filtered.sort((a, b) => b.createdAt - a.createdAt);
+      const sorted = filtered.sort((a, b) => b.createdAt - a.createdAt);
+      localStore.set(cacheKey, sorted);
+      return sorted;
     } catch (inner) {
+      if (staleCached.length > 0) return staleCached;
       handleFirestoreError(inner, OperationType.LIST, 'supplierPayments');
       return [];
     }
@@ -4787,6 +4908,10 @@ export async function getSupplierPayments(supplierId?: string): Promise<Supplier
 export async function addSupplierPayment(
   paymentData: Omit<SupplierPayment, 'id' | 'createdAt'>
 ): Promise<string> {
+  localStore.invalidate('supplier_payments_ALL');
+  if (paymentData.supplierId) {
+    localStore.invalidate(`supplier_payments_${paymentData.supplierId}`);
+  }
   try {
     const colRef = collection(db, 'supplierPayments');
     const payload: Omit<SupplierPayment, 'id'> = {
@@ -5058,6 +5183,7 @@ export async function logAuditAction(
   details: string,
   user: UserProfile | null
 ): Promise<void> {
+  localStore.invalidate('audit_logs_latest');
   try {
     const colRef = collection(db, 'auditLogs');
     const logEntry: Omit<AuditLog, 'id'> = {
@@ -5077,20 +5203,27 @@ export async function logAuditAction(
   }
 }
 
-export async function getAuditLogs(): Promise<AuditLog[]> {
-  if (!auth?.currentUser) return [];
+export async function getAuditLogs(forceRefresh: boolean = false): Promise<AuditLog[]> {
+  if (!forceRefresh) {
+    const fresh = localStore.getFresh<AuditLog[]>('audit_logs_latest', NOTIF_TTL_MS);
+    if (fresh) return fresh;
+  }
+  const stale = localStore.get<AuditLog[]>('audit_logs_latest');
+  if (!auth?.currentUser) return stale || [];
   try {
     const colRef = collection(db, 'auditLogs');
     const q = query(colRef, orderBy('timestamp', 'desc'), limit(100));
     const snapshot = await getDocs(q);
+    perfTrackRead('auditLogs/getAuditLogs', snapshot.size || 1);
     const logs: AuditLog[] = [];
     snapshot.forEach(docSnap => {
       logs.push({ id: docSnap.id, ...docSnap.data() } as AuditLog);
     });
+    localStore.set('audit_logs_latest', logs);
     return logs;
   } catch (error) {
     console.error('Failed to fetch audit logs:', error);
-    return [];
+    return stale || [];
   }
 }
 

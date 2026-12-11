@@ -396,7 +396,7 @@ export default function ProductManagement({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Reload Catalog data automatically when page opens
+  // Manual Refresh handler for Pending Queue / Catalog
   const refreshQueueWithState = async () => {
     setPendingLoading(true);
     setPendingError(null);
@@ -408,10 +408,6 @@ export default function ProductManagement({
       setPendingLoading(false);
     }
   };
-
-  useEffect(() => {
-    refreshQueueWithState();
-  }, []);
 
   // Quick Inline Pricing & Stock Edit State
   const [inlineEditProductId, setInlineEditProductId] = useState<string | null>(null);

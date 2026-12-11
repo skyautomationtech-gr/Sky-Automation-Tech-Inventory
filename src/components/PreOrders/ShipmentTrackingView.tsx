@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
@@ -171,20 +171,26 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
   const [bCustoms, setBCustoms] = useState('');
   const [savingBatch, setSavingBatch] = useState(false);
 
+  const allowedSubBrandsKey = allowedSubBrands ? allowedSubBrands.join(',') : '';
+  const allowedSubBrandsRef = useRef(allowedSubBrands);
+  allowedSubBrandsRef.current = allowedSubBrands;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+
   const loadOrders = useCallback(async () => {
     setLoading(true);
     try {
       const list = await queryShipmentTrackingOrders({
-        allowedSubBrands,
+        allowedSubBrands: allowedSubBrandsRef.current,
         limitCount: 60,
       });
       setOrders(list);
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to load shipment pipeline.');
+      toastRef.current.error(err?.message || 'Failed to load shipment pipeline.');
     } finally {
       setLoading(false);
     }
-  }, [allowedSubBrands, toast]);
+  }, [allowedSubBrandsKey]);
 
   useEffect(() => {
     loadOrders();

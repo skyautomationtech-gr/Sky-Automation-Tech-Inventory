@@ -103,10 +103,14 @@ const IS_DEV = Boolean((import.meta as any)?.env?.DEV);
 const METER_STORAGE_KEY = 'sat_dev_fs_meter_enabled';
 const READ_SPIKE_THRESHOLD_PER_MIN = 500;
 export const FINANCE_MAX_READS_PER_MIN = 500;
+export const GENERAL_SCREEN_MAX_READS_PER_MIN = 900;
+export const GLOBAL_MAX_READS_PER_MIN = 1200;
 const SPIKE_WINDOW_MS = 60 * 1000;
 
 export const CIRCUIT_BREAKER_WINDOW_MS = 10 * 1000;
-export const CIRCUIT_BREAKER_MAX_CALLS = 30;
+export const CIRCUIT_BREAKER_MAX_CALLS = 18;
+export const CIRCUIT_BREAKER_CALLSITE_READS_LIMIT = 450;
+const CIRCUIT_BREAKER_CALLSITE_MIN_CALLS = 4;
 
 export interface ParsedCallSite {
   callSite: string;
@@ -145,8 +149,9 @@ export class FirestoreQuotaCapError extends Error {
   maxPerMinute: number;
   collection: string;
   constructor(screen: string, readsLastMinute: number, collection: string, maxPerMinute = FINANCE_MAX_READS_PER_MIN) {
+    const scopeLabel = isFinanceScreenName(screen) ? 'Finance Quota Cap' : 'Read Spike Protection';
     super(
-      `[Finance Quota Cap] Blocked ${collection} read on "${screen}": ${readsLastMinute}/${maxPerMinute} reads used in the last 60 seconds. Wait up to 60s or reset the meter window.`
+      `[${scopeLabel}] Blocked ${collection} read on "${screen}": ${readsLastMinute}/${maxPerMinute} reads used in the last 60 seconds. Wait up to 60s before retrying.`
     );
     this.name = 'FirestoreQuotaCapError';
     this.screen = screen;
@@ -260,10 +265,12 @@ const listenerUnsubById = new Map<string, () => void>();
 
 // 10-second sliding loop circuit breaker per call site
 const callSiteTimestamps = new Map<string, number[]>();
+const callSiteReadTimestamps = new Map<string, Array<{ ts: number; count: number }>>();
 const trippedCallSites = new Map<string, CircuitBreakerTrip>();
 
-// 60-second sliding read spike detector per screen
+// 60-second sliding read spike detector per screen + global
 const screenReadTimestamps = new Map<string, Array<{ ts: number; count: number }>>();
+let globalReadTimestamps: Array<{ ts: number; count: number }> = [];
 const lastSpikeWarnedAt = new Map<string, number>();
 let spikeAlerts: ReadSpikeAlert[] = [];
 
@@ -443,6 +450,14 @@ export function extractFirestoreCollection(target: any): string {
   return 'unknown';
 }
 
+function getGlobalWindowReads(now = Date.now()): number {
+  const cutoff = now - SPIKE_WINDOW_MS;
+  while (globalReadTimestamps.length > 0 && globalReadTimestamps[0].ts < cutoff) {
+    globalReadTimestamps.shift();
+  }
+  return globalReadTimestamps.reduce((acc, item) => acc + item.count, 0);
+}
+
 function getWindowReadsForScreen(screen: string, now = Date.now()): number {
   const list = screenReadTimestamps.get(screen);
   if (!list || list.length === 0) return 0;
@@ -473,40 +488,104 @@ export function resetFinanceQuotaCap(screen?: string): void {
   scheduleNotify();
 }
 
+function emitSpikeAlert(screen: string, readsLastMinute: number, collectionName: string, now: number): void {
+  const lastWarn = lastSpikeWarnedAt.get(screen) || 0;
+  if (now - lastWarn > 5 * 1000) {
+    lastSpikeWarnedAt.set(screen, now);
+    const alert: ReadSpikeAlert = {
+      id: `${screen}_${now}`,
+      screen,
+      readsLastMinute,
+      at: now,
+      collection: collectionName,
+    };
+    spikeAlerts = [alert, ...spikeAlerts].slice(0, 10);
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('sat-firestore-read-spike', { detail: alert }));
+      } catch {}
+    }
+    scheduleNotify();
+  }
+}
+
 function checkFinanceQuotaCap(screen: string, collectionName: string): void {
-  if (!isFinanceScreenName(screen)) return;
-  const sumLastMinute = getWindowReadsForScreen(screen, Date.now());
-  if (sumLastMinute >= FINANCE_MAX_READS_PER_MIN) {
-    const now = Date.now();
-    const lastWarn = lastSpikeWarnedAt.get(screen) || 0;
-    if (now - lastWarn > 5 * 1000) {
-      lastSpikeWarnedAt.set(screen, now);
-      const alert: ReadSpikeAlert = {
-        id: `${screen}_${now}`,
-        screen,
-        readsLastMinute: sumLastMinute,
-        at: now,
+  const now = Date.now();
+  const globalLastMinute = getGlobalWindowReads(now);
+  if (globalLastMinute >= GLOBAL_MAX_READS_PER_MIN) {
+    emitSpikeAlert(screen, globalLastMinute, collectionName, now);
+    throw new FirestoreQuotaCapError(screen, globalLastMinute, collectionName, GLOBAL_MAX_READS_PER_MIN);
+  }
+
+  const maxForScreen = isFinanceScreenName(screen)
+    ? FINANCE_MAX_READS_PER_MIN
+    : GENERAL_SCREEN_MAX_READS_PER_MIN;
+  const sumLastMinute = getWindowReadsForScreen(screen, now);
+  if (sumLastMinute >= maxForScreen) {
+    emitSpikeAlert(screen, sumLastMinute, collectionName, now);
+    throw new FirestoreQuotaCapError(screen, sumLastMinute, collectionName, maxForScreen);
+  }
+}
+
+function recordCallSiteReads(
+  site: ParsedCallSite,
+  op: string,
+  collectionName: string,
+  screenName: string,
+  reads: number
+): void {
+  if (reads <= 0 || trippedCallSites.has(site.callSite)) return;
+  const now = Date.now();
+  const list = callSiteReadTimestamps.get(site.callSite) || [];
+  list.push({ ts: now, count: reads });
+  const cutoff = now - CIRCUIT_BREAKER_WINDOW_MS;
+  while (list.length > 0 && list[0].ts < cutoff) {
+    list.shift();
+  }
+  callSiteReadTimestamps.set(site.callSite, list);
+
+  if (list.length >= CIRCUIT_BREAKER_CALLSITE_MIN_CALLS) {
+    const sumReads10s = list.reduce((acc, item) => acc + item.count, 0);
+    if (sumReads10s >= CIRCUIT_BREAKER_CALLSITE_READS_LIMIT) {
+      const trip: CircuitBreakerTrip = {
+        callSite: site.callSite,
+        file: site.file,
+        line: site.line,
+        functionName: site.functionName,
+        op,
         collection: collectionName,
+        screen: screenName,
+        callsIn10s: list.length,
+        blockedAttempts: 1,
+        trippedAt: now,
       };
-      spikeAlerts = [alert, ...spikeAlerts].slice(0, 10);
+      trippedCallSites.set(site.callSite, trip);
+      console.error(
+        `[SAT FIRESTORE VOLUME BREAKER TRIPPED] File: "${site.file}" (line ${site.line}) | Function: "${site.functionName}" | Op: ${op} | Collection: "${collectionName}" | Screen: "${screenName}" | ${sumReads10s} doc reads across ${list.length} calls in 10s.`
+      );
+      haltListenersForCallSite(site.callSite);
       if (typeof window !== 'undefined') {
         try {
-          window.dispatchEvent(new CustomEvent('sat-firestore-read-spike', { detail: alert }));
+          window.dispatchEvent(new CustomEvent('sat-firestore-circuit-breaker', { detail: trip }));
         } catch {}
       }
       scheduleNotify();
     }
-    throw new FirestoreQuotaCapError(screen, sumLastMinute, collectionName, FINANCE_MAX_READS_PER_MIN);
   }
 }
 
 function recordSpikeCheck(screen: string, collectionName: string, count: number): void {
   if (count <= 0) return;
-  if (!IS_DEV && !meterEnabled && !isFinanceScreenName(screen)) return;
   const now = Date.now();
+  const cutoff = now - SPIKE_WINDOW_MS;
+
+  globalReadTimestamps.push({ ts: now, count });
+  while (globalReadTimestamps.length > 0 && globalReadTimestamps[0].ts < cutoff) {
+    globalReadTimestamps.shift();
+  }
+
   const list = screenReadTimestamps.get(screen) || [];
   list.push({ ts: now, count });
-  const cutoff = now - SPIKE_WINDOW_MS;
   while (list.length > 0 && list[0].ts < cutoff) {
     list.shift();
   }
@@ -526,7 +605,7 @@ function recordSpikeCheck(screen: string, collectionName: string, count: number)
       };
       spikeAlerts = [alert, ...spikeAlerts].slice(0, 10);
       console.warn(
-        `[SAT FIRESTORE QUOTA GUARD] Screen "${screen}" triggered ${sumLastMinute} reads in the last 60s (last collection: ${collectionName}). Consider Safe Mode / Low Data Mode or checking active listeners.`
+        `[SAT FIRESTORE QUOTA GUARD] Screen "${screen}" triggered ${sumLastMinute} reads in the last 60s (last collection: ${collectionName}).`
       );
       if (typeof window !== 'undefined') {
         try {
@@ -562,6 +641,7 @@ function recordOp(params: {
 
   if (reads > 0) {
     recordSpikeCheck(screen, params.collection, reads);
+    recordCallSiteReads(site, params.op, params.collection, screen, reads);
     perfTrackRead(reads, `${params.op}:${params.collection}`);
   }
   if (writes > 0) {
@@ -693,6 +773,7 @@ export function resetFirestoreMeter(): void {
   offenders.clear();
   spikeAlerts = [];
   screenReadTimestamps.clear();
+  globalReadTimestamps = [];
   lastSpikeWarnedAt.clear();
   scheduleNotify();
 }
@@ -705,9 +786,11 @@ export function resetCircuitBreaker(callSite?: string): void {
   if (callSite) {
     trippedCallSites.delete(callSite);
     callSiteTimestamps.delete(callSite);
+    callSiteReadTimestamps.delete(callSite);
   } else {
     trippedCallSites.clear();
     callSiteTimestamps.clear();
+    callSiteReadTimestamps.clear();
   }
   scheduleNotify();
 }

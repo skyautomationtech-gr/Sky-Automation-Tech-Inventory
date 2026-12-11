@@ -449,11 +449,18 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
     if (brands) setLocalBrands(brands);
   }, [brands]);
 
+  const productsRef = useRef(products);
+  productsRef.current = products;
+  const brandsRef = useRef(brands);
+  brandsRef.current = brands;
+
   const loadDetail = useCallback(async () => {
     if (!preOrderId) return;
     setLoading(true);
     setLoadError('');
     try {
+      const currentProds = productsRef.current;
+      const currentBrands = brandsRef.current;
       const [detail, supPays, rcptList, postingList, fetchedProds, fetchedBrands] = await Promise.all([
         getPreOrderFullDetail(preOrderId, {
           canViewProfit,
@@ -465,8 +472,8 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
           : Promise.resolve([] as PreOrderSupplierPayment[]),
         getPreOrderReceipts(preOrderId, 50).catch(() => [] as PreOrderReceipt[]),
         getPreOrderAccountingPostings(preOrderId, 100).catch(() => [] as AccountingPosting[]),
-        !products || products.length === 0 ? getProducts(true).catch(() => [] as Product[]) : Promise.resolve(null),
-        !brands || brands.length === 0 ? getBrands().catch(() => [] as Brand[]) : Promise.resolve(null),
+        !currentProds || currentProds.length === 0 ? getProducts(true).catch(() => [] as Product[]) : Promise.resolve(null),
+        !currentBrands || currentBrands.length === 0 ? getBrands().catch(() => [] as Brand[]) : Promise.resolve(null),
       ]);
       if (!detail) {
         setLoadError('Pre-order record could not be found.');
@@ -494,7 +501,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [preOrderId, canViewProfit, canViewSupplier, canViewAudit, hydrateEditForm, products, brands, initialEditMode, canEdit]);
+  }, [preOrderId, canViewProfit, canViewSupplier, canViewAudit, hydrateEditForm, initialEditMode, canEdit]);
 
   useEffect(() => {
     if (isOpen && preOrderId) {

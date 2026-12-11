@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
@@ -78,6 +78,11 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return addToast({ type: 'info', message, title });
   }, [addToast]);
 
+  const contextValue = useMemo(
+    () => ({ toast: addToast, showToast, success, error, warning, info, dismiss }),
+    [addToast, showToast, success, error, warning, info, dismiss]
+  );
+
   const iconMap: Record<ToastType, React.ReactNode> = {
     success: <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />,
     error: <AlertCircle className="w-5 h-5 text-rose-500 shrink-0" />,
@@ -93,7 +98,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   return (
-    <ToastContext.Provider value={{ toast: addToast, showToast, success, error, warning, info, dismiss }}>
+    <ToastContext.Provider value={contextValue}>
       {children}
       {/* Toast Container Top-Right (Desktop) */}
       <div className="fixed top-5 right-5 z-[1070] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none">

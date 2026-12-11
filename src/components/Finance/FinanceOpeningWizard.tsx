@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ClipboardCheck,
   Landmark,
@@ -79,6 +79,11 @@ export const FinanceOpeningWizard: React.FC<FinanceOpeningWizardProps> = ({
   const [customDesc, setCustomDesc] = useState('');
   const [customAmount, setCustomAmount] = useState<number | null>(0);
 
+  const externalProductsRef = useRef(externalProducts);
+  externalProductsRef.current = externalProducts;
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
   const loadWizardData = useCallback(
     async (forceRefresh = false) => {
       setLoading(true);
@@ -98,10 +103,11 @@ export const FinanceOpeningWizard: React.FC<FinanceOpeningWizardProps> = ({
           setConfirmedReceivables(recs);
           setLinkedPayment(null);
         } else {
+          const extProds = externalProductsRef.current;
           const [advanceMatch, activeProducts] = await Promise.all([
             findExistingPreOrderAdvanceMatch(600),
-            externalProducts && externalProducts.length > 0 && !forceRefresh
-              ? Promise.resolve(externalProducts)
+            extProds && extProds.length > 0 && !forceRefresh
+              ? Promise.resolve(extProds)
               : getProducts(false, forceRefresh),
           ]);
           setLinkedPayment(advanceMatch);
@@ -110,17 +116,23 @@ export const FinanceOpeningWizard: React.FC<FinanceOpeningWizardProps> = ({
       } catch (err: any) {
         const msg = err?.message || 'Failed to load opening balance preview.';
         setErrorMsg(msg);
-        showToast(msg, 'error');
+        showToastRef.current(msg, 'error');
       } finally {
         setLoading(false);
       }
     },
-    [externalProducts, showToast]
+    []
   );
 
   useEffect(() => {
     void loadWizardData(false);
   }, [loadWizardData]);
+
+  useEffect(() => {
+    if (externalProducts && externalProducts.length > 0) {
+      setCatalogProducts(externalProducts);
+    }
+  }, [externalProducts]);
 
   const fmt = useCallback(
     (amt: number) => formatBDTAmount(amt, settings.numberFormat),

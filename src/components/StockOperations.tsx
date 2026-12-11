@@ -104,10 +104,10 @@ export default function StockOperations({
   const [submitting, setSubmitting] = useState(false);
 
   // Refresh active logs list
-  const refreshLedger = async () => {
+  const refreshLedger = async (forceRefresh: boolean = false) => {
     if (!auth?.currentUser || !user?.id) return;
     setLedgerLoading(true);
-    const logs = await getStockLogs();
+    const logs = await getStockLogs(undefined, 80, forceRefresh);
     setLedgerLogs(logs);
     setLedgerLoading(false);
   };
@@ -342,7 +342,7 @@ export default function StockOperations({
               />
             </div>
             <button
-              onClick={refreshLedger}
+              onClick={() => refreshLedger(true)}
               className="py-2 px-4 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl text-sm text-slate-700 cursor-pointer font-bold transition-all"
             >
               Sync Records

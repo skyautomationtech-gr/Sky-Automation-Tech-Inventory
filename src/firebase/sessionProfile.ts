@@ -93,24 +93,40 @@ interface FirestoreErrorInfo {
 }
 
 const STORAGE_PREFIX = 'sat_cache_';
+const memoryLocalCache = new Map<string, { data: any; timestamp: number }>();
 
 export const localStore = {
   get: <T>(key: string): T | null => {
+    const mem = memoryLocalCache.get(key);
+    if (mem && mem.data !== undefined && mem.data !== null) {
+      return mem.data as T;
+    }
     try {
       const itemStr = localStorage.getItem(STORAGE_PREFIX + key);
       if (!itemStr) return null;
       const item = JSON.parse(itemStr);
+      if (item && item.data !== undefined) {
+        memoryLocalCache.set(key, {
+          data: item.data,
+          timestamp: typeof item.timestamp === 'number' ? item.timestamp : 0,
+        });
+      }
       return item.data as T;
     } catch {
       return null;
     }
   },
   getFresh: <T>(key: string, maxAgeMs: number): T | null => {
+    const mem = memoryLocalCache.get(key);
+    if (mem && mem.timestamp > 0 && Date.now() - mem.timestamp <= maxAgeMs) {
+      return mem.data as T;
+    }
     try {
       const itemStr = localStorage.getItem(STORAGE_PREFIX + key);
       if (!itemStr) return null;
       const item = JSON.parse(itemStr);
       if (!item || typeof item.timestamp !== 'number' || item.timestamp <= 0) return null;
+      memoryLocalCache.set(key, { data: item.data, timestamp: item.timestamp });
       if (Date.now() - item.timestamp > maxAgeMs) return null;
       return item.data as T;
     } catch {
@@ -118,19 +134,19 @@ export const localStore = {
     }
   },
   set: <T>(key: string, data: T): void => {
+    const entry = { data, timestamp: Date.now() };
+    memoryLocalCache.set(key, entry);
     try {
-      localStorage.setItem(
-        STORAGE_PREFIX + key,
-        JSON.stringify({
-          data,
-          timestamp: Date.now(),
-        })
-      );
+      localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(entry));
     } catch (e) {
       console.warn('LocalStorage save error:', e);
     }
   },
   invalidate: (key: string): void => {
+    const mem = memoryLocalCache.get(key);
+    if (mem) {
+      memoryLocalCache.set(key, { data: mem.data, timestamp: 0 });
+    }
     try {
       const itemStr = localStorage.getItem(STORAGE_PREFIX + key);
       if (!itemStr) return;
@@ -145,6 +161,7 @@ export const localStore = {
     } catch {}
   },
   remove: (key: string): void => {
+    memoryLocalCache.delete(key);
     try {
       localStorage.removeItem(STORAGE_PREFIX + key);
     } catch {}
@@ -187,6 +204,7 @@ export const dbCache = {
       localStore.invalidate('orders_limited');
       localStore.invalidate('orders_page');
       localStore.invalidate('due_orders');
+      localStore.invalidate('count_orders');
     }
   },
   get customers(): any[] | null {
@@ -199,6 +217,7 @@ export const dbCache = {
       localStore.invalidate('customers');
       localStore.invalidate('customers_limited');
       localStore.invalidate('customers_page');
+      localStore.invalidate('count_customers');
     }
   },
   get invoices(): any[] | null {
@@ -211,6 +230,7 @@ export const dbCache = {
       localStore.invalidate('invoices');
       localStore.invalidate('invoices_limited');
       localStore.invalidate('invoices_page');
+      localStore.invalidate('count_invoices');
     }
   },
   getLimitedOrders(limitCount: number): any[] | null {

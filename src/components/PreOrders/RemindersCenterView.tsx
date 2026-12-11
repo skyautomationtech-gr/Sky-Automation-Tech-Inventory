@@ -184,6 +184,9 @@ export const RemindersCenterView: React.FC<RemindersCenterViewProps> = ({
     useState<PreOrderMessageTemplateKey>('shipment_update');
   const [loadingMsgOrderId, setLoadingMsgOrderId] = useState<string | null>(null);
 
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+
   const loadNotifications = useCallback(
     async (append = false, nextCursor?: QueryDocumentSnapshot<DocumentData> | null) => {
       if (!canView) return;
@@ -205,13 +208,13 @@ export const RemindersCenterView: React.FC<RemindersCenterViewProps> = ({
         setHasMore(res.hasMore);
       } catch (err: any) {
         console.error('Failed to load pre-order notifications:', err);
-        toast.error('Load Failed', err?.message || 'Unable to load reminders.');
+        toastRef.current.error('Load Failed', err?.message || 'Unable to load reminders.');
       } finally {
         setLoading(false);
         setLoadingMore(false);
       }
     },
-    [canView, toast]
+    [canView]
   );
 
   const allowedSubBrandsKey = allowedSubBrands ? allowedSubBrands.join(',') : '';

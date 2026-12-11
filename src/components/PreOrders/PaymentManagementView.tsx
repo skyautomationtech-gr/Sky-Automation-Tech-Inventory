@@ -266,16 +266,19 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
   ]);
 
   const currentCursor = cursorHistory[pageIndex] ?? null;
+  const allowedSubBrandsKey = allowedSubBrands ? allowedSubBrands.join(',') : '';
+  const allowedSubBrandsRef = useRef(allowedSubBrands);
+  allowedSubBrandsRef.current = allowedSubBrands;
 
   const loadSummary = useCallback(async () => {
     if (!canView) return;
     try {
-      const summary = await getPreOrderPaymentsSummary(allowedSubBrands, subBrandFilter);
+      const summary = await getPreOrderPaymentsSummary(allowedSubBrandsRef.current, subBrandFilter);
       setKpis(summary);
     } catch (err) {
       console.warn('Payment KPI summary load failed:', err);
     }
-  }, [canView, allowedSubBrands, subBrandFilter]);
+  }, [canView, allowedSubBrandsKey, subBrandFilter]);
 
   const loadData = useCallback(async () => {
     if (!canView) return;
@@ -289,7 +292,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
           pageSize,
           cursor: currentCursor,
           subBrand: subBrandFilter,
-          allowedSubBrands,
+          allowedSubBrands: allowedSubBrandsRef.current,
           searchTerm: debouncedSearch || undefined,
         });
         setDueRows(res.items);
@@ -305,7 +308,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
           type: typeFilter,
           method: methodFilter,
           subBrand: subBrandFilter,
-          allowedSubBrands,
+          allowedSubBrands: allowedSubBrandsRef.current,
           dateFrom: dateFrom || undefined,
           dateTo: dateTo || undefined,
           searchTerm: debouncedSearch || undefined,
@@ -330,7 +333,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
     typeFilter,
     methodFilter,
     subBrandFilter,
-    allowedSubBrands,
+    allowedSubBrandsKey,
     dateFrom,
     dateTo,
     debouncedSearch,

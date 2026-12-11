@@ -118,7 +118,11 @@ export default function OrderManagement({
   const [orders, setOrders] = useState<Order[]>(() => localStore.get<Order[]>('orders') || []);
   const [customers, setCustomers] = useState<Customer[]>(() => localStore.get<Customer[]>('customers') || []);
   const [products, setProducts] = useState<Product[]>(() => {
-    const cached = localStore.get<Product[]>('products') || [];
+    const cached =
+      localStore.get<Product[]>('products_active') ||
+      localStore.get<Product[]>('products_archived') ||
+      localStore.get<Product[]>('products') ||
+      [];
     return cached.filter(p => p.status === 'approved' && !p.archived);
   });
   

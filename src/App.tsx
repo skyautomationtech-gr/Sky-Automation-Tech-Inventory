@@ -930,55 +930,64 @@ function AppContent() {
     };
   }, [publicTrackingRoute.isTrackingRoute]);
 
-  // Fetch application data
-  const refreshApplicationData = async () => {
-    setDataLoading(true);
-    try {
-      const dbMod = await import('./firebase/db');
-      const includeArchived = currentTab === 'products';
-      // Parallelize non-blocking reads to minimize latency & network round-trips
-      const [prodsList, badgeCountsRes, catsList, brandsList, colorsList, modelsList] = await Promise.all([
-        dbMod.getProducts(includeArchived, true),
-        dbMod.getProductBadgeCounts(true).catch(() => null),
-        dbMod.getCategories(),
-        dbMod.getBrands(),
-        dbMod.getProductColors(),
-        dbMod.getProductModels()
-      ]);
-
-      if (prodsList && prodsList.length > 0) {
-        setProducts(prodsList);
-        if (includeArchived) setHasFullCatalog(true);
-      }
-      if (badgeCountsRes) setProductBadgeCounts(badgeCountsRes);
-      if (catsList && catsList.length > 0) setCategories(catsList);
-      if (brandsList && brandsList.length > 0) setBrands(brandsList);
-      if (colorsList && colorsList.length > 0) setProductColors(colorsList);
-      if (modelsList && modelsList.length > 0) setProductModels(modelsList);
-
-      if (user?.role === 'superadmin') {
-        getPendingApprovalUsers(25, true)
-          .then((pendingUsers) => {
-            setPendingUsersCount(pendingUsers.length);
-          })
-          .catch(() => {});
-      }
-
-      if (hasPermission(user, rolePermissions, 'preOrderView')) {
-        getPreOrderStatsSummary({ forceRefresh: true })
-          .then((stats) => {
-            setPendingPreOrderVerificationsCount(stats?.pendingPaymentCount || 0);
-          })
-          .catch(() => {});
-      }
-    } catch (error: any) {
-      console.warn("Firestore access error in refreshApplicationData:", error);
-      if (checkIfQuotaError(error)) {
-        setIsQuotaExceeded(true);
-      }
-    } finally {
-      setDataLoading(false);
+  // Fetch application data (deduplicated across concurrent callers)
+  const refreshAppDataInFlightRef = useRef<Promise<void> | null>(null);
+  const refreshApplicationData = (forceRefresh: boolean = true): Promise<void> => {
+    if (refreshAppDataInFlightRef.current) {
+      return refreshAppDataInFlightRef.current;
     }
+    const run = (async () => {
+      setDataLoading(true);
+      try {
+        const dbMod = await import('./firebase/db');
+        const includeArchived = currentTab === 'products';
+        // Parallelize non-blocking reads to minimize latency & network round-trips
+        const [prodsList, badgeCountsRes, catsList, brandsList, colorsList, modelsList] = await Promise.all([
+          dbMod.getProducts(includeArchived, forceRefresh),
+          dbMod.getProductBadgeCounts(forceRefresh).catch(() => null),
+          dbMod.getCategories(forceRefresh),
+          dbMod.getBrands(forceRefresh),
+          dbMod.getProductColors(forceRefresh),
+          dbMod.getProductModels(forceRefresh)
+        ]);
+
+        if (prodsList && prodsList.length > 0) {
+          setProducts(prodsList);
+          if (includeArchived) setHasFullCatalog(true);
+        }
+        if (badgeCountsRes) setProductBadgeCounts(badgeCountsRes);
+        if (catsList && catsList.length > 0) setCategories(catsList);
+        if (brandsList && brandsList.length > 0) setBrands(brandsList);
+        if (colorsList && colorsList.length > 0) setProductColors(colorsList);
+        if (modelsList && modelsList.length > 0) setProductModels(modelsList);
+
+        if (user?.role === 'superadmin') {
+          getPendingApprovalUsers(25, forceRefresh)
+            .then((pendingUsers) => {
+              setPendingUsersCount(pendingUsers.length);
+            })
+            .catch(() => {});
+        }
+
+        if (hasPermission(user, rolePermissions, 'preOrderView')) {
+          getPreOrderStatsSummary({ forceRefresh })
+            .then((stats) => {
+              setPendingPreOrderVerificationsCount(stats?.pendingPaymentCount || 0);
+            })
+            .catch(() => {});
+        }
+      } catch (error: any) {
+        console.warn("Firestore access error in refreshApplicationData:", error);
+        if (checkIfQuotaError(error)) {
+          setIsQuotaExceeded(true);
+        }
+      } finally {
+        setDataLoading(false);
+        refreshAppDataInFlightRef.current = null;
+      }
+    })();
+    refreshAppDataInFlightRef.current = run;
+    return run;
   };
 
   // Fetch user profile again
