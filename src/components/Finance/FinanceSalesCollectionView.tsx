@@ -55,7 +55,6 @@ import {
 import type { FinanceTabCommonProps } from '../../finance/tabRegistry';
 import { formatBDTAmount, formatDigits, formatFinDateLabel, roundMoney2 } from '../../finance/format';
 import { FINANCE_OPENING_DATE } from '../../finance/openingDefaults';
-import { setKillSwitchEnabled, useQuotaGuardConfig } from '../../firebase/quotaGuardConfig';
 import { getDhakaIsoDate } from '../../utils/dhakaDate';
 import { formatBrandBadgeMeta, getSellingSubBrands } from '../../utils/subBrands';
 import { Badge, Button, Card, EmptyState, Modal, useToast } from '../../design-system';
@@ -74,7 +73,6 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
   onOpenOrder,
 }) => {
   const { showToast } = useToast();
-  const quotaConfig = useQuotaGuardConfig();
 
   const [subMode, setSubMode] = useState<SalesSubMode>('ledger');
   const [settings, setSettings] = useState<FinSettings>(getDefaultFinSettings);
@@ -473,10 +471,6 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
           if (subMode === 'ledger') {
             void loadSalesLedger(true);
           } else {
-            if (!quotaConfig.killSwitches.financeBackfillScan) {
-              showToast('Enable Backfill Scanner first to scan Firestore.', 'warning');
-              return;
-            }
             setBfScanConfirmOpen(true);
           }
         }}
@@ -999,34 +993,20 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
                 </select>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {quotaConfig.killSwitches.financeBackfillScan ? (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    isLoading={bfLoading}
-                    onClick={() => setBfScanConfirmOpen(true)}
-                    leftIcon={<Play size={13} />}
-                  >
-                    Run Backfill Preview
-                  </Button>
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={quotaConfig.safeMode}
-                    onClick={() => {
-                      setKillSwitchEnabled('financeBackfillScan', true);
-                      showToast('Backfill Scanner enabled for manual preview.', 'warning');
-                    }}
-                  >
-                    Enable Backfill Scanner
-                  </Button>
-                )}
+                <Button
+                  variant="primary"
+                  size="sm"
+                  isLoading={bfLoading}
+                  onClick={() => setBfScanConfirmOpen(true)}
+                  leftIcon={<Play size={13} />}
+                >
+                  Run Backfill Preview
+                </Button>
               </div>
             </div>
             {!bfLoadedOnce && (
               <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
-                Quota Protection: Backfill never scans automatically when switching tabs. Pick a bounded date window above and click &ldquo;Run Backfill Preview&rdquo; manually when needed.
+                Backfill never scans automatically when switching tabs. Pick a bounded date window above and click &ldquo;Run Backfill Preview&rdquo; manually when needed.
               </p>
             )}
           </Card>
@@ -1244,7 +1224,9 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
                   if (item.kind === 'order') {
                     const codAmount = roundMoney2(Math.max(0, item.invoiceTotal - item.amountPaid));
                     const isPrepaidExternal = item.deliveryType === 'external_courier' && codAmount === 0;
-                    const activeAccounts = (previewData?.accountsBefore || []).filter((a) => a.active);
+                    const activeAccounts = (previewData?.accountsBefore || []).filter(
+                      (a) => a.active && a.id !== 'cash_in_hand'
+                    );
                     return (
                       <div
                         key={item.key}
@@ -1399,7 +1381,7 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
                                   >
                                     {activeAccounts.map((a) => (
                                       <option key={a.id} value={a.id}>
-                                        From: {a.name}
+                                        From: {a.name} ({formatBDTAmount(a.currentBalance, numFmt)}){a.currentBalance < 0 ? ' — NEGATIVE' : ''}
                                       </option>
                                     ))}
                                   </select>

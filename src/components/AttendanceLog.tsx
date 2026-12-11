@@ -19,9 +19,7 @@ import {
   getPendingReviewAttendanceRecords,
   getWorkingPresenceOnce,
   reviewMissedCheckOut,
-  subscribeToWorkingPresence,
 } from '../firebase/attendance';
-import { useLowDataMode, useQuotaGuardState } from '../firebase/quotaGuardConfig';
 import { formatBrandBadgeMeta, isLegacySatCode } from '../utils/subBrands';
 import {
   formatDhakaDateTimeInputValue,
@@ -82,7 +80,7 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
   const [purgingOld, setPurgingOld] = useState(false);
   const [dateFilter, setDateFilter] = useState('');
   const [userFilter, setUserFilter] = useState('');
-  const [timeframeFilter, setTimeframeFilter] = useState<'all' | 'today' | 'this_month'>('this_month');
+  const [timeframeFilter, setTimeframeFilter] = useState<'all' | 'today' | 'this_month'>('today');
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -162,13 +160,8 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
     }
   };
 
-  const quotaGuard = useQuotaGuardState();
-  const lowDataMode = useLowDataMode();
-  const livePresenceAllowed =
-    !quotaGuard.safeMode && !lowDataMode && quotaGuard.killSwitches.attendanceReports;
-
   const fetchPendingReviews = async () => {
-    if (!isSuperAdmin || !quotaGuard.killSwitches.attendanceReports) {
+    if (!isSuperAdmin) {
       setPendingReviews([]);
       return;
     }
@@ -194,7 +187,7 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
           {
             startMs: !dateFilter && range ? range.startMs : undefined,
             endMs: !dateFilter && range ? range.endMs : undefined,
-            limitCount: 250,
+            limitCount: 50,
           }
         );
         setLogs((records || []) as AttendanceRecord[]);
@@ -212,6 +205,7 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
 
   useEffect(() => {
     if (!user?.id) return;
+    let active = true;
     void fetchLogs();
     if (!isSuperAdmin) {
       setWorkingPresence([]);
@@ -219,27 +213,17 @@ export default function AttendanceLog({ user, companySettings = null }: Attendan
     }
 
     void fetchUsers();
-    if (quotaGuard.killSwitches.attendanceReports) {
-      void fetchPendingReviews();
-    }
-
-    if (!livePresenceAllowed) {
-      if (quotaGuard.killSwitches.attendanceReports) {
-        getWorkingPresenceOnce()
-          .then((list) => setWorkingPresence(list))
-          .catch(() => {});
-      }
-      return;
-    }
-
-    const unsubPresence = subscribeToWorkingPresence((list) => {
-      setWorkingPresence(list);
-    });
+    void fetchPendingReviews();
+    getWorkingPresenceOnce()
+      .then((list) => {
+        if (active) setWorkingPresence(list);
+      })
+      .catch(() => {});
 
     return () => {
-      unsubPresence();
+      active = false;
     };
-  }, [user?.id, isSuperAdmin, livePresenceAllowed, quotaGuard.killSwitches.attendanceReports]);
+  }, [user?.id, isSuperAdmin]);
 
   const handleOpenReviewModal = (record: AttendanceRecord, action: 'approve' | 'edit') => {
     const defaultMs = record.checkOutTime || record.lastSeenAtMs || record.checkInTime + 60000;

@@ -34,17 +34,11 @@ import type {
 } from './types';
 import {
   AlreadyCheckedInError,
-  closeStaleAttendanceSessions,
   findOpenUnclosedSessionForUser,
   getOwnPresenceOnce,
-  getPendingReviewAttendanceRecords,
-  probeServerClockOffset,
   resolveMissedCheckOut,
-  sendPresenceHeartbeat,
   strictCheckIn,
   strictCheckOut,
-  subscribeToOwnPresence,
-  updatePresenceStatusOnly,
 } from './firebase/attendance';
 import {
   getCircuitBreakerTrips,
@@ -53,20 +47,9 @@ import {
   type CircuitBreakerTrip,
 } from './firebase/meteredFirestore';
 import {
-  KILL_SWITCH_DESCRIPTORS,
-  isFeatureEnabled,
-  isSafeModeActive,
-  resetQuotaGuardConfig,
-  setKillSwitchEnabled,
-  setSafeModeEnabled,
-  useQuotaGuardConfig,
-} from './firebase/quotaGuardConfig';
-import { setLowDataModeLocal, useLowDataMode } from './firebase/lowDataMode';
-import {
   isPresenceStale,
   isUserAttendanceRequired,
   normalizeAttendanceSettings,
-  HEARTBEAT_INTERVAL_MS,
   toEpochMs,
 } from './utils/attendanceLogic';
 import {
@@ -84,10 +67,7 @@ import {
   isLegacySatCode,
   normalizeSubBrandCode,
 } from './utils/subBrands';
-import {
-  ensureSubBrandsSeeded,
-  subscribeSubBrandsChange,
-} from './firebase/subBrandsRegistry';
+import { getSubBrands } from './firebase/subBrandsRegistry';
 import {
   perfMarkDashboardVisible,
   perfSetScreen,
@@ -372,8 +352,6 @@ function AppContent() {
   const [retryingProfile, setRetryingProfile] = useState<boolean>(false);
   const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string>('');
   const [isQuotaExceeded, setIsQuotaExceeded] = useState(false);
-  const quotaGuard = useQuotaGuardConfig();
-  const lowDataMode = useLowDataMode();
   const [circuitBreakerTrips, setCircuitBreakerTrips] = useState<CircuitBreakerTrip[]>(() =>
     getCircuitBreakerTrips()
   );
@@ -1054,7 +1032,7 @@ function AppContent() {
           !pendingMissedSession))
   );
 
-  // 1. Subscribe to own presence (or fetch once in Safe Mode) + probe clock offset when heartbeat enabled
+  // 1. One-shot own presence check on workspace ready (ZERO permanent listeners, heartbeats, or clock probe writes)
   useEffect(() => {
     if (!isWorkspaceReady || !user?.id) {
       setPresence(null);
@@ -1067,12 +1045,6 @@ function AppContent() {
     }
 
     let cancelled = false;
-    if (isFeatureEnabled('heartbeat')) {
-      void probeServerClockOffset(user.id).then((offset) => {
-        if (!cancelled) setServerOffsetMs(offset);
-      });
-    }
-
     const applyPresence = (nextPresence: PresenceRecord | null) => {
       if (cancelled) return;
       setPresence(nextPresence);
@@ -1087,48 +1059,37 @@ function AppContent() {
       }
     };
 
-    if (isSafeModeActive()) {
-      void getOwnPresenceOnce(user.id).then(applyPresence);
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    const unsub = subscribeToOwnPresence(user.id, applyPresence);
+    void getOwnPresenceOnce(user.id).then(applyPresence);
 
     return () => {
       cancelled = true;
-      unsub();
     };
-  }, [isWorkspaceReady, user?.id, quotaGuard.safeMode, quotaGuard.killSwitches.heartbeat]);
+  }, [isWorkspaceReady, user?.id]);
 
-  // 2. Once presence is loaded per session, detect unclosed/stale sessions & Super Admin pending reviews
+  // 2. Once presence is loaded, inspect open session ONLY if presence or user doc indicates an active session
   useEffect(() => {
     if (!isWorkspaceReady || !user?.id || !presenceLoaded) return;
     if (missedCheckUserIdRef.current === user.id) return;
     missedCheckUserIdRef.current = user.id;
 
-    let cancelled = false;
-    const isAdminOrSuperAdmin =
-      user.role === 'superadmin' || (user.role as string) === 'super_admin' || user.role === 'admin';
+    const curP = presenceRef.current;
+    const mightHaveOpenSession = curP?.checkedIn === true || Boolean(user.currentSessionId);
+    if (!mightHaveOpenSession) {
+      setPendingMissedSession(null);
+      setMissedLastActiveMs(null);
+      setMissedCheckDone(true);
+      return;
+    }
 
+    let cancelled = false;
     const runChecks = async () => {
       try {
-        // Only admins/superadmins sweep stale >45m sessions when attendanceReports kill switch is active
-        if (isAdminOrSuperAdmin && isFeatureEnabled('attendanceReports')) {
-          await closeStaleAttendanceSessions({
-            actor: user,
-            serverOffsetMs: serverOffsetMsRef.current,
-          }).catch(() => {});
-        }
-
         const openSession = await findOpenUnclosedSessionForUser(user.id);
         if (cancelled) return;
 
         if (openSession) {
           const effNow = Date.now() + serverOffsetMsRef.current;
           const todayDhaka = getDhakaIsoDate(effNow);
-          const curP = presenceRef.current;
           const pLastSeen = curP ? (toEpochMs(curP.lastSeenAt) ?? curP.lastSeenAtMs) : null;
           const lastActive = Math.max(
             openSession.checkInTime + 60000,
@@ -1150,14 +1111,6 @@ function AppContent() {
           setPendingMissedSession(null);
           setMissedLastActiveMs(null);
         }
-
-        if (
-          isFeatureEnabled('attendanceReports') &&
-          (user.role === 'superadmin' || (user.role as string) === 'super_admin')
-        ) {
-          const pendingReviews = await getPendingReviewAttendanceRecords().catch(() => []);
-          if (!cancelled) setPendingAttendanceReviewCount(pendingReviews.length);
-        }
       } finally {
         if (!cancelled) setMissedCheckDone(true);
       }
@@ -1168,47 +1121,9 @@ function AppContent() {
     return () => {
       cancelled = true;
     };
-  }, [isWorkspaceReady, user?.id, user?.role, presenceLoaded]);
+  }, [isWorkspaceReady, user?.id, user?.currentSessionId, presenceLoaded]);
 
-  // 3. Visible-tab 5-minute heartbeat (skips when tab hidden, in Safe Mode, or heartbeat kill switch OFF)
-  useEffect(() => {
-    if (!isWorkspaceReady || !user?.id || !presence?.checkedIn) return;
-    if (!quotaGuard.killSwitches.heartbeat) return;
-
-    const sendIfVisible = (fromVisibility = false) => {
-      if (document.visibilityState !== 'visible') return;
-      if (!isFeatureEnabled('heartbeat')) return;
-      const now = Date.now();
-      // Debounce rapid tab switches so returning to tab doesn't spam heartbeat writes
-      if (fromVisibility && now - lastHeartbeatSentAtRef.current < 60_000) return;
-      const curP = presenceRef.current;
-      if (!curP?.checkedIn) return;
-      lastHeartbeatSentAtRef.current = now;
-      void sendPresenceHeartbeat({
-        uid: user.id,
-        sessionId: curP.sessionId || null,
-        status: idleStatusRef.current,
-        activeMinutes: activeMinutesRef.current,
-        idleMinutes: idleMinutesRef.current,
-        serverOffsetMs: serverOffsetMsRef.current,
-      });
-    };
-
-    const intervalId = window.setInterval(() => sendIfVisible(false), HEARTBEAT_INTERVAL_MS);
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        sendIfVisible(true);
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-
-    return () => {
-      window.clearInterval(intervalId);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [isWorkspaceReady, user?.id, presence?.checkedIn, presence?.sessionId, quotaGuard.killSwitches.heartbeat]);
-
-  // 4. Warn user before closing tab/browser while checked in
+  // 3. Warn user before closing tab/browser while checked in
   useEffect(() => {
     if (!isWorkspaceReady || !presence?.checkedIn) return;
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -1219,21 +1134,15 @@ function AppContent() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [isWorkspaceReady, presence?.checkedIn]);
 
-  // Seed & subscribe to dynamic subBrands registry ONLY after attendance gate clears (stable deps, once per session)
+  // Load dynamic subBrands registry once from localStorage/TTL cache (no live listener or seed scan)
   useEffect(() => {
     if (!isAttendanceGateCleared || !user?.id) {
       return;
     }
-    if (!quotaGuard.killSwitches.catalogListener) {
-      return;
-    }
     let mounted = true;
-    const unsub = subscribeSubBrandsChange((list) => {
-      if (mounted && list.length > 0) setSubBrands(list);
-    });
     if (subBrandsSeededUidRef.current !== user.id) {
       subBrandsSeededUidRef.current = user.id;
-      ensureSubBrandsSeeded(companySettings, user.role)
+      getSubBrands({ companySettings })
         .then((list) => {
           if (mounted && list?.length) setSubBrands(list);
         })
@@ -1241,9 +1150,8 @@ function AppContent() {
     }
     return () => {
       mounted = false;
-      unsub();
     };
-  }, [isAttendanceGateCleared, user?.id, user?.role, quotaGuard.killSwitches.catalogListener]);
+  }, [isAttendanceGateCleared, user?.id]);
 
   // Keep globalBrandFilter synchronized with user permissions and localStorage
   useEffect(() => {
@@ -1329,117 +1237,32 @@ function AppContent() {
           if (!cancelled) setRolePermissionsLoaded(true);
         });
 
-      // Defer secondary startup checks until after dashboard settles (skipped in Safe Mode / when kill switch is OFF)
-      const deferredTimer = window.setTimeout(() => {
-        if (user.role === 'superadmin' || (user.role as string) === 'super_admin') {
-          if (isFeatureEnabled('notifications')) {
-            getPendingApprovalUsers(25)
-              .then((pendingUsers) => setPendingUsersCount(pendingUsers.length))
-              .catch(() => {});
-          }
-        } else {
-          setPendingUsersCount(0);
-        }
-
-        const effectivePerms = rolePermissions || getCachedRolePermissionsSync();
-        if (hasPermission(user, effectivePerms, 'preOrderView')) {
-          if (isFeatureEnabled('preOrderStats')) {
-            getPreOrderStatsSummary()
-              .then((stats) => setPendingPreOrderVerificationsCount(stats?.pendingPaymentCount || 0))
-              .catch(() => {});
-          }
-
-          // Once-per-day background pre-order reminder sync (only when both preOrderStats & notifications are enabled)
-          if (isFeatureEnabled('preOrderStats') && isFeatureEnabled('notifications')) {
-            const todayIso = getDhakaIsoDate(Date.now());
-            const syncKey = `sat_reminder_sync_${user.id}_${todayIso}`;
-            const isAdminUser =
-              user.role === 'superadmin' || user.role === 'admin' || (user.role as string) === 'super_admin';
-            const allowedSelling = isAdminUser
-              ? undefined
-              : getUserAllowedSubBrandIds(user, subBrands, { companySettings });
-            try {
-              if (localStorage.getItem(syncKey) !== 'done') {
-                void import('./firebase/preOrderDb')
-                  .then((m) =>
-                    m.syncDailyTimeBasedReminders({
-                      actor: {
-                        id: user.id,
-                        name: user.name,
-                        role: user.role,
-                      },
-                      allowedSubBrands: allowedSelling,
-                    })
-                  )
-                  .then(() => {
-                    try {
-                      localStorage.setItem(syncKey, 'done');
-                    } catch {}
-                  })
-                  .catch(() => {});
-              }
-            } catch {}
-          }
-        }
-      }, 1200);
-
       return () => {
         cancelled = true;
-        window.clearTimeout(deferredTimer);
       };
     }
   }, [isAttendanceGateCleared, user?.id]);
 
-  // Attach real-time products listener ONLY while viewing catalog/stock pages when catalogListener is ON & not Safe/LowData
+  // Load full catalog (including archived) one-shot from cache only when viewing Products tab
   useEffect(() => {
-    const needsLiveCatalog = currentTab === 'products' || currentTab === 'stock';
-    if (!needsLiveCatalog || !isAttendanceGateCleared || !user) {
+    if (currentTab !== 'products' || !isAttendanceGateCleared || !user || hasFullCatalog) {
       return;
     }
 
     let cancelled = false;
-    let unsubProducts: () => void = () => {};
-    const includeArchived = currentTab === 'products';
-
-    if (!quotaGuard.killSwitches.catalogListener || lowDataMode) {
-      if (includeArchived && !hasFullCatalog) {
-        import('./firebase/db')
-          .then((dbMod) => dbMod.getProducts(true))
-          .then((prods) => {
-            if (cancelled || !prods) return;
-            setProducts(prods);
-            setHasFullCatalog(true);
-          })
-          .catch(() => {});
-      }
-      return () => {
-        cancelled = true;
-      };
-    }
-
     import('./firebase/db')
-      .then((dbMod) => {
-        if (cancelled) return;
-        unsubProducts = dbMod.subscribeToProducts((prods) => {
-          if (cancelled || !prods) return;
-          setProducts(prods);
-          if (includeArchived) setHasFullCatalog(true);
-        }, includeArchived);
+      .then((dbMod) => dbMod.getProducts(true))
+      .then((prods) => {
+        if (cancelled || !prods) return;
+        setProducts(prods);
+        setHasFullCatalog(true);
       })
       .catch(() => {});
 
     return () => {
       cancelled = true;
-      unsubProducts();
     };
-  }, [
-    currentTab,
-    isAttendanceGateCleared,
-    user?.id,
-    quotaGuard.killSwitches.catalogListener,
-    lowDataMode,
-    hasFullCatalog,
-  ]);
+  }, [currentTab, isAttendanceGateCleared, user?.id, hasFullCatalog]);
 
   // Handle Auth success from Login Screen
   const handleAuthSuccess = async (profile: UserProfile) => {
@@ -2021,11 +1844,9 @@ function AppContent() {
       setLiveActiveMinutes(0);
       setLiveIdleMinutes(0);
       setIdleStatus('active');
-      if (isSafeModeActive()) {
-        const refreshed = await getOwnPresenceOnce(user.id);
-        setPresence(refreshed);
-        setPresenceLoaded(true);
-      }
+      const refreshed = await getOwnPresenceOnce(user.id);
+      setPresence(refreshed);
+      setPresenceLoaded(true);
       showToast(
         res.isLate
           ? `Checked in (${res.lateMinutes}m late) — have a productive shift!`
@@ -2086,10 +1907,8 @@ function AppContent() {
       setIdleStatus('active');
       setLiveActiveMinutes(0);
       setLiveIdleMinutes(0);
-      if (isSafeModeActive()) {
-        const refreshed = await getOwnPresenceOnce(user.id);
-        setPresence(refreshed);
-      }
+      const refreshed = await getOwnPresenceOnce(user.id);
+      setPresence(refreshed);
       showToast(
         options?.isAutoIdle ? 'Auto checked out due to extended idle time.' : 'Checked out successfully.',
         'info'
@@ -2105,15 +1924,6 @@ function AppContent() {
     setIdleStatus(status);
     setLiveActiveMinutes(activeMins);
     setLiveIdleMinutes(idleMins);
-    if (user?.id && presenceRef.current?.checkedIn && isFeatureEnabled('heartbeat')) {
-      void updatePresenceStatusOnly({
-        uid: user.id,
-        sessionId: presenceRef.current.sessionId || null,
-        status,
-        activeMinutes: activeMins,
-        idleMinutes: idleMins,
-      });
-    }
   };
 
   // Real runtime check-in guard for mutation components (backed by Firestore rules)
@@ -2370,13 +2180,6 @@ function AppContent() {
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setSafeModeEnabled(true)}
-                  className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs cursor-pointer"
-                >
-                  Enable Safe Mode
-                </button>
-                <button
-                  type="button"
                   onClick={() => {
                     resetCircuitBreaker();
                     setCircuitBreakerTrips([]);
@@ -2386,27 +2189,6 @@ function AppContent() {
                   Re-arm Breaker
                 </button>
               </div>
-            </div>
-          )}
-
-          {/* Quota Safe Mode Banner */}
-          {quotaGuard.safeMode && (
-            <div className="mb-4 bg-amber-500/15 border border-amber-500/40 rounded-xl px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-semibold">
-                <AlertTriangle size={14} className="text-amber-600 dark:text-amber-300 shrink-0" />
-                <span>
-                  Safe Mode active{quotaGuard.safeModeUrlForced ? ' (?safe=1 URL)' : ''}: all background Firestore listeners, heartbeats, and notification listeners are paused. Use each screen&apos;s Refresh button.
-                </span>
-              </div>
-              {isUserSuperAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setSafeModeEnabled(false)}
-                  className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer shrink-0"
-                >
-                  Exit Safe Mode
-                </button>
-              )}
             </div>
           )}
 
@@ -2846,89 +2628,6 @@ function AppContent() {
                 Database connected: <span className="font-mono bg-amber-400/10 px-1 rounded">Firestore ({companySettings?.companyName})</span>. 
                 In case of offline use or missing rules, the app gracefully activates localized fallback sandbox state so your operators never experience any operational friction.
               </p>
-            </div>
-
-            {/* Quota Protection, Safe Mode & Local Kill Switches (Stored locally, ZERO Firestore reads) */}
-            <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Firestore Quota Protection &amp; Safe Mode (Local Only)
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Stored in browser local config (never read from Firestore). Append <code className="font-mono bg-slate-200 px-1 rounded">?safe=1</code> to any URL to force Safe Mode immediately.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSafeModeEnabled(!quotaGuard.safeMode)}
-                    className={`px-3.5 py-2 rounded-xl font-bold text-xs cursor-pointer transition-colors ${
-                      quotaGuard.safeMode
-                        ? 'bg-amber-600 text-white hover:bg-amber-700'
-                        : 'bg-slate-900 text-white hover:bg-black'
-                    }`}
-                  >
-                    {quotaGuard.safeMode ? 'Safe Mode: ON (Click to Disable)' : 'Enable Safe Mode'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLowDataModeLocal(!lowDataMode)}
-                    className={`px-3.5 py-2 rounded-xl font-bold text-xs cursor-pointer border transition-colors ${
-                      lowDataMode
-                        ? 'bg-emerald-600 text-white border-emerald-700'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                    }`}
-                  >
-                    {lowDataMode ? 'Low Data Mode: ON' : 'Low Data Mode: OFF'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      resetQuotaGuardConfig();
-                      setLowDataModeLocal(false);
-                    }}
-                    className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-semibold text-xs cursor-pointer"
-                  >
-                    Reset Defaults
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2 border-t border-slate-200/80">
-                {KILL_SWITCH_DESCRIPTORS.map((desc) => {
-                  const rawEnabled = quotaGuard.rawKillSwitches[desc.key];
-                  const effectiveEnabled = !quotaGuard.safeMode && rawEnabled;
-                  return (
-                    <div
-                      key={desc.key}
-                      className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white border border-slate-200"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                          <span>{desc.label}</span>
-                          <code className="text-[10px] font-mono text-slate-400">{desc.key}</code>
-                        </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                          {desc.description}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={quotaGuard.safeMode}
-                        onClick={() => setKillSwitchEnabled(desc.key, !rawEnabled)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50 ${
-                          effectiveEnabled
-                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                            : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
-                        }`}
-                      >
-                        {effectiveEnabled ? 'ENABLED' : 'KILLED'}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
             </div>
 
             {(user?.role === 'superadmin' || user?.role === 'super_admin') && (

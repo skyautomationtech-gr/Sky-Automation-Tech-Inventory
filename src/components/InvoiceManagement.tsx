@@ -100,12 +100,12 @@ export default function InvoiceManagement({
     try {
       const [invoicesPage, totalCount, ordersData, settingsData, productsData, permsData] = await Promise.all([
         getInvoicesPage({
-          pageSize: 100,
+          pageSize: 30,
           dateFrom: fromVal || undefined,
           dateTo: toVal || undefined,
         }),
         getCollectionCount('invoices').catch(() => 0),
-        getOrders({ limitCount: 100 }),
+        getOrders({ limitCount: 40 }),
         getCompanySettings(),
         getProducts(false),
         getRolePermissions()
@@ -135,7 +135,7 @@ export default function InvoiceManagement({
     setLoadingMore(true);
     try {
       const invoicesPage = await getInvoicesPage({
-        pageSize: 100,
+        pageSize: 30,
         cursor: lastInvoiceDoc,
         dateFrom: dateFrom || undefined,
         dateTo: dateTo || undefined,

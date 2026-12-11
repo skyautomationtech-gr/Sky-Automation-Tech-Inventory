@@ -176,7 +176,7 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
     try {
       const list = await queryShipmentTrackingOrders({
         allowedSubBrands,
-        limitCount: 200,
+        limitCount: 60,
       });
       setOrders(list);
     } catch (err: any) {

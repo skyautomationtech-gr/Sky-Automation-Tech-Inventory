@@ -29,12 +29,6 @@ import {
 } from '../../finance/finDb';
 import { formatBDTAmount } from '../../finance/format';
 import {
-  KILL_SWITCH_DESCRIPTORS,
-  setKillSwitchEnabled,
-  useQuotaGuardConfig,
-  type BackgroundKillSwitchKey,
-} from '../../firebase/quotaGuardConfig';
-import {
   FINANCE_MAX_READS_PER_MIN,
   getScreenReadsLastMinute,
   resetFinanceQuotaCap,
@@ -79,7 +73,6 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
   onNavigate,
 }) => {
   const { showToast } = useToast();
-  const quotaConfig = useQuotaGuardConfig();
   const [settings, setSettings] = useState<FinSettings>(getDefaultFinSettings);
   const [couriers, setCouriers] = useState<FinCourier[]>([]);
   const [accounts, setAccounts] = useState<FinAccount[]>([]);
@@ -246,12 +239,34 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
     }
   };
 
+  const handleDefaultCashAccountChange = async (nextAccId: string) => {
+    if (!nextAccId || nextAccId === 'cash_in_hand' || savingSettings) return;
+    if ((settings.defaultCashAccountId || 'city_bank') === nextAccId) return;
+    setSavingSettings(true);
+    setErrorMsg(null);
+    try {
+      const saved = await saveFinSettings({ defaultCashAccountId: nextAccId }, user);
+      setSettings(saved);
+      const name = accountNameById(nextAccId);
+      const msg = `Cash payments now route directly to ${name}.`;
+      setToastMsg(msg);
+      showToast(msg, 'success');
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to save default cash account.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
   const openCourierModal = (courier: FinCourier | null) => {
     setEditingCourier(courier);
     setCName(courier?.name || '');
     setCCoverage(courier?.coverageNote || '');
     setCDeliveryType(courier?.deliveryType || 'external_courier');
-    setCSettlementAccId(courier?.defaultSettlementAccountId || 'city_bank');
+    const rawAcc = courier?.defaultSettlementAccountId || 'city_bank';
+    setCSettlementAccId(rawAcc === 'cash_in_hand' ? 'city_bank' : rawAcc);
     setCError(null);
     setCourierModalOpen(true);
   };
@@ -315,9 +330,13 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
     }
   };
 
+  const eligibleBankMfsAccounts = accounts.filter(
+    (a) => a.id !== 'cash_in_hand' && a.active !== false
+  );
+
   const accountNameById = (id: string) =>
     accounts.find((a) => a.id === id)?.name ||
-    (id === 'city_bank' ? 'City Bank' : id === 'cash_in_hand' ? 'Cash in Hand' : id);
+    (id === 'city_bank' ? 'City Bank' : id === 'cash_in_hand' ? 'Cash in Hand (Disabled)' : id);
 
   return (
     <div className="space-y-4">
@@ -550,6 +569,43 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
             </div>
 
             <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5 max-w-sm">
+                <div className="text-xs font-bold text-slate-900 dark:text-white">
+                  Cash Payments Deposit Into
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  We do not keep a physical Cash in Hand drawer. Any order or due recorded as &ldquo;Cash&rdquo; routes directly here (default City Bank).
+                </p>
+              </div>
+              <select
+                value={
+                  settings.defaultCashAccountId && settings.defaultCashAccountId !== 'cash_in_hand'
+                    ? settings.defaultCashAccountId
+                    : 'city_bank'
+                }
+                disabled={savingSettings}
+                onChange={(e) => void handleDefaultCashAccountChange(e.target.value)}
+                aria-label="Cash Payments Deposit Into"
+                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100"
+              >
+                {eligibleBankMfsAccounts.length > 0 ? (
+                  eligibleBankMfsAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name}
+                      {acc.currentBalance < 0 ? ' (Negative)' : ''}
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    <option value="city_bank">City Bank</option>
+                    <option value="bkash">bKash</option>
+                    <option value="nagad">Nagad</option>
+                  </>
+                )}
+              </select>
+            </div>
+
+            <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <div className="text-xs font-bold text-slate-900 dark:text-white">
                   Courier Unsettled Age Alert Threshold
@@ -690,7 +746,7 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
         )}
       </Card>
 
-      {/* Quota Safety & Heavy Scanners (Default OFF, Local Browser Guard) */}
+      {/* Finance Read Cap (500/min Protection) */}
       <Card
         header={
           <div className="flex flex-wrap items-center justify-between gap-2 w-full">
@@ -698,10 +754,10 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
               <ShieldAlert size={15} className="text-[#D4AF37]" />
               <div>
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100">
-                  Quota Safety &amp; Heavy Scanners (Local Browser)
+                  Finance Per-Minute Read Cap
                 </h2>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Manual scanners default to OFF to protect the daily Firestore read quota. Enable temporarily only when running an audit or backfill.
+                  Manual scanners (Balance Integrity, Summary Rebuild, Backfill) only run when explicitly clicked and confirmed.
                 </p>
               </div>
             </div>
@@ -715,60 +771,20 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                 onClick={() => {
                   resetFinanceQuotaCap();
                   setReadsPerMin(getScreenReadsLastMinute('Finance'));
-                  showToast('Finance per-minute quota circuit breaker reset.', 'success');
+                  showToast('Finance per-minute read cap counter reset.', 'success');
                 }}
                 leftIcon={<RotateCcw size={11} />}
               >
-                Reset Guard
+                Reset Counter
               </Button>
             </div>
           </div>
         }
         padding="md"
       >
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          {(
-            ['financeIntegrityCheck', 'financeBackfillScan', 'financeSummaryRebuild'] as BackgroundKillSwitchKey[]
-          ).map((key) => {
-            const desc = KILL_SWITCH_DESCRIPTORS.find((d) => d.key === key);
-            const enabled = quotaConfig.rawKillSwitches[key] === true;
-            return (
-              <div
-                key={key}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 flex flex-col justify-between gap-2.5"
-              >
-                <div>
-                  <div className="font-bold text-slate-900 dark:text-white">
-                    {desc?.label || key}
-                  </div>
-                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                    {desc?.description}
-                  </p>
-                </div>
-                <div className="flex items-center justify-between pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                  <Badge variant={enabled ? 'warning' : 'success'} size="xs">
-                    {enabled ? 'Enabled (Manual)' : 'OFF (Protected)'}
-                  </Badge>
-                  <Button
-                    variant={enabled ? 'outline' : 'secondary'}
-                    size="xs"
-                    disabled={quotaConfig.safeMode}
-                    onClick={() => {
-                      const next = !enabled;
-                      setKillSwitchEnabled(key, next);
-                      showToast(
-                        `${desc?.label || key} turned ${next ? 'ON for manual runs' : 'OFF'}.`,
-                        next ? 'warning' : 'success'
-                      );
-                    }}
-                  >
-                    {enabled ? 'Turn OFF' : 'Enable'}
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <p className="text-xs text-slate-600 dark:text-slate-300">
+          Zero background listeners run in Finance. Automatic daily read protection caps Finance to {FINANCE_MAX_READS_PER_MIN} reads/minute so runaway scans cannot exhaust quota.
+        </p>
       </Card>
 
       {/* Add / Edit Courier Modal */}
@@ -836,16 +852,18 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
               onChange={(e) => setCSettlementAccId(e.target.value)}
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
             >
-              {accounts.length > 0 ? (
-                accounts.map((acc) => (
+              {eligibleBankMfsAccounts.length > 0 ? (
+                eligibleBankMfsAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
                     {acc.name}
+                    {acc.currentBalance < 0 ? ' (Negative)' : ''}
                   </option>
                 ))
               ) : (
                 <>
                   <option value="city_bank">City Bank</option>
-                  <option value="cash_in_hand">Cash in Hand</option>
+                  <option value="bkash">bKash</option>
+                  <option value="nagad">Nagad</option>
                 </>
               )}
             </select>

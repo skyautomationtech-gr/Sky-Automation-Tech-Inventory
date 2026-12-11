@@ -244,7 +244,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
 
   const allowedSubBrandsKey = allowedSubBrands ? allowedSubBrands.join(',') : '';
 
-  const fetchDashboard = useCallback(async (forceRefresh: boolean = false) => {
+  const fetchDashboard = useCallback(async (forceRefresh: boolean = false, loadDetailed: boolean = false) => {
     if (!auth?.currentUser || !user?.id) {
       setLoading(false);
       return;
@@ -257,6 +257,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
         canViewSupplier,
         allowedSubBrands,
         forceRefresh,
+        loadDetailed,
       });
       setData(res);
       setActivity(res.activity);
@@ -279,7 +280,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
 
   useEffect(() => {
     if (!auth?.currentUser || !user?.id) return;
-    void fetchDashboard(false);
+    void fetchDashboard(false, false);
   }, [fetchDashboard, user?.id]);
 
   const resolvedWindow = useMemo(() => {
@@ -367,11 +368,15 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
     });
   }, [data, isFilteredScope, scopedOrderIds, isAdmin, allowedSubBrands, subBrandFilter, resolvedWindow]);
 
-  // Use preOrderStats/summary directly when viewing full unfiltered brand scope (1-doc read accuracy),
-  // and recompute dynamically when user slices by sub-brand or date range.
+  const isSummaryOnlyMode = Boolean(
+    data && data.orders.length === 0 && data.hasSummaryDoc && data.stats.totalOrders > 0
+  );
+
+  // Use preOrderStats/summary directly when viewing full unfiltered brand scope (1-doc read accuracy)
+  // OR when summary-only mode hasn't fetched the individual preOrders array yet.
   const effectiveStats = useMemo<PreOrderStats>(() => {
     if (!data) return createEmptyPreOrderStats();
-    if (!isFilteredScope && data.hasSummaryDoc) {
+    if ((!isFilteredScope || isSummaryOnlyMode) && data.hasSummaryDoc) {
       return data.stats;
     }
     return computePreOrderStatsFromData({
@@ -381,7 +386,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
       privateCostsByOrder: data.privateCostsByOrder,
       postings: scopedPostings,
     });
-  }, [data, isFilteredScope, scopedOrders, scopedPayments, scopedSupplierPayments, scopedPostings]);
+  }, [data, isFilteredScope, isSummaryOnlyMode, scopedOrders, scopedPayments, scopedSupplierPayments, scopedPostings]);
 
   const needsAttention = useMemo(
     () =>
@@ -520,7 +525,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
         diffs: res.diffs,
         scannedCount: res.stats.totalOrders,
       });
-      await fetchDashboard();
+      await fetchDashboard(true);
       toast.success('Stats Rebuilt', 'Summary metrics verified against real Firestore records.');
     } catch (err: any) {
       toast.error('Rebuild Failed', err?.message || 'Could not rebuild stats.');
@@ -586,7 +591,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           Unable to Load Pre-Order Overview
         </h2>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">{error}</p>
-        <Button onClick={fetchDashboard} leftIcon={<RefreshCw size={14} />}>
+        <Button onClick={() => void fetchDashboard(true)} leftIcon={<RefreshCw size={14} />}>
           Retry Loading
         </Button>
       </Card>
@@ -609,7 +614,9 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
             Pre-Order Overview Dashboard
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {isFilteredScope
+            {isSummaryOnlyMode
+              ? `Summary Mode (${effectiveStats.totalOrders} pre-orders in cached summary) · Click Load Charts & Queues for breakdown`
+              : isFilteredScope
               ? `Filtered scope (${scopedOrders.length} orders matched)`
               : data?.hasSummaryDoc
               ? `Synced summary cache (1-doc read) · Updated ${new Date(
@@ -931,8 +938,8 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
         )}
       </div>
 
-      {/* Empty Dataset Helper */}
-      {data && data.orders.length === 0 ? (
+      {/* Empty Dataset vs Summary Mode Helper */}
+      {data && data.orders.length === 0 && effectiveStats.totalOrders === 0 ? (
         <Card className="p-8 text-center">
           <Boxes size={36} className="mx-auto text-slate-400 mb-3" />
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -947,6 +954,103 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
             </Button>
           )}
         </Card>
+      ) : isSummaryOnlyMode ? (
+        <div className="space-y-4">
+          <Card className="p-6 text-center border-amber-200 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/20">
+            <Boxes size={32} className="mx-auto text-amber-500 mb-2.5" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              {effectiveStats.totalOrders} Pre-Order{effectiveStats.totalOrders === 1 ? '' : 's'} Recorded (Summary Mode)
+            </h3>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 max-w-xl mx-auto">
+              Summary totals above show your real {effectiveStats.totalOrders} pre-orders ({formatBDT(effectiveStats.totalOrderValue)} order value, {formatBDT(effectiveStats.totalAdvanceCollected)} verified advance, {formatBDT(effectiveStats.customerAdvancesLiability)} advance liability). Detailed charts and queues load only when requested to save reads.
+              {isFilteredScope ? ' Load charts to apply brand or date filters.' : ''}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 mt-4">
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => void fetchDashboard(true, true)}
+                leftIcon={<RefreshCw size={14} />}
+              >
+                Load Charts &amp; Queues
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => onOpenPreOrderList({ subBrand: subBrandFilter, label: 'All Pre-Orders' })}
+                leftIcon={<ArrowRight size={14} />}
+              >
+                View All Pre-Orders ({effectiveStats.totalOrders})
+              </Button>
+            </div>
+          </Card>
+
+          {/* Recent Activity Feed (already loaded in lite mode) */}
+          <Card className="p-4 flex flex-col">
+            <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <Activity size={16} className="text-amber-500" />
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Recent Activity Feed
+                </h2>
+              </div>
+              <span className="text-[11px] font-mono text-slate-400">Latest {activity.length} events</span>
+            </div>
+
+            <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+              {activity.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-400">
+                  No recent pre-order activity logged yet.
+                </div>
+              ) : (
+                activity.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 flex items-start justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400">
+                          {entry.preOrderNumber || entry.preOrderId}
+                        </span>
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                          {entry.action}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-700 dark:text-slate-200 mt-1 leading-snug">
+                        {entry.summary}
+                      </p>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        By {entry.userName} ({entry.userRole})
+                      </p>
+                    </div>
+                    <span className="text-[10px] font-mono text-slate-400 shrink-0 whitespace-nowrap">
+                      {new Date(entry.timestamp).toLocaleString('en-GB', {
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {activityHasMore && (
+              <div className="pt-3 mt-2 border-t border-slate-200 dark:border-slate-800 text-center">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleLoadMoreActivity}
+                  disabled={loadingMoreActivity}
+                >
+                  {loadingMoreActivity ? 'Loading...' : 'Load 20 More Events'}
+                </Button>
+              </div>
+            )}
+          </Card>
+        </div>
       ) : (
         <>
           {/* 6 Real-Data Charts Grid (Lazy-loaded Recharts) */}

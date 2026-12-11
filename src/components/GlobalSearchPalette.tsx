@@ -38,7 +38,6 @@ import {
   localStore,
 } from '../firebase/db';
 import { searchPreOrdersForCommandPalette } from '../firebase/preOrderDb';
-import { useLowDataMode, useQuotaGuardState } from '../firebase/quotaGuardConfig';
 import {
   PRE_ORDER_NAV_ITEMS,
   formatBDT,
@@ -107,11 +106,6 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
   const resultsContainerRef = useRef<HTMLDivElement>(null);
   const lastLoadedAtRef = useRef<number>(0);
 
-  const quotaGuard = useQuotaGuardState();
-  const lowDataMode = useLowDataMode();
-  const autoCloudIndexAllowed =
-    !quotaGuard.safeMode && !lowDataMode && quotaGuard.killSwitches.globalSearchIndex;
-
   const isSuperAdmin = user?.role === 'superadmin';
   const isPrivileged = isSuperAdmin || user?.role === 'admin';
   const canViewPreOrders = hasPermission(user, rolePermissions, 'preOrderView');
@@ -156,26 +150,22 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
     }
   }, [canViewPreOrders, isPrivileged, allowedSubBrandsKey]);
 
-  // Load bounded supplementary data once per 2 minutes when palette opens (or local-only cache in Safe/LowData mode)
+  // Populate immediately from local caches on palette open (0 Firestore reads until user requests cloud records)
   useEffect(() => {
     if (isOpen) {
       setTimeout(() => inputRef.current?.focus(), 50);
-      if (!autoCloudIndexAllowed) {
-        // Zero Firestore reads in Safe Mode / Low Data / globalSearchIndex OFF: populate from localStorage caches only
-        setOrders(localStore.get<Order[]>('orders')?.slice(0, 60) || []);
-        setInvoices(localStore.get<Invoice[]>('invoices')?.slice(0, 60) || []);
-        setCustomers(localStore.get<Customer[]>('customers')?.slice(0, 60) || []);
-        setSuppliers(localStore.get<Supplier[]>('suppliers') || []);
-        setCategories(localStore.get<any[]>('categories') || []);
-        setBrands(localStore.get<any[]>('brands') || []);
-        return;
-      }
-      void loadCloudSearchIndex(false);
+      setOrders(localStore.get<Order[]>('orders')?.slice(0, 60) || []);
+      setInvoices(localStore.get<Invoice[]>('invoices')?.slice(0, 60) || []);
+      setCustomers(localStore.get<Customer[]>('customers')?.slice(0, 60) || []);
+      setSuppliers(localStore.get<Supplier[]>('suppliers') || []);
+      setStaffUsers(isPrivileged ? (localStore.get<UserProfile[]>('all_users') || []) : []);
+      setCategories(localStore.get<any[]>('categories') || []);
+      setBrands(localStore.get<any[]>('brands') || []);
     } else {
       setQuery('');
       setSelectedIndex(0);
     }
-  }, [isOpen, autoCloudIndexAllowed, loadCloudSearchIndex, user?.id]);
+  }, [isOpen, isPrivileged, user?.id]);
 
   const saveRecentSearch = (searchTerm: string) => {
     if (!searchTerm.trim()) return;
@@ -633,10 +623,10 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
           </kbd>
         </div>
 
-        {!autoCloudIndexAllowed && (
+        {lastLoadedAtRef.current === 0 && (
           <div className="px-4 py-2 bg-amber-50/90 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-2 text-[11px]">
             <span className="text-amber-800 dark:text-amber-300 font-medium">
-              Local cache search active (0 cloud reads).
+              Instant local search active (0 cloud reads).
             </span>
             <button
               type="button"

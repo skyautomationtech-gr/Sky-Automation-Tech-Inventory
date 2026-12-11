@@ -52,11 +52,6 @@ import {
 } from '../../firebase/preOrderDb';
 import { auth } from '../../firebase/config';
 import {
-  isFeatureEnabled,
-  isLowDataModeEnabled,
-  isSafeModeActive,
-} from '../../firebase/quotaGuardConfig';
-import {
   Badge,
   Button,
   Card,
@@ -239,18 +234,6 @@ export const RemindersCenterView: React.FC<RemindersCenterViewProps> = ({
     (async () => {
       const loadedSettings = await getPreOrderSettings().catch(() => DEFAULT_PRE_ORDER_SETTINGS);
       if (active) setSettings(loadedSettings);
-      const allowAutoSync =
-        !isSafeModeActive() &&
-        !isLowDataModeEnabled() &&
-        isFeatureEnabled('preOrderStats') &&
-        isFeatureEnabled('notifications');
-      if (allowAutoSync) {
-        await syncDailyTimeBasedReminders({
-          settings: loadedSettings,
-          actor: actorFromUser(userRef.current),
-          allowedSubBrands: allowedSubBrandsRef.current,
-        }).catch(() => {});
-      }
       if (active) await loadNotificationsRef.current(false);
     })();
     return () => {

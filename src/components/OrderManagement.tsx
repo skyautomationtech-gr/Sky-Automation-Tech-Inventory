@@ -217,6 +217,7 @@ export default function OrderManagement({
   const [payCourierAccountId, setPayCourierAccountId] = useState('city_bank');
   const [payCourierDate, setPayCourierDate] = useState(() => getDhakaIsoDate());
   const [payCourierNote, setPayCourierNote] = useState('');
+  const [payCourierOverdraftReason, setPayCourierOverdraftReason] = useState('');
   const [payCourierSubmitting, setPayCourierSubmitting] = useState(false);
 
   const [returnCostModalOpen, setReturnCostModalOpen] = useState(false);
@@ -224,7 +225,9 @@ export default function OrderManagement({
   const [returnCostAccountId, setReturnCostAccountId] = useState('courier_payable');
   const [returnCostDate, setReturnCostDate] = useState(() => getDhakaIsoDate());
   const [returnCostNote, setReturnCostNote] = useState('');
+  const [returnCostOverdraftReason, setReturnCostOverdraftReason] = useState('');
   const [returnCostSubmitting, setReturnCostSubmitting] = useState(false);
+  const [deletePaymentOverdraftReason, setDeletePaymentOverdraftReason] = useState('');
 
   const [manualPostingOrder, setManualPostingOrder] = useState(false);
 
@@ -301,12 +304,12 @@ export default function OrderManagement({
     try {
       const [ordersPage, totalCount, customersData, productsData] = await Promise.all([
         getOrdersPage({
-          pageSize: 100,
+          pageSize: 30,
           dateFrom: fromVal || undefined,
           dateTo: toVal || undefined,
         }),
         getCollectionCount('orders').catch(() => 0),
-        getCustomers({ limitCount: 250 }),
+        getCustomers({ limitCount: 80 }),
         getProducts(false)
       ]);
       
@@ -336,7 +339,7 @@ export default function OrderManagement({
     setLoadingMore(true);
     try {
       const ordersPage = await getOrdersPage({
-        pageSize: 100,
+        pageSize: 30,
         cursor: lastOrderDoc,
         dateFrom: dateFrom || undefined,
         dateTo: dateTo || undefined,
@@ -885,6 +888,7 @@ export default function OrderManagement({
 
   const handleDeletePaymentEntry = async (index: number, ph: { amount: number; method: string }) => {
     if (!selectedOrder) return;
+    setDeletePaymentOverdraftReason('');
     setPaymentToDelete({
       orderId: selectedOrder.id,
       index,
@@ -896,10 +900,17 @@ export default function OrderManagement({
   const handleConfirmDeletePaymentEntry = async () => {
     if (!paymentToDelete || !selectedOrder) return;
     try {
-      const updated = await deleteOrderPayment(paymentToDelete.orderId, paymentToDelete.index);
+      const updated = await deleteOrderPayment(
+        paymentToDelete.orderId,
+        paymentToDelete.index,
+        deletePaymentOverdraftReason.trim()
+          ? { overdraftOverrideReason: deletePaymentOverdraftReason.trim() }
+          : undefined
+      );
       setSelectedOrder(updated);
       setOrders(prev => prev.map(o => o.id === updated.id ? updated : o));
       setPaymentToDelete(null);
+      setDeletePaymentOverdraftReason('');
       showToast(`Payment entry of ৳${paymentToDelete.amount.toLocaleString()} reversed.`, 'success');
     } catch (err: any) {
       console.error('Error deleting payment entry:', err);
@@ -913,7 +924,7 @@ export default function OrderManagement({
     if (!isSuperAdmin) return [];
     if (finAccounts.length > 0) return finAccounts;
     const loaded = await getFinAccounts();
-    const activeOnes = loaded.filter((a) => a.active);
+    const activeOnes = loaded.filter((a) => a.active && a.id !== 'cash_in_hand');
     setFinAccounts(activeOnes);
     return activeOnes;
   };
@@ -928,6 +939,7 @@ export default function OrderManagement({
     setPayCourierFeeInput(suggested > 0 ? String(suggested) : '');
     setPayCourierDate(getDhakaIsoDate());
     setPayCourierNote('');
+    setPayCourierOverdraftReason('');
     setPayCourierModalOpen(true);
     try {
       const accs = await loadFinanceAccountsIfSuper();
@@ -957,6 +969,7 @@ export default function OrderManagement({
           paymentAccountId: payCourierAccountId,
           date: payCourierDate,
           note: payCourierNote,
+          overdraftOverrideReason: payCourierOverdraftReason.trim() || undefined,
         },
         user
       );
@@ -986,6 +999,7 @@ export default function OrderManagement({
     setReturnCostAccountId('courier_payable');
     setReturnCostDate(getDhakaIsoDate());
     setReturnCostNote('');
+    setReturnCostOverdraftReason('');
     setReturnCostModalOpen(true);
     try {
       await loadFinanceAccountsIfSuper();
@@ -1013,6 +1027,7 @@ export default function OrderManagement({
           paymentAccountId: accountIdOrNull,
           date: returnCostDate,
           note: returnCostNote,
+          overdraftOverrideReason: returnCostOverdraftReason.trim() || undefined,
         },
         user
       );
@@ -2029,6 +2044,7 @@ export default function OrderManagement({
                         const calc = computeStaffCourierDue(selectedOrder);
                         const canPayCourierFee =
                           !calc.isOwnDelivery &&
+                          calc.codAmount === 0 &&
                           selectedOrder.status !== 'Returned/Cancelled' &&
                           (!selectedOrder.courierFeePaid || selectedOrder.courierFeePaid <= 0);
                         const courierFeeAlreadyPaid =
@@ -2622,6 +2638,15 @@ export default function OrderManagement({
                     </div>
                   </div>
 
+                  {orderCourier !== 'Hand to Hand' && (
+                    <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900 leading-relaxed">
+                      <strong>External Courier COD Rule ({orderCourier}):</strong> Keep status as{' '}
+                      <strong>Unpaid (Full Due)</strong> unless the customer already paid online via{' '}
+                      <strong>bKash / Nagad / Bank Transfer</strong>. Courier COD is collected on delivery and settles later via{' '}
+                      <strong>Finance → Courier Settlement</strong> (never posted to Cash in Hand).
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-bold uppercase tracking-wider text-slate-500 mb-1">Payment Method *</label>
@@ -2630,7 +2655,11 @@ export default function OrderManagement({
                         onChange={(e) => setOrderPaymentMethod(e.target.value as any)}
                         className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm"
                       >
-                        <option value="Cash">Cash on Delivery</option>
+                        <option value="Cash">
+                          {orderCourier === 'Hand to Hand'
+                            ? 'Cash received (deposited to City Bank)'
+                            : 'COD / Cash via City Bank Settlement'}
+                        </option>
                         <option value="bKash">bKash Personal / Merchant</option>
                         <option value="Nagad">Nagad Mobile Wallet</option>
                         <option value="Bank Transfer">City Bank / Eastern Bank</option>
@@ -3327,7 +3356,7 @@ export default function OrderManagement({
                               onChange={(e) => setEditPaymentMethod(e.target.value as any)}
                               className="w-full bg-slate-900 border border-slate-800 rounded-lg py-1.5 px-2 text-xs text-slate-200 font-sans focus:outline-hidden focus:border-amber-400"
                             >
-                              <option value="Cash">Cash</option>
+                              <option value="Cash">Cash received (deposited to City Bank)</option>
                               <option value="bKash">bKash (MFS)</option>
                               <option value="Nagad">Nagad (MFS)</option>
                               <option value="Bank Transfer">Bank Transfer</option>
@@ -3439,11 +3468,16 @@ export default function OrderManagement({
                 onChange={(e) => setPaymentMethod(e.target.value as any)}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm focus:outline-hidden focus:border-amber-400 text-slate-700 font-semibold"
               >
-                <option value="Cash">Cash</option>
+                <option value="Cash">Cash received (deposited to City Bank)</option>
                 <option value="bKash">bKash (MFS)</option>
                 <option value="Nagad">Nagad (MFS)</option>
                 <option value="Bank">Direct Bank Transfer</option>
               </select>
+              {!computeStaffCourierDue(selectedOrder).isOwnDelivery && (
+                <p className="text-[11px] text-amber-700">
+                  For external courier COD collected by rider, use <strong>Finance → Courier Settlement</strong> instead of Cash here.
+                </p>
+              )}
             </div>
 
             <div className="flex gap-2 justify-end pt-2">
@@ -3517,6 +3551,20 @@ export default function OrderManagement({
               </p>
             </div>
           </div>
+          {isSuperAdmin && (
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                Super Admin Overdraft Override Reason (only if reversal drops account &lt; ৳0)
+              </label>
+              <input
+                type="text"
+                value={deletePaymentOverdraftReason}
+                onChange={(e) => setDeletePaymentOverdraftReason(e.target.value)}
+                placeholder="Leave blank unless forcing negative balance..."
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-1.5 px-3 text-xs text-slate-800"
+              />
+            </div>
+          )}
           <div className="flex gap-2.5 justify-end pt-2 border-t border-slate-100">
             <button
               type="button"
@@ -3674,14 +3722,14 @@ export default function OrderManagement({
                 {finAccounts.length > 0 ? (
                   finAccounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
-                      {acc.name} (৳{Number(acc.currentBalance || 0).toFixed(2)})
+                      {acc.name} (৳{Number(acc.currentBalance || 0).toFixed(2)}){acc.currentBalance < 0 ? ' — NEGATIVE' : ''}
                     </option>
                   ))
                 ) : (
                   <>
                     <option value="city_bank">City Bank</option>
-                    <option value="cash_in_hand">Cash in Hand</option>
                     <option value="bkash">bKash</option>
+                    <option value="nagad">Nagad</option>
                   </>
                 )}
               </select>
@@ -3706,6 +3754,19 @@ export default function OrderManagement({
                 onChange={(e) => setPayCourierNote(e.target.value)}
                 placeholder="e.g., Paid Carrybee fee from City Bank"
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs text-slate-800"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Super Admin Overdraft Override (only if balance drops &lt; ৳0)
+              </label>
+              <input
+                type="text"
+                value={payCourierOverdraftReason}
+                onChange={(e) => setPayCourierOverdraftReason(e.target.value)}
+                placeholder="Leave blank unless intentionally forcing negative balance..."
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-1.5 px-3 text-xs text-slate-800"
               />
             </div>
 
@@ -3782,7 +3843,7 @@ export default function OrderManagement({
                 <option value="courier_payable">Owed to Courier (Credit Courier Payable 2300)</option>
                 {finAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
-                    Paid now from {acc.name} (৳{Number(acc.currentBalance || 0).toFixed(2)})
+                    Paid now from {acc.name} (৳{Number(acc.currentBalance || 0).toFixed(2)}){acc.currentBalance < 0 ? ' — NEGATIVE' : ''}
                   </option>
                 ))}
               </select>
@@ -3809,6 +3870,21 @@ export default function OrderManagement({
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs text-slate-800"
               />
             </div>
+
+            {returnCostAccountId !== 'courier_payable' && (
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Super Admin Overdraft Override (only if balance drops &lt; ৳0)
+                </label>
+                <input
+                  type="text"
+                  value={returnCostOverdraftReason}
+                  onChange={(e) => setReturnCostOverdraftReason(e.target.value)}
+                  placeholder="Leave blank unless intentionally forcing negative balance..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-1.5 px-3 text-xs text-slate-800"
+                />
+              </div>
+            )}
 
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button

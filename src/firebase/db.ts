@@ -39,7 +39,7 @@ import {
 } from '../utils/subBrands';
 import type { FinAccount, FinLedgerEntry, FinSettings, OrderPaymentHistory } from '../types';
 import { assertBalancedLines, buildReversalLines, extractAccountIdsFromLines } from '../finance/chartOfAccounts';
-import { FIN_COLLECTIONS, invalidateFinCache } from '../finance/finDb';
+import { FIN_COLLECTIONS, getDefaultFinSettings, getFinSettings, invalidateFinCache } from '../finance/finDb';
 import {
   createSummaryMutableState,
   getFinSummaryDailyRef,
@@ -57,6 +57,7 @@ import {
   getOrderPaymentReversalLedgerId,
   getOrderSaleLedgerId,
   getOrderSaleReversalLedgerId,
+  isCodPaymentMethod,
   isStatusAtOrPastRecognition,
   normalizeFinSettingsDoc,
   resolveFinAccountIdForPaymentMethod,
@@ -162,8 +163,18 @@ import {
 
 // (Core session/profile helpers extracted to ./sessionProfile and re-exported above)
 
-export async function getAllUsers(): Promise<UserProfile[]> {
-  if (dbCache.users) return dbCache.users;
+const REF_DATA_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const DIRECTORY_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const TXN_PAGE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const NOTIF_TTL_MS = 3 * 60 * 1000; // 3 minutes
+
+export async function getAllUsers(forceRefresh: boolean = false): Promise<UserProfile[]> {
+  if (!forceRefresh && dbCache.users) return dbCache.users;
+  const freshCached = !forceRefresh ? localStore.getFresh<UserProfile[]>('all_users', DIRECTORY_TTL_MS) : null;
+  if (freshCached) {
+    dbCache.users = freshCached;
+    return freshCached;
+  }
   const cached = localStore.get<UserProfile[]>('all_users');
   if (!auth?.currentUser) return cached || [];
   try {
@@ -233,8 +244,13 @@ export async function promoteUserToSuperAdmin(email: string): Promise<void> {
 // CATEGORY CRUD
 // ==========================================
 
-export async function getCategories(): Promise<Category[]> {
-  if (dbCache.categories) return dbCache.categories;
+export async function getCategories(forceRefresh: boolean = false): Promise<Category[]> {
+  if (!forceRefresh && dbCache.categories) return dbCache.categories;
+  const freshCached = !forceRefresh ? localStore.getFresh<Category[]>('categories', REF_DATA_TTL_MS) : null;
+  if (freshCached) {
+    dbCache.categories = freshCached;
+    return freshCached;
+  }
   const cached = localStore.get<Category[]>('categories');
   if (!auth?.currentUser) return cached || [];
   
@@ -332,8 +348,13 @@ export async function deleteCategory(id: string): Promise<void> {
 // BRAND CRUD
 // ==========================================
 
-export async function getBrands(): Promise<Brand[]> {
-  if (dbCache.brands) return dbCache.brands;
+export async function getBrands(forceRefresh: boolean = false): Promise<Brand[]> {
+  if (!forceRefresh && dbCache.brands) return dbCache.brands;
+  const freshCached = !forceRefresh ? localStore.getFresh<Brand[]>('brands', REF_DATA_TTL_MS) : null;
+  if (freshCached) {
+    dbCache.brands = freshCached;
+    return freshCached;
+  }
   const cached = localStore.get<Brand[]>('brands');
   if (!auth?.currentUser) return cached || [];
   try {
@@ -431,8 +452,13 @@ export async function deleteBrand(id: string): Promise<void> {
 // ==========================================
 // PRODUCT COLORS & MODELS
 // ==========================================
-export async function getProductColors(): Promise<ProductColor[]> {
-  if (dbCache.colors) return dbCache.colors;
+export async function getProductColors(forceRefresh: boolean = false): Promise<ProductColor[]> {
+  if (!forceRefresh && dbCache.colors) return dbCache.colors;
+  const freshCached = !forceRefresh ? localStore.getFresh<ProductColor[]>('product_colors', REF_DATA_TTL_MS) : null;
+  if (freshCached) {
+    dbCache.colors = freshCached;
+    return freshCached;
+  }
   const cached = localStore.get<ProductColor[]>('product_colors');
   if (!auth?.currentUser) return cached || [];
   try {
@@ -540,8 +566,13 @@ export async function deleteProductColor(id: string): Promise<void> {
   }
 }
 
-export async function getProductModels(): Promise<ProductModel[]> {
-  if (dbCache.models) return dbCache.models;
+export async function getProductModels(forceRefresh: boolean = false): Promise<ProductModel[]> {
+  if (!forceRefresh && dbCache.models) return dbCache.models;
+  const freshCached = !forceRefresh ? localStore.getFresh<ProductModel[]>('product_models', REF_DATA_TTL_MS) : null;
+  if (freshCached) {
+    dbCache.models = freshCached;
+    return freshCached;
+  }
   const cached = localStore.get<ProductModel[]>('product_models');
   if (!auth?.currentUser) return cached || [];
   try {
@@ -816,8 +847,8 @@ export function normalizeProduct(id: string, data: any): Product {
   };
 }
 
-const PRODUCTS_CACHE_TTL_MS = 5 * 60 * 1000;
-const PRODUCTS_BADGE_TTL_MS = 5 * 60 * 1000;
+const PRODUCTS_CACHE_TTL_MS = 15 * 60 * 1000;
+const PRODUCTS_BADGE_TTL_MS = 15 * 60 * 1000;
 
 export interface ProductBadgeCounts {
   outOfStockCount: number;
@@ -829,7 +860,7 @@ export interface ProductBadgeCounts {
 
 export interface CursorPageResult<T> {
   items: T[];
-  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  lastDoc: any;
   hasMore: boolean;
 }
 
@@ -1353,14 +1384,15 @@ export async function migrateProductBarcodes(): Promise<{ updated: number, total
 // STOCK LOG OPERATIONS
 // ==========================================
 
-export async function getStockLogs(productId?: string): Promise<StockLog[]> {
+export async function getStockLogs(productId?: string, maxRows: number = 80): Promise<StockLog[]> {
+  const safeLimit = Math.max(10, Math.min(maxRows, 150));
   try {
     const colRef = collection(db, 'stockLogs');
     let q;
     if (productId) {
-      q = query(colRef, where('productId', '==', productId), orderBy('timestamp', 'desc'), limit(150));
+      q = query(colRef, where('productId', '==', productId), orderBy('timestamp', 'desc'), limit(safeLimit));
     } else {
-      q = query(colRef, orderBy('timestamp', 'desc'), limit(150));
+      q = query(colRef, orderBy('timestamp', 'desc'), limit(safeLimit));
     }
     const querySnapshot = await getDocs(q);
     const logs: StockLog[] = [];
@@ -1373,7 +1405,7 @@ export async function getStockLogs(productId?: string): Promise<StockLog[]> {
     // Fallback: If index is not yet built, query limited and sort in memory
     try {
       const colRef = collection(db, 'stockLogs');
-      const qFallback = query(colRef, limit(150));
+      const qFallback = query(colRef, limit(safeLimit));
       const querySnapshot = await getDocs(qFallback);
       const logs: StockLog[] = [];
       querySnapshot.forEach((doc) => {
@@ -2071,6 +2103,18 @@ export async function getCustomers(options?: { limitCount?: number; forceRefresh
   if (!options?.forceRefresh && limitCount) {
     const limitedHit = dbCache.getLimitedCustomers(limitCount);
     if (limitedHit) return limitedHit;
+    const freshLim = localStore.getFresh<{ limitCount: number; items: Customer[] }>('customers_limited', TXN_PAGE_TTL_MS);
+    if (freshLim && freshLim.limitCount >= limitCount) {
+      dbCache.setLimitedCustomers(freshLim.limitCount, freshLim.items);
+      return freshLim.items.slice(0, limitCount);
+    }
+  }
+  if (!options?.forceRefresh && !limitCount) {
+    const freshFull = localStore.getFresh<Customer[]>('customers', TXN_PAGE_TTL_MS);
+    if (freshFull) {
+      dbCache.customers = freshFull;
+      return freshFull;
+    }
   }
   const cached = localStore.get<Customer[]>('customers');
   if (!auth?.currentUser) {
@@ -2092,6 +2136,7 @@ export async function getCustomers(options?: { limitCount?: number; forceRefresh
       localStore.set('customers', list);
     } else {
       dbCache.setLimitedCustomers(limitCount, list);
+      localStore.set('customers_limited', { limitCount, items: list });
       if (!cached || cached.length === 0) {
         localStore.set('customers', list);
       }
@@ -2119,10 +2164,23 @@ export async function getCollectionCount(collectionName: string): Promise<number
 
 export async function getCustomersPage(options?: {
   pageSize?: number;
-  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+  cursor?: any;
+  forceRefresh?: boolean;
 }): Promise<CursorPageResult<Customer>> {
-  const pageSize = Math.max(10, Math.min(options?.pageSize ?? 200, 500));
+  const pageSize = Math.max(10, Math.min(options?.pageSize ?? 50, 500));
   const cached = localStore.get<Customer[]>('customers') || [];
+  if (!options?.forceRefresh && !options?.cursor) {
+    const freshPage = localStore.getFresh<{ pageSize: number; items: Customer[]; hasMore: boolean; lastSortValue: number | null }>('customers_page', TXN_PAGE_TTL_MS);
+    if (freshPage && freshPage.pageSize >= pageSize) {
+      const sliced = freshPage.items.slice(0, pageSize);
+      const lastItem = sliced[sliced.length - 1];
+      return {
+        items: sliced,
+        lastDoc: lastItem?.createdAt !== undefined ? { _sortCursor: lastItem.createdAt } : null,
+        hasMore: sliced.length >= pageSize && (freshPage.hasMore || freshPage.items.length > pageSize),
+      };
+    }
+  }
   if (!auth?.currentUser) {
     return {
       items: options?.cursor ? [] : cached.slice(0, pageSize),
@@ -2133,13 +2191,25 @@ export async function getCustomersPage(options?: {
   try {
     const colRef = collection(db, 'customers');
     const constraints: any[] = [orderBy('createdAt', 'desc')];
-    if (options?.cursor) constraints.push(startAfter(options.cursor));
+    if (options?.cursor) {
+      if (typeof options.cursor === 'object' && '_sortCursor' in options.cursor && options.cursor._sortCursor !== undefined) {
+        constraints.push(startAfter(options.cursor._sortCursor));
+      } else {
+        constraints.push(startAfter(options.cursor));
+      }
+    }
     constraints.push(limit(pageSize));
     const snapshot = await getDocs(query(colRef, ...constraints));
     perfTrackRead(`customers/getCustomersPage(${pageSize})`, snapshot.size || 1);
     const items = snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() } as Customer));
     if (!options?.cursor && items.length > 0) {
       localStore.set('customers', items);
+      localStore.set('customers_page', {
+        pageSize,
+        items,
+        hasMore: snapshot.docs.length >= pageSize,
+        lastSortValue: items[items.length - 1]?.createdAt ?? null,
+      });
     }
     return {
       items,
@@ -2351,6 +2421,18 @@ export async function getOrders(options?: { limitCount?: number; forceRefresh?: 
   if (!options?.forceRefresh && limitCount) {
     const limitedHit = dbCache.getLimitedOrders(limitCount);
     if (limitedHit) return limitedHit;
+    const freshLim = localStore.getFresh<{ limitCount: number; items: Order[] }>('orders_limited', TXN_PAGE_TTL_MS);
+    if (freshLim && freshLim.limitCount >= limitCount) {
+      dbCache.setLimitedOrders(freshLim.limitCount, freshLim.items);
+      return freshLim.items.slice(0, limitCount);
+    }
+  }
+  if (!options?.forceRefresh && !limitCount) {
+    const freshFull = localStore.getFresh<Order[]>('orders', TXN_PAGE_TTL_MS);
+    if (freshFull) {
+      dbCache.orders = freshFull;
+      return freshFull;
+    }
   }
   const cached = localStore.get<Order[]>('orders');
   if (!auth?.currentUser) {
@@ -2372,6 +2454,7 @@ export async function getOrders(options?: { limitCount?: number; forceRefresh?: 
       localStore.set('orders', list);
     } else {
       dbCache.setLimitedOrders(limitCount, list);
+      localStore.set('orders_limited', { limitCount, items: list });
       if (!cached || cached.length === 0) {
         localStore.set('orders', list);
       }
@@ -2388,12 +2471,25 @@ export async function getOrders(options?: { limitCount?: number; forceRefresh?: 
 
 export async function getOrdersPage(options?: {
   pageSize?: number;
-  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+  cursor?: any;
   dateFrom?: string;
   dateTo?: string;
+  forceRefresh?: boolean;
 }): Promise<CursorPageResult<Order>> {
-  const pageSize = Math.max(10, Math.min(options?.pageSize ?? 100, 500));
+  const pageSize = Math.max(10, Math.min(options?.pageSize ?? 50, 500));
   const cached = localStore.get<Order[]>('orders') || [];
+  if (!options?.forceRefresh && !options?.cursor && !options?.dateFrom && !options?.dateTo) {
+    const freshPage = localStore.getFresh<{ pageSize: number; items: Order[]; hasMore: boolean; lastSortValue: number | null }>('orders_page', TXN_PAGE_TTL_MS);
+    if (freshPage && freshPage.pageSize >= pageSize) {
+      const sliced = freshPage.items.slice(0, pageSize);
+      const lastItem = sliced[sliced.length - 1];
+      return {
+        items: sliced,
+        lastDoc: lastItem?.createdAt !== undefined ? { _sortCursor: lastItem.createdAt } : null,
+        hasMore: sliced.length >= pageSize && (freshPage.hasMore || freshPage.items.length > pageSize),
+      };
+    }
+  }
   if (!auth?.currentUser) {
     return {
       items: options?.cursor ? [] : cached.slice(0, pageSize),
@@ -2411,13 +2507,25 @@ export async function getOrdersPage(options?: {
       constraints.push(where('createdAt', '<=', getDhakaDayEndMs(options.dateTo)));
     }
     constraints.push(orderBy('createdAt', 'desc'));
-    if (options?.cursor) constraints.push(startAfter(options.cursor));
+    if (options?.cursor) {
+      if (typeof options.cursor === 'object' && '_sortCursor' in options.cursor && options.cursor._sortCursor !== undefined) {
+        constraints.push(startAfter(options.cursor._sortCursor));
+      } else {
+        constraints.push(startAfter(options.cursor));
+      }
+    }
     constraints.push(limit(pageSize));
     const snapshot = await getDocs(query(colRef, ...constraints));
     perfTrackRead(`orders/getOrdersPage(${pageSize})`, snapshot.size || 1);
     const items = snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() } as Order));
     if (!options?.cursor && !options?.dateFrom && !options?.dateTo && items.length > 0) {
       localStore.set('orders', items);
+      localStore.set('orders_page', {
+        pageSize,
+        items,
+        hasMore: snapshot.docs.length >= pageSize,
+        lastSortValue: items[items.length - 1]?.createdAt ?? null,
+      });
     }
     return {
       items,
@@ -2452,15 +2560,23 @@ export async function getOrdersByCustomer(customerId: string, limitCount: number
   }
 }
 
-export async function getDueOrders(limitCount: number = 250): Promise<Order[]> {
+export async function getDueOrders(limitCount: number = 50, forceRefresh: boolean = false): Promise<Order[]> {
   if (!auth?.currentUser) return [];
+  if (!forceRefresh) {
+    const freshDue = localStore.getFresh<{ limitCount: number; items: Order[] }>('due_orders', TXN_PAGE_TTL_MS);
+    if (freshDue && freshDue.limitCount >= limitCount) {
+      return freshDue.items.slice(0, limitCount);
+    }
+  }
   try {
     const colRef = collection(db, 'orders');
     const q = query(colRef, where('amountDue', '>', 0), limit(limitCount));
     const snapshot = await getDocs(q);
     perfTrackRead('orders/getDueOrders', snapshot.size || 1);
     const list: Order[] = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as Order));
-    return list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    localStore.set('due_orders', { limitCount, items: list });
+    return list;
   } catch {
     return getOrders({ limitCount });
   }
@@ -2570,8 +2686,24 @@ export async function addOrder(orderData: Omit<Order, 'id'>): Promise<string> {
   const nonPrePayments = normalizedHistory.filter(
     (h) => !h.isPreOrderAdvance && roundMoney2(Number(h.amount || 0)) > 0
   );
+  if (
+    resolvedCourier.deliveryType === 'external_courier' &&
+    nonPrePayments.some((h) => isCodPaymentMethod(h.method))
+  ) {
+    throw new Error(
+      `Cash on Delivery for external courier orders (${resolvedCourier.courierName}) cannot be collected upfront. Leave payment due and record remittance in Finance -> Courier Settlement after delivery.`
+    );
+  }
+  const finSettingsPrelim =
+    nonPrePayments.length > 0
+      ? await getFinSettings().catch(() => getDefaultFinSettings())
+      : getDefaultFinSettings();
+  const prelimCashAccId = finSettingsPrelim.defaultCashAccountId || 'city_bank';
   const neededAccountIds = Array.from(
-    new Set(nonPrePayments.map((h) => resolveFinAccountIdForPaymentMethod(h.method)))
+    new Set([
+      ...nonPrePayments.map((h) => resolveFinAccountIdForPaymentMethod(h.method, prelimCashAccId)),
+      ...(nonPrePayments.length > 0 ? [prelimCashAccId, 'city_bank'] : []),
+    ])
   );
 
   try {
@@ -2595,6 +2727,7 @@ export async function addOrder(orderData: Omit<Order, 'id'>): Promise<string> {
         settingsSnap.exists() ? (settingsSnap.data() as FinSettings) : null
       );
       const openingDate = finSettings.openingDate || '2026-12-01';
+      const liveCashAccId = finSettings.defaultCashAccountId || 'city_bank';
       const shouldAutoPost =
         Boolean(finSettings.autoPosting.salesPayments) && orderDate >= openingDate;
 
@@ -2603,6 +2736,12 @@ export async function addOrder(orderData: Omit<Order, 'id'>): Promise<string> {
         const snap = otherSnaps[i];
         if (snap && snap.exists()) {
           accountMap.set(neededAccountIds[i], { ...(snap.data() as FinAccount), id: snap.id });
+        }
+      }
+      if (shouldAutoPost && nonPrePayments.length > 0 && !accountMap.has(liveCashAccId)) {
+        const extraAccSnap = await txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, liveCashAccId));
+        if (extraAccSnap.exists()) {
+          accountMap.set(liveCashAccId, { ...(extraAccSnap.data() as FinAccount), id: extraAccSnap.id });
         }
       }
 
@@ -2615,7 +2754,7 @@ export async function addOrder(orderData: Omit<Order, 'id'>): Promise<string> {
           const existingPaySnap = otherSnaps[paySnapOffset + i];
           if (existingPaySnap && existingPaySnap.exists()) continue;
 
-          const accId = resolveFinAccountIdForPaymentMethod(p.method);
+          const accId = resolveFinAccountIdForPaymentMethod(p.method, liveCashAccId);
           const acc = accountMap.get(accId);
           if (!acc) {
             throw new Error(
@@ -3383,6 +3522,18 @@ export async function getInvoices(options?: { limitCount?: number; forceRefresh?
   if (!options?.forceRefresh && limitCount) {
     const limitedHit = dbCache.getLimitedInvoices(limitCount);
     if (limitedHit) return limitedHit;
+    const freshLim = localStore.getFresh<{ limitCount: number; items: Invoice[] }>('invoices_limited', TXN_PAGE_TTL_MS);
+    if (freshLim && freshLim.limitCount >= limitCount) {
+      dbCache.setLimitedInvoices(freshLim.limitCount, freshLim.items);
+      return freshLim.items.slice(0, limitCount);
+    }
+  }
+  if (!options?.forceRefresh && !limitCount) {
+    const freshFull = localStore.getFresh<Invoice[]>('invoices', TXN_PAGE_TTL_MS);
+    if (freshFull) {
+      dbCache.invoices = freshFull;
+      return freshFull;
+    }
   }
   const cached = localStore.get<Invoice[]>('invoices');
   if (!auth?.currentUser) {
@@ -3423,6 +3574,7 @@ export async function getInvoices(options?: { limitCount?: number; forceRefresh?
       localStore.set('invoices', list);
     } else {
       dbCache.setLimitedInvoices(limitCount, list);
+      localStore.set('invoices_limited', { limitCount, items: list });
       if (!cached || cached.length === 0) {
         localStore.set('invoices', list);
       }
@@ -3439,12 +3591,25 @@ export async function getInvoices(options?: { limitCount?: number; forceRefresh?
 
 export async function getInvoicesPage(options?: {
   pageSize?: number;
-  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+  cursor?: any;
   dateFrom?: string;
   dateTo?: string;
+  forceRefresh?: boolean;
 }): Promise<CursorPageResult<Invoice>> {
-  const pageSize = Math.max(10, Math.min(options?.pageSize ?? 100, 500));
+  const pageSize = Math.max(10, Math.min(options?.pageSize ?? 50, 500));
   const cached = localStore.get<Invoice[]>('invoices') || [];
+  if (!options?.forceRefresh && !options?.cursor && !options?.dateFrom && !options?.dateTo) {
+    const freshPage = localStore.getFresh<{ pageSize: number; items: Invoice[]; hasMore: boolean; lastSortValue: number | null }>('invoices_page', TXN_PAGE_TTL_MS);
+    if (freshPage && freshPage.pageSize >= pageSize) {
+      const sliced = freshPage.items.slice(0, pageSize);
+      const lastItem = sliced[sliced.length - 1];
+      return {
+        items: sliced,
+        lastDoc: lastItem?.generatedAt !== undefined ? { _sortCursor: lastItem.generatedAt } : null,
+        hasMore: sliced.length >= pageSize && (freshPage.hasMore || freshPage.items.length > pageSize),
+      };
+    }
+  }
   if (!auth?.currentUser) {
     return {
       items: options?.cursor ? [] : cached.slice(0, pageSize),
@@ -3462,7 +3627,13 @@ export async function getInvoicesPage(options?: {
       constraints.push(where('generatedAt', '<=', getDhakaDayEndMs(options.dateTo)));
     }
     constraints.push(orderBy('generatedAt', 'desc'));
-    if (options?.cursor) constraints.push(startAfter(options.cursor));
+    if (options?.cursor) {
+      if (typeof options.cursor === 'object' && '_sortCursor' in options.cursor && options.cursor._sortCursor !== undefined) {
+        constraints.push(startAfter(options.cursor._sortCursor));
+      } else {
+        constraints.push(startAfter(options.cursor));
+      }
+    }
     constraints.push(limit(pageSize));
     const snapshot = await getDocs(query(colRef, ...constraints));
     perfTrackRead(`invoices/getInvoicesPage(${pageSize})`, snapshot.size || 1);
@@ -3488,6 +3659,12 @@ export async function getInvoicesPage(options?: {
     });
     if (!options?.cursor && !options?.dateFrom && !options?.dateTo && items.length > 0) {
       localStore.set('invoices', items);
+      localStore.set('invoices_page', {
+        pageSize,
+        items,
+        hasMore: snapshot.docs.length >= pageSize,
+        lastSortValue: items[items.length - 1]?.generatedAt ?? null,
+      });
     }
     return {
       items,
@@ -3769,7 +3946,9 @@ export async function recordOrderPayment(
   const now = Date.now();
   const payId = `ordpay_${now}_${Math.random().toString(36).slice(2, 7)}`;
   const payLedgerId = getOrderPaymentLedgerId(orderId, payId);
-  const targetAccountId = resolveFinAccountIdForPaymentMethod(method);
+  const finSettingsPrelim = await getFinSettings().catch(() => getDefaultFinSettings());
+  const prelimCashAccId = finSettingsPrelim.defaultCashAccountId || 'city_bank';
+  let targetAccountId = resolveFinAccountIdForPaymentMethod(method, prelimCashAccId);
   const trimmedRef = options?.referenceNo?.trim() || '';
   const lockId = buildPaymentTxnLockId(method, trimmedRef);
 
@@ -3783,6 +3962,12 @@ export async function recordOrderPayment(
       }
       
       const order = orderSnap.data() as Order;
+      const resolvedCourierPrelim = resolveFinCourierFromOrder(order);
+      if (resolvedCourierPrelim.deliveryType === 'external_courier' && isCodPaymentMethod(method)) {
+        throw new Error(
+          `Cash on Delivery for external courier orders (${resolvedCourierPrelim.courierName}) cannot be recorded here. Settle courier remittance in Finance -> Courier Settlement.`
+        );
+      }
       
       // Perform all reads first!
       const invoiceRef = order.invoiceId ? doc(db, 'invoices', order.invoiceId) : null;
@@ -3801,7 +3986,7 @@ export async function recordOrderPayment(
         preOrderSnap,
         finSettingsSnap,
         saleLedgerSnap,
-        finAccSnap,
+        finAccSnapPrelim,
         payLedgerSnap,
         lockSnap,
         summaryState,
@@ -3840,6 +4025,13 @@ export async function recordOrderPayment(
       const finSettings = normalizeFinSettingsDoc(
         finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
       );
+      const liveCashAccId = finSettings.defaultCashAccountId || 'city_bank';
+      const liveTargetAccountId = resolveFinAccountIdForPaymentMethod(method, liveCashAccId);
+      let finAccSnap = finAccSnapPrelim;
+      if (liveTargetAccountId !== targetAccountId) {
+        targetAccountId = liveTargetAccountId;
+        finAccSnap = await transaction.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, targetAccountId));
+      }
       const openingDate = finSettings.openingDate || '2026-12-01';
       const shouldAutoPost =
         Boolean(finSettings.autoPosting.salesPayments) && payDate >= openingDate;
@@ -3854,7 +4046,7 @@ export async function recordOrderPayment(
         if (!finAcc.active) {
           throw new Error(`Cannot record payment: Finance account "${finAcc.name}" is inactive.`);
         }
-        const resolvedCourier = resolveFinCourierFromOrder(order);
+        const resolvedCourier = resolvedCourierPrelim;
         const isAfterSaleRecognition = saleLedgerSnap.exists();
         const lines = buildOrderPaymentLines({
           amount: roundMoney2(amount),
@@ -3995,7 +4187,8 @@ export async function recordOrderPayment(
 
 export async function deleteOrderPayment(
   orderId: string,
-  paymentIndex: number
+  paymentIndex: number,
+  options?: { overdraftOverrideReason?: string }
 ): Promise<Order> {
   let linkedPreOrderId = '';
   const now = Date.now();
@@ -4004,7 +4197,10 @@ export async function deleteOrderPayment(
     let updatedOrderResult: Order | null = null;
 
     // Pre-fetch order briefly to know deterministic payment ledger key so ALL reads in transaction happen cleanly upfront
-    const preSnap = await getDoc(orderRef);
+    const [preSnap, finSettingsPrelim] = await Promise.all([
+      getDoc(orderRef),
+      getFinSettings().catch(() => getDefaultFinSettings()),
+    ]);
     if (!preSnap.exists()) {
       throw new Error('Order not found');
     }
@@ -4014,7 +4210,10 @@ export async function deleteOrderPayment(
     const prelimPayKey = targetPay?.id || (paymentIndex === 0 ? 'init' : `h_${paymentIndex}`);
     const origLedgerId = getOrderPaymentLedgerId(orderId, prelimPayKey);
     const revLedgerId = getOrderPaymentReversalLedgerId(orderId, prelimPayKey);
-    const fallbackAccId = resolveFinAccountIdForPaymentMethod(targetPay?.method);
+    const fallbackAccId = resolveFinAccountIdForPaymentMethod(
+      targetPay?.method,
+      finSettingsPrelim.defaultCashAccountId || 'city_bank'
+    );
 
     await runTransaction(db, async (transaction) => {
       const invoiceRef = prelimOrder.invoiceId ? doc(db, 'invoices', prelimOrder.invoiceId) : null;
@@ -4060,6 +4259,15 @@ export async function deleteOrderPayment(
         if (fallbackAccSnap && fallbackAccSnap.exists()) {
           accMap.set(fallbackAccSnap.id, { ...(fallbackAccSnap.data() as FinAccount), id: fallbackAccSnap.id });
         }
+        const origAccIds = extractAccountIdsFromLines(origEntry.lines);
+        for (const origAccId of origAccIds) {
+          if (!accMap.has(origAccId)) {
+            const extraAccSnap = await transaction.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, origAccId));
+            if (extraAccSnap.exists()) {
+              accMap.set(extraAccSnap.id, { ...(extraAccSnap.data() as FinAccount), id: extraAccSnap.id });
+            }
+          }
+        }
         const revLines = buildReversalLines(origEntry.lines);
         const revTotals = assertBalancedLines(revLines);
         const actorUid = auth?.currentUser?.uid || 'staff';
@@ -4101,6 +4309,7 @@ export async function deleteOrderPayment(
           now,
           summaryState,
           targetEntryForReversal: origEntry,
+          overdraftOverrideReason: options?.overdraftOverrideReason,
         });
         writeFinSummaryStateInTransaction(transaction, summaryState);
       }
@@ -4323,9 +4532,14 @@ function mapSupplierDoc(docSnap: any): Supplier {
   } as Supplier;
 }
 
-export async function getSuppliers(): Promise<Supplier[]> {
+export async function getSuppliers(forceRefresh: boolean = false): Promise<Supplier[]> {
   if (!auth?.currentUser) return [];
-  if (dbCache.suppliers) return dbCache.suppliers;
+  if (!forceRefresh && dbCache.suppliers) return dbCache.suppliers;
+  const freshCached = !forceRefresh ? localStore.getFresh<Supplier[]>('suppliers', DIRECTORY_TTL_MS) : null;
+  if (freshCached) {
+    dbCache.suppliers = freshCached;
+    return freshCached;
+  }
   const cached = localStore.get<Supplier[]>('suppliers');
   try {
     const colRef = collection(db, 'suppliers');
@@ -4350,10 +4564,23 @@ export async function getSuppliers(): Promise<Supplier[]> {
 
 export async function getSuppliersPage(options?: {
   pageSize?: number;
-  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+  cursor?: any;
+  forceRefresh?: boolean;
 }): Promise<CursorPageResult<Supplier>> {
-  const pageSize = Math.max(10, Math.min(options?.pageSize ?? 100, 500));
+  const pageSize = Math.max(10, Math.min(options?.pageSize ?? 50, 500));
   const cached = localStore.get<Supplier[]>('suppliers') || [];
+  if (!options?.forceRefresh && !options?.cursor) {
+    const freshPage = localStore.getFresh<{ pageSize: number; items: Supplier[]; hasMore: boolean; lastSortValue: number | null }>('suppliers_page', DIRECTORY_TTL_MS);
+    if (freshPage && freshPage.pageSize >= pageSize) {
+      const sliced = freshPage.items.slice(0, pageSize);
+      const lastItem = sliced[sliced.length - 1];
+      return {
+        items: sliced,
+        lastDoc: lastItem?.createdAt !== undefined ? { _sortCursor: lastItem.createdAt } : null,
+        hasMore: sliced.length >= pageSize && (freshPage.hasMore || freshPage.items.length > pageSize),
+      };
+    }
+  }
   if (!auth?.currentUser) {
     return {
       items: options?.cursor ? [] : cached.slice(0, pageSize),
@@ -4364,13 +4591,25 @@ export async function getSuppliersPage(options?: {
   try {
     const colRef = collection(db, 'suppliers');
     const constraints: any[] = [orderBy('createdAt', 'desc')];
-    if (options?.cursor) constraints.push(startAfter(options.cursor));
+    if (options?.cursor) {
+      if (typeof options.cursor === 'object' && '_sortCursor' in options.cursor && options.cursor._sortCursor !== undefined) {
+        constraints.push(startAfter(options.cursor._sortCursor));
+      } else {
+        constraints.push(startAfter(options.cursor));
+      }
+    }
     constraints.push(limit(pageSize));
     const snapshot = await getDocs(query(colRef, ...constraints));
     perfTrackRead(`suppliers/getSuppliersPage(${pageSize})`, snapshot.size || 1);
     const items = snapshot.docs.map((docSnap) => mapSupplierDoc(docSnap));
     if (!options?.cursor && items.length > 0) {
       localStore.set('suppliers', items);
+      localStore.set('suppliers_page', {
+        pageSize,
+        items,
+        hasMore: snapshot.docs.length >= pageSize,
+        lastSortValue: items[items.length - 1]?.createdAt ?? null,
+      });
     }
     return {
       items,
@@ -4599,17 +4838,28 @@ export async function recordSupplierPurchase(supplierId: string, purchaseAmount:
 // NOTIFICATIONS OPERATIONS
 // ==========================================
 
-export async function getNotifications(throwOnError = false): Promise<AppNotification[]> {
+export async function getNotifications(
+  throwOnError = false,
+  options?: { limitCount?: number; forceRefresh?: boolean }
+): Promise<AppNotification[]> {
   if (!auth?.currentUser) return [];
+  const lim = Math.max(5, Math.min(options?.limitCount ?? 15, 50));
+  if (!options?.forceRefresh) {
+    const fresh = localStore.getFresh<{ limitCount: number; items: AppNotification[] }>('notifications_cache', NOTIF_TTL_MS);
+    if (fresh && fresh.limitCount >= lim) {
+      return fresh.items.slice(0, lim);
+    }
+  }
   try {
     const colRef = collection(db, 'notifications');
-    const q = query(colRef, orderBy('createdAt', 'desc'), limit(50));
+    const q = query(colRef, orderBy('createdAt', 'desc'), limit(lim));
     const snapshot = await getDocs(q);
     perfTrackRead('notifications/get', snapshot.size || 1);
     const list: AppNotification[] = [];
     snapshot.forEach(docSnap => {
       list.push({ id: docSnap.id, ...docSnap.data() } as AppNotification);
     });
+    localStore.set('notifications_cache', { limitCount: lim, items: list });
     return list;
   } catch (error) {
     console.warn('Unable to fetch remote notifications:', error);

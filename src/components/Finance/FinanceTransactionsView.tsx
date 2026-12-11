@@ -32,6 +32,7 @@ import {
   getReversedEntryIdsSet,
   reverseLedgerEntryTransaction,
 } from '../../finance/finDb';
+import { resolveCashAccountIdForCoa } from '../../finance/chartOfAccounts';
 import { formatBDTAmount, formatFinDateLabel } from '../../finance/format';
 import {
   getDhakaDayRange,
@@ -102,6 +103,8 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
   const [receiptTarget, setReceiptTarget] = useState<FinLedgerEntry | null>(null);
   const [reverseTarget, setReverseTarget] = useState<FinLedgerEntry | null>(null);
   const [reverseReason, setReverseReason] = useState('');
+  const [reverseAllowOverdraft, setReverseAllowOverdraft] = useState(false);
+  const [reverseOverdraftReason, setReverseOverdraftReason] = useState('');
   const [reversing, setReversing] = useState(false);
   const [reverseError, setReverseError] = useState<string | null>(null);
 
@@ -277,9 +280,34 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
     setSearchText('');
   };
 
+  const reversePredictedNegativeAccounts = useMemo(() => {
+    if (!reverseTarget) return [] as Array<{ id: string; name: string; after: number }>;
+    const deltas = new Map<string, number>();
+    for (const l of reverseTarget.lines || []) {
+      const accId = resolveCashAccountIdForCoa(l.coaCode, l.cashAccountId);
+      if (!accId || accId === 'cash_in_hand') continue;
+      // Original line delta was (debit - credit), so reversal delta is (credit - debit)
+      const delta = Number(l.credit || 0) - Number(l.debit || 0);
+      deltas.set(accId, (deltas.get(accId) || 0) + delta);
+    }
+    const list: Array<{ id: string; name: string; after: number }> = [];
+    for (const [accId, delta] of deltas.entries()) {
+      if (delta >= 0) continue;
+      const acc = accounts.find((a) => a.id === accId);
+      const before = acc ? Number(acc.currentBalance || 0) : 0;
+      const after = Math.round((before + delta) * 100) / 100;
+      if (after < 0) {
+        list.push({ id: accId, name: acc?.name || accId, after });
+      }
+    }
+    return list;
+  }, [reverseTarget, accounts]);
+
   const openReverseModal = (entry: FinLedgerEntry) => {
     setReverseTarget(entry);
     setReverseReason('');
+    setReverseAllowOverdraft(false);
+    setReverseOverdraftReason('');
     setReverseError(null);
   };
 
@@ -290,6 +318,16 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
       setReverseError('Please provide a clear reason (at least 3 characters).');
       return;
     }
+    if (reversePredictedNegativeAccounts.length > 0 && !reverseAllowOverdraft) {
+      setReverseError(
+        `Reversing this entry makes ${reversePredictedNegativeAccounts.map((a) => `${a.name} (${fmt(a.after)})`).join(', ')} negative. Enable the Super Admin override below with a reason if intentional.`
+      );
+      return;
+    }
+    if (reverseAllowOverdraft && !reverseOverdraftReason.trim()) {
+      setReverseError('Please enter a mandatory Super Admin override reason.');
+      return;
+    }
     setReversing(true);
     setReverseError(null);
     try {
@@ -297,12 +335,15 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
         {
           entryId: reverseTarget.id,
           reason: reverseReason,
+          overdraftOverrideReason: reverseAllowOverdraft
+            ? reverseOverdraftReason.trim()
+            : undefined,
         },
         user
       );
       setReverseTarget(null);
-      setToastMsg('Reversal entry appended to ledger and cash balances restored.');
-      showToast('Reversal entry appended to ledger and cash balances restored.', 'success');
+      setToastMsg('Reversal entry appended to ledger and account balances updated.');
+      showToast('Reversal entry appended to ledger and account balances updated.', 'success');
       setCursorStack([null]);
       await loadPage(0, null, true);
     } catch (err: any) {
@@ -460,11 +501,14 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
               >
                 <option value="all">All Accounts</option>
-                {accounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name}
-                  </option>
-                ))}
+                {accounts
+                  .filter((acc) => acc.id !== 'cash_in_hand' || Math.abs(acc.currentBalance || 0) > 0.001)
+                  .map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name}
+                      {acc.currentBalance < 0 ? ' (Negative)' : ''}
+                    </option>
+                  ))}
               </select>
             </div>
 
@@ -900,6 +944,34 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
             />
           </div>
+
+          {reversePredictedNegativeAccounts.length > 0 && (
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-xs">
+              <div className="font-bold text-rose-800 dark:text-rose-300">
+                Negative Balance Warning:{' '}
+                {reversePredictedNegativeAccounts.map((a) => `${a.name} → ${fmt(a.after)}`).join(', ')}
+              </div>
+              <label className="inline-flex items-center gap-2 font-semibold text-rose-900 dark:text-rose-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={reverseAllowOverdraft}
+                  onChange={(e) => setReverseAllowOverdraft(e.target.checked)}
+                  className="rounded border-rose-400"
+                />
+                <span>Super Admin Override: Allow negative balance</span>
+              </label>
+              {reverseAllowOverdraft && (
+                <input
+                  type="text"
+                  required
+                  value={reverseOverdraftReason}
+                  onChange={(e) => setReverseOverdraftReason(e.target.value)}
+                  placeholder="Mandatory overdraft override reason (audited)..."
+                  className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                />
+              )}
+            </div>
+          )}
 
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
             <Button type="button" variant="ghost" size="sm" onClick={() => setReverseTarget(null)}>

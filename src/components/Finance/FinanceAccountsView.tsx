@@ -17,6 +17,10 @@ import {
   RefreshCw,
   ChevronDown,
   ChevronUp,
+  AlertTriangle,
+  ArrowRight,
+  RotateCcw,
+  Search,
 } from 'lucide-react';
 import type {
   FinAccount,
@@ -44,11 +48,19 @@ import {
   runManualBalanceIntegrityCheck,
   updateFinAccount,
 } from '../../finance/finDb';
-import { FINANCE_OPENING_DATE } from '../../finance/openingDefaults';
 import {
-  setKillSwitchEnabled,
-  useQuotaGuardConfig,
-} from '../../firebase/quotaGuardConfig';
+  applyDec6CorrectionBatch,
+  applyRecomputeBalancesBatch,
+  buildDec6CorrectionPreview,
+  buildRecomputeBalancesPreview,
+  DEC_6_DATE,
+  ESTIMATED_FORENSIC_READS,
+  runBoundedFinanceForensics,
+  type Dec6CorrectionPreview,
+  type FinanceForensicReport,
+  type RecomputeBalancesPreview,
+} from '../../finance/finForensics';
+import { FINANCE_OPENING_DATE } from '../../finance/openingDefaults';
 import { formatBDTAmount, roundMoney2 } from '../../finance/format';
 import { getDhakaIsoDate } from '../../utils/dhakaDate';
 import { Badge, Button, Card, EmptyState, Modal, useToast } from '../../design-system';
@@ -79,7 +91,6 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
   onNavigate,
 }) => {
   const { showToast } = useToast();
-  const quotaConfig = useQuotaGuardConfig();
   const [settings, setSettings] = useState<FinSettings>(getDefaultFinSettings);
   const [accounts, setAccounts] = useState<FinAccount[]>([]);
   const [summaryGlobal, setSummaryGlobal] = useState<FinGlobalSummaryDoc | null>(null);
@@ -88,7 +99,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [showInactive, setShowInactive] = useState(false);
 
-  // Manual Bounded Balance Integrity & Summary Rebuild Panel (Zero reads until triggered)
+  // Manual Bounded Balance Integrity, Recompute & Summary Rebuild Panel (Zero reads until triggered)
   const [integrityOpen, setIntegrityOpen] = useState(false);
   const [auditStartDate, setAuditStartDate] = useState(FINANCE_OPENING_DATE);
   const [auditEndDate, setAuditEndDate] = useState(() => getDhakaIsoDate());
@@ -96,7 +107,34 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
   const [auditRunning, setAuditRunning] = useState(false);
   const [rebuildRunning, setRebuildRunning] = useState(false);
   const [integrityReport, setIntegrityReport] = useState<FinBalanceIntegrityReport | null>(null);
-  const [confirmScannerModal, setConfirmScannerModal] = useState<'integrity' | 'rebuild' | null>(null);
+  const [confirmScannerModal, setConfirmScannerModal] = useState<'integrity' | 'rebuild' | 'forensics' | null>(null);
+  const [recomputePreview, setRecomputePreview] = useState<RecomputeBalancesPreview | null>(null);
+  const [recomputeReason, setRecomputeReason] = useState('Reconcile stored account & summary balances to immutable fin_ledger truth');
+  const [recomputeApplying, setRecomputeApplying] = useState(false);
+
+  // Bounded Read-Only Forensic Inspector & Dec 6 Correction Panel (Zero reads until triggered)
+  const [forensicOpen, setForensicOpen] = useState(false);
+  const [forensicFromDate, setForensicFromDate] = useState(FINANCE_OPENING_DATE);
+  const [forensicOrderDate, setForensicOrderDate] = useState(DEC_6_DATE);
+  const [forensicRunning, setForensicRunning] = useState(false);
+  const [forensicReport, setForensicReport] = useState<FinanceForensicReport | null>(null);
+  const [selectedReverseIds, setSelectedReverseIds] = useState<string[]>([]);
+  const [corrOrderId, setCorrOrderId] = useState<string>('');
+  const [corrCourierId, setCorrCourierId] = useState<string>('carrybee');
+  const [corrSettleDate, setCorrSettleDate] = useState<string>(DEC_6_DATE);
+  const [corrDestAccountId, setCorrDestAccountId] = useState<string>('bkash');
+  const [corrBrand, setCorrBrand] = useState<string>('GZ');
+  const [corrInvoiceTotal, setCorrInvoiceTotal] = useState<number | null>(570);
+  const [corrDeliveryBilled, setCorrDeliveryBilled] = useState<number | null>(70);
+  const [corrCourierFee, setCorrCourierFee] = useState<number | null>(60);
+  const [corrActualReceived, setCorrActualReceived] = useState<number | null>(510);
+  const [corrCogsTotal, setCorrCogsTotal] = useState<number | null>(243);
+  const [corrReconcileDrift, setCorrReconcileDrift] = useState<boolean>(true);
+  const [corrReason, setCorrReason] = useState<string>(
+    'Fix 2026-12-06 GadgetZu ৳570 COD settlement (৳510 to bKash, ৳60 fee), reverse Cash in Hand -৳70 & erroneous City Bank outflows, and deactivate Cash in Hand'
+  );
+  const [corrPreview, setCorrPreview] = useState<Dec6CorrectionPreview | null>(null);
+  const [corrApplying, setCorrApplying] = useState(false);
 
   // Lazy-loaded Other Receivables & Opening Dues panel (zero extra reads on initial Accounts open)
   const [receivablesOpen, setReceivablesOpen] = useState(false);
@@ -123,12 +161,14 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
   const [receiveSubmitting, setReceiveSubmitting] = useState(false);
   const [receiveError, setReceiveError] = useState<string | null>(null);
 
-  // Sweep / Deposit to City Bank Modal state
+  // Sweep to City Bank Modal state
   const [sweepTarget, setSweepTarget] = useState<FinAccount | null>(null);
   const [sweepAmount, setSweepAmount] = useState<number | null>(0);
   const [sweepFee, setSweepFee] = useState<number | null>(0);
   const [sweepDate, setSweepDate] = useState(() => getDhakaIsoDate());
   const [sweepNote, setSweepNote] = useState('');
+  const [sweepAllowOverdraft, setSweepAllowOverdraft] = useState(false);
+  const [sweepOverdraftReason, setSweepOverdraftReason] = useState('');
   const [sweepSubmitting, setSweepSubmitting] = useState(false);
   const [sweepError, setSweepError] = useState<string | null>(null);
 
@@ -139,6 +179,8 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
   const [transferAmount, setTransferAmount] = useState<number | null>(0);
   const [transferDate, setTransferDate] = useState(() => getDhakaIsoDate());
   const [transferNote, setTransferNote] = useState('');
+  const [transferAllowOverdraft, setTransferAllowOverdraft] = useState(false);
+  const [transferOverdraftReason, setTransferOverdraftReason] = useState('');
   const [transferSubmitting, setTransferSubmitting] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
 
@@ -325,12 +367,16 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
   );
 
   const activeAccounts = useMemo(
-    () => accounts.filter((a) => a.active),
+    () => accounts.filter((a) => a.active && a.id !== 'cash_in_hand'),
     [accounts]
   );
 
   const visibleAccounts = useMemo(
-    () => (showInactive ? accounts : accounts.filter((a) => a.active)),
+    () =>
+      accounts.filter((a) => {
+        if (a.id === 'cash_in_hand' && roundMoney2(a.currentBalance) === 0) return false;
+        return showInactive ? true : a.active;
+      }),
     [accounts, showInactive]
   );
 
@@ -349,15 +395,16 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       activeAccounts.filter(
         (a) =>
           a.id !== 'city_bank' &&
-          (a.role === 'collection_wallet' || a.role === 'cash') &&
+          a.role === 'collection_wallet' &&
           roundMoney2(a.currentBalance) > 0
       ),
     [activeAccounts]
   );
 
   const summary = useMemo(() => {
+    const activeAll = accounts.filter((a) => a.active);
     const totalCashAll = roundMoney2(
-      activeAccounts.reduce((sum, a) => sum + roundMoney2(a.currentBalance), 0)
+      activeAll.reduce((sum, a) => sum + roundMoney2(a.currentBalance), 0)
     );
     const totalPendingToBank = roundMoney2(
       pendingSweepWallets.reduce((sum, a) => sum + roundMoney2(a.currentBalance), 0)
@@ -378,7 +425,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       cityBankOwnMoney,
       totalOwnMoney,
     };
-  }, [activeAccounts, cityBank, pendingSweepWallets, settings.openingConfirmed, summaryGlobal]);
+  }, [accounts, cityBank, pendingSweepWallets, settings.openingConfirmed, summaryGlobal]);
 
   const openSweepModal = (acc: FinAccount) => {
     setSweepTarget(acc);
@@ -386,6 +433,8 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     setSweepFee(0);
     setSweepDate(getDhakaIsoDate());
     setSweepNote('');
+    setSweepAllowOverdraft(false);
+    setSweepOverdraftReason('');
     setSweepError(null);
   };
 
@@ -407,10 +456,16 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       return;
     }
     if (totalDeducted > available) {
-      setSweepError(
-        `Overdraft blocked: ${sweepTarget.name} has ${fmt(available)}, which is less than ${fmt(totalDeducted)} (sweep + fee).`
-      );
-      return;
+      if (!sweepAllowOverdraft) {
+        setSweepError(
+          `Overdraft blocked: ${sweepTarget.name} has ${fmt(available)}, which is less than ${fmt(totalDeducted)} (sweep + fee). Enable Super Admin override if intentional.`
+        );
+        return;
+      }
+      if (!sweepOverdraftReason.trim()) {
+        setSweepError('Please enter a mandatory Super Admin overdraft override reason.');
+        return;
+      }
     }
 
     setSweepSubmitting(true);
@@ -423,6 +478,10 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
           fee,
           date: sweepDate,
           note: sweepNote,
+          overdraftOverrideReason:
+            totalDeducted > available && sweepAllowOverdraft
+              ? sweepOverdraftReason.trim()
+              : undefined,
         },
         user
       );
@@ -455,9 +514,25 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     setTransferAmount(0);
     setTransferDate(getDhakaIsoDate());
     setTransferNote('');
+    setTransferAllowOverdraft(false);
+    setTransferOverdraftReason('');
     setTransferError(null);
     setTransferOpen(true);
   };
+
+  const transferFromAccount = useMemo(
+    () => accounts.find((a) => a.id === fromId) || null,
+    [accounts, fromId]
+  );
+  const transferPredictedAfter = useMemo(() => {
+    if (!transferFromAccount) return null;
+    const amt = roundMoney2(transferAmount ?? 0);
+    return roundMoney2(transferFromAccount.currentBalance - amt);
+  }, [transferFromAccount, transferAmount]);
+  const transferWillOverdraft =
+    transferPredictedAfter !== null &&
+    roundMoney2(transferAmount ?? 0) > 0 &&
+    transferPredictedAfter < 0;
 
   const handleSubmitTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -475,6 +550,16 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       setTransferError('Enter a transfer amount greater than zero.');
       return;
     }
+    if (transferWillOverdraft && !transferAllowOverdraft) {
+      setTransferError(
+        `Insufficient balance in ${transferFromAccount?.name} (becomes ${fmt(transferPredictedAfter || 0)}). Enable Super Admin override below if intentional.`
+      );
+      return;
+    }
+    if (transferAllowOverdraft && !transferOverdraftReason.trim()) {
+      setTransferError('Mandatory Super Admin overdraft override reason is required.');
+      return;
+    }
 
     setTransferSubmitting(true);
     try {
@@ -485,6 +570,10 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
           amount: amt,
           date: transferDate,
           note: transferNote,
+          overdraftOverrideReason:
+            transferWillOverdraft && transferAllowOverdraft
+              ? transferOverdraftReason.trim()
+              : undefined,
         },
         user
       );
@@ -640,6 +729,136 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     }
   };
 
+  const handleOpenRecomputePreview = () => {
+    if (!integrityReport) return;
+    try {
+      const preview = buildRecomputeBalancesPreview(integrityReport);
+      setRecomputePreview(preview);
+    } catch (err: any) {
+      showToast(err?.message || 'Cannot build Recompute preview.', 'error');
+    }
+  };
+
+  const handleApplyRecomputeBalances = async () => {
+    if (!integrityReport || recomputeApplying) return;
+    setRecomputeApplying(true);
+    try {
+      const res = await applyRecomputeBalancesBatch({
+        report: integrityReport,
+        reason: recomputeReason,
+        user,
+      });
+      showToast(
+        `Recomputed ${res.updatedAccounts} account(s) and ${res.updatedDailyDocs} daily summaries from fin_ledger.`,
+        'success'
+      );
+      setRecomputePreview(null);
+      await loadData(true);
+      await handleRunIntegrityAudit();
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to recompute balances from ledger.', 'error');
+    } finally {
+      setRecomputeApplying(false);
+    }
+  };
+
+  const handleRunForensicScan = async () => {
+    if (forensicRunning) return;
+    setConfirmScannerModal(null);
+    setForensicRunning(true);
+    try {
+      const report = await runBoundedFinanceForensics({
+        fromDate: forensicFromDate || FINANCE_OPENING_DATE,
+        targetOrderDate: forensicOrderDate || DEC_6_DATE,
+      });
+      setForensicReport(report);
+      const defaultRev = new Set<string>([
+        ...report.cashInHandActiveEntries.map((r) => r.entry.id),
+        ...report.suggested1160OutflowIds,
+      ]);
+      setSelectedReverseIds(Array.from(defaultRev));
+      const matched = report.dec6Orders.find((o) => o.order.id === report.recommendedDec6OrderId);
+      setCorrOrderId(report.recommendedDec6OrderId || '');
+      if (matched) {
+        const extCourier = report.couriers.find(
+          (c) => c.deliveryType === 'external_courier' && c.name.toLowerCase() === matched.resolvedCourierName.toLowerCase()
+        );
+        if (extCourier) setCorrCourierId(extCourier.id);
+        setCorrBrand(String(matched.order.subBrand || 'GZ').toUpperCase());
+        setCorrInvoiceTotal(roundMoney2(matched.order.totalAmount || 570));
+        setCorrDeliveryBilled(roundMoney2(matched.order.deliveryChargeBilled ?? matched.order.shippingCharge ?? 70));
+        setCorrCogsTotal(matched.cogsComputed > 0 ? matched.cogsComputed : 243);
+      }
+      showToast(
+        `Forensic scan completed (${report.scannedLedgerCount} ledger, ${report.scannedOrdersCount} orders read).`,
+        'success'
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Bounded forensic scan failed.', 'error');
+    } finally {
+      setForensicRunning(false);
+    }
+  };
+
+  const toggleReverseId = (id: string) => {
+    setSelectedReverseIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handlePreviewDec6Correction = () => {
+    if (!forensicReport) return;
+    try {
+      const extCourier =
+        forensicReport.couriers.find((c) => c.id === corrCourierId) ||
+        forensicReport.couriers.find((c) => c.deliveryType === 'external_courier');
+      const preview = buildDec6CorrectionPreview(
+        {
+          report: forensicReport,
+          entriesToReverseIds: selectedReverseIds,
+          dec6OrderId: corrOrderId || null,
+          courierId: extCourier?.id || corrCourierId || 'carrybee',
+          courierName: extCourier?.name || 'Carrybee',
+          settlementDate: corrSettleDate || DEC_6_DATE,
+          invoiceTotal: Number(corrInvoiceTotal ?? 570),
+          deliveryBilled: Number(corrDeliveryBilled ?? 70),
+          courierFeeActual: Number(corrCourierFee ?? 60),
+          actualReceived: Number(corrActualReceived ?? 510),
+          cogsTotal: Number(corrCogsTotal ?? 243),
+          sellingBrand: corrBrand || 'GZ',
+          destinationAccountId: corrDestAccountId || 'bkash',
+          reason: corrReason,
+          reconcileConsoleDrifts: corrReconcileDrift,
+        },
+        user
+      );
+      setCorrPreview(preview);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not generate correction preview.', 'error');
+    }
+  };
+
+  const handleApplyDec6Correction = async () => {
+    if (!corrPreview || corrApplying) return;
+    setCorrApplying(true);
+    try {
+      const res = await applyDec6CorrectionBatch(corrPreview, corrReason, user);
+      showToast(
+        `Correction applied atomically: ${res.appliedLedgerIds.length} ledger entry(ies) posted, ${res.updatedAccounts} account(s) updated${
+          res.deactivatedCashInHand ? ', Cash in Hand deactivated' : ''
+        }.`,
+        'success'
+      );
+      setCorrPreview(null);
+      await loadData(true);
+      await handleRunForensicScan();
+    } catch (err: any) {
+      showToast(err?.message || 'Correction failed to apply.', 'error');
+    } finally {
+      setCorrApplying(false);
+    }
+  };
+
   const renderAccountIcon = (type: FinAccountType) => {
     if (type === 'bank') return <Landmark size={16} />;
     if (type === 'cash') return <Wallet size={16} />;
@@ -680,7 +899,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               <span>Opening Balances Not Yet Confirmed (Target Date: {settings.openingDate})</span>
             </div>
             <p className="text-xs text-amber-800 dark:text-amber-300/90">
-              Preview your seeded accounts (City Bank, Cash in Hand, bKash, Nagad, Rocket, RedotPay), pre-opening expenses/losses, and live inventory before locking them into the ledger.
+              Preview your seeded accounts (City Bank, bKash, Nagad, Rocket, RedotPay), pre-opening expenses/losses, and live inventory before locking them into the ledger.
             </p>
           </div>
           <Button
@@ -691,6 +910,37 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
           >
             Open Opening Wizard
           </Button>
+        </div>
+      )}
+
+      {/* Uninitialized fin_summary/global Callout */}
+      {!loading && settings.openingConfirmed && !summaryGlobal && (
+        <div className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-sm font-bold text-amber-900 dark:text-amber-200">
+              <AlertTriangle size={16} className="shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>Summary Cache Not Built Yet (Customer Advances Shows ৳0.00 Fallback)</span>
+            </div>
+            <p className="text-xs text-amber-800 dark:text-amber-300/90">
+              Your <span className="font-mono">fin_summary/global</span> document has not been rebuilt yet, so Customer Advances Held (COA 2100, including any linked ৳600.00 Pre-Order advance held in City Bank) displays ৳0.00 and Own Cash reflects the unsplit bank total. Run one bounded rebuild from <span className="font-mono">{settings.openingDate || FINANCE_OPENING_DATE}</span> to today to populate exact split balances.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              variant="primary"
+              size="sm"
+              isLoading={rebuildRunning}
+              onClick={() => {
+                setAuditStartDate(settings.openingDate || FINANCE_OPENING_DATE);
+                setAuditEndDate(getDhakaIsoDate());
+                setIntegrityOpen(true);
+                setConfirmScannerModal('rebuild');
+              }}
+              leftIcon={<RefreshCw size={14} />}
+            >
+              Rebuild Summary (~{auditMaxDocs} max reads)
+            </Button>
+          </div>
         </div>
       )}
 
@@ -716,7 +966,9 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
             {fmt(summary.totalOwnMoney)}
           </div>
           <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            Company owned liquidity
+            {settings.openingConfirmed && !summaryGlobal
+              ? 'Unsplit until Summary Rebuild runs'
+              : 'Company owned liquidity'}
           </div>
         </Card>
 
@@ -728,7 +980,13 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
             {fmt(summary.customerAdvanceHeld)}
           </div>
           <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            Pre-Order advance liability
+            {settings.openingConfirmed && !summaryGlobal ? (
+              <span className="text-amber-700 dark:text-amber-300 font-semibold">
+                Summary missing — rebuild needed
+              </span>
+            ) : (
+              'Pre-Order advance liability'
+            )}
           </div>
         </Card>
 
@@ -740,7 +998,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
             {fmt(summary.totalPendingToBank)}
           </div>
           <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            Cash + MFS awaiting bank transfer
+            MFS wallets awaiting bank sweep
           </div>
         </Card>
       </div>
@@ -760,8 +1018,8 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               {pendingSweepWallets.length > 0
-                ? 'Click any wallet below to sweep/deposit funds into City Bank cleanly without creating income or expense.'
-                : 'All Cash & MFS collection wallets currently stand at ৳0.00 pending.'}
+                ? 'Click any MFS wallet below to sweep funds into City Bank cleanly without creating income or expense.'
+                : 'All MFS collection wallets currently stand at ৳0.00 pending sweep.'}
             </p>
           </div>
           {pendingSweepWallets.length > 0 && (
@@ -837,7 +1095,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
           <EmptyState
             icon={<Landmark size={24} />}
             title="No Treasury Accounts Yet"
-            description="Confirm Opening Balances to automatically seed City Bank, Cash in Hand, bKash, Nagad, Rocket, and RedotPay, or add a custom account."
+            description="Confirm Opening Balances to automatically seed City Bank, bKash, Nagad, Rocket, and RedotPay, or add a custom MFS/bank account."
             action={
               <Button variant="primary" size="sm" onClick={() => onNavigate('fin_opening')}>
                 Review Opening Balances
@@ -866,6 +1124,9 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                           {cityBank.name}
                         </h3>
                         <Badge variant="gold" size="xs">Main Settlement Bank</Badge>
+                        {cityBank.currentBalance < 0 && (
+                          <Badge variant="danger" size="xs">Negative / Overdraft</Badge>
+                        )}
                         {!cityBank.active && <Badge variant="neutral" size="xs">Inactive</Badge>}
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -891,6 +1152,11 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                       <span className="text-xs font-mono font-bold tabular-nums text-amber-900 dark:text-amber-200">
                         {fmt(summary.customerAdvanceHeld)}
                       </span>
+                      {settings.openingConfirmed && !summaryGlobal && (
+                        <span className="ml-1.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                          (Rebuild needed)
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -900,7 +1166,13 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                     <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                       Total Bank Balance
                     </div>
-                    <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                    <div
+                      className={`text-2xl font-bold font-mono tabular-nums ${
+                        cityBank.currentBalance < 0
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
                       {fmt(cityBank.currentBalance)}
                     </div>
                   </div>
@@ -928,18 +1200,24 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
             </Card>
           )}
 
-          {/* Cash & Collection Wallet Grid */}
+          {/* Collection Wallet & Bank Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {otherAccounts.map((acc) => {
+              const isLegacyCash = acc.id === 'cash_in_hand';
+              const isNeg = roundMoney2(acc.currentBalance) < 0;
               const pendingToBank =
-                acc.role === 'collection_wallet' || acc.role === 'cash'
+                acc.role === 'collection_wallet'
                   ? Math.max(0, roundMoney2(acc.currentBalance))
                   : 0;
               return (
                 <Card
                   key={acc.id}
                   padding="sm"
-                  className={!acc.active ? 'opacity-65' : ''}
+                  className={`${!acc.active ? 'opacity-65' : ''} ${
+                    isNeg || isLegacyCash
+                      ? 'border-rose-300 dark:border-rose-800/80 bg-rose-50/40 dark:bg-rose-950/20'
+                      : ''
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -957,17 +1235,41 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                         </div>
                       </div>
                     </div>
-                    <Badge variant={acc.active ? 'success' : 'neutral'} size="xs">
-                      {acc.active ? 'Active' : 'Inactive'}
-                    </Badge>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <Badge variant={acc.active ? 'success' : 'neutral'} size="xs">
+                        {acc.active ? 'Active' : 'Inactive'}
+                      </Badge>
+                      {isNeg && (
+                        <Badge variant="danger" size="xs">
+                          Negative
+                        </Badge>
+                      )}
+                      {isLegacyCash && (
+                        <Badge variant="warning" size="xs">
+                          Legacy Cash
+                        </Badge>
+                      )}
+                    </div>
                   </div>
+
+                  {isLegacyCash && (
+                    <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-rose-100/80 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-[11px] font-semibold text-rose-800 dark:text-rose-200">
+                      Legacy non-zero balance. Use Forensic Inspector below to reverse &amp; deactivate to ৳0.00.
+                    </div>
+                  )}
 
                   <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-end justify-between gap-2">
                     <div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         Current Balance
                       </div>
-                      <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                      <div
+                        className={`text-lg font-bold font-mono tabular-nums ${
+                          isNeg
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
                         {fmt(acc.currentBalance)}
                       </div>
                     </div>
@@ -989,7 +1291,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
 
                   <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-1.5">
                     <div className="flex flex-wrap items-center gap-1">
-                      {cityBank && cityBank.active && (
+                      {cityBank && cityBank.active && !isLegacyCash && (
                         <Button
                           variant="primary"
                           size="xs"
@@ -997,20 +1299,20 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                           onClick={() => openSweepModal(acc)}
                           leftIcon={<ArrowUpRight size={12} />}
                         >
-                          {acc.type === 'cash' || acc.role === 'cash'
-                            ? 'Deposit cash to City Bank'
-                            : 'Sweep to City Bank'}
+                          Sweep to City Bank
                         </Button>
                       )}
-                      <Button
-                        variant="secondary"
-                        size="xs"
-                        disabled={!acc.active || activeAccounts.length < 2}
-                        onClick={() => openTransferModal(acc.id)}
-                        leftIcon={<ArrowLeftRight size={12} />}
-                      >
-                        Transfer
-                      </Button>
+                      {!isLegacyCash && (
+                        <Button
+                          variant="secondary"
+                          size="xs"
+                          disabled={!acc.active || activeAccounts.length < 2}
+                          onClick={() => openTransferModal(acc.id)}
+                          leftIcon={<ArrowLeftRight size={12} />}
+                        >
+                          Transfer
+                        </Button>
+                      )}
                     </div>
                     <div className="flex items-center gap-1">
                       <Button
@@ -1162,7 +1464,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               >
                 {activeAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
-                    {acc.name} ({fmt(acc.currentBalance)})
+                    {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' — NEGATIVE' : ''}
                   </option>
                 ))}
               </select>
@@ -1179,7 +1481,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               >
                 {activeAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
-                    {acc.name} ({fmt(acc.currentBalance)})
+                    {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' — NEGATIVE' : ''}
                   </option>
                 ))}
               </select>
@@ -1225,6 +1527,33 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
             />
           </div>
+
+          {transferWillOverdraft && (
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-xs">
+              <div className="font-bold text-rose-800 dark:text-rose-300">
+                Overdraft Warning: {transferFromAccount?.name} will become{' '}
+                {fmt(transferPredictedAfter || 0)}.
+              </div>
+              <label className="inline-flex items-center gap-2 font-semibold text-rose-900 dark:text-rose-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={transferAllowOverdraft}
+                  onChange={(e) => setTransferAllowOverdraft(e.target.checked)}
+                  className="rounded border-rose-400"
+                />
+                <span>Super Admin Overdraft Override (logs audit entry)</span>
+              </label>
+              {transferAllowOverdraft && (
+                <input
+                  type="text"
+                  value={transferOverdraftReason}
+                  onChange={(e) => setTransferOverdraftReason(e.target.value)}
+                  placeholder="Mandatory reason for negative balance override..."
+                  className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                />
+              )}
+            </div>
+          )}
 
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
             <Button
@@ -1399,15 +1728,11 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         </form>
       </Modal>
 
-      {/* Sweep / Deposit to City Bank Modal */}
+      {/* Sweep to City Bank Modal */}
       <Modal
         isOpen={Boolean(sweepTarget)}
         onClose={() => !sweepSubmitting && setSweepTarget(null)}
-        title={
-          sweepTarget && (sweepTarget.type === 'cash' || sweepTarget.role === 'cash')
-            ? `Deposit ${sweepTarget.name} to ${cityBank?.name || 'City Bank'}`
-            : `Sweep ${sweepTarget?.name || 'Wallet'} to ${cityBank?.name || 'City Bank'}`
-        }
+        title={`Sweep ${sweepTarget?.name || 'Wallet'} to ${cityBank?.name || 'City Bank'}`}
         subtitle="Moves money into City Bank cleanly without inflating Income or Expense. Any transfer fee posts separately as Expense (COA 5150)."
         size="md"
       >
@@ -1522,8 +1847,28 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                       </div>
                     )}
                     {isOverdraft && (
-                      <div className="text-[11px] font-bold text-rose-700 dark:text-rose-300 pt-1 border-t border-rose-200 dark:border-rose-800">
-                        Overdraft blocked: {sweepTarget.name} only has {fmt(currSrc)} available (needed {fmt(totalDeduct)}).
+                      <div className="space-y-2 pt-1.5 border-t border-rose-200 dark:border-rose-800">
+                        <div className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                          Overdraft Alert: {sweepTarget.name} only has {fmt(currSrc)} available (needed {fmt(totalDeduct)}).
+                        </div>
+                        <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-rose-900 dark:text-rose-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={sweepAllowOverdraft}
+                            onChange={(e) => setSweepAllowOverdraft(e.target.checked)}
+                            className="rounded border-rose-400"
+                          />
+                          <span>Super Admin Overdraft Override (logs audit entry)</span>
+                        </label>
+                        {sweepAllowOverdraft && (
+                          <input
+                            type="text"
+                            value={sweepOverdraftReason}
+                            onChange={(e) => setSweepOverdraftReason(e.target.value)}
+                            placeholder="Mandatory reason for negative balance override..."
+                            className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                          />
+                        )}
                       </div>
                     )}
                   </div>
@@ -1542,7 +1887,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                       type="submit"
                       variant="primary"
                       size="sm"
-                      disabled={isOverdraft || !(amt > 0)}
+                      disabled={(isOverdraft && !sweepAllowOverdraft) || !(amt > 0)}
                       isLoading={sweepSubmitting}
                       leftIcon={<ArrowUpRight size={14} />}
                     >
@@ -1638,7 +1983,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               <option value="opening_adjustment">Opening / Non-Cash Adjustment (COA 3900)</option>
               {activeAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
-                  {acc.name} ({fmt(acc.currentBalance)})
+                  {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' — NEGATIVE' : ''}
                 </option>
               ))}
             </select>
@@ -1711,7 +2056,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               >
                 {activeAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
-                    {acc.name} ({fmt(acc.currentBalance)})
+                    {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' — NEGATIVE' : ''}
                   </option>
                 ))}
               </select>
@@ -1838,53 +2183,25 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                 </select>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {quotaConfig.killSwitches.financeIntegrityCheck ? (
-                  <Button
-                    variant="secondary"
-                    size="xs"
-                    isLoading={auditRunning}
-                    onClick={() => setConfirmScannerModal('integrity')}
-                    leftIcon={<ClipboardCheck size={12} />}
-                  >
-                    Run Integrity Audit
-                  </Button>
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    disabled={quotaConfig.safeMode}
-                    onClick={() => {
-                      setKillSwitchEnabled('financeIntegrityCheck', true);
-                      showToast('Finance Integrity Scanner enabled for manual run.', 'warning');
-                    }}
-                  >
-                    Enable Audit Switch
-                  </Button>
-                )}
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  isLoading={auditRunning}
+                  onClick={() => setConfirmScannerModal('integrity')}
+                  leftIcon={<ClipboardCheck size={12} />}
+                >
+                  Run Integrity Audit
+                </Button>
 
-                {quotaConfig.killSwitches.financeSummaryRebuild ? (
-                  <Button
-                    variant="primary"
-                    size="xs"
-                    isLoading={rebuildRunning}
-                    onClick={() => setConfirmScannerModal('rebuild')}
-                    leftIcon={<RefreshCw size={12} />}
-                  >
-                    Rebuild Summaries
-                  </Button>
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    disabled={quotaConfig.safeMode}
-                    onClick={() => {
-                      setKillSwitchEnabled('financeSummaryRebuild', true);
-                      showToast('Finance Summary Rebuild enabled for manual run.', 'warning');
-                    }}
-                  >
-                    Enable Rebuild Switch
-                  </Button>
-                )}
+                <Button
+                  variant="primary"
+                  size="xs"
+                  isLoading={rebuildRunning}
+                  onClick={() => setConfirmScannerModal('rebuild')}
+                  leftIcon={<RefreshCw size={12} />}
+                >
+                  Rebuild Summaries
+                </Button>
               </div>
             </div>
 
@@ -1916,43 +2233,595 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                   </div>
                 </div>
 
-                {integrityReport.fullRangeFromOpening && (
+                {integrityReport.fullRangeFromOpening && (() => {
+                  const hasAccountDrift = integrityReport.accountChecks.some((a) => a.hasDrift);
+                  const hasSummaryDrift =
+                    !integrityReport.truncated &&
+                    (Math.abs(integrityReport.computedCoa.coa1300Balance - integrityReport.storedGlobalSummary.coa1300Balance) >= 0.01 ||
+                      Math.abs(integrityReport.computedCoa.coa2100Balance - integrityReport.storedGlobalSummary.coa2100Balance) >= 0.01 ||
+                      Math.abs(integrityReport.computedCoa.coa2150Balance - integrityReport.storedGlobalSummary.coa2150Balance) >= 0.01 ||
+                      Math.abs(integrityReport.computedCoa.coa2300Balance - integrityReport.storedGlobalSummary.coa2300Balance) >= 0.01);
+
+                  return (
+                    <>
+                      {(hasAccountDrift || hasSummaryDrift) && (
+                        <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/45 border border-rose-300 dark:border-rose-800 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-start gap-2 text-rose-800 dark:text-rose-200">
+                            <AlertTriangle size={16} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                            <div>
+                              <div className="font-bold">
+                                Balance Drift Detected Between Stored Accounts/Summary and Immutable Ledger
+                              </div>
+                              <div className="text-[11px]">
+                                Stored Firebase balances no longer match <span className="font-mono">fin_ledger</span> truth (likely from an earlier Firebase Console hand-edit). Preview and apply Recompute from Ledger to align atomically.
+                              </div>
+                            </div>
+                          </div>
+                          {!integrityReport.truncated && (
+                            <Button
+                              variant="danger"
+                              size="xs"
+                              onClick={handleOpenRecomputePreview}
+                              leftIcon={<RotateCcw size={12} />}
+                            >
+                              Recompute from Ledger
+                            </Button>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-[11px] border-collapse">
+                          <thead>
+                            <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                              <th className="py-1.5 px-2">Account</th>
+                              <th className="py-1.5 px-2 text-right">Ledger Computed</th>
+                              <th className="py-1.5 px-2 text-right">Stored Balance</th>
+                              <th className="py-1.5 px-2 text-right">Drift</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
+                            {integrityReport.accountChecks.map((ac) => (
+                              <tr key={ac.accountId}>
+                                <td className="py-1.5 px-2 font-sans font-semibold text-slate-800 dark:text-slate-200">
+                                  {ac.accountName}
+                                </td>
+                                <td className="py-1.5 px-2 text-right">{fmt(ac.ledgerComputedBalance)}</td>
+                                <td className="py-1.5 px-2 text-right">{fmt(ac.storedCurrentBalance)}</td>
+                                <td
+                                  className={`py-1.5 px-2 text-right font-bold ${
+                                    ac.hasDrift ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600'
+                                  }`}
+                                >
+                                  {fmt(ac.drift)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+
+      {/* Bounded Forensic Inspector & Dec 6 Correction Panel (Zero Reads on Open) */}
+      <Card padding="sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Search size={15} className="text-[#D4AF37] shrink-0" />
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+                Forensic Inspector &amp; Dec 6 Correction (Read-Only Bounded Scan)
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Inspect Cash in Hand -৳70, City Bank -৳1,160 outflows, Console drift, &amp; Dec 6 GadgetZu ৳570 COD settlement. Zero reads until clicked.
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => setForensicOpen((o) => !o)}
+            rightIcon={forensicOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          >
+            {forensicOpen ? 'Hide Inspector' : 'Open Forensic Inspector'}
+          </Button>
+        </div>
+
+        {forensicOpen && (
+          <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                  Ledger Scan From
+                </label>
+                <input
+                  type="date"
+                  value={forensicFromDate}
+                  onChange={(e) => setForensicFromDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                  Target Order Date
+                </label>
+                <input
+                  type="date"
+                  value={forensicOrderDate}
+                  onChange={(e) => setForensicOrderDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  isLoading={forensicRunning}
+                  onClick={() => setConfirmScannerModal('forensics')}
+                  leftIcon={<Search size={13} />}
+                >
+                  Scan Since {forensicFromDate} (~{ESTIMATED_FORENSIC_READS} docs max)
+                </Button>
+              </div>
+            </div>
+
+            {forensicReport && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap gap-1.5">
+                  <Badge variant="neutral" size="xs">
+                    Ledger scanned: {forensicReport.scannedLedgerCount}
+                  </Badge>
+                  <Badge variant="neutral" size="xs">
+                    Dec 6 orders scanned: {forensicReport.scannedOrdersCount}
+                  </Badge>
+                  <Badge variant="info" size="xs">
+                    Approx reads: ~{forensicReport.estimatedReadsUsed}
+                  </Badge>
+                </div>
+
+                {/* 1. Console vs Ledger Drift */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2 bg-slate-50/70 dark:bg-slate-950/60">
+                  <div className="font-bold text-slate-900 dark:text-white">
+                    1. Account Ledger Truth vs Stored Firebase Balance
+                  </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-[11px] border-collapse">
                       <thead>
                         <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
                           <th className="py-1.5 px-2">Account</th>
-                          <th className="py-1.5 px-2 text-right">Ledger Computed</th>
+                          <th className="py-1.5 px-2 text-right">Opening</th>
+                          <th className="py-1.5 px-2 text-right">Ledger Net</th>
                           <th className="py-1.5 px-2 text-right">Stored Balance</th>
-                          <th className="py-1.5 px-2 text-right">Drift</th>
+                          <th className="py-1.5 px-2 text-right">Console Drift</th>
+                          <th className="py-1.5 px-2 text-right">Status</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
-                        {integrityReport.accountChecks.map((ac) => (
-                          <tr key={ac.accountId}>
+                        {forensicReport.accountDrifts.map((d) => (
+                          <tr key={d.accountId}>
                             <td className="py-1.5 px-2 font-sans font-semibold text-slate-800 dark:text-slate-200">
-                              {ac.accountName}
+                              {d.accountName}
                             </td>
-                            <td className="py-1.5 px-2 text-right">{fmt(ac.ledgerComputedBalance)}</td>
-                            <td className="py-1.5 px-2 text-right">{fmt(ac.storedCurrentBalance)}</td>
+                            <td className="py-1.5 px-2 text-right">{fmt(d.openingBalance)}</td>
+                            <td className="py-1.5 px-2 text-right">{fmt(d.ledgerComputedBalance)}</td>
                             <td
                               className={`py-1.5 px-2 text-right font-bold ${
-                                ac.hasDrift ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600'
+                                d.storedCurrentBalance < 0 ? 'text-rose-600 dark:text-rose-400' : ''
                               }`}
                             >
-                              {fmt(ac.drift)}
+                              {fmt(d.storedCurrentBalance)}
+                            </td>
+                            <td
+                              className={`py-1.5 px-2 text-right font-bold ${
+                                d.hasDrift ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600'
+                              }`}
+                            >
+                              {fmt(d.drift)}
+                            </td>
+                            <td className="py-1.5 px-2 text-right font-sans">
+                              {d.isNegative ? (
+                                <Badge variant="danger" size="xs">Negative</Badge>
+                              ) : d.hasDrift ? (
+                                <Badge variant="warning" size="xs">Console Drift</Badge>
+                              ) : (
+                                <Badge variant="success" size="xs">Matched</Badge>
+                              )}
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
-                )}
+                </div>
+
+                {/* 2. Cash in Hand Entries (-70) */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+                  <div className="font-bold text-slate-900 dark:text-white">
+                    2. Active Cash in Hand Entries ({forensicReport.cashInHandActiveEntries.length})
+                  </div>
+                  {forensicReport.cashInHandActiveEntries.length === 0 ? (
+                    <div className="text-[11px] text-slate-500">No unreversed Cash in Hand ledger entries since {forensicReport.fromDate}.</div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {forensicReport.cashInHandActiveEntries.map((r) => (
+                        <label
+                          key={r.entry.id}
+                          className="flex items-start justify-between gap-2 p-2 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 cursor-pointer"
+                        >
+                          <div className="flex items-start gap-2">
+                            <input
+                              type="checkbox"
+                              checked={selectedReverseIds.includes(r.entry.id)}
+                              onChange={() => toggleReverseId(r.entry.id)}
+                              className="mt-0.5 rounded border-slate-300"
+                            />
+                            <div>
+                              <div className="font-semibold text-slate-900 dark:text-white">
+                                {r.entry.description}
+                              </div>
+                              <div className="text-[11px] font-mono text-slate-500">
+                                {r.entry.date} · {r.entry.type} · {r.entry.id}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="font-mono font-bold text-rose-600 dark:text-rose-400 shrink-0">
+                            {formatBDTAmount(r.cashInHandDelta, settings.numberFormat, { showPlus: true })}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. City Bank Outflows (-1,160 mystery explanation) */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-bold text-slate-900 dark:text-white">
+                      3. City Bank Outflows Since {forensicReport.fromDate} (Total:{' '}
+                      <span className="font-mono text-rose-600 dark:text-rose-400">
+                        {fmt(forensicReport.cityBankTotalOutflowsSinceFromDate)}
+                      </span>
+                      )
+                    </div>
+                    {forensicReport.suggested1160OutflowIds.length > 0 && (
+                      <Badge variant="warning" size="xs">
+                        Matched ৳1,160 combination pre-checked
+                      </Badge>
+                    )}
+                  </div>
+                  {forensicReport.cityBankOutflows.length === 0 ? (
+                    <div className="text-[11px] text-slate-500">No unreversed City Bank outflows found.</div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {forensicReport.cityBankOutflows.map((r) => (
+                        <label
+                          key={r.entry.id}
+                          className="flex items-start justify-between gap-2 p-2 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 cursor-pointer"
+                        >
+                          <div className="flex items-start gap-2">
+                            <input
+                              type="checkbox"
+                              checked={selectedReverseIds.includes(r.entry.id)}
+                              onChange={() => toggleReverseId(r.entry.id)}
+                              className="mt-0.5 rounded border-slate-300"
+                            />
+                            <div>
+                              <div className="font-semibold text-slate-900 dark:text-white">
+                                {r.entry.description}
+                              </div>
+                              <div className="text-[11px] font-mono text-slate-500">
+                                {r.entry.date} · {r.entry.category} · {r.entry.id}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="font-mono font-bold text-rose-600 dark:text-rose-400 shrink-0">
+                            {formatBDTAmount(r.cityBankDelta, settings.numberFormat)}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 4. Dec 6 GadgetZu 570 -> 510 bKash Correction Builder */}
+                <div className="rounded-xl border border-[#D4AF37]/50 bg-amber-50/35 dark:bg-[#D4AF37]/5 p-3 space-y-3">
+                  <div className="font-bold text-slate-900 dark:text-white">
+                    4. 2026-12-06 GadgetZu COD Correction Parameters
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div className="lg:col-span-2">
+                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                        2026-12-06 Order
+                      </label>
+                      <select
+                        value={corrOrderId}
+                        onChange={(e) => setCorrOrderId(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="">Standalone 2026-12-06 GadgetZu ৳570 Voucher</option>
+                        {forensicReport.dec6Orders.map((m) => (
+                          <option key={m.order.id} value={m.order.id}>
+                            #{m.order.id.slice(0, 8)} · {m.order.customerName} · {m.order.subBrand} · ৳{m.order.totalAmount}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                        External Courier
+                      </label>
+                      <select
+                        value={corrCourierId}
+                        onChange={(e) => setCorrCourierId(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                      >
+                        {forensicReport.couriers
+                          .filter((c) => c.deliveryType === 'external_courier')
+                          .map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                        Settlement Wallet
+                      </label>
+                      <select
+                        value={corrDestAccountId}
+                        onChange={(e) => setCorrDestAccountId(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                      >
+                        {activeAccounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name} ({fmt(a.currentBalance)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                        Settlement Date
+                      </label>
+                      <input
+                        type="date"
+                        value={corrSettleDate}
+                        onChange={(e) => setCorrSettleDate(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                        Invoice Total
+                      </label>
+                      <NumberInput value={corrInvoiceTotal} onChange={setCorrInvoiceTotal} format={settings.numberFormat} />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                        Del Billed
+                      </label>
+                      <NumberInput value={corrDeliveryBilled} onChange={setCorrDeliveryBilled} format={settings.numberFormat} />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                        Actual Fee
+                      </label>
+                      <NumberInput value={corrCourierFee} onChange={setCorrCourierFee} format={settings.numberFormat} />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                        bKash Received
+                      </label>
+                      <NumberInput value={corrActualReceived} onChange={setCorrActualReceived} format={settings.numberFormat} />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                        COGS
+                      </label>
+                      <NumberInput value={corrCogsTotal} onChange={setCorrCogsTotal} format={settings.numberFormat} />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={corrReconcileDrift}
+                        onChange={(e) => setCorrReconcileDrift(e.target.checked)}
+                        className="rounded border-slate-400"
+                      />
+                      <span>Reconcile Console hand-edit drift (align stored balances to exact ledger truth)</span>
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={corrReason}
+                      onChange={(e) => setCorrReason(e.target.value)}
+                      placeholder="Mandatory correction audit reason..."
+                      className="flex-1 min-w-[220px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                    />
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={handlePreviewDec6Correction}
+                      leftIcon={<ClipboardCheck size={13} />}
+                    >
+                      Preview Correction
+                    </Button>
+                  </div>
+                </div>
               </div>
             )}
           </div>
         )}
       </Card>
+
+      {/* Recompute Balances from Ledger Preview Modal */}
+      <Modal
+        isOpen={Boolean(recomputePreview)}
+        onClose={() => !recomputeApplying && setRecomputePreview(null)}
+        title="Confirm Recompute from Ledger"
+        subtitle="Restores fin_accounts and fin_summary to match immutable fin_ledger truth in one atomic batch."
+        size="md"
+      >
+        {recomputePreview && (
+          <div className="space-y-3 text-xs">
+            <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+              <table className="w-full text-left text-[11px] border-collapse">
+                <thead className="bg-slate-50 dark:bg-slate-950 text-slate-500">
+                  <tr>
+                    <th className="py-1.5 px-2.5">Account</th>
+                    <th className="py-1.5 px-2.5 text-right">Stored Before</th>
+                    <th className="py-1.5 px-2.5 text-right">Ledger After</th>
+                    <th className="py-1.5 px-2.5 text-right">Change</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
+                  {recomputePreview.accountChanges.map((c) => (
+                    <tr key={c.accountId}>
+                      <td className="py-1.5 px-2.5 font-sans font-semibold text-slate-900 dark:text-white">
+                        {c.accountName} {c.willDeactivateCash ? '(Deactivates)' : ''}
+                      </td>
+                      <td className="py-1.5 px-2.5 text-right">{fmt(c.beforeStored)}</td>
+                      <td className="py-1.5 px-2.5 text-right font-bold">{fmt(c.ledgerComputed)}</td>
+                      <td className="py-1.5 px-2.5 text-right">{fmt(c.drift)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                Mandatory Audit Reason
+              </label>
+              <input
+                type="text"
+                value={recomputeReason}
+                onChange={(e) => setRecomputeReason(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+              />
+            </div>
+
+            <div className="pt-2 flex justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+              <Button variant="ghost" size="sm" onClick={() => setRecomputePreview(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                isLoading={recomputeApplying}
+                onClick={() => void handleApplyRecomputeBalances()}
+              >
+                Confirm Recompute Atomically
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Dec 6 Correction Preview & Confirm Modal */}
+      <Modal
+        isOpen={Boolean(corrPreview)}
+        onClose={() => !corrApplying && setCorrPreview(null)}
+        title="Preview Atomic Finance Correction"
+        subtitle="Append-only reversals + new entries + fin_summary update + 1 audit entry in ONE transaction."
+        size="lg"
+      >
+        {corrPreview && (
+          <div className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800">
+                <div className="text-[10px] uppercase text-emerald-700 dark:text-emerald-300">Sales Revenue</div>
+                <div className="font-mono font-bold text-sm">{fmt(corrPreview.summaryHighlights.salesRevenuePosted)}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                <div className="text-[10px] uppercase text-slate-500">COGS</div>
+                <div className="font-mono font-bold text-sm">{fmt(corrPreview.summaryHighlights.cogsPosted)}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800">
+                <div className="text-[10px] uppercase text-amber-700 dark:text-amber-300">Delivery Margin</div>
+                <div className="font-mono font-bold text-sm">{formatBDTAmount(corrPreview.summaryHighlights.deliveryMarginPosted, settings.numberFormat, { showPlus: true })}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/35 border border-blue-200 dark:border-blue-800">
+                <div className="text-[10px] uppercase text-blue-700 dark:text-blue-300">{corrPreview.destinationAccountName} Net</div>
+                <div className="font-mono font-bold text-sm">{formatBDTAmount(corrPreview.summaryHighlights.bkashNetChange, settings.numberFormat, { showPlus: true })}</div>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+              <table className="w-full text-left text-[11px] border-collapse">
+                <thead className="bg-slate-50 dark:bg-slate-950 text-slate-500">
+                  <tr>
+                    <th className="py-1.5 px-2.5">Account</th>
+                    <th className="py-1.5 px-2.5 text-right">Before Stored</th>
+                    <th className="py-1.5 px-2.5 text-right">Console Drift Fix</th>
+                    <th className="py-1.5 px-2.5 text-right">Ledger Change</th>
+                    <th className="py-1.5 px-2.5 text-right">After</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
+                  {corrPreview.accountDiffs.map((d) => (
+                    <tr key={d.accountId}>
+                      <td className="py-1.5 px-2.5 font-sans font-semibold text-slate-900 dark:text-white">
+                        {d.accountName}{' '}
+                        {d.willDeactivateCash && (
+                          <Badge variant="warning" size="xs">Deactivates</Badge>
+                        )}
+                      </td>
+                      <td className="py-1.5 px-2.5 text-right">{fmt(d.beforeStored)}</td>
+                      <td className="py-1.5 px-2.5 text-right">{fmt(d.consoleDriftFixed)}</td>
+                      <td className="py-1.5 px-2.5 text-right">{fmt(d.correctionDelta)}</td>
+                      <td className="py-1.5 px-2.5 text-right font-bold">{fmt(d.afterBalance)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-1.5 max-h-48 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 bg-slate-50/70 dark:bg-slate-950/60">
+              <div className="font-bold text-slate-900 dark:text-white">
+                Ledger Entries to Append ({corrPreview.reversalEntries.length} reversals + {corrPreview.newEntries.length} corrected entries)
+              </div>
+              {[...corrPreview.reversalEntries, ...corrPreview.newEntries].map((e) => (
+                <div key={e.id} className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                  <span className="truncate font-sans text-slate-700 dark:text-slate-300">
+                    [{e.type}] {e.description}
+                  </span>
+                  <span className="font-bold shrink-0">{fmt(e.amount)}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-2 flex justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+              <Button variant="ghost" size="sm" onClick={() => setCorrPreview(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                isLoading={corrApplying}
+                onClick={() => void handleApplyDec6Correction()}
+              >
+                Confirm &amp; Apply Correction Atomically
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Confirmation Modal Before Running Bounded Scan */}
       <Modal
@@ -1961,6 +2830,8 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         title={
           confirmScannerModal === 'rebuild'
             ? 'Confirm Bounded Summary Rebuild'
+            : confirmScannerModal === 'forensics'
+            ? 'Confirm Read-Only Forensic Scan'
             : 'Confirm Bounded Integrity Audit'
         }
         subtitle="Explicit read-budget confirmation to protect Firestore daily quota."
@@ -1968,10 +2839,22 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       >
         <div className="space-y-3 text-xs">
           <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200">
-            This bounded scan will read up to <strong>{auditMaxDocs}</strong> documents from{' '}
-            <span className="font-mono">fin_ledger</span> for{' '}
-            <span className="font-mono">{auditStartDate}</span> to{' '}
-            <span className="font-mono">{auditEndDate}</span>. Continue?
+            {confirmScannerModal === 'forensics' ? (
+              <>
+                This bounded read-only scan will read up to <strong>~{ESTIMATED_FORENSIC_READS}</strong> documents (250 <span className="font-mono">fin_ledger</span> since <span className="font-mono">{forensicFromDate}</span> + 30 <span className="font-mono">orders</span> for <span className="font-mono">{forensicOrderDate}</span> + accounts/couriers/settings). Zero writes. Continue?
+              </>
+            ) : (
+              <>
+                This bounded scan will read up to <strong>{auditMaxDocs}</strong> documents from{' '}
+                <span className="font-mono">fin_ledger</span> for{' '}
+                <span className="font-mono">{auditStartDate}</span> to{' '}
+                <span className="font-mono">{auditEndDate}</span>
+                {confirmScannerModal === 'rebuild'
+                  ? ' and rebuild fin_summary/global + daily summary rollups in one atomic batch.'
+                  : '.'}{' '}
+                Continue?
+              </>
+            )}
           </div>
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
             <Button variant="ghost" size="sm" onClick={() => setConfirmScannerModal(null)}>
@@ -1980,14 +2863,18 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
             <Button
               variant="primary"
               size="sm"
-              isLoading={auditRunning || rebuildRunning}
+              isLoading={auditRunning || rebuildRunning || forensicRunning}
               onClick={() =>
                 void (confirmScannerModal === 'rebuild'
                   ? handleRunSummaryRebuild()
+                  : confirmScannerModal === 'forensics'
+                  ? handleRunForensicScan()
                   : handleRunIntegrityAudit())
               }
             >
-              Continue ({auditMaxDocs} max reads)
+              {confirmScannerModal === 'forensics'
+                ? `Continue (~${ESTIMATED_FORENSIC_READS} max reads)`
+                : `Continue (${auditMaxDocs} max reads)`}
             </Button>
           </div>
         </div>

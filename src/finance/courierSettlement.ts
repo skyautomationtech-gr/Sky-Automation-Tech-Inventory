@@ -716,8 +716,8 @@ export async function postCourierSettlementTransaction(
   if (!params.receivedDate) {
     throw new Error('Settlement received date is required.');
   }
-  if (!params.destinationAccountId) {
-    throw new Error('Select a destination account.');
+  if (!params.destinationAccountId || params.destinationAccountId === 'cash_in_hand') {
+    throw new Error('Select a valid Bank / MFS destination account (Cash in Hand is disabled).');
   }
 
   const now = Date.now();
@@ -908,6 +908,7 @@ export async function postCourierSettlementTransaction(
       if (cashDeltaTotal !== 0) {
         txn.update(destAccRef, {
           currentBalance: roundMoney2((destAcc.currentBalance || 0) + cashDeltaTotal),
+          lastLedgerEntryId: preparedEntries[preparedEntries.length - 1].entry.id,
           updatedAt: now,
           updatedBy: user.id,
         });
@@ -1014,6 +1015,9 @@ export async function postDisputeResolutionTransaction(
       const brandCode = order.subBrand ? normalizeSubBrandCode(order.subBrand) : '';
 
       if (params.mode === 'received_later') {
+        if (params.destinationAccountId === 'cash_in_hand') {
+          throw new Error('Cash in Hand is disabled. Select City Bank or an active wallet.');
+        }
         if (!accSnap || !accSnap.exists()) {
           throw new Error(`Destination account "${params.destinationAccountId}" not found.`);
         }
@@ -1173,6 +1177,7 @@ export async function postCourierReturnTransaction(
     outcome: string;
     returnCourierFee: number;
     paymentAccountId?: string; // empty => Courier Payable (2300)
+    overdraftOverrideReason?: string;
   },
   user: Pick<UserProfile, 'id' | 'email' | 'name'>
 ): Promise<{
@@ -1185,6 +1190,9 @@ export async function postCourierReturnTransaction(
   const cleanOutcome = params.outcome.trim();
   if (!cleanOutcome) {
     throw new Error('Return outcome note is required.');
+  }
+  if (params.paymentAccountId === 'cash_in_hand') {
+    throw new Error('Cash in Hand is disabled. Use City Bank or an active wallet.');
   }
   const returnFee = roundMoney2(Math.max(0, params.returnCourierFee || 0));
 
@@ -1324,6 +1332,7 @@ export async function postCourierReturnTransaction(
           actor: { id: user.id, name: user.name || user.email || 'Super Admin', email: user.email },
           now: now + 1,
           summaryState,
+          overdraftOverrideReason: params.overdraftOverrideReason,
         });
         postedReturnFee = true;
       }
@@ -1372,6 +1381,7 @@ export async function postPayCourierBalanceTransaction(
         date: string;
         referenceNo?: string;
         note?: string;
+        overdraftOverrideReason?: string;
       }
     | {
         mode: 'pay_prepaid_order_fee';
@@ -1382,9 +1392,14 @@ export async function postPayCourierBalanceTransaction(
         paymentAccountId: string;
         date: string;
         referenceNo?: string;
+        overdraftOverrideReason?: string;
       },
   user: Pick<UserProfile, 'id' | 'email' | 'name'>
 ): Promise<{ ledgerId: string }> {
+  if (!params.paymentAccountId || params.paymentAccountId === 'cash_in_hand') {
+    throw new Error('Select a valid Bank / MFS account (Cash in Hand is disabled).');
+  }
+  const couriers = params.mode === 'pay_prepaid_order_fee' ? await getFinCouriers() : [];
   const now = Date.now();
   const ledgerId =
     params.mode === 'pay_prepaid_order_fee'
@@ -1440,6 +1455,20 @@ export async function postPayCourierBalanceTransaction(
           throw new Error(`Order "${params.orderId}" not found.`);
         }
         const order = { id: orderSnap.id, ...(orderSnap.data() as Omit<Order, 'id'>) } as Order;
+        const resolvedCourier = resolveFinCourierFromOrder(order, couriers);
+        if (resolvedCourier.deliveryType === 'own_delivery') {
+          throw new Error('Sky Express (Own Delivery) orders have no external courier fee.');
+        }
+        const codAmount = roundMoney2(
+          Math.max(0, roundMoney2(order.totalAmount || 0) - roundMoney2(order.amountPaid || 0))
+        );
+        if (codAmount > 0) {
+          throw new Error(
+            `Pay courier fee is restricted to fully prepaid external-courier orders (remaining COD ৳${codAmount.toFixed(
+              2
+            )}). External COD orders settle courier fee during Courier Settlement.`
+          );
+        }
         brandCode = order.subBrand ? normalizeSubBrandCode(order.subBrand) : '';
         sourceId = order.id;
         customerName = order.customerName;
@@ -1503,6 +1532,7 @@ export async function postPayCourierBalanceTransaction(
         actor: { id: user.id, name: user.name || user.email || 'Super Admin', email: user.email },
         now,
         summaryState,
+        overdraftOverrideReason: params.overdraftOverrideReason,
       });
       writeFinSummaryStateInTransaction(txn, summaryState);
     });
@@ -1523,6 +1553,7 @@ export async function reverseCourierSettlementTransaction(
     ledgerEntryId: string;
     orderId: string;
     reason: string;
+    overdraftOverrideReason?: string;
   },
   user: Pick<UserProfile, 'id' | 'email' | 'name'>
 ): Promise<{ reversalId: string }> {
@@ -1605,6 +1636,7 @@ export async function reverseCourierSettlementTransaction(
         now,
         summaryState,
         targetEntryForReversal: origEntry,
+        overdraftOverrideReason: params.overdraftOverrideReason,
       });
       writeFinSummaryStateInTransaction(txn, summaryState);
 

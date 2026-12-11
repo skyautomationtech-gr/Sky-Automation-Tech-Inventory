@@ -865,10 +865,11 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
               onChange={(e) => setCollectMethod(e.target.value)}
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
             >
-              <option value="Cash">Cash</option>
+              <option value="Cash">Cash received (deposited to City Bank)</option>
               <option value="bKash">bKash</option>
               <option value="Nagad">Nagad</option>
               <option value="Rocket">Rocket</option>
+              <option value="Upay">Upay</option>
               <option value="City Bank">City Bank</option>
             </select>
           </div>

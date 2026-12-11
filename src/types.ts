@@ -2492,6 +2492,7 @@ export interface FinAccount {
   isSystemSeeded: boolean;
   sortOrder: number;
   note?: string;
+  lastLedgerEntryId?: string;
   createdAt: number;
   updatedAt: number;
   createdBy: string;
@@ -2603,7 +2604,10 @@ export type FinAuditAction =
   | 'RECEIVABLE_PAYMENT_RECEIVED'
   | 'BATCH_LEDGER_POSTED'
   | 'RECEIPT_ATTACHED'
-  | 'LEDGER_POSTED';
+  | 'LEDGER_POSTED'
+  | 'BALANCE_RECOMPUTED'
+  | 'CORRECTION_APPLIED'
+  | 'OVERRIDDEN_NEGATIVE_BALANCE';
 
 export interface FinAuditEntry {
   id: string;
@@ -2629,6 +2633,7 @@ export interface FinSettings {
   id: 'config';
   numberFormat: FinNumberDisplayFormat;
   autoPosting: FinAutoPostingFlags;
+  defaultCashAccountId?: string;
   saleRecognitionPoint?: 'confirmation' | 'delivered';
   legacyAccountingPostingsEnabled?: boolean;
   courierUnsettledThresholdDays?: number;
@@ -2872,6 +2877,7 @@ export interface FinDailySummaryDoc {
   belowCostCount: number;
   byBrand: Record<string, FinSummaryBrandRollup>;
   collectedByAccount: Record<string, number>;
+  lastLedgerEntryId?: string;
   updatedAt: number;
 }
 

@@ -121,17 +121,17 @@ export async function getOwnPresenceOnce(uid: string): Promise<PresenceRecord | 
 }
 
 const CLOCK_OFFSET_SESSION_KEY = 'sat_server_clock_offset_v1';
-const CLOCK_OFFSET_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const CLOCK_OFFSET_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 /**
- * Probes Firestore server clock offset relative to client Date.now() once per 6h session
+ * Probes Firestore server clock offset relative to client Date.now() once per 24h
  * without writing/re-triggering own presence listeners on every page load.
  */
 export async function probeServerClockOffset(uid: string): Promise<number> {
   if (!auth?.currentUser || !uid) return 0;
   try {
     if (typeof window !== 'undefined') {
-      const raw = window.sessionStorage?.getItem(`${CLOCK_OFFSET_SESSION_KEY}_${uid}`);
+      const raw = window.localStorage?.getItem(`${CLOCK_OFFSET_SESSION_KEY}_${uid}`);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed.offset === 'number' && Date.now() - Number(parsed.ts || 0) < CLOCK_OFFSET_TTL_MS) {
@@ -173,7 +173,7 @@ export async function probeServerClockOffset(uid: string): Promise<number> {
     if (!probeMs) return 0;
     const offset = probeMs - Date.now();
     try {
-      window.sessionStorage?.setItem(
+      window.localStorage?.setItem(
         `${CLOCK_OFFSET_SESSION_KEY}_${uid}`,
         JSON.stringify({ offset, ts: Date.now() })
       );

@@ -17,15 +17,14 @@ import {
   ChevronRight,
   RefreshCw,
 } from 'lucide-react';
-import { collection, getDocs, limit, onSnapshot, query } from '../firebase/meteredFirestore';
+import { collection, getDocs, limit, query } from '../firebase/meteredFirestore';
 import type { Product, UserProfile, Order, Customer, Invoice, SubBrand, PresenceRecord } from '../types';
 import {
   formatDhakaTime12h,
   formatDurationCompact,
   toEpochMs,
 } from '../utils/attendanceLogic';
-import { getWorkingPresenceOnce, subscribeToWorkingPresence } from '../firebase/attendance';
-import { useLowDataMode, useQuotaGuardState } from '../firebase/quotaGuardConfig';
+import { getWorkingPresenceOnce } from '../firebase/attendance';
 import {
   checkInUser,
   checkOutUser,
@@ -37,7 +36,6 @@ import {
   localStore,
 } from '../firebase/db';
 import { auth, db } from '../firebase/config';
-import { perfTrackListener } from '../utils/perfLogger';
 import {
   formatBrandBadgeMeta,
   getSellingSubBrands,
@@ -103,13 +101,13 @@ export default function DashboardView({
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [allOrders, setAllOrders] = useState<Order[]>(
-    () => localStore.get<Order[]>('orders')?.slice(0, 250) || []
+    () => localStore.get<Order[]>('orders')?.slice(0, 60) || []
   );
   const [allCustomers, setAllCustomers] = useState<Customer[]>(
-    () => localStore.get<Customer[]>('customers')?.slice(0, 200) || []
+    () => localStore.get<Customer[]>('customers')?.slice(0, 50) || []
   );
   const [allInvoices, setAllInvoices] = useState<Invoice[]>(
-    () => localStore.get<Invoice[]>('invoices')?.slice(0, 150) || []
+    () => localStore.get<Invoice[]>('invoices')?.slice(0, 40) || []
   );
   const [allUsers, setAllUsers] = useState<UserProfile[]>(
     () => localStore.get<UserProfile[]>('all_users') || []
@@ -121,65 +119,12 @@ export default function DashboardView({
   const [workingPresence, setWorkingPresence] = useState<PresenceRecord[]>([]);
   const [refreshingDashboard, setRefreshingDashboard] = useState(false);
 
-  const quotaGuard = useQuotaGuardState();
-  const lowDataMode = useLowDataMode();
-  const livePresenceAllowed =
-    !quotaGuard.safeMode && !lowDataMode && quotaGuard.killSwitches.attendanceReports;
-
   useEffect(() => {
     if (user?.role !== 'superadmin' || !auth?.currentUser) {
       setWorkingPresence([]);
-      return;
+      setLiveLoginCodes([]);
     }
-    if (!livePresenceAllowed) {
-      if (quotaGuard.killSwitches.attendanceReports) {
-        getWorkingPresenceOnce()
-          .then((list) => setWorkingPresence(list))
-          .catch(() => {});
-      }
-      return;
-    }
-    const unsub = subscribeToWorkingPresence(setWorkingPresence);
-    return () => unsub();
-  }, [user?.role, livePresenceAllowed, quotaGuard.killSwitches.attendanceReports]);
-
-  useEffect(() => {
-    if (user?.role !== 'superadmin' || !auth?.currentUser) return;
-
-    const q = query(collection(db, 'liveLoginCodes'), limit(20));
-    if (!livePresenceAllowed) {
-      getDocs(q)
-        .then((snapshot) => {
-          const codes: any[] = [];
-          snapshot.forEach((docSnap) => {
-            codes.unshift({ id: docSnap.id, ...docSnap.data() });
-          });
-          setLiveLoginCodes(codes);
-        })
-        .catch(() => {});
-      return;
-    }
-
-    const releaseListener = perfTrackListener('liveLoginCodes/dashboard');
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const codes: any[] = [];
-        snapshot.forEach((docSnap) => {
-          codes.unshift({ id: docSnap.id, ...docSnap.data() });
-        });
-        setLiveLoginCodes(codes);
-      },
-      (err) => {
-        console.warn('Live login codes listener notice:', err);
-      }
-    );
-
-    return () => {
-      releaseListener();
-      unsubscribe();
-    };
-  }, [user?.role, livePresenceAllowed]);
+  }, [user?.role]);
 
   const fetchDashboardData = async (forceRefresh: boolean = false) => {
     if (!auth?.currentUser) {
@@ -190,10 +135,10 @@ export default function DashboardView({
     if (forceRefresh) setRefreshingDashboard(true);
     try {
       const [orders, customers, invoices, users] = await Promise.all([
-        getOrders({ limitCount: 250, forceRefresh }),
-        getCustomers({ limitCount: 200, forceRefresh }),
-        getInvoices({ limitCount: 150, forceRefresh }),
-        isAdminOrSuperAdmin ? getAllUsers() : Promise.resolve([]),
+        getOrders({ limitCount: 60, forceRefresh }),
+        getCustomers({ limitCount: 50, forceRefresh }),
+        getInvoices({ limitCount: 40, forceRefresh }),
+        isAdminOrSuperAdmin ? getAllUsers(forceRefresh) : Promise.resolve([]),
       ]);
       setAllOrders(orders || []);
       setAllCustomers(customers || []);
@@ -229,9 +174,9 @@ export default function DashboardView({
       if (allOrders.length === 0) setLoadingData(true);
       try {
         const [orders, customers, invoices, users] = await Promise.all([
-          getOrders({ limitCount: 250 }),
-          getCustomers({ limitCount: 200 }),
-          getInvoices({ limitCount: 150 }),
+          getOrders({ limitCount: 60 }),
+          getCustomers({ limitCount: 50 }),
+          getInvoices({ limitCount: 40 }),
           isAdminOrSuperAdmin ? getAllUsers() : Promise.resolve([]),
         ]);
         if (cancelled) return;

@@ -128,6 +128,9 @@ export function buildSeededAccounts(
       isSystemSeeded: true,
       sortOrder: 1,
       note: 'Main company settlement bank account',
+      ...(roundMoney2(payload.cityBankBalance) > 0
+        ? { lastLedgerEntryId: 'opening_city_bank_2026_12_01' }
+        : {}),
       createdAt: now,
       updatedAt: now,
       createdBy: actorUid,
@@ -138,12 +141,12 @@ export function buildSeededAccounts(
       name: 'Cash in Hand',
       type: 'cash',
       role: 'cash',
-      openingBalance: roundMoney2(payload.cashInHandBalance),
-      currentBalance: roundMoney2(payload.cashInHandBalance),
-      active: true,
+      openingBalance: 0,
+      currentBalance: 0,
+      active: false,
       isSystemSeeded: true,
-      sortOrder: 2,
-      note: 'Office petty & COD cash drawer',
+      sortOrder: 99,
+      note: 'Disabled — all cash payments deposit directly to City Bank',
       createdAt: now,
       updatedAt: now,
       createdBy: actorUid,
@@ -160,6 +163,9 @@ export function buildSeededAccounts(
       isSystemSeeded: true,
       sortOrder: 3,
       note: 'Mobile financial service collection wallet',
+      ...(roundMoney2(payload.bkashBalance) > 0
+        ? { lastLedgerEntryId: 'opening_bkash_2026_12_01' }
+        : {}),
       createdAt: now,
       updatedAt: now,
       createdBy: actorUid,
@@ -176,6 +182,9 @@ export function buildSeededAccounts(
       isSystemSeeded: true,
       sortOrder: 4,
       note: 'Mobile financial service collection wallet',
+      ...(roundMoney2(payload.nagadBalance) > 0
+        ? { lastLedgerEntryId: 'opening_nagad_2026_12_01' }
+        : {}),
       createdAt: now,
       updatedAt: now,
       createdBy: actorUid,
@@ -192,6 +201,9 @@ export function buildSeededAccounts(
       isSystemSeeded: true,
       sortOrder: 5,
       note: 'Mobile financial service collection wallet',
+      ...(roundMoney2(payload.rocketBalance) > 0
+        ? { lastLedgerEntryId: 'opening_rocket_2026_12_01' }
+        : {}),
       createdAt: now,
       updatedAt: now,
       createdBy: actorUid,
@@ -208,6 +220,9 @@ export function buildSeededAccounts(
       isSystemSeeded: true,
       sortOrder: 6,
       note: 'International card / wallet account',
+      ...(roundMoney2(payload.redotpayBalance) > 0
+        ? { lastLedgerEntryId: 'opening_redotpay_2026_12_01' }
+        : {}),
       createdAt: now,
       updatedAt: now,
       createdBy: actorUid,
@@ -317,7 +332,6 @@ export function computeOpeningReconciliation(
 
   const openingAccountTotal = roundMoney2(
     cityBankBalance +
-      roundMoney2(payload.cashInHandBalance) +
       roundMoney2(payload.bkashBalance) +
       roundMoney2(payload.nagadBalance) +
       roundMoney2(payload.rocketBalance) +
@@ -520,7 +534,6 @@ export function buildOpeningLedgerEntries(params: {
     name: string;
     amount: number;
   }> = [
-    { id: 'opening_cash_2026_12_01', accountId: 'cash_in_hand', coaCode: COA_CODES.CASH_IN_HAND, name: 'Cash in Hand', amount: roundMoney2(payload.cashInHandBalance) },
     { id: 'opening_bkash_2026_12_01', accountId: 'bkash', coaCode: COA_CODES.BKASH, name: 'bKash', amount: roundMoney2(payload.bkashBalance) },
     { id: 'opening_nagad_2026_12_01', accountId: 'nagad', coaCode: COA_CODES.NAGAD, name: 'Nagad', amount: roundMoney2(payload.nagadBalance) },
     { id: 'opening_rocket_2026_12_01', accountId: 'rocket', coaCode: COA_CODES.ROCKET, name: 'Rocket', amount: roundMoney2(payload.rocketBalance) },

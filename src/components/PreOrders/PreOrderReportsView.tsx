@@ -179,7 +179,7 @@ export const PreOrderReportsView: React.FC<PreOrderReportsViewProps> = ({
 
   const [activeReport, setActiveReport] = useState<ReportId>('period_summary');
   const [dataset, setDataset] = useState<PreOrderReportsDataset | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   // Shared filters
@@ -224,7 +224,7 @@ export const PreOrderReportsView: React.FC<PreOrderReportsViewProps> = ({
     }
   }, [permittedTabs, activeReport]);
 
-  const fetchDataset = useCallback(async () => {
+  const fetchDataset = useCallback(async (forceRefresh: boolean = false) => {
     if (!canViewReports) return;
     setLoading(true);
     setError('');
@@ -233,6 +233,7 @@ export const PreOrderReportsView: React.FC<PreOrderReportsViewProps> = ({
         canViewProfit,
         canViewSupplier,
         allowedSubBrands,
+        forceRefresh,
       });
       setDataset(data);
     } catch (err: any) {
@@ -242,10 +243,6 @@ export const PreOrderReportsView: React.FC<PreOrderReportsViewProps> = ({
       setLoading(false);
     }
   }, [canViewReports, canViewProfit, canViewSupplier, allowedSubBrands]);
-
-  useEffect(() => {
-    fetchDataset();
-  }, [fetchDataset]);
 
   const filterState: ReportFilterState = useMemo(() => {
     const resolved = resolveReportDateRange(datePreset, customDateFrom, customDateTo);
@@ -470,9 +467,9 @@ export const PreOrderReportsView: React.FC<PreOrderReportsViewProps> = ({
             size="sm"
             isLoading={loading}
             leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-            onClick={fetchDataset}
+            onClick={() => void fetchDataset(true)}
           >
-            Reload Data
+            {dataset ? 'Reload Data' : 'Generate Report'}
           </Button>
           <Button
             type="button"
@@ -728,8 +725,26 @@ export const PreOrderReportsView: React.FC<PreOrderReportsViewProps> = ({
           <div className="p-8 text-center space-y-3">
             <AlertCircle className="w-8 h-8 text-rose-500 mx-auto" />
             <p className="text-sm font-semibold text-rose-700 dark:text-rose-300">{error}</p>
-            <Button variant="secondary" size="sm" onClick={fetchDataset}>
+            <Button variant="secondary" size="sm" onClick={() => void fetchDataset(true)}>
               Retry
+            </Button>
+          </div>
+        ) : !dataset ? (
+          <div className="py-14 px-6 text-center space-y-3">
+            <FileSpreadsheet className="w-9 h-9 text-amber-500 mx-auto" />
+            <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+              Click Generate Report to load report records
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+              Zero Firestore reads are used until you choose your filters and generate a report.
+            </p>
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+              onClick={() => void fetchDataset(false)}
+            >
+              Generate Report
             </Button>
           </div>
         ) : builtReport.rows.length === 0 ? (

@@ -40,10 +40,27 @@ import {
 import { perfTrackRead, perfTrackWrite } from '../utils/perfLogger';
 import { invalidatePreOrderStatsSummaryCache } from './preOrderBootstrap';
 
-const SUB_BRANDS_TTL_MS = 5 * 60 * 1000;
+const SUB_BRANDS_TTL_MS = 30 * 60 * 1000;
+const SUB_BRANDS_SYNCED_KEY = 'sat_cache_sub_brands_synced_at';
 let lastSubBrandsFetchedAt = 0;
 let seedInFlight: Promise<SubBrand[]> | null = null;
 const subscribers = new Set<(list: SubBrand[]) => void>();
+
+function readSubBrandsSyncedAt(): number {
+  if (lastSubBrandsFetchedAt > 0) return lastSubBrandsFetchedAt;
+  try {
+    return Number(localStorage.getItem(SUB_BRANDS_SYNCED_KEY) || '0');
+  } catch {
+    return 0;
+  }
+}
+
+function writeSubBrandsSyncedAt(ts: number): void {
+  lastSubBrandsFetchedAt = ts;
+  try {
+    localStorage.setItem(SUB_BRANDS_SYNCED_KEY, String(ts));
+  } catch {}
+}
 
 function sanitizeFirestorePayload<T>(obj: T): T {
   return JSON.parse(JSON.stringify(obj));
@@ -66,6 +83,9 @@ export function subscribeSubBrandsChange(cb: (list: SubBrand[]) => void): () => 
 
 export function invalidateSubBrandsCache(): void {
   lastSubBrandsFetchedAt = 0;
+  try {
+    localStorage.removeItem(SUB_BRANDS_SYNCED_KEY);
+  } catch {}
 }
 
 export async function getSubBrands(options?: {
@@ -73,10 +93,11 @@ export async function getSubBrands(options?: {
   companySettings?: CompanySettings | null;
 }): Promise<SubBrand[]> {
   const cached = getRegistrySubBrandsSync(options?.companySettings);
+  const syncedAt = readSubBrandsSyncedAt();
   if (
     !options?.forceRefresh &&
-    lastSubBrandsFetchedAt > 0 &&
-    Date.now() - lastSubBrandsFetchedAt < SUB_BRANDS_TTL_MS &&
+    syncedAt > 0 &&
+    Date.now() - syncedAt < SUB_BRANDS_TTL_MS &&
     cached.length > 0
   ) {
     return cached;
@@ -112,7 +133,7 @@ export async function getSubBrands(options?: {
 
       if (list.length > 0) {
         setRegistrySubBrandsCache(list);
-        lastSubBrandsFetchedAt = Date.now();
+        writeSubBrandsSyncedAt(Date.now());
         notifySubscribers(list);
         return list;
       }
@@ -120,7 +141,7 @@ export async function getSubBrands(options?: {
 
     const fallback = mergeDefaultsWithCompanySettings(options?.companySettings);
     setRegistrySubBrandsCache(fallback);
-    lastSubBrandsFetchedAt = Date.now();
+    writeSubBrandsSyncedAt(Date.now());
     return fallback;
   } catch (err) {
     console.warn('getSubBrands fallback to local defaults:', err);
@@ -224,7 +245,7 @@ export async function ensureSubBrandsSeeded(
         }
 
         setRegistrySubBrandsCache(defaults);
-        lastSubBrandsFetchedAt = Date.now();
+        writeSubBrandsSyncedAt(Date.now());
         notifySubscribers(defaults);
         return defaults;
       }
@@ -391,7 +412,7 @@ export async function createSubBrand(input: CreateSubBrandInput): Promise<SubBra
 
   const nextAll = [...existing, brandDoc];
   setRegistrySubBrandsCache(nextAll);
-  lastSubBrandsFetchedAt = Date.now();
+  writeSubBrandsSyncedAt(Date.now());
   notifySubscribers(nextAll);
   await syncSubBrandToCompanySettings(brandDoc, nextAll);
   return brandDoc;
@@ -465,7 +486,7 @@ export async function updateSubBrand(
 
   const nextAll = existing.map((b) => (b.shortCode === code ? updated : b));
   setRegistrySubBrandsCache(nextAll);
-  lastSubBrandsFetchedAt = Date.now();
+  writeSubBrandsSyncedAt(Date.now());
   notifySubscribers(nextAll);
   await syncSubBrandToCompanySettings(updated, nextAll);
   return updated;
@@ -517,7 +538,7 @@ export async function deleteUnusedSubBrand(brandId: string): Promise<void> {
   await deleteDoc(doc(db, 'subBrands', code));
   const nextAll = existing.filter((b) => b.shortCode !== code);
   setRegistrySubBrandsCache(nextAll);
-  lastSubBrandsFetchedAt = Date.now();
+  writeSubBrandsSyncedAt(Date.now());
   notifySubscribers(nextAll);
 }
 

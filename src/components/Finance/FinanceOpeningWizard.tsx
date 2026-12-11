@@ -361,7 +361,7 @@ export const FinanceOpeningWizard: React.FC<FinanceOpeningWizardProps> = ({
                   <Badge variant="gold" size="xs">Preview Mode — Zero Firestore Writes Yet</Badge>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
-                  Review and adjust opening balances as of <strong className="font-mono">{payload.openingDate}</strong> (Asia/Dhaka). Clicking Confirm atomically seeds 6 accounts, 4 couriers, opening double-entry ledger vouchers, and receivables.
+                  Review and adjust opening balances as of <strong className="font-mono">{payload.openingDate}</strong> (Asia/Dhaka). Clicking Confirm atomically seeds 5 active Bank/MFS accounts (City Bank, bKash, Nagad, Rocket, RedotPay — Cash in Hand stays disabled at ৳0), 4 couriers, opening double-entry ledger vouchers, and receivables.
                 </p>
               </div>
               <Button
@@ -397,9 +397,9 @@ export const FinanceOpeningWizard: React.FC<FinanceOpeningWizardProps> = ({
                 header={
                   <div className="flex items-center justify-between w-full">
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100">
-                      1. Investment &amp; Cash / Bank Opening Balances ({payload.openingDate})
+                      1. Investment &amp; Bank / Mobile Wallet Opening Balances ({payload.openingDate})
                     </span>
-                    <Badge variant="neutral" size="xs">6 Accounts Seeded</Badge>
+                    <Badge variant="neutral" size="xs">5 Active Accounts</Badge>
                   </div>
                 }
                 padding="sm"
@@ -473,57 +473,52 @@ export const FinanceOpeningWizard: React.FC<FinanceOpeningWizardProps> = ({
                     </Badge>
                   </div>
 
-                  {/* Remaining 5 Zero-Opening Accounts */}
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        Cash in Hand
-                      </label>
-                      <NumberInput
-                        value={payload.cashInHandBalance}
-                        onChange={(v) => setPayload((p) => ({ ...p, cashInHandBalance: v ?? 0 }))}
-                        format={settings.numberFormat}
-                      />
+                  {/* Remaining 4 Zero-Opening Mobile Wallets (No Cash in Hand drawer) */}
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      All cash collections route into <strong>City Bank</strong> by default — no physical Cash in Hand drawer is kept.
                     </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        bKash
-                      </label>
-                      <NumberInput
-                        value={payload.bkashBalance}
-                        onChange={(v) => setPayload((p) => ({ ...p, bkashBalance: v ?? 0 }))}
-                        format={settings.numberFormat}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        Nagad
-                      </label>
-                      <NumberInput
-                        value={payload.nagadBalance}
-                        onChange={(v) => setPayload((p) => ({ ...p, nagadBalance: v ?? 0 }))}
-                        format={settings.numberFormat}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        Rocket
-                      </label>
-                      <NumberInput
-                        value={payload.rocketBalance}
-                        onChange={(v) => setPayload((p) => ({ ...p, rocketBalance: v ?? 0 }))}
-                        format={settings.numberFormat}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        RedotPay
-                      </label>
-                      <NumberInput
-                        value={payload.redotpayBalance}
-                        onChange={(v) => setPayload((p) => ({ ...p, redotpayBalance: v ?? 0 }))}
-                        format={settings.numberFormat}
-                      />
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                          bKash
+                        </label>
+                        <NumberInput
+                          value={payload.bkashBalance}
+                          onChange={(v) => setPayload((p) => ({ ...p, bkashBalance: v ?? 0 }))}
+                          format={settings.numberFormat}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                          Nagad
+                        </label>
+                        <NumberInput
+                          value={payload.nagadBalance}
+                          onChange={(v) => setPayload((p) => ({ ...p, nagadBalance: v ?? 0 }))}
+                          format={settings.numberFormat}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                          Rocket
+                        </label>
+                        <NumberInput
+                          value={payload.rocketBalance}
+                          onChange={(v) => setPayload((p) => ({ ...p, rocketBalance: v ?? 0 }))}
+                          format={settings.numberFormat}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                          RedotPay
+                        </label>
+                        <NumberInput
+                          value={payload.redotpayBalance}
+                          onChange={(v) => setPayload((p) => ({ ...p, redotpayBalance: v ?? 0 }))}
+                          format={settings.numberFormat}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -944,8 +939,8 @@ export const FinanceOpeningWizard: React.FC<FinanceOpeningWizardProps> = ({
               <span className="font-mono font-bold">{payload.openingDate}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-600 dark:text-slate-400">Seeded Accounts</span>
-              <span className="font-bold">6 (City Bank {fmt(payload.cityBankBalance)}, others {fmt(reconciliation.openingAccountTotal - payload.cityBankBalance)})</span>
+              <span className="text-slate-600 dark:text-slate-400">Active Bank &amp; Wallet Accounts</span>
+              <span className="font-bold">5 (City Bank {fmt(payload.cityBankBalance)}, wallets {fmt(reconciliation.openingAccountTotal - payload.cityBankBalance)})</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-600 dark:text-slate-400">Seeded Couriers</span>

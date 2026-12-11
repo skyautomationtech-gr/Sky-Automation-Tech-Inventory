@@ -54,6 +54,7 @@ import {
   NON_CASH_LOSS_ACCOUNT_ID,
   buildManualIncomeExpenseLossLines,
   computeCashAccountDeltaForLines,
+  resolveCashAccountIdForCoa,
 } from '../../finance/chartOfAccounts';
 import { getDefaultCoaForCategoryGroup } from '../../finance/categories';
 import { formatBDTAmount, formatFinDateLabel, roundMoney2 } from '../../finance/format';
@@ -129,6 +130,8 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   const [receiptTarget, setReceiptTarget] = useState<FinLedgerEntry | null>(null);
   const [reverseTarget, setReverseTarget] = useState<FinLedgerEntry | null>(null);
   const [reverseReason, setReverseReason] = useState('');
+  const [reverseAllowOverdraft, setReverseAllowOverdraft] = useState(false);
+  const [reverseOverdraftReason, setReverseOverdraftReason] = useState('');
   const [reversing, setReversing] = useState(false);
   const [reverseError, setReverseError] = useState<string | null>(null);
 
@@ -139,10 +142,12 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   const [singleAmount, setSingleAmount] = useState<number | null>(0);
   const [singleDate, setSingleDate] = useState(() => getDhakaIsoDate());
   const [singleAccountId, setSingleAccountId] = useState('city_bank');
-  const [singleToAccountId, setSingleToAccountId] = useState('cash_in_hand');
+  const [singleToAccountId, setSingleToAccountId] = useState('city_bank');
   const [singleCategoryId, setSingleCategoryId] = useState('');
   const [singleDesc, setSingleDesc] = useState('');
   const [singleNote, setSingleNote] = useState('');
+  const [singleAllowOverdraft, setSingleAllowOverdraft] = useState(false);
+  const [singleOverdraftReason, setSingleOverdraftReason] = useState('');
   const [singleSubmitting, setSingleSubmitting] = useState(false);
   const [singleError, setSingleError] = useState<string | null>(null);
 
@@ -160,6 +165,8 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   const [batchStep, setBatchStep] = useState<'form' | 'preview'>('form');
   const [batchMode, setBatchMode] = useState<FinCategoryGroup>('expense');
   const [batchRows, setBatchRows] = useState<BatchRowDraft[]>([]);
+  const [batchAllowOverdraft, setBatchAllowOverdraft] = useState(false);
+  const [batchOverdraftReason, setBatchOverdraftReason] = useState('');
   const [batchSubmitting, setBatchSubmitting] = useState(false);
   const [batchError, setBatchError] = useState<string | null>(null);
 
@@ -178,7 +185,10 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     [settings.numberFormat]
   );
 
-  const activeAccounts = useMemo(() => accounts.filter((a) => a.active), [accounts]);
+  const activeAccounts = useMemo(
+    () => accounts.filter((a) => a.active && a.id !== 'cash_in_hand'),
+    [accounts]
+  );
   const accountMap = useMemo(() => {
     const m = new Map<string, FinAccount>();
     for (const a of accounts) m.set(a.id, a);
@@ -389,6 +399,8 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     }
     setSingleDesc('');
     setSingleNote('');
+    setSingleAllowOverdraft(false);
+    setSingleOverdraftReason('');
     setSingleError(null);
     setAddOpen(true);
   };
@@ -396,6 +408,8 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   const handleSingleModeChange = (nextMode: SingleMode) => {
     setSingleMode(nextMode);
     setAddStep('form');
+    setSingleAllowOverdraft(false);
+    setSingleOverdraftReason('');
     setSingleError(null);
     if (nextMode !== 'transfer') {
       const groupCats = getActiveCategoriesForGroup(nextMode);
@@ -529,6 +543,20 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     singleToAccountId,
   ]);
 
+  const singleWillOverdraft = useMemo(() => {
+    const amt = roundMoney2(singleAmount ?? 0);
+    if (!(amt > 0)) return false;
+    if (singleMode === 'transfer') {
+      const fromAcc = accountMap.get(singleAccountId);
+      return Boolean(fromAcc && roundMoney2(fromAcc.currentBalance - amt) < 0);
+    }
+    if ((singleMode === 'expense' || singleMode === 'loss') && singleAccountId !== NON_CASH_LOSS_ACCOUNT_ID) {
+      const acc = accountMap.get(singleAccountId);
+      return Boolean(acc && roundMoney2(acc.currentBalance - amt) < 0);
+    }
+    return false;
+  }, [accountMap, singleAccountId, singleAmount, singleMode]);
+
   const handleSingleProceedToPreview = (e: React.FormEvent) => {
     e.preventDefault();
     setSingleError(null);
@@ -553,10 +581,16 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
       }
       const fromAcc = accountMap.get(singleAccountId);
       if (fromAcc && roundMoney2(fromAcc.currentBalance) < amt) {
-        setSingleError(
-          `Insufficient balance in ${fromAcc.name} (available ${fmt(fromAcc.currentBalance)}).`
-        );
-        return;
+        if (!singleAllowOverdraft) {
+          setSingleError(
+            `Insufficient balance in ${fromAcc.name} (available ${fmt(fromAcc.currentBalance)}). Enable Super Admin Overdraft Override with a reason if intentional.`
+          );
+          return;
+        }
+        if (!singleOverdraftReason.trim()) {
+          setSingleError('Please enter a mandatory Super Admin overdraft override reason.');
+          return;
+        }
       }
       setAddStep('preview');
       return;
@@ -573,12 +607,20 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     if (singleAccountId !== NON_CASH_LOSS_ACCOUNT_ID) {
       const acc = accountMap.get(singleAccountId);
       if (!acc) {
-        setSingleError('Select a valid Cash / Bank / MFS account.');
+        setSingleError('Select a valid Bank / MFS account.');
         return;
       }
       if ((singleMode === 'expense' || singleMode === 'loss') && roundMoney2(acc.currentBalance) < amt) {
-        setSingleError(`Insufficient balance in ${acc.name} (available ${fmt(acc.currentBalance)}).`);
-        return;
+        if (!singleAllowOverdraft) {
+          setSingleError(
+            `Insufficient balance in ${acc.name} (available ${fmt(acc.currentBalance)}). Enable Super Admin Overdraft Override with a reason if intentional.`
+          );
+          return;
+        }
+        if (!singleOverdraftReason.trim()) {
+          setSingleError('Please enter a mandatory Super Admin overdraft override reason.');
+          return;
+        }
       }
     }
 
@@ -588,6 +630,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   const handleConfirmSingleSave = async () => {
     setSingleError(null);
     const amt = roundMoney2(singleAmount ?? 0);
+    const override = singleWillOverdraft && singleAllowOverdraft ? singleOverdraftReason.trim() : undefined;
     setSingleSubmitting(true);
     try {
       if (singleMode === 'transfer') {
@@ -598,6 +641,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
             amount: amt,
             date: singleDate,
             note: singleNote.trim() || singleDesc.trim() || undefined,
+            overdraftOverrideReason: override,
           },
           user
         );
@@ -625,6 +669,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
           description: singleDesc.trim(),
           note: singleNote.trim() || undefined,
           receiptUrl: readyUrl,
+          overdraftOverrideReason: override,
         },
         user
       );
@@ -718,6 +763,8 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     setBatchMode('expense');
     setBatchRows([createBlankBatchRow('expense'), createBlankBatchRow('expense')]);
     setBatchStep('form');
+    setBatchAllowOverdraft(false);
+    setBatchOverdraftReason('');
     setBatchError(null);
     setBatchOpen(true);
   };
@@ -725,6 +772,8 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   const handleBatchModeChange = (nextMode: FinCategoryGroup) => {
     setBatchMode(nextMode);
     setBatchStep('form');
+    setBatchAllowOverdraft(false);
+    setBatchOverdraftReason('');
     setBatchError(null);
     const groupCats = getActiveCategoriesForGroup(nextMode);
     const firstCat = groupCats[0];
@@ -823,10 +872,16 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     }
     const overdraft = batchAccountPreview.find((p) => p.isOverdraft);
     if (overdraft) {
-      setBatchError(
-        `Insufficient combined balance in ${overdraft.name} (available ${fmt(overdraft.before)}, needed ${fmt(Math.abs(overdraft.delta))}).`
-      );
-      return;
+      if (!batchAllowOverdraft) {
+        setBatchError(
+          `Insufficient combined balance in ${overdraft.name} (available ${fmt(overdraft.before)}, needed ${fmt(Math.abs(overdraft.delta))}). Enable Super Admin Overdraft Override below if intentional.`
+        );
+        return;
+      }
+      if (!batchOverdraftReason.trim()) {
+        setBatchError('Please provide a mandatory Super Admin overdraft override reason.');
+        return;
+      }
     }
     setBatchStep('preview');
   };
@@ -834,6 +889,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   const handleConfirmBatchSave = async () => {
     setBatchSubmitting(true);
     setBatchError(null);
+    const hasOverdraft = batchAccountPreview.some((p) => p.isOverdraft);
     try {
       const rowsPayload: FinBatchRowInput[] = batchRows.map((r) => ({
         date: r.date,
@@ -845,7 +901,12 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
         note: r.note.trim() || undefined,
       }));
       const res = await postBatchIncomeExpenseTransaction(
-        { entryType: batchMode, rows: rowsPayload },
+        {
+          entryType: batchMode,
+          rows: rowsPayload,
+          overdraftOverrideReason:
+            hasOverdraft && batchAllowOverdraft ? batchOverdraftReason.trim() : undefined,
+        },
         user
       );
       showToast(
@@ -963,6 +1024,28 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     void loadPageAndSummary(0, null, true);
   };
 
+  const reversePredictedNegativeAccounts = useMemo(() => {
+    if (!reverseTarget) return [] as Array<{ id: string; name: string; after: number }>;
+    const deltas = new Map<string, number>();
+    for (const l of reverseTarget.lines || []) {
+      const accId = resolveCashAccountIdForCoa(l.coaCode, l.cashAccountId);
+      if (!accId || accId === 'cash_in_hand') continue;
+      const delta = Number(l.credit || 0) - Number(l.debit || 0);
+      deltas.set(accId, (deltas.get(accId) || 0) + delta);
+    }
+    const list: Array<{ id: string; name: string; after: number }> = [];
+    for (const [accId, delta] of deltas.entries()) {
+      if (delta >= 0) continue;
+      const acc = accounts.find((a) => a.id === accId);
+      const before = acc ? Number(acc.currentBalance || 0) : 0;
+      const after = Math.round((before + delta) * 100) / 100;
+      if (after < 0) {
+        list.push({ id: accId, name: acc?.name || accId, after });
+      }
+    }
+    return list;
+  }, [reverseTarget, accounts]);
+
   const handleConfirmReverse = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reverseTarget) return;
@@ -970,14 +1053,32 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
       setReverseError('Please provide a clear reason (at least 3 characters).');
       return;
     }
+    if (reversePredictedNegativeAccounts.length > 0 && !reverseAllowOverdraft) {
+      setReverseError(
+        `Reversing makes ${reversePredictedNegativeAccounts.map((a) => `${a.name} (${fmt(a.after)})`).join(', ')} negative. Enable Super Admin override below with a reason if intentional.`
+      );
+      return;
+    }
+    if (reverseAllowOverdraft && !reverseOverdraftReason.trim()) {
+      setReverseError('Please provide a mandatory Super Admin override reason.');
+      return;
+    }
     setReversing(true);
     setReverseError(null);
     try {
       await reverseLedgerEntryTransaction(
-        { entryId: reverseTarget.id, reason: reverseReason },
+        {
+          entryId: reverseTarget.id,
+          reason: reverseReason,
+          overdraftOverrideReason: reverseAllowOverdraft
+            ? reverseOverdraftReason.trim()
+            : undefined,
+        },
         user
       );
       setReverseTarget(null);
+      setReverseAllowOverdraft(false);
+      setReverseOverdraftReason('');
       showToast('Reversal entry appended to ledger and balances restored.', 'success');
       setCursorStack([null]);
       await loadPageAndSummary(0, null, true);
@@ -1185,11 +1286,13 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
               >
                 <option value="all">All Accounts</option>
-                {accounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name}
-                  </option>
-                ))}
+                {accounts
+                  .filter((acc) => acc.id !== 'cash_in_hand' || Math.abs(acc.currentBalance || 0) > 0.001)
+                  .map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name}{acc.currentBalance < 0 ? ' (Negative)' : ''}
+                    </option>
+                  ))}
               </select>
             </div>
 
@@ -1643,7 +1746,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     >
                       {activeAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
-                          {acc.name} ({fmt(acc.currentBalance)})
+                          {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' [NEGATIVE]' : ''}
                         </option>
                       ))}
                     </select>
@@ -1659,7 +1762,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     >
                       {activeAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
-                          {acc.name} ({fmt(acc.currentBalance)})
+                          {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' [NEGATIVE]' : ''}
                         </option>
                       ))}
                     </select>
@@ -1678,7 +1781,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     >
                       {activeAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
-                          {acc.name} ({fmt(acc.currentBalance)})
+                          {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' [NEGATIVE]' : ''}
                         </option>
                       ))}
                       {singleMode === 'loss' && (
@@ -1737,7 +1840,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                       ? 'e.g. Courier claim refund'
                       : singleMode === 'loss'
                       ? 'e.g. Thermal printer head damaged'
-                      : 'e.g. Cash deposited to City Bank'
+                      : 'e.g. bKash sweep to City Bank'
                   }
                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
                 />
@@ -1825,6 +1928,32 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     {singleMode} entry of {fmt(roundMoney2(singleAmount ?? 0))} on {singleDate}{' '}
                     already exists in loaded entries ({singleDuplicateMatches[0].description}).
                   </div>
+                </div>
+              )}
+
+              {singleWillOverdraft && (
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-xs">
+                  <div className="font-bold text-rose-800 dark:text-rose-300">
+                    Overdraft Alert: This posting makes {accountMap.get(singleAccountId)?.name || singleAccountId} negative.
+                  </div>
+                  <label className="inline-flex items-center gap-2 font-semibold text-rose-900 dark:text-rose-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={singleAllowOverdraft}
+                      onChange={(e) => setSingleAllowOverdraft(e.target.checked)}
+                      className="rounded border-rose-400"
+                    />
+                    <span>Super Admin Overdraft Override (logs audit entry)</span>
+                  </label>
+                  {singleAllowOverdraft && (
+                    <input
+                      type="text"
+                      value={singleOverdraftReason}
+                      onChange={(e) => setSingleOverdraftReason(e.target.value)}
+                      placeholder="Mandatory reason for negative balance override..."
+                      className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                    />
+                  )}
                 </div>
               )}
 
@@ -2065,7 +2194,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                       >
                         {activeAccounts.map((acc) => (
                           <option key={acc.id} value={acc.id}>
-                            {acc.name} ({fmt(acc.currentBalance)})
+                            {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' [NEGATIVE]' : ''}
                           </option>
                         ))}
                         {batchMode === 'loss' && (
@@ -2085,6 +2214,32 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                   </div>
                 ))}
               </div>
+
+              {batchAccountPreview.some((p) => p.isOverdraft) && (
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-xs">
+                  <div className="font-bold text-rose-800 dark:text-rose-300">
+                    Overdraft Alert: One or more accounts will drop below ৳0.00.
+                  </div>
+                  <label className="inline-flex items-center gap-2 font-semibold text-rose-900 dark:text-rose-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={batchAllowOverdraft}
+                      onChange={(e) => setBatchAllowOverdraft(e.target.checked)}
+                      className="rounded border-rose-400"
+                    />
+                    <span>Super Admin Overdraft Override (logs audit entry)</span>
+                  </label>
+                  {batchAllowOverdraft && (
+                    <input
+                      type="text"
+                      value={batchOverdraftReason}
+                      onChange={(e) => setBatchOverdraftReason(e.target.value)}
+                      placeholder="Mandatory reason for negative balance override..."
+                      className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                    />
+                  )}
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <Button
@@ -2347,6 +2502,36 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
             />
           </div>
+          {reversePredictedNegativeAccounts.length > 0 && (
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-xs">
+              <div className="font-bold text-rose-800 dark:text-rose-300">
+                Overdraft Warning: Reversal makes{' '}
+                {reversePredictedNegativeAccounts
+                  .map((a) => `${a.name} (${fmt(a.after)})`)
+                  .join(', ')}{' '}
+                negative.
+              </div>
+              <label className="inline-flex items-center gap-2 font-semibold text-rose-900 dark:text-rose-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={reverseAllowOverdraft}
+                  onChange={(e) => setReverseAllowOverdraft(e.target.checked)}
+                  className="rounded border-rose-400"
+                />
+                <span>Super Admin Overdraft Override (logs audit entry)</span>
+              </label>
+              {reverseAllowOverdraft && (
+                <input
+                  type="text"
+                  value={reverseOverdraftReason}
+                  onChange={(e) => setReverseOverdraftReason(e.target.value)}
+                  placeholder="Mandatory reason for negative balance override..."
+                  className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                />
+              )}
+            </div>
+          )}
+
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
             <Button type="button" variant="ghost" size="sm" onClick={() => setReverseTarget(null)}>
               Cancel

@@ -359,6 +359,22 @@ export function resolveCoaForCashAccount(account: Pick<FinAccount, 'id' | 'name'
   };
 }
 
+export function resolveCashAccountIdForCoa(
+  coaCode?: string,
+  explicitCashAccountId?: string
+): string | null {
+  if (explicitCashAccountId && explicitCashAccountId.trim()) {
+    return explicitCashAccountId.trim();
+  }
+  if (!coaCode) return null;
+  const coa = COA_ACCOUNTS[coaCode];
+  if (coa?.cashAccountId) return coa.cashAccountId;
+  for (const [accId, code] of Object.entries(ACCOUNT_TO_COA_CODE)) {
+    if (code === coaCode) return accId;
+  }
+  return null;
+}
+
 export function toPaisa(amount: number): number {
   return Math.round(roundMoney2(amount) * 100);
 }

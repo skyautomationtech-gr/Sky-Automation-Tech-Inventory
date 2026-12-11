@@ -154,7 +154,7 @@ export default function SupplierManagement({
     setLoading(true);
     try {
       const [pageRes, summaryRes] = await Promise.all([
-        getSuppliersPage({ pageSize: 100 }),
+        getSuppliersPage({ pageSize: 30 }),
         getSuppliersSummaryAggregate().catch(() => null),
       ]);
       setSuppliers(pageRes.items || []);
@@ -172,7 +172,7 @@ export default function SupplierManagement({
     if (!lastSupplierDoc || loadingMore) return;
     setLoadingMore(true);
     try {
-      const pageRes = await getSuppliersPage({ pageSize: 100, cursor: lastSupplierDoc });
+      const pageRes = await getSuppliersPage({ pageSize: 30, cursor: lastSupplierDoc });
       setSuppliers((prev) => [...prev, ...(pageRes.items || [])]);
       setLastSupplierDoc(pageRes.lastDoc);
       setHasMoreSuppliers(pageRes.hasMore);
@@ -189,7 +189,7 @@ export default function SupplierManagement({
     try {
       const [payments, logs] = await Promise.all([
         getSupplierPayments(supplier.id),
-        getStockLogs()
+        getStockLogs(undefined, 50)
       ]);
       setSupplierPayments(payments || []);
       const filteredLogs = (logs || []).filter(l => 

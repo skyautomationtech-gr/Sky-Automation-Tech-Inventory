@@ -1221,6 +1221,14 @@ service cloud.firestore {
     // ==========================================
     // NEW FINANCE MODULE (fin_* — SUPER ADMIN ONLY)
     // ==========================================
+    function hasCreatedLedgerInSameBatch(ledgerId) {
+      return ledgerId is string &&
+        ledgerId.size() > 0 &&
+        ledgerId.size() <= 128 &&
+        !exists(/databases/$(database)/documents/fin_ledger/$(ledgerId)) &&
+        existsAfter(/databases/$(database)/documents/fin_ledger/$(ledgerId));
+    }
+
     function isValidFinAccount(data, accountId) {
       return data.keys().hasAll([
           'id', 'name', 'type', 'role', 'openingBalance', 'currentBalance',
@@ -1228,7 +1236,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'name', 'type', 'role', 'openingBalance', 'currentBalance',
-          'active', 'isSystemSeeded', 'sortOrder', 'note', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+          'active', 'isSystemSeeded', 'sortOrder', 'note', 'lastLedgerEntryId',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
         ]) &&
         data.id == accountId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
@@ -1240,6 +1249,7 @@ service cloud.firestore {
         data.isSystemSeeded is bool &&
         data.sortOrder is number && data.sortOrder >= 0 &&
         (!('note' in data) || (data.note is string && data.note.size() <= 200)) &&
+        (!('lastLedgerEntryId' in data) || (data.lastLedgerEntryId is string && data.lastLedgerEntryId.size() <= 128)) &&
         data.createdAt is number &&
         data.updatedAt is number &&
         data.createdBy is string && data.createdBy.size() <= 128 &&
@@ -1306,7 +1316,8 @@ service cloud.firestore {
           'SWEEP_POSTED', 'ENTRY_REVERSED', 'COURIER_CREATED', 'COURIER_UPDATED',
           'CATEGORY_UPDATED', 'SETTINGS_UPDATED', 'RECEIVABLE_CREATED',
           'RECEIVABLE_UPDATED', 'RECEIVABLE_PAYMENT_RECEIVED', 'BATCH_LEDGER_POSTED',
-          'RECEIPT_ATTACHED', 'LEDGER_POSTED'
+          'RECEIPT_ATTACHED', 'LEDGER_POSTED', 'BALANCE_RECOMPUTED',
+          'CORRECTION_APPLIED', 'OVERRIDDEN_NEGATIVE_BALANCE'
         ] &&
         data.targetCollection is string && data.targetCollection.size() <= 64 &&
         data.targetId is string && data.targetId.size() <= 128 &&
@@ -1322,12 +1333,18 @@ service cloud.firestore {
       return configId == 'config' &&
         data.keys().hasAll(['id', 'numberFormat', 'autoPosting', 'openingConfirmed', 'openingDate', 'updatedAt']) &&
         data.keys().hasOnly([
-          'id', 'numberFormat', 'saleRecognitionPoint', 'legacyAccountingPostingsEnabled',
+          'id', 'numberFormat', 'defaultCashAccountId', 'saleRecognitionPoint', 'legacyAccountingPostingsEnabled',
           'courierUnsettledThresholdDays', 'autoPosting', 'openingConfirmed', 'openingDate',
           'openingConfirmedAt', 'openingConfirmedBy', 'openingConfirmedByName', 'updatedAt', 'updatedBy'
         ]) &&
         data.id == 'config' &&
         data.numberFormat in ['bn', 'en'] &&
+        (!('defaultCashAccountId' in data) || (
+          data.defaultCashAccountId is string &&
+          data.defaultCashAccountId.size() >= 1 &&
+          data.defaultCashAccountId.size() <= 128 &&
+          data.defaultCashAccountId != 'cash_in_hand'
+        )) &&
         (!('saleRecognitionPoint' in data) || data.saleRecognitionPoint in ['confirmation', 'delivered']) &&
         (!('legacyAccountingPostingsEnabled' in data) || data.legacyAccountingPostingsEnabled is bool) &&
         (!('courierUnsettledThresholdDays' in data) || (data.courierUnsettledThresholdDays is number && data.courierUnsettledThresholdDays >= 1 && data.courierUnsettledThresholdDays <= 90)) &&
@@ -1425,21 +1442,29 @@ service cloud.firestore {
       allow list: if isSuperAdmin();
       allow create: if isSuperAdmin() &&
         isValidId(accountId) &&
-        isValidFinAccount(request.resource.data, accountId);
+        isValidFinAccount(request.resource.data, accountId) &&
+        (
+          request.resource.data.currentBalance == 0 ||
+          hasCreatedLedgerInSameBatch(request.resource.data.get('lastLedgerEntryId', ''))
+        );
       allow update: if isValidId(accountId) &&
         isValidFinAccount(request.resource.data, accountId) &&
         request.resource.data.id == resource.data.id &&
         request.resource.data.createdAt == resource.data.createdAt &&
         (
+          request.resource.data.currentBalance == resource.data.currentBalance ||
+          hasCreatedLedgerInSameBatch(request.resource.data.get('lastLedgerEntryId', ''))
+        ) &&
+        (
           (isSuperAdmin() &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'name', 'type', 'role', 'currentBalance', 'active', 'note', 'sortOrder', 'updatedAt', 'updatedBy'
+              'name', 'type', 'role', 'currentBalance', 'active', 'note', 'lastLedgerEntryId', 'sortOrder', 'updatedAt', 'updatedBy'
             ])
           ) ||
           (isWorkingOrExempt() &&
             request.resource.data.updatedBy == request.auth.uid &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'currentBalance', 'updatedAt', 'updatedBy'
+              'currentBalance', 'lastLedgerEntryId', 'updatedAt', 'updatedBy'
             ])
           )
         );
@@ -1536,6 +1561,9 @@ service cloud.firestore {
     function isValidFinSummary(data, summaryId) {
       return data.id == summaryId &&
         data.updatedAt is number &&
+        data.lastLedgerEntryId is string &&
+        data.lastLedgerEntryId.size() > 0 &&
+        data.lastLedgerEntryId.size() <= 128 &&
         (
           (summaryId == 'global' &&
             data.coa1300Balance is number &&
@@ -1559,7 +1587,8 @@ service cloud.firestore {
       allow list: if isSuperAdmin();
       allow create, update: if isValidId(summaryId) &&
         (isSuperAdmin() || isWorkingOrExempt()) &&
-        isValidFinSummary(request.resource.data, summaryId);
+        isValidFinSummary(request.resource.data, summaryId) &&
+        hasCreatedLedgerInSameBatch(request.resource.data.get('lastLedgerEntryId', ''));
       allow delete: if false;
     }
   }

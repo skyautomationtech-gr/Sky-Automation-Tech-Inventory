@@ -222,10 +222,12 @@ function run() {
   assert.equal(accounts.length, 6);
   assert.equal(accounts.find((a) => a.id === 'city_bank')?.currentBalance, 2117.27);
   assert.equal(accounts.find((a) => a.id === 'cash_in_hand')?.currentBalance, 0);
+  assert.equal(accounts.find((a) => a.id === 'cash_in_hand')?.active, false);
 
   const couriers = buildSeededCouriers(1733000000000);
   assert.equal(couriers.length, 4);
   assert.equal(couriers.find((c) => c.id === 'sky_express')?.deliveryType, 'own_delivery');
+  assert.equal(couriers.find((c) => c.id === 'sky_express')?.defaultSettlementAccountId, 'city_bank');
 
   const openingEntries = buildOpeningLedgerEntries({
     payload,

@@ -12,7 +12,6 @@ import {
   type Transaction,
 } from '../firebase/meteredFirestore';
 import { db } from '../firebase/config';
-import { isFeatureEnabled } from '../firebase/quotaGuardConfig';
 import { handleFirestoreError, OperationType, sanitizeData } from '../firebase/sessionProfile';
 import { getDhakaDayEndMs, getDhakaDayStartMs, getDhakaIsoDate } from '../utils/dhakaDate';
 import type {
@@ -109,16 +108,31 @@ export function getPreOrderSupplierReversalLedgerId(preOrderId: string, paymentI
   return `rev_${getPreOrderSupplierLedgerId(preOrderId, paymentId)}`.slice(0, 118);
 }
 
-export function resolveFinAccountIdForPaymentMethod(method?: string | null): string {
+export function isCodPaymentMethod(method?: string | null): boolean {
   const raw = String(method || '').trim().toLowerCase();
-  if (!raw) return 'cash_in_hand';
-  if (raw === 'cash' || raw.includes('cash in hand') || raw === 'cod') return 'cash_in_hand';
+  return raw === 'cod' || raw.includes('cash on delivery');
+}
+
+export function resolveFinAccountIdForPaymentMethod(
+  method?: string | null,
+  preferredCashAccountId = 'city_bank'
+): string {
+  const safeCash =
+    preferredCashAccountId && preferredCashAccountId !== 'cash_in_hand'
+      ? preferredCashAccountId
+      : 'city_bank';
+  const raw = String(method || '').trim().toLowerCase();
+  if (!raw) return safeCash;
+  if (raw === 'cash' || raw.includes('cash in hand') || raw === 'cod' || raw.includes('cash on delivery')) {
+    return safeCash;
+  }
+  if (raw.includes('upay')) return 'upay';
   if (raw.includes('bkash')) return 'bkash';
   if (raw.includes('nagad')) return 'nagad';
   if (raw.includes('rocket')) return 'rocket';
   if (raw.includes('redot')) return 'redotpay';
   if (raw.includes('bank') || raw.includes('city') || raw.includes('card')) return 'city_bank';
-  return 'cash_in_hand';
+  return safeCash;
 }
 
 export interface ResolvedOrderCourier {
@@ -763,6 +777,12 @@ export function normalizeFinSettingsDoc(raw?: Partial<FinSettings> | null): FinS
       typeof raw.legacyAccountingPostingsEnabled === 'boolean'
         ? raw.legacyAccountingPostingsEnabled
         : def.legacyAccountingPostingsEnabled,
+    defaultCashAccountId:
+      typeof raw.defaultCashAccountId === 'string' &&
+      raw.defaultCashAccountId.trim() &&
+      raw.defaultCashAccountId !== 'cash_in_hand'
+        ? raw.defaultCashAccountId.trim()
+        : def.defaultCashAccountId,
     autoPosting: {
       ...def.autoPosting,
       ...(raw.autoPosting || {}),
@@ -784,6 +804,7 @@ export function writeLedgerEntryInTransaction(params: {
   now: number;
   summaryState?: FinSummaryMutableState | null;
   targetEntryForReversal?: FinLedgerEntry | null;
+  overdraftOverrideReason?: string;
 }): void {
   const {
     txn,
@@ -794,18 +815,24 @@ export function writeLedgerEntryInTransaction(params: {
     now,
     summaryState,
     targetEntryForReversal,
+    overdraftOverrideReason,
   } = params;
   assertBalancedLines(entry.lines);
 
   const ledgerRef = doc(db, FIN_COLLECTIONS.LEDGER, entry.id);
   txn.set(ledgerRef, sanitizeData(entry));
 
+  const overdraftAudits: FinAuditEntry[] = [];
   for (const accId of entry.accountIds) {
     const acc = accountSnapsById.get(accId);
     if (!acc) {
       throw new Error(`Finance account "${accId}" was not found. Configure accounts in Finance first.`);
     }
-    if (!acc.active) {
+    const isReversingLegacyCash = entry.type === 'reversal' && accId === 'cash_in_hand';
+    if (accId === 'cash_in_hand' && !isReversingLegacyCash) {
+      throw new Error('Cash in Hand is disabled. Route cash to City Bank or an active wallet.');
+    }
+    if (!acc.active && !isReversingLegacyCash) {
       throw new Error(`Finance account "${acc.name}" is inactive.`);
     }
     const delta = computeCashAccountDeltaForLines(accId, entry.lines);
@@ -814,8 +841,44 @@ export function writeLedgerEntryInTransaction(params: {
       const nextDelta = roundMoney2(prevDelta + delta);
       accountRunningDeltas.set(accId, nextDelta);
       const nextBalance = roundMoney2((acc.currentBalance || 0) + nextDelta);
+      if (nextBalance < 0 && !(accId === 'cash_in_hand' && delta > 0)) {
+        const cleanOverride = overdraftOverrideReason?.trim();
+        if (!cleanOverride) {
+          throw new Error(
+            `Overdraft blocked: "${acc.name}" would become negative (৳${nextBalance.toFixed(
+              2
+            )}, current ৳${roundMoney2(acc.currentBalance || 0).toFixed(
+              2
+            )}). Super Admin override + reason required.`
+          );
+        }
+        const odAuditId = `audit_overdraft_${entry.id}_${accId}`.slice(0, 120);
+        overdraftAudits.push({
+          id: odAuditId,
+          action: 'OVERRIDDEN_NEGATIVE_BALANCE',
+          targetCollection: FIN_COLLECTIONS.ACCOUNTS,
+          targetId: accId,
+          summary: `Super Admin overrode negative balance on ${acc.name} (৳${roundMoney2(
+            acc.currentBalance || 0
+          ).toFixed(2)} → ৳${nextBalance.toFixed(2)}): ${cleanOverride.slice(0, 140)}`,
+          details: {
+            accountId: accId,
+            accountName: acc.name,
+            beforeBalance: roundMoney2(acc.currentBalance || 0),
+            afterBalance: nextBalance,
+            ledgerId: entry.id,
+            sourceType: entry.source?.type || entry.type,
+            reason: cleanOverride.slice(0, 300),
+          },
+          actorUid: actor.id,
+          actorEmail: actor.email || '',
+          actorName: actor.name || 'Super Admin',
+          createdAt: now,
+        });
+      }
       txn.update(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId), {
         currentBalance: nextBalance,
+        lastLedgerEntryId: entry.id,
         updatedAt: now,
         updatedBy: actor.id,
       });
@@ -850,6 +913,9 @@ export function writeLedgerEntryInTransaction(params: {
     createdAt: now,
   };
   txn.set(doc(db, FIN_COLLECTIONS.AUDIT, auditId), sanitizeData(auditDoc));
+  for (const odAudit of overdraftAudits) {
+    txn.set(doc(db, FIN_COLLECTIONS.AUDIT, odAudit.id), sanitizeData(odAudit));
+  }
 }
 
 // ==========================================
@@ -863,6 +929,7 @@ export async function recordOrderPayCourierFeeTransaction(
     paymentAccountId: string;
     date?: string;
     note?: string;
+    overdraftOverrideReason?: string;
   },
   user: Pick<UserProfile, 'id' | 'email' | 'name'>
 ): Promise<FinLedgerEntry> {
@@ -870,8 +937,8 @@ export async function recordOrderPayCourierFeeTransaction(
   if (!(feeActual > 0)) {
     throw new Error('Courier fee must be greater than zero.');
   }
-  if (!params.paymentAccountId) {
-    throw new Error('Select a Cash / Bank / MFS account to pay courier fee from.');
+  if (!params.paymentAccountId || params.paymentAccountId === 'cash_in_hand') {
+    throw new Error('Select a valid Bank / MFS account to pay courier fee from.');
   }
 
   const now = Date.now();
@@ -898,11 +965,6 @@ export async function recordOrderPayCourierFeeTransaction(
       const order = { ...(orderSnap.data() as Order), id: orderSnap.id };
       const acc = { ...(accSnap.data() as FinAccount), id: accSnap.id };
       if (!acc.active) throw new Error(`Account "${acc.name}" is inactive.`);
-      if (roundMoney2(acc.currentBalance) < feeActual) {
-        throw new Error(
-          `Insufficient balance in ${acc.name} (available ৳${roundMoney2(acc.currentBalance).toFixed(2)}).`
-        );
-      }
 
       const resolvedCourier = resolveFinCourierFromOrder(order);
       if (resolvedCourier.deliveryType === 'own_delivery') {
@@ -918,19 +980,19 @@ export async function recordOrderPayCourierFeeTransaction(
         isOwnDelivery: false,
       });
 
-      const isShortfallPayable = calc.courierShortfallPayable > 0 && calc.codAmount > 0;
-      const effectivePayAmt = isShortfallPayable ? calc.courierShortfallPayable : feeActual;
-      if (roundMoney2(acc.currentBalance) < effectivePayAmt) {
+      if (calc.codAmount > 0) {
         throw new Error(
-          `Insufficient balance in ${acc.name} (available ৳${roundMoney2(acc.currentBalance).toFixed(2)}).`
+          `Pay courier fee is restricted to fully prepaid external-courier orders (remaining COD ৳${calc.codAmount.toFixed(
+            2
+          )}). External COD orders deduct their fee during Courier Settlement.`
         );
       }
 
       const lines = buildPayCourierFeeLines({
         deliveryChargeBilled: billed,
-        courierFeeActual: effectivePayAmt,
+        courierFeeActual: feeActual,
         paymentAccount: acc,
-        isShortfallPayable,
+        isShortfallPayable: false,
         memo: params.note?.trim() || `${resolvedCourier.courierName} fee for order ${order.id}`,
       });
       const totals = assertBalancedLines(lines);
@@ -941,7 +1003,7 @@ export async function recordOrderPayCourierFeeTransaction(
         type: 'expense',
         amount: totals.totalDebit,
         category: 'Courier Fee',
-        description: `Paid ${resolvedCourier.courierName} courier fee ৳${effectivePayAmt.toFixed(2)} for Order ${order.id} from ${acc.name}`,
+        description: `Paid ${resolvedCourier.courierName} courier fee ৳${feeActual.toFixed(2)} for Order ${order.id} from ${acc.name}`,
         ...(params.note?.trim() ? { note: params.note.trim().slice(0, 300) } : {}),
         lines,
         totalDebit: totals.totalDebit,
@@ -971,6 +1033,7 @@ export async function recordOrderPayCourierFeeTransaction(
         actor: { id: user.id, name: user.name || 'Super Admin', email: user.email },
         now,
         summaryState,
+        overdraftOverrideReason: params.overdraftOverrideReason,
       });
       writeFinSummaryStateInTransaction(txn, summaryState);
 
@@ -978,7 +1041,7 @@ export async function recordOrderPayCourierFeeTransaction(
         orderRef,
         sanitizeData({
           courierFeeActual: feeActual,
-          courierFeePaid: effectivePayAmt,
+          courierFeePaid: feeActual,
           courierFeePaidAccountId: acc.id,
           deliveryType: resolvedCourier.deliveryType,
           courierId: resolvedCourier.courierId,
@@ -1003,12 +1066,16 @@ export async function recordOrderReturnCourierCostTransaction(
     paymentAccountId: string | null; // null => Courier Payable (2300)
     date?: string;
     note?: string;
+    overdraftOverrideReason?: string;
   },
   user: Pick<UserProfile, 'id' | 'email' | 'name'>
 ): Promise<FinLedgerEntry> {
   const amount = roundMoney2(params.amount);
   if (!(amount > 0)) {
     throw new Error('Return courier cost must be greater than zero.');
+  }
+  if (params.paymentAccountId === 'cash_in_hand') {
+    throw new Error('Cash in Hand is disabled. Use City Bank or an active wallet.');
   }
 
   const now = Date.now();
@@ -1039,11 +1106,6 @@ export async function recordOrderReturnCourierCostTransaction(
         if (!accSnap || !accSnap.exists()) throw new Error('Selected payment account not found.');
         acc = { ...(accSnap.data() as FinAccount), id: accSnap.id };
         if (!acc.active) throw new Error(`Account "${acc.name}" is inactive.`);
-        if (roundMoney2(acc.currentBalance) < amount) {
-          throw new Error(
-            `Insufficient balance in ${acc.name} (available ৳${roundMoney2(acc.currentBalance).toFixed(2)}).`
-          );
-        }
       }
 
       const lines = buildReturnCourierCostLines({
@@ -1090,6 +1152,7 @@ export async function recordOrderReturnCourierCostTransaction(
         actor: { id: user.id, name: user.name || 'Super Admin', email: user.email },
         now,
         summaryState,
+        overdraftOverrideReason: params.overdraftOverrideReason,
       });
       writeFinSummaryStateInTransaction(txn, summaryState);
 
@@ -1142,11 +1205,12 @@ export async function manualPostOrderToFinanceTransaction(
       if (invSnap.exists()) prelimInvoice = { ...(invSnap.data() as Invoice), id: invSnap.id };
     }
 
+    const cashDefaultAccId = settings.defaultCashAccountId || 'city_bank';
     const payRecords = buildNormalizedOrderPaymentRecords(prelimOrder);
     const neededAccountIds = new Set<string>();
     const nonPrePrelim = payRecords.filter((p) => !p.isPreOrderAdvance);
     for (const p of nonPrePrelim) {
-      neededAccountIds.add(resolveFinAccountIdForPaymentMethod(p.method));
+      neededAccountIds.add(resolveFinAccountIdForPaymentMethod(p.method, cashDefaultAccId));
     }
 
     const saleLedgerId = getOrderSaleLedgerId(prelimOrder.id);
@@ -1234,12 +1298,16 @@ export async function manualPostOrderToFinanceTransaction(
       const deltas = new Map<string, number>();
       const created: FinLedgerEntry[] = [];
 
-      // 1. Post missing non-pre-order cash/bank/MFS receipts
-      // Payments before sale recognition date post to Customer Advances (2100);
-      // if sale already exists before payment (e.g. due collection), post to Customer Due / Courier Receivable.
+      // 1. Post missing non-pre-order bank/MFS/cash receipts
+      // External-courier COD entries marked as 'COD' do NOT receive money upfront; money arrives via Courier Settlement.
       for (const p of nonPrePayRecords) {
         if (existingPayMap.get(p.payKey)) continue;
-        const payAccId = resolveFinAccountIdForPaymentMethod(p.method);
+        if (!isOwnDelivery && isCodPaymentMethod(p.method)) {
+          throw new Error(
+            `External-courier order ${order.id} cannot post a COD cash receipt upfront. Collect COD remittance via Finance → Courier Settlement.`
+          );
+        }
+        const payAccId = resolveFinAccountIdForPaymentMethod(p.method, cashDefaultAccId);
         const payAcc = accountMap.get(payAccId);
         if (!payAcc) {
           throw new Error(`Account "${payAccId}" not found. Configure accounts in Finance first.`);
@@ -1566,11 +1634,13 @@ export function rebuildOrderDraftEntries(
   const saleId = getOrderSaleLedgerId(order.id);
   const saleAlreadyExists = existingLedgerIds.has(saleId);
 
+  const cashDefaultAccId = settings.defaultCashAccountId || 'city_bank';
   for (const p of nonPrePayRecords) {
+    if (!isOwnDelivery && isCodPaymentMethod(p.method)) continue;
     const payLedgerId = getOrderPaymentLedgerId(order.id, p.payKey);
     if (existingLedgerIds.has(payLedgerId)) continue;
     hasMissingPayments = true;
-    const accId = resolveFinAccountIdForPaymentMethod(p.method);
+    const accId = resolveFinAccountIdForPaymentMethod(p.method, cashDefaultAccId);
     const acc = accountsById.get(accId) || { id: accId, name: p.method || accId };
     const isAfterSale = saleAlreadyExists && p.payKey !== 'init';
     const lines = buildOrderPaymentLines({
@@ -1702,7 +1772,10 @@ export function rebuildOrderDraftEntries(
     safeFee > 0 &&
     !existingLedgerIds.has(feeLedgerId)
   ) {
-    const accId = draft.payCourierFeeAccountId || resolveFinAccountIdForPaymentMethod(draft.paymentMethod);
+    const accId =
+      draft.payCourierFeeAccountId && draft.payCourierFeeAccountId !== 'cash_in_hand'
+        ? draft.payCourierFeeAccountId
+        : resolveFinAccountIdForPaymentMethod(draft.paymentMethod, cashDefaultAccId);
     const acc = accountsById.get(accId) || { id: accId, name: accId };
     const feeLines = buildPayCourierFeeLines({
       deliveryChargeBilled: safeDelivery,
@@ -1791,12 +1864,6 @@ export async function previewBackfillFromDate(
   ordersById: Map<string, Order>;
   existingLedgerIds: Set<string>;
 }> {
-  if (!isFeatureEnabled('financeBackfillScan')) {
-    throw new Error(
-      'Backfill scanner is disabled by default to protect Firestore quota. Enable "Finance Sales & Advance Backfill Scanner" in Finance Settings first.'
-    );
-  }
-
   const toDate = options?.toDate || getDhakaIsoDate();
   const maxDocs = Math.min(Math.max(Number(options?.maxDocsPerCollection ?? 50), 10), 150);
   const fromStartMs = getDhakaDayStartMs(fromDate);
@@ -1898,7 +1965,10 @@ export async function previewBackfillFromDate(
     const feeActual = computeOrderCourierFeeActual(order, inv, couriers);
     const invTotal = roundMoney2(Number(order.totalAmount ?? inv?.totalAmount ?? 0));
     const cogsTotal = computeOrderCogsTotal(order);
-    const payAccId = resolveFinAccountIdForPaymentMethod(order.paymentMethod);
+    const payAccId = resolveFinAccountIdForPaymentMethod(
+      order.paymentMethod,
+      settings.defaultCashAccountId || 'city_bank'
+    );
 
     const baseDraft: BackfillOrderItemDraft = {
       kind: 'order',
@@ -1977,7 +2047,10 @@ export async function previewBackfillFromDate(
       continue;
     }
 
-    const accId = resolveFinAccountIdForPaymentMethod(p.method);
+    const accId = resolveFinAccountIdForPaymentMethod(
+      p.method,
+      settings.defaultCashAccountId || 'city_bank'
+    );
     const acc = accountsById.get(accId) || { id: accId, name: p.method || accId };
     const lines = buildPreOrderAdvanceLines({
       amount: roundMoney2(p.amount),

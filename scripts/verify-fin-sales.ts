@@ -354,7 +354,12 @@ function run() {
   assert.equal(isStatusAtOrPastRecognition('Delivered', 'delivered'), true);
   assert.equal(resolveFinAccountIdForPaymentMethod('bKash'), 'bkash');
   assert.equal(resolveFinAccountIdForPaymentMethod('City Bank / Card'), 'city_bank');
-  assert.equal(resolveFinAccountIdForPaymentMethod('Cash'), 'cash_in_hand');
+  assert.equal(resolveFinAccountIdForPaymentMethod('Cash'), 'city_bank');
+  assert.equal(resolveFinAccountIdForPaymentMethod('Cash', 'bkash'), 'bkash');
+  assert.equal(resolveFinAccountIdForPaymentMethod('Upay'), 'upay');
+  assert.equal(resolveFinAccountIdForPaymentMethod('Cash on Delivery'), 'city_bank');
+  assert.equal(normalizeFinSettingsDoc({}).defaultCashAccountId, 'city_bank');
+  assert.equal(normalizeFinSettingsDoc({ defaultCashAccountId: 'cash_in_hand' }).defaultCashAccountId, 'city_bank');
 
   const ids = [
     getOrderSaleLedgerId('ord1'),

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getLowDataMode, setLowDataModeLocal, useLowDataMode } from './lowDataMode';
+import { getLowDataMode, useLowDataMode } from './lowDataMode';
 
 export { useLowDataMode };
 
@@ -26,47 +26,47 @@ export const KILL_SWITCH_DESCRIPTORS: KillSwitchDescriptor[] = [
   {
     key: 'heartbeat',
     label: 'Attendance Heartbeat & Clock Probe',
-    description: '5-minute presence heartbeats, server clock probe writes, and stale session sweeps.',
+    description: 'Background presence heartbeats and server clock probe writes (disabled permanently).',
   },
   {
     key: 'notifications',
     label: 'Notifications Live Listeners',
-    description: 'Real-time notifications & pre-order alert listeners and daily reminder sync.',
+    description: 'Real-time notification listeners (disabled permanently; loads on demand).',
   },
   {
     key: 'catalogListener',
     label: 'Catalog & Sub-Brand Background Sync',
-    description: 'Live products onSnapshot listener and automatic sub-brand seed check.',
+    description: 'Real-time products listener (disabled permanently; uses local cache & manual refresh).',
   },
   {
     key: 'globalSearchIndex',
     label: 'Global Search Cloud Index',
-    description: 'Multi-collection Firestore preloading when opening the Ctrl+K search palette.',
+    description: 'Multi-collection Firestore preloading on search open (disabled; searches local cache).',
   },
   {
     key: 'attendanceReports',
     label: 'Attendance Live Presence & Auto Cleanup',
-    description: 'Live working presence listener, automatic old-record cleanup, and presence sweeps.',
+    description: 'Live presence listener and startup stale sweeps (disabled; uses on-demand refresh).',
   },
   {
     key: 'preOrderStats',
-    label: 'Pre-Order Stats & Reminder Sync',
-    description: 'Pre-order stats counter reads, chart scans, and daily reminder generation.',
+    label: 'Pre-Order Heavy Startup Sync',
+    description: 'Background reminder and chart preloads (disabled; loads only on explicit button click).',
   },
   {
     key: 'financeIntegrityCheck',
     label: 'Finance Balance Integrity Scanner (Manual)',
-    description: 'Manual bounded ledger integrity audit across date ranges (OFF by default to protect quota).',
+    description: 'Manual bounded ledger integrity audit across date ranges (only runs on user click).',
   },
   {
     key: 'financeBackfillScan',
     label: 'Finance Sales & Advance Backfill Scanner (Manual)',
-    description: 'Manual date-bounded scan of orders, invoices, and pre-orders for missing postings (OFF by default).',
+    description: 'Manual date-bounded scan of orders, invoices, and pre-orders (only runs on user click).',
   },
   {
     key: 'financeSummaryRebuild',
     label: 'Finance Summary Recompute / Rebuild (Manual)',
-    description: 'Manual bounded rebuild of fin_summary rollups from ledger history (OFF by default).',
+    description: 'Manual bounded rebuild of fin_summary rollups (only runs on user click).',
   },
 ];
 
@@ -76,119 +76,33 @@ export interface QuotaGuardConfig {
   killSwitches: KillSwitchesMap;
 }
 
-const STORAGE_KEY = 'sat_quota_guard_config_v1';
-const URL_SAFE_SESSION_KEY = 'sat_quota_guard_url_safe';
-
 const DEFAULT_KILL_SWITCHES: KillSwitchesMap = {
-  heartbeat: true,
-  notifications: true,
-  catalogListener: true,
-  globalSearchIndex: true,
-  attendanceReports: true,
-  preOrderStats: true,
-  financeIntegrityCheck: false,
-  financeBackfillScan: false,
-  financeSummaryRebuild: false,
-};
-
-const ALL_DISABLED_KILL_SWITCHES: KillSwitchesMap = {
   heartbeat: false,
   notifications: false,
   catalogListener: false,
   globalSearchIndex: false,
   attendanceReports: false,
   preOrderStats: false,
-  financeIntegrityCheck: false,
-  financeBackfillScan: false,
-  financeSummaryRebuild: false,
+  financeIntegrityCheck: true,
+  financeBackfillScan: true,
+  financeSummaryRebuild: true,
 };
 
 const subscribers = new Set<() => void>();
 
-function detectUrlSafeParam(): '1' | '0' | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const val = params.get('safe');
-    if (val === '1' || val === 'true') {
-      window.sessionStorage?.setItem(URL_SAFE_SESSION_KEY, '1');
-      return '1';
-    }
-    if (val === '0' || val === 'false') {
-      window.sessionStorage?.removeItem(URL_SAFE_SESSION_KEY);
-      return '0';
-    }
-    if (window.sessionStorage?.getItem(URL_SAFE_SESSION_KEY) === '1') {
-      return '1';
-    }
-  } catch {}
-  return null;
-}
+let state: QuotaGuardConfig = {
+  safeMode: false,
+  safeModeUrlForced: false,
+  killSwitches: { ...DEFAULT_KILL_SWITCHES },
+};
 
-function readStoredConfig(): { safeMode: boolean; killSwitches: KillSwitchesMap } {
-  if (typeof window === 'undefined') {
-    return { safeMode: false, killSwitches: { ...DEFAULT_KILL_SWITCHES } };
-  }
+// Clean up any legacy Quota Guard local/session state left in browser storage
+if (typeof window !== 'undefined') {
   try {
-    const raw = window.localStorage?.getItem(STORAGE_KEY);
-    if (!raw) {
-      return { safeMode: false, killSwitches: { ...DEFAULT_KILL_SWITCHES } };
-    }
-    const parsed = JSON.parse(raw);
-    const nextSwitches: KillSwitchesMap = { ...DEFAULT_KILL_SWITCHES };
-    if (parsed?.killSwitches && typeof parsed.killSwitches === 'object') {
-      (Object.keys(DEFAULT_KILL_SWITCHES) as BackgroundKillSwitchKey[]).forEach((k) => {
-        if (typeof parsed.killSwitches[k] === 'boolean') {
-          nextSwitches[k] = parsed.killSwitches[k];
-        }
-      });
-    }
-    return {
-      safeMode: Boolean(parsed?.safeMode),
-      killSwitches: nextSwitches,
-    };
-  } catch {
-    return { safeMode: false, killSwitches: { ...DEFAULT_KILL_SWITCHES } };
-  }
-}
-
-function writeStoredConfig(safeMode: boolean, killSwitches: KillSwitchesMap): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage?.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        safeMode: Boolean(safeMode),
-        killSwitches,
-        updatedAt: Date.now(),
-      })
-    );
+    window.localStorage?.removeItem('sat_quota_guard_config_v1');
+    window.sessionStorage?.removeItem('sat_quota_guard_url_safe');
   } catch {}
 }
-
-let state: QuotaGuardConfig = (() => {
-  const urlFlag = detectUrlSafeParam();
-  const stored = readStoredConfig();
-  if (urlFlag === '0') {
-    if (stored.safeMode) {
-      writeStoredConfig(false, stored.killSwitches);
-    }
-    return {
-      safeMode: false,
-      safeModeUrlForced: false,
-      killSwitches: stored.killSwitches,
-    };
-  }
-  const urlForced = urlFlag === '1';
-  if (urlForced) {
-    setLowDataModeLocal(true);
-  }
-  return {
-    safeMode: Boolean(stored.safeMode || urlForced),
-    safeModeUrlForced: urlForced,
-    killSwitches: stored.killSwitches,
-  };
-})();
 
 function notify(): void {
   subscribers.forEach((cb) => {
@@ -200,9 +114,9 @@ function notify(): void {
 
 export function getQuotaGuardConfig(): QuotaGuardConfig {
   return {
-    safeMode: state.safeMode,
-    safeModeUrlForced: state.safeModeUrlForced,
-    killSwitches: state.safeMode ? { ...ALL_DISABLED_KILL_SWITCHES } : { ...state.killSwitches },
+    safeMode: false,
+    safeModeUrlForced: false,
+    killSwitches: { ...state.killSwitches },
   };
 }
 
@@ -211,7 +125,7 @@ export function getRawKillSwitches(): KillSwitchesMap {
 }
 
 export function isSafeModeActive(): boolean {
-  return state.safeMode;
+  return false;
 }
 
 export function isLowDataModeEnabled(): boolean {
@@ -219,54 +133,35 @@ export function isLowDataModeEnabled(): boolean {
 }
 
 export function isFeatureEnabled(key: BackgroundKillSwitchKey): boolean {
-  if (state.safeMode) return false;
-  return state.killSwitches[key] !== false;
+  return state.killSwitches[key] === true;
 }
 
-export function setSafeModeEnabled(enabled: boolean): void {
-  const next = Boolean(enabled);
-  if (!next && state.safeModeUrlForced && typeof window !== 'undefined') {
-    try {
-      window.sessionStorage?.removeItem(URL_SAFE_SESSION_KEY);
-    } catch {}
-  }
+export function setSafeModeEnabled(_enabled: boolean): void {
   state = {
     ...state,
-    safeMode: next,
-    safeModeUrlForced: next ? state.safeModeUrlForced : false,
+    safeMode: false,
+    safeModeUrlForced: false,
   };
-  writeStoredConfig(state.safeMode, state.killSwitches);
-  if (next) {
-    setLowDataModeLocal(true);
-  }
   notify();
 }
 
 export function setKillSwitchEnabled(key: BackgroundKillSwitchKey, enabled: boolean): void {
-  const nextSwitches: KillSwitchesMap = {
-    ...state.killSwitches,
-    [key]: Boolean(enabled),
-  };
   state = {
     ...state,
-    killSwitches: nextSwitches,
+    killSwitches: {
+      ...state.killSwitches,
+      [key]: Boolean(enabled),
+    },
   };
-  writeStoredConfig(state.safeMode, nextSwitches);
   notify();
 }
 
 export function resetQuotaGuardConfig(): void {
-  if (typeof window !== 'undefined') {
-    try {
-      window.sessionStorage?.removeItem(URL_SAFE_SESSION_KEY);
-    } catch {}
-  }
   state = {
     safeMode: false,
     safeModeUrlForced: false,
     killSwitches: { ...DEFAULT_KILL_SWITCHES },
   };
-  writeStoredConfig(false, state.killSwitches);
   notify();
 }
 

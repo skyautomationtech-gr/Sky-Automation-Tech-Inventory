@@ -157,7 +157,7 @@ export default function CustomerManagement({
     if (customers.length === 0) setLoading(true);
     try {
       const [pageRes, totalCount] = await Promise.all([
-        getCustomersPage({ pageSize: 200 }),
+        getCustomersPage({ pageSize: 30 }),
         getCollectionCount('customers').catch(() => 0),
       ]);
       setCustomers(pageRes.items || []);
@@ -180,7 +180,7 @@ export default function CustomerManagement({
     if (!lastCustomerDoc || loadingMore) return;
     setLoadingMore(true);
     try {
-      const pageRes = await getCustomersPage({ pageSize: 200, cursor: lastCustomerDoc });
+      const pageRes = await getCustomersPage({ pageSize: 30, cursor: lastCustomerDoc });
       setCustomers((prev) => [...prev, ...(pageRes.items || [])]);
       setLastCustomerDoc(pageRes.lastDoc);
       setHasMoreCustomers(pageRes.hasMore);

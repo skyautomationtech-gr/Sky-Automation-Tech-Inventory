@@ -23,11 +23,6 @@ import {
 } from './meteredFirestore';
 import { auth, db } from './config';
 import { perfTrackRead, perfTrackWrite, perfTimeAsync } from '../utils/perfLogger';
-import {
-  isFeatureEnabled,
-  isLowDataModeEnabled,
-  isSafeModeActive,
-} from './quotaGuardConfig';
 import { registerPublicTrackingSyncer } from './trackingSyncBridge';
 import {
   SHARED_ACCOUNTING_TAG,
@@ -121,7 +116,12 @@ import {
   buildReversalLines,
   extractAccountIdsFromLines,
 } from '../finance/chartOfAccounts';
-import { FIN_COLLECTIONS, invalidateFinCache } from '../finance/finDb';
+import {
+  FIN_COLLECTIONS,
+  getDefaultFinSettings,
+  getFinSettings,
+  invalidateFinCache,
+} from '../finance/finDb';
 import {
   readFinSummaryRefsInTransaction,
   writeFinSummaryStateInTransaction,
@@ -856,10 +856,15 @@ export async function createPreOrder(
       : '';
   const initLockRef = initLockId ? doc(db, 'payments_txn_locks', initLockId) : null;
 
+  const finSettingsPrelim =
+    initialAdvanceAmount > 0 && input.initialAdvance
+      ? await getFinSettings().catch(() => getDefaultFinSettings())
+      : getDefaultFinSettings();
+  const preferredCashAccId = finSettingsPrelim.defaultCashAccountId || 'city_bank';
   const initPaymentId = initialAdvanceAmount > 0 && input.initialAdvance ? `PAY_${safeIdempotency}_init` : '';
   const initAccId =
     initialAdvanceAmount > 0 && input.initialAdvance
-      ? resolveFinAccountIdForPaymentMethod(input.initialAdvance.method)
+      ? resolveFinAccountIdForPaymentMethod(input.initialAdvance.method, preferredCashAccId)
       : '';
   let postedFinanceOnCreate = false;
 
@@ -2464,7 +2469,11 @@ export async function collectPreOrderPayment(
 
   let resultPayment!: PreOrderPayment;
   let resultOrder!: PreOrder;
-  const finAccId = resolveFinAccountIdForPaymentMethod(input.method);
+  const finSettingsPrelim = await getFinSettings().catch(() => getDefaultFinSettings());
+  const finAccId = resolveFinAccountIdForPaymentMethod(
+    input.method,
+    finSettingsPrelim.defaultCashAccountId || 'city_bank'
+  );
   const finAdvLedgerId = getPreOrderAdvanceLedgerId(preOrderId, paymentId);
   let postedFinanceOnCollect = false;
 
@@ -2936,7 +2945,10 @@ export async function verifyPreOrderPayment(
         ? payment.txnLockId || buildPaymentTxnLockId(payment.method, payment.referenceNo)
         : '';
     const lockRef = lockId ? doc(db, 'payments_txn_locks', lockId) : null;
-    const finAccId = resolveFinAccountIdForPaymentMethod(payment.method);
+    const finAccId = resolveFinAccountIdForPaymentMethod(
+      payment.method,
+      finSettings.defaultCashAccountId || 'city_bank'
+    );
     const finLedgerId =
       payment.type === 'refund'
         ? getPreOrderRefundLedgerId(preOrderId, paymentId)
@@ -3930,7 +3942,11 @@ export async function refundPreOrderPayment(
 
   let resultPayment!: PreOrderPayment;
   let resultOrder!: PreOrder;
-  const finRefundAccId = resolveFinAccountIdForPaymentMethod(input.method);
+  const finSettingsPrelim = await getFinSettings().catch(() => getDefaultFinSettings());
+  const finRefundAccId = resolveFinAccountIdForPaymentMethod(
+    input.method,
+    finSettingsPrelim.defaultCashAccountId || 'city_bank'
+  );
   const finRefundLedgerId = getPreOrderRefundLedgerId(preOrderId, paymentId);
   let postedFinanceOnRefund = false;
 
@@ -4356,6 +4372,9 @@ function matchesPaymentFilters(
   return true;
 }
 
+let cachedReversalPaymentIds: { ts: number; ids: Set<string> } | null = null;
+const PRE_ORDER_AUX_CACHE_TTL_MS = 3 * 60 * 1000;
+
 export async function queryPreOrderPaymentsGroup(
   options: QueryPreOrderPaymentsGroupOptions = {}
 ): Promise<QueryPreOrderPaymentsGroupResult> {
@@ -4364,20 +4383,28 @@ export async function queryPreOrderPaymentsGroup(
   }
   const pageSize = Math.min(Math.max(Number(options.pageSize) || 25, 1), 100);
 
-  // Fetch reversed payment IDs from reversal entries across ledger (small set)
-  const reversedPaymentIds = new Set<string>();
-  try {
-    const revSnap = await getDocs(
-      query(collectionGroup(db, 'payments'), where('type', '==', 'reversal'), limit(500))
-    );
-    revSnap.forEach((d) => {
-      const data = d.data() as PreOrderPayment;
-      if (data.reversesPaymentId) {
-        reversedPaymentIds.add(data.reversesPaymentId);
-      }
-    });
-  } catch (err) {
-    console.warn('Reversal lookup fallback:', err);
+  // Fetch reversed payment IDs from reversal entries across ledger (cached 3m, bounded to 100)
+  let reversedPaymentIds = new Set<string>();
+  if (
+    cachedReversalPaymentIds &&
+    Date.now() - cachedReversalPaymentIds.ts < PRE_ORDER_AUX_CACHE_TTL_MS
+  ) {
+    reversedPaymentIds = cachedReversalPaymentIds.ids;
+  } else {
+    try {
+      const revSnap = await getDocs(
+        query(collectionGroup(db, 'payments'), where('type', '==', 'reversal'), limit(100))
+      );
+      revSnap.forEach((d) => {
+        const data = d.data() as PreOrderPayment;
+        if (data.reversesPaymentId) {
+          reversedPaymentIds.add(data.reversesPaymentId);
+        }
+      });
+      cachedReversalPaymentIds = { ts: Date.now(), ids: reversedPaymentIds };
+    } catch (err) {
+      console.warn('Reversal lookup fallback:', err);
+    }
   }
 
   const buildPrimaryQuery = () => {
@@ -4445,7 +4472,7 @@ export async function queryPreOrderPaymentsGroup(
   const parentMap = new Map<string, PreOrder>();
   if (missingParentIds.length > 0) {
     await Promise.all(
-      missingParentIds.slice(0, 30).map(async (poId) => {
+      missingParentIds.slice(0, 10).map(async (poId) => {
         try {
           const poSnap = await getDoc(doc(db, 'preOrders', poId));
           if (poSnap.exists()) {
@@ -4581,6 +4608,8 @@ export interface PreOrderPaymentsSummaryKPIs {
   dueOrdersCount: number;
 }
 
+const paymentsSummaryCache = new Map<string, { ts: number; data: PreOrderPaymentsSummaryKPIs }>();
+
 export async function getPreOrderPaymentsSummary(
   allowedSubBrands?: string[],
   subBrandFilter?: string
@@ -4595,10 +4624,43 @@ export async function getPreOrderPaymentsSummary(
       dueOrdersCount: 0,
     };
   }
+  const cacheKey = `${(allowedSubBrands || []).join(',')}|${subBrandFilter || 'ALL'}`;
+  const cached = paymentsSummaryCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < PRE_ORDER_AUX_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  // Fast path: when unfiltered across all brands, use the cached single summary doc (0-1 reads)
+  const isUnfiltered =
+    (!allowedSubBrands || allowedSubBrands.length === 0) &&
+    (!subBrandFilter || subBrandFilter === 'ALL');
+  if (isUnfiltered) {
+    const summary = await getPreOrderStatsSummary().catch(() => null);
+    if (summary) {
+      let dueOrdersCount = 0;
+      if ((summary.totalCustomerDue || 0) > 0) {
+        const dueSnap = await getDocs(
+          query(collection(db, 'preOrders'), where('dueAmount', '>', 0), limit(50))
+        ).catch(() => null);
+        dueOrdersCount = dueSnap ? dueSnap.size : 0;
+      }
+      const fastResult: PreOrderPaymentsSummaryKPIs = {
+        totalVerifiedAdvance: Number(summary.totalAdvanceCollected || 0),
+        totalPendingVerification: Number(summary.pendingPaymentAmount || 0),
+        totalCustomerDue: Number(summary.totalCustomerDue || 0),
+        totalRefunded: Number(summary.totalRefunded || 0),
+        pendingCountApprox: Number(summary.pendingPaymentCount || 0),
+        dueOrdersCount,
+      };
+      paymentsSummaryCache.set(cacheKey, { ts: Date.now(), data: fastResult });
+      return fastResult;
+    }
+  }
+
   const [ordersSnap, pendingSnap] = await Promise.all([
-    getDocs(query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), limit(500))),
+    getDocs(query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), limit(120))),
     getDocs(
-      query(collectionGroup(db, 'payments'), where('status', '==', 'pending'), limit(500))
+      query(collectionGroup(db, 'payments'), where('status', '==', 'pending'), limit(50))
     ).catch(() => null),
   ]);
 
@@ -4639,7 +4701,7 @@ export async function getPreOrderPaymentsSummary(
     });
   }
 
-  return {
+  const result: PreOrderPaymentsSummaryKPIs = {
     totalVerifiedAdvance: fromPaisa(verifiedPaisa),
     totalPendingVerification: fromPaisa(pendingPaisa),
     totalCustomerDue: fromPaisa(duePaisa),
@@ -4647,6 +4709,8 @@ export async function getPreOrderPaymentsSummary(
     pendingCountApprox,
     dueOrdersCount,
   };
+  paymentsSummaryCache.set(cacheKey, { ts: Date.now(), data: result });
+  return result;
 }
 
 // ==========================================
@@ -6385,7 +6449,11 @@ export async function addPreOrderSupplierPayment(
   const paymentId = `SUPPAY_${sanitizeIdFragment(input.idempotencyKey.trim())}`;
   const payRef = doc(db, 'preOrderSupplierPayments', paymentId);
 
-  const finSupAccId = resolveFinAccountIdForPaymentMethod(input.method);
+  const finSettingsPrelim = await getFinSettings().catch(() => getDefaultFinSettings());
+  const finSupAccId = resolveFinAccountIdForPaymentMethod(
+    input.method,
+    finSettingsPrelim.defaultCashAccountId || 'city_bank'
+  );
   const finSupLedgerId = getPreOrderSupplierLedgerId(primaryPreOrderId, paymentId);
   let postedFinanceOnSupPay = false;
 
@@ -8615,9 +8683,16 @@ export async function cancelAndReconcilePreOrder(
 
   let result!: CancelAndReconcileResult;
 
+  const finSettingsPrelim =
+    input.refundMethod && input.customerResolution !== 'no_refund' && input.customerResolution !== 'none'
+      ? await getFinSettings().catch(() => getDefaultFinSettings())
+      : getDefaultFinSettings();
   const finCancelRefundAccId =
     input.refundMethod && input.customerResolution !== 'no_refund' && input.customerResolution !== 'none'
-      ? resolveFinAccountIdForPaymentMethod(input.refundMethod)
+      ? resolveFinAccountIdForPaymentMethod(
+          input.refundMethod,
+          finSettingsPrelim.defaultCashAccountId || 'city_bank'
+        )
       : '';
   const finCancelRefundPaymentId = `PAY_${safeKey}_refund`;
   const finCancelRefundLedgerId = getPreOrderRefundLedgerId(preOrderId, finCancelRefundPaymentId);
@@ -9622,13 +9697,14 @@ let preOrderDashboardCache: {
   ts: number;
   data: PreOrderDashboardData;
 } | null = null;
-const PRE_ORDER_DASHBOARD_CACHE_TTL_MS = 60_000;
+const PRE_ORDER_DASHBOARD_CACHE_TTL_MS = 3 * 60 * 1000;
 
 export async function loadPreOrderDashboardData(options: {
   canViewProfit: boolean;
   canViewSupplier: boolean;
   allowedSubBrands?: string[];
   forceRefresh?: boolean;
+  loadDetailed?: boolean;
 }): Promise<PreOrderDashboardData> {
   if (!auth?.currentUser) {
     return {
@@ -9646,9 +9722,8 @@ export async function loadPreOrderDashboardData(options: {
     };
   }
 
-  const lightweightSummaryOnly =
-    !options.forceRefresh &&
-    (isSafeModeActive() || isLowDataModeEnabled() || !isFeatureEnabled('preOrderStats'));
+  // Summary-first by default: read ONLY 1 summary doc + recent 15 audit entries + settings unless loadDetailed is explicitly requested
+  const lightweightSummaryOnly = !options.loadDetailed;
 
   const cacheKey = `${auth.currentUser.uid}:${options.canViewProfit ? 1 : 0}:${options.canViewSupplier ? 1 : 0}:${(options.allowedSubBrands || []).join(',')}:${lightweightSummaryOnly ? 'lite' : 'full'}`;
   if (
@@ -9660,18 +9735,17 @@ export async function loadPreOrderDashboardData(options: {
     return preOrderDashboardCache.data;
   }
 
-  // Safe Mode / Low Data / preOrderStats kill switch: read ONLY the 1 summary doc + recent 20 audit entries + settings
   if (lightweightSummaryOnly) {
     const [summaryDoc, auditSnap, settings] = await Promise.all([
-      getPreOrderStatsSummary(),
-      getDocs(query(collection(db, 'preOrderAudit'), orderBy('timestamp', 'desc'), limit(21))).catch(
+      getPreOrderStatsSummary({ forceRefresh: Boolean(options.forceRefresh) }),
+      getDocs(query(collection(db, 'preOrderAudit'), orderBy('timestamp', 'desc'), limit(16))).catch(
         () => null
       ),
       getPreOrderSettings(),
     ]);
     const activityDocs = auditSnap ? auditSnap.docs : [];
-    const activityHasMore = activityDocs.length > 20;
-    const slicedAuditDocs = activityHasMore ? activityDocs.slice(0, 20) : activityDocs;
+    const activityHasMore = activityDocs.length > 15;
+    const slicedAuditDocs = activityHasMore ? activityDocs.slice(0, 15) : activityDocs;
     const activity = slicedAuditDocs.map((d) => ({
       ...(d.data() as PreOrderAuditEntry),
       id: d.id,
@@ -9697,19 +9771,19 @@ export async function loadPreOrderDashboardData(options: {
 
   const [summaryDoc, ordersSnap, paymentsSnap, postings, auditSnap, supPays, settings] =
     await Promise.all([
-      getPreOrderStatsSummary(),
-      getDocs(query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), limit(150))),
-      getDocs(query(collectionGroup(db, 'payments'), orderBy('createdAt', 'desc'), limit(150))).catch(
+      getPreOrderStatsSummary({ forceRefresh: Boolean(options.forceRefresh) }),
+      getDocs(query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), limit(100))),
+      getDocs(query(collectionGroup(db, 'payments'), orderBy('createdAt', 'desc'), limit(100))).catch(
         () => null
       ),
       options.canViewProfit
-        ? getPreOrderAccountingPostings(undefined, 200).catch(() => [] as AccountingPosting[])
+        ? getPreOrderAccountingPostings(undefined, 120).catch(() => [] as AccountingPosting[])
         : Promise.resolve([] as AccountingPosting[]),
-      getDocs(query(collection(db, 'preOrderAudit'), orderBy('timestamp', 'desc'), limit(21))).catch(
+      getDocs(query(collection(db, 'preOrderAudit'), orderBy('timestamp', 'desc'), limit(16))).catch(
         () => null
       ),
       options.canViewSupplier
-        ? getPreOrderSupplierPayments(undefined, 150).catch(() => [] as PreOrderSupplierPayment[])
+        ? getPreOrderSupplierPayments(undefined, 100).catch(() => [] as PreOrderSupplierPayment[])
         : Promise.resolve([] as PreOrderSupplierPayment[]),
       getPreOrderSettings(),
     ]);
@@ -9813,10 +9887,17 @@ export interface PreOrderReportsDataset {
   auditLogs: PreOrderAuditEntry[];
 }
 
+let preOrderReportsCache: {
+  key: string;
+  ts: number;
+  data: PreOrderReportsDataset;
+} | null = null;
+
 export async function loadPreOrderReportsDataset(options: {
   canViewProfit: boolean;
   canViewSupplier: boolean;
   allowedSubBrands?: string[];
+  forceRefresh?: boolean;
 }): Promise<PreOrderReportsDataset> {
   if (!auth?.currentUser) {
     return {
@@ -9829,21 +9910,31 @@ export async function loadPreOrderReportsDataset(options: {
       auditLogs: [],
     };
   }
+  const cacheKey = `${auth.currentUser.uid}:${options.canViewProfit ? 1 : 0}:${options.canViewSupplier ? 1 : 0}:${(options.allowedSubBrands || []).join(',')}`;
+  if (
+    !options.forceRefresh &&
+    preOrderReportsCache &&
+    preOrderReportsCache.key === cacheKey &&
+    Date.now() - preOrderReportsCache.ts < PRE_ORDER_AUX_CACHE_TTL_MS
+  ) {
+    return preOrderReportsCache.data;
+  }
+
   const [ordersSnap, paymentsSnap, suppliers, supPays, postings, auditLogs] = await Promise.all([
-    getDocs(query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), limit(500))),
-    getDocs(query(collectionGroup(db, 'payments'), orderBy('createdAt', 'desc'), limit(600))).catch(
+    getDocs(query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), limit(200))),
+    getDocs(query(collectionGroup(db, 'payments'), orderBy('createdAt', 'desc'), limit(250))).catch(
       () => null
     ),
     options.canViewSupplier
       ? getSuppliers().catch(() => [] as Supplier[])
       : Promise.resolve([] as Supplier[]),
     options.canViewSupplier
-      ? getPreOrderSupplierPayments(undefined, 400).catch(() => [] as PreOrderSupplierPayment[])
+      ? getPreOrderSupplierPayments(undefined, 150).catch(() => [] as PreOrderSupplierPayment[])
       : Promise.resolve([] as PreOrderSupplierPayment[]),
     options.canViewProfit
-      ? getPreOrderAccountingPostings(undefined, 500).catch(() => [] as AccountingPosting[])
+      ? getPreOrderAccountingPostings(undefined, 200).catch(() => [] as AccountingPosting[])
       : Promise.resolve([] as AccountingPosting[]),
-    getPreOrderAuditLogs(undefined, 200).catch(() => [] as PreOrderAuditEntry[]),
+    getPreOrderAuditLogs(undefined, 100).catch(() => [] as PreOrderAuditEntry[]),
   ]);
 
   let preOrders = ordersSnap.docs.map((d) =>
@@ -9865,7 +9956,7 @@ export async function loadPreOrderReportsDataset(options: {
       ? await getPreOrderPrivateCostsMap(preOrders.slice(0, 25).map((o) => o.id), { maxUncached: 25 })
       : {};
 
-  return {
+  const result: PreOrderReportsDataset = {
     preOrders,
     payments,
     privateCostsByOrder,
@@ -9874,6 +9965,8 @@ export async function loadPreOrderReportsDataset(options: {
     postings,
     auditLogs,
   };
+  preOrderReportsCache = { key: cacheKey, ts: Date.now(), data: result };
+  return result;
 }
 
 export async function getPreOrdersByCustomer(

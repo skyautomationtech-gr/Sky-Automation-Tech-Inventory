@@ -1111,6 +1111,7 @@
         "isSystemSeeded": { "type": "boolean" },
         "sortOrder": { "type": "number" },
         "note": { "type": "string" },
+        "lastLedgerEntryId": { "type": "string" },
         "createdAt": { "type": "number" },
         "updatedAt": { "type": "number" },
         "createdBy": { "type": "string" },
@@ -1170,6 +1171,7 @@
       "properties": {
         "id": { "type": "string" },
         "numberFormat": { "type": "string" },
+        "defaultCashAccountId": { "type": "string" },
         "saleRecognitionPoint": { "type": "string" },
         "legacyAccountingPostingsEnabled": { "type": "boolean" },
         "courierUnsettledThresholdDays": { "type": "number" },
@@ -1308,9 +1310,10 @@
         "belowCostCount": { "type": "number" },
         "byBrand": { "type": "object" },
         "collectedByAccount": { "type": "object" },
+        "lastLedgerEntryId": { "type": "string" },
         "updatedAt": { "type": "number" }
       },
-      "required": ["id", "date", "productSalesRevenue", "cogs", "totalCollected", "updatedAt"]
+      "required": ["id", "date", "productSalesRevenue", "cogs", "totalCollected", "lastLedgerEntryId", "updatedAt"]
     }
   },
   "firestore": {

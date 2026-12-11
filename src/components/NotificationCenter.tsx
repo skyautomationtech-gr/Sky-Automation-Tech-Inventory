@@ -18,7 +18,6 @@ import {
   collection,
   getDocs,
   limit,
-  onSnapshot,
   orderBy,
   query,
 } from '../firebase/meteredFirestore';
@@ -39,10 +38,8 @@ import {
 } from '../firebase/db';
 import { hasPermission } from '../preOrders/constants';
 import { auth, db } from '../firebase/config';
-import { perfTrackListener, perfTrackRead } from '../utils/perfLogger';
+import { perfTrackRead } from '../utils/perfLogger';
 import { formatBrandBadgeMeta, getUserAllowedSubBrandIds, isLegacySatCode } from '../utils/subBrands';
-import { useQuotaGuardConfig } from '../firebase/quotaGuardConfig';
-import { useLowDataMode } from '../firebase/lowDataMode';
 
 interface NotificationCenterProps {
   user: UserProfile | null;
@@ -164,9 +161,6 @@ export default function NotificationCenter({
   const locallyReadRef = useRef(locallyReadIds);
   locallyReadRef.current = locallyReadIds;
   const pendingApprovalCacheRef = useRef<{ ts: number; count: number }>({ ts: 0, count: 0 });
-  const quotaGuard = useQuotaGuardConfig();
-  const lowDataMode = useLowDataMode();
-  const liveNotificationsAllowed = quotaGuard.killSwitches.notifications && !lowDataMode;
 
   const isSuperAdmin = user?.role === 'superadmin' || (user?.role as string) === 'super_admin';
   const isAdminOrOwner = isSuperAdmin || user?.role === 'admin';
@@ -322,20 +316,22 @@ export default function NotificationCenter({
   const compileFnRef = useRef(compileNotificationsList);
   compileFnRef.current = compileNotificationsList;
 
-  const fetchAndCompileNotifications = useCallback(async () => {
+  const fetchAndCompileNotifications = useCallback(async (forceRefresh: boolean = false) => {
     if (!auth?.currentUser || !user?.id) return;
     setLoading(true);
     setFetchError(null);
-    pendingApprovalCacheRef.current.ts = 0; // force fresh pending-users check on explicit refresh
+    if (forceRefresh) {
+      pendingApprovalCacheRef.current.ts = 0; // force fresh pending-users check on explicit refresh
+    }
     try {
       const [dbNotifs, poSnap] = await Promise.all([
-        getNotifications(true),
+        getNotifications(true, { limitCount: 15, forceRefresh }),
         canViewPreOrders
           ? getDocs(
               query(
                 collection(db, 'preOrderNotifications'),
                 orderBy('createdAt', 'desc'),
-                limit(15)
+                limit(10)
               )
             )
           : Promise.resolve(null),
@@ -365,93 +361,12 @@ export default function NotificationCenter({
     }
   }, [user?.id, canViewPreOrders]);
 
-  // Real-time Firestore listeners (bounded to 25 ERP + 15 PO, never re-subscribed on product/user object churn, disabled in Safe/LowData/killed)
+  // Zero background listeners: only reset pre-order cache if permission is lost
   useEffect(() => {
-    if (!auth?.currentUser || !user?.id) return;
-    if (!liveNotificationsAllowed) {
-      return;
-    }
-
-    let active = true;
-    const releaseErp = perfTrackListener('notifications/erp');
-    const erpQuery = query(
-      collection(db, 'notifications'),
-      orderBy('createdAt', 'desc'),
-      limit(25)
-    );
-    const unsubErp = onSnapshot(
-      erpQuery,
-      async (snapshot) => {
-        if (!active) return;
-        perfTrackRead('notifications/erpSnapshot', snapshot.docChanges().length || 1);
-        const docs = snapshot.docs.map(
-          (docSnap) => ({ id: docSnap.id, ...docSnap.data() } as AppNotification)
-        );
-        latestErpRef.current = docs;
-        const compiled = await compileFnRef.current(docs, latestPoRef.current);
-        if (!active) return;
-        setNotifications(compiled);
-        setHasLoadedOnce(true);
-        setFetchError(null);
-      },
-      (err) => {
-        if (!active) return;
-        console.warn('Notification listener error:', err);
-        setFetchError(
-          err?.code === 'permission-denied'
-            ? 'Unable to load notifications due to missing permissions.'
-            : 'Notification connection interrupted. Click Retry to refresh.'
-        );
-      }
-    );
-
-    let unsubPo: (() => void) | null = null;
-    let releasePo: (() => void) | null = null;
-    if (canViewPreOrders) {
-      releasePo = perfTrackListener('notifications/preOrder');
-      const poQuery = query(
-        collection(db, 'preOrderNotifications'),
-        orderBy('createdAt', 'desc'),
-        limit(15)
-      );
-      unsubPo = onSnapshot(
-        poQuery,
-        async (snapshot) => {
-          if (!active) return;
-          perfTrackRead('notifications/poSnapshot', snapshot.docChanges().length || 1);
-          const docs = snapshot.docs.map(
-            (docSnap) =>
-              ({ ...(docSnap.data() as PreOrderNotification), id: docSnap.id })
-          );
-          latestPoRef.current = docs;
-          const compiled = await compileFnRef.current(latestErpRef.current, docs);
-          if (!active) return;
-          setNotifications(compiled);
-          setHasLoadedOnce(true);
-          setFetchError(null);
-        },
-        (err) => {
-          if (!active) return;
-          console.warn('Pre-order notification listener error:', err);
-          setFetchError(
-            err?.code === 'permission-denied'
-              ? 'Unable to load pre-order notifications due to permissions.'
-              : 'Could not sync pre-order alerts. Click Retry to refresh.'
-          );
-        }
-      );
-    } else {
+    if (!canViewPreOrders) {
       latestPoRef.current = [];
     }
-
-    return () => {
-      active = false;
-      releaseErp();
-      unsubErp();
-      if (releasePo) releasePo();
-      if (unsubPo) unsubPo();
-    };
-  }, [user?.id, canViewPreOrders, liveNotificationsAllowed]);
+  }, [canViewPreOrders]);
 
   // Re-compile locally from in-memory refs when products array updates (0 Firestore reads)
   useEffect(() => {
@@ -747,7 +662,7 @@ export default function NotificationCenter({
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => fetchAndCompileNotifications()}
+                  onClick={() => fetchAndCompileNotifications(true)}
                   disabled={loading}
                   title="Refresh notifications"
                   className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-[#D4AF37] flex items-center gap-1 cursor-pointer rounded px-1.5 py-0.5 disabled:opacity-50"
@@ -830,7 +745,7 @@ export default function NotificationCenter({
                     </p>
                     <button
                       type="button"
-                      onClick={() => fetchAndCompileNotifications()}
+                      onClick={() => fetchAndCompileNotifications(true)}
                       className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-rose-500/40"
                     >
                       <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
@@ -935,7 +850,7 @@ export default function NotificationCenter({
           const next = !isOpen;
           setIsOpen(next);
           if (next && (!hasLoadedOnce || fetchError)) {
-            fetchAndCompileNotifications();
+            fetchAndCompileNotifications(false);
           }
         }}
         aria-haspopup="dialog"

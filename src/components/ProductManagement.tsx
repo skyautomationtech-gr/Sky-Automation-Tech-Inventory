@@ -1125,9 +1125,9 @@ export default function ProductManagement({
   const checkProductReferences = async (productId: string): Promise<{ ordersCount: number, invoicesCount: number, logsCount: number }> => {
     try {
       const [allOrders, allInvoices, allLogs] = await Promise.all([
-        getOrders({ limitCount: 300 }),
-        getInvoices({ limitCount: 300 }),
-        getStockLogs(productId)
+        getOrders({ limitCount: 50 }),
+        getInvoices({ limitCount: 50 }),
+        getStockLogs(productId, 50)
       ]);
 
       const ordersCount = (allOrders || []).filter(o => o.items?.some(item => item.productId === productId)).length;

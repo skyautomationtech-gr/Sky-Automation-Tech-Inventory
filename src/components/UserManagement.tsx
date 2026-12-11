@@ -13,7 +13,6 @@ import {
 import { getSubBrands, migrateUsersSatAccess } from '../firebase/subBrandsRegistry';
 import { 
   getAllUsers, 
-  subscribeToUsers,
   createUserProfile, 
   updateUserProfile, 
   getPrivateEmploymentInfo,
@@ -23,7 +22,6 @@ import {
   purgeStoredPasswordsFromFirestore,
   PasswordPurgeResult,
 } from '../firebase/db';
-import { useLowDataMode, useQuotaGuardState } from '../firebase/quotaGuardConfig';
 import { getDhakaIsoDate } from '../utils/dhakaDate';
 import { useDialog } from '../design-system';
 import {
@@ -224,27 +222,23 @@ export default function UserManagement({
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
 
-  const quotaGuard = useQuotaGuardState();
-  const lowDataMode = useLowDataMode();
-  const liveUsersAllowed = !quotaGuard.safeMode && !lowDataMode;
-
   useEffect(() => {
+    let active = true;
     setLoading(true);
-    getRolePermissions().then((perms) => setRolePermsMatrix(perms)).catch(() => {});
-    getSubBrands().then((list) => setRegistrySubBrands(list)).catch(() => {});
-    if (!liveUsersAllowed) {
-      getAllUsers()
-        .then((list) => setUsers(list || []))
-        .catch(() => {})
-        .finally(() => setLoading(false));
-      return;
-    }
-    const unsub = subscribeToUsers((list) => {
-      setUsers(list || []);
-      setLoading(false);
-    });
-    return () => unsub();
-  }, [liveUsersAllowed]);
+    getRolePermissions().then((perms) => { if (active) setRolePermsMatrix(perms); }).catch(() => {});
+    getSubBrands().then((list) => { if (active) setRegistrySubBrands(list); }).catch(() => {});
+    getAllUsers()
+      .then((list) => {
+        if (active) setUsers(list || []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (externalSubBrands && externalSubBrands.length > 0) {
@@ -318,7 +312,7 @@ export default function UserManagement({
   const fetchUsersList = async () => {
     setLoading(true);
     try {
-      const list = await getAllUsers();
+      const list = await getAllUsers(true);
       setUsers(list || []);
     } catch (err) {
       console.error('UserManagement: fetchUsersList failed:', err);

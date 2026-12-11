@@ -6,8 +6,9 @@ import { createEmptyPreOrderStats } from '../preOrders/stats';
 import { perfTrackRead } from '../utils/perfLogger';
 
 const ROLE_PERMISSIONS_CACHE_KEY = 'sat_cache_role_permissions';
-const ROLE_PERMISSIONS_TTL_MS = 5 * 60 * 1000;
-const STATS_SUMMARY_TTL_MS = 60 * 1000;
+const ROLE_PERMISSIONS_TTL_MS = 30 * 60 * 1000;
+const STATS_SUMMARY_CACHE_KEY = 'sat_cache_preorder_stats_summary';
+const STATS_SUMMARY_TTL_MS = 10 * 60 * 1000;
 
 let rolePermsMemory: { data: RolePermissionsMap; ts: number } | null = null;
 let statsSummaryMemory: { data: PreOrderStats | null; ts: number } | null = null;
@@ -21,6 +22,9 @@ export function invalidateRolePermissionsCache(): void {
 
 export function invalidatePreOrderStatsSummaryCache(): void {
   statsSummaryMemory = null;
+  try {
+    localStorage.removeItem(STATS_SUMMARY_CACHE_KEY);
+  } catch {}
 }
 
 export function getCachedRolePermissionsSync(): RolePermissionsMap | null {
@@ -36,9 +40,27 @@ export function getCachedRolePermissionsSync(): RolePermissionsMap | null {
   return null;
 }
 
-export async function getRolePermissions(options?: { forceRefresh?: boolean }): Promise<RolePermissionsMap> {
-  if (!options?.forceRefresh && rolePermsMemory && Date.now() - rolePermsMemory.ts < ROLE_PERMISSIONS_TTL_MS) {
+function getFreshRolePermissionsSync(): RolePermissionsMap | null {
+  if (rolePermsMemory && Date.now() - rolePermsMemory.ts < ROLE_PERMISSIONS_TTL_MS) {
     return rolePermsMemory.data;
+  }
+  try {
+    const raw = localStorage.getItem(ROLE_PERMISSIONS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.data && Number(parsed.ts || 0) > 0 && Date.now() - Number(parsed.ts) < ROLE_PERMISSIONS_TTL_MS) {
+      const merged = mergeWithDefaultRolePermissions(parsed.data as RolePermissionsMap);
+      rolePermsMemory = { data: merged, ts: Number(parsed.ts) };
+      return merged;
+    }
+  } catch {}
+  return null;
+}
+
+export async function getRolePermissions(options?: { forceRefresh?: boolean }): Promise<RolePermissionsMap> {
+  if (!options?.forceRefresh) {
+    const fresh = getFreshRolePermissionsSync();
+    if (fresh) return fresh;
   }
 
   const cachedSync = getCachedRolePermissionsSync();
@@ -68,6 +90,18 @@ export async function getPreOrderStatsSummary(options?: { forceRefresh?: boolean
   if (!auth?.currentUser) return null;
   if (!options?.forceRefresh && statsSummaryMemory && Date.now() - statsSummaryMemory.ts < STATS_SUMMARY_TTL_MS) {
     return statsSummaryMemory.data;
+  }
+  if (!options?.forceRefresh) {
+    try {
+      const raw = localStorage.getItem(STATS_SUMMARY_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Number(parsed.ts || 0) > 0 && Date.now() - Number(parsed.ts) < STATS_SUMMARY_TTL_MS) {
+          statsSummaryMemory = { data: parsed.data ?? null, ts: Number(parsed.ts) };
+          return parsed.data ?? null;
+        }
+      }
+    } catch {}
   }
   try {
     const snap = await getDoc(doc(db, 'preOrderStats', 'summary'));
@@ -99,6 +133,9 @@ export async function getPreOrderStatsSummary(options?: { forceRefresh?: boolean
       subBrandStats: mergedBrandStats,
     };
     statsSummaryMemory = { data: normalized, ts: Date.now() };
+    try {
+      localStorage.setItem(STATS_SUMMARY_CACHE_KEY, JSON.stringify({ data: normalized, ts: Date.now() }));
+    } catch {}
     return normalized;
   } catch (err) {
     console.warn('getPreOrderStatsSummary fallback:', err);

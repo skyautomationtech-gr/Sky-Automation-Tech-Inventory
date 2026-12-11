@@ -17,7 +17,6 @@ import {
 } from '../firebase/meteredFirestore';
 import type { QueryConstraint } from 'firebase/firestore';
 import { db } from '../firebase/config';
-import { isFeatureEnabled } from '../firebase/quotaGuardConfig';
 import { handleFirestoreError, OperationType, sanitizeData } from '../firebase/sessionProfile';
 import { getDhakaIsoDate } from '../utils/dhakaDate';
 import type {
@@ -79,6 +78,7 @@ import {
   fetchBoundedLedgerForIntegrityOrRebuild,
   FIN_SUMMARY_COLLECTION,
   FIN_SUMMARY_MAX_DAILY_DOCS,
+  getFinSummaryDailyDocId,
   getFinSummaryDailyRef,
   getFinSummaryGlobalRef,
   readFinSummaryRefsInTransaction,
@@ -186,6 +186,7 @@ export function getDefaultFinSettings(): FinSettings {
     saleRecognitionPoint: 'confirmation',
     legacyAccountingPostingsEnabled: false,
     courierUnsettledThresholdDays: 7,
+    defaultCashAccountId: 'city_bank',
     openingConfirmed: false,
     openingDate: FINANCE_OPENING_DATE,
     updatedAt: 0,
@@ -256,6 +257,12 @@ export async function getFinSettings(options?: { forceRefresh?: boolean }): Prom
             raw.courierUnsettledThresholdDays >= 1
               ? Math.min(90, Math.round(raw.courierUnsettledThresholdDays))
               : defaults.courierUnsettledThresholdDays,
+          defaultCashAccountId:
+            typeof raw.defaultCashAccountId === 'string' &&
+            raw.defaultCashAccountId.trim() &&
+            raw.defaultCashAccountId !== 'cash_in_hand'
+              ? raw.defaultCashAccountId.trim()
+              : defaults.defaultCashAccountId,
           autoPosting: {
             ...defaults.autoPosting,
             ...(raw.autoPosting || {}),
@@ -276,6 +283,7 @@ export async function saveFinSettings(
     saleRecognitionPoint?: 'confirmation' | 'delivered';
     legacyAccountingPostingsEnabled?: boolean;
     courierUnsettledThresholdDays?: number;
+    defaultCashAccountId?: string;
   },
   user: Pick<UserProfile, 'id' | 'email' | 'name'>
 ): Promise<FinSettings> {
@@ -288,6 +296,16 @@ export async function saveFinSettings(
       Number.isFinite(patch.courierUnsettledThresholdDays)
         ? Math.max(1, Math.min(90, Math.round(patch.courierUnsettledThresholdDays)))
         : (current.courierUnsettledThresholdDays ?? 7);
+    const candidateCashAcc =
+      typeof patch.defaultCashAccountId === 'string' ? patch.defaultCashAccountId.trim() : undefined;
+    if (candidateCashAcc === 'cash_in_hand') {
+      throw new Error('Cash in Hand is disabled. Select City Bank or an active Bank/MFS wallet.');
+    }
+    const resolvedDefaultCashAccountId =
+      candidateCashAcc ||
+      (current.defaultCashAccountId && current.defaultCashAccountId !== 'cash_in_hand'
+        ? current.defaultCashAccountId
+        : 'city_bank');
     const next: FinSettings = {
       ...current,
       numberFormat: patch.numberFormat ?? current.numberFormat,
@@ -297,6 +315,7 @@ export async function saveFinSettings(
           ? patch.legacyAccountingPostingsEnabled
           : (current.legacyAccountingPostingsEnabled ?? false),
       courierUnsettledThresholdDays: resolvedThreshold,
+      defaultCashAccountId: resolvedDefaultCashAccountId,
       autoPosting: {
         ...current.autoPosting,
         ...(patch.autoPosting || {}),
@@ -310,12 +329,13 @@ export async function saveFinSettings(
       action: 'SETTINGS_UPDATED',
       targetCollection: FIN_COLLECTIONS.SETTINGS,
       targetId: 'config',
-      summary: `Updated Finance settings (digits: ${next.numberFormat}, saleRecognition: ${next.saleRecognitionPoint}, courierThresholdDays: ${next.courierUnsettledThresholdDays})`,
+      summary: `Updated Finance settings (digits: ${next.numberFormat}, saleRecognition: ${next.saleRecognitionPoint}, cashAccount: ${next.defaultCashAccountId}, courierThresholdDays: ${next.courierUnsettledThresholdDays})`,
       details: {
         numberFormat: next.numberFormat,
         saleRecognitionPoint: next.saleRecognitionPoint,
         legacyAccountingPostingsEnabled: next.legacyAccountingPostingsEnabled,
         courierUnsettledThresholdDays: next.courierUnsettledThresholdDays,
+        defaultCashAccountId: next.defaultCashAccountId,
         autoPosting: next.autoPosting,
       },
       user,
@@ -374,6 +394,7 @@ export async function createFinAccount(
     const maxSort = existing.reduce((max, acc) => Math.max(max, acc.sortOrder || 0), 6);
     const now = Date.now();
     const initialBal = roundMoney2(Math.max(0, input.openingBalance ?? 0));
+    const initialLedgerId = initialBal > 0 ? `led_acc_${now}_${buildRandomSuffix()}` : undefined;
 
     const newAccount: FinAccount = {
       id: accountId,
@@ -386,6 +407,7 @@ export async function createFinAccount(
       isSystemSeeded: false,
       sortOrder: maxSort + 1,
       note: (input.note || '').trim().slice(0, 200),
+      ...(initialLedgerId ? { lastLedgerEntryId: initialLedgerId } : {}),
       createdAt: now,
       updatedAt: now,
       createdBy: user.id,
@@ -393,7 +415,7 @@ export async function createFinAccount(
     };
 
     let createdLedgerEntry: FinLedgerEntry | null = null;
-    if (initialBal > 0) {
+    if (initialBal > 0 && initialLedgerId) {
       const lines = [
         {
           coaCode: '1090',
@@ -414,9 +436,8 @@ export async function createFinAccount(
         },
       ];
       const totals = assertBalancedLines(lines);
-      const ledgerId = `led_acc_${now}_${buildRandomSuffix()}`;
       createdLedgerEntry = {
-        id: ledgerId,
+        id: initialLedgerId,
         date: getDhakaIsoDate(new Date(now)),
         type: 'opening',
         amount: totals.totalDebit,
@@ -635,6 +656,49 @@ export async function toggleFinCategoryActive(
 // MANUAL INCOME / EXPENSE / LOSS / BATCH
 // ==========================================
 
+export function assertOrPrepareOverdraftOverride(params: {
+  account: Pick<FinAccount, 'id' | 'name' | 'currentBalance'>;
+  nextBalance: number;
+  overdraftOverrideReason?: string;
+  ledgerId: string;
+  user: Pick<UserProfile, 'id' | 'email' | 'name'>;
+  now: number;
+  contextLabel?: string;
+}): FinAuditEntry | null {
+  const safeNext = roundMoney2(params.nextBalance);
+  if (safeNext >= 0) return null;
+  const reason = params.overdraftOverrideReason?.trim();
+  if (!reason) {
+    throw new Error(
+      `Overdraft blocked: "${params.account.name}" would become negative (৳${safeNext.toFixed(
+        2
+      )}, available ৳${roundMoney2(params.account.currentBalance || 0).toFixed(
+        2
+      )}). Super Admin override + reason required.`
+    );
+  }
+  return buildAuditEntry({
+    id: `audit_overdraft_${params.ledgerId}_${params.account.id}`.slice(0, 120),
+    action: 'OVERRIDDEN_NEGATIVE_BALANCE',
+    targetCollection: FIN_COLLECTIONS.ACCOUNTS,
+    targetId: params.account.id,
+    summary: `Super Admin overrode negative balance on ${params.account.name} (৳${roundMoney2(
+      params.account.currentBalance || 0
+    ).toFixed(2)} → ৳${safeNext.toFixed(2)}): ${reason.slice(0, 140)}`,
+    details: {
+      accountId: params.account.id,
+      accountName: params.account.name,
+      beforeBalance: roundMoney2(params.account.currentBalance || 0),
+      afterBalance: safeNext,
+      ledgerId: params.ledgerId,
+      context: params.contextLabel || 'ledger_posting',
+      reason: reason.slice(0, 300),
+    },
+    user: params.user,
+    createdAt: params.now,
+  });
+}
+
 export async function postIncomeExpenseLossTransaction(
   params: {
     entryType: 'expense' | 'income' | 'loss';
@@ -647,6 +711,7 @@ export async function postIncomeExpenseLossTransaction(
     note?: string;
     receiptUrl?: string;
     idempotencyKey?: string;
+    overdraftOverrideReason?: string;
   },
   user: Pick<UserProfile, 'id' | 'email' | 'name'>
 ): Promise<FinLedgerEntry> {
@@ -659,8 +724,11 @@ export async function postIncomeExpenseLossTransaction(
   if (!cleanDesc) {
     throw new Error('Description is required.');
   }
+  if (params.accountId === 'cash_in_hand') {
+    throw new Error('Cash in Hand is disabled. Select City Bank or an active wallet.');
+  }
   if (params.entryType === 'income' && params.accountId === NON_CASH_LOSS_ACCOUNT_ID) {
-    throw new Error('Select a valid Cash / Bank / MFS account for income.');
+    throw new Error('Select a valid Bank / MFS account for income.');
   }
 
   const now = Date.now();
@@ -699,14 +767,6 @@ export async function postIncomeExpenseLossTransaction(
         if (!targetAcc.active) {
           throw new Error(`Account "${targetAcc.name}" is inactive.`);
         }
-        if (
-          (params.entryType === 'expense' || params.entryType === 'loss') &&
-          roundMoney2(targetAcc.currentBalance) < amount
-        ) {
-          throw new Error(
-            `Insufficient balance in ${targetAcc.name} (available ৳${roundMoney2(targetAcc.currentBalance).toFixed(2)}).`
-          );
-        }
       }
 
       const lines = buildManualIncomeExpenseLossLines({
@@ -720,10 +780,22 @@ export async function postIncomeExpenseLossTransaction(
       const totals = assertBalancedLines(lines);
       const accountIds = extractAccountIdsFromLines(lines);
 
+      let overdraftAudit: FinAuditEntry | null = null;
       if (targetAcc) {
         const delta = computeCashAccountDeltaForLines(targetAcc.id, lines);
+        const nextBalance = roundMoney2((targetAcc.currentBalance || 0) + delta);
+        overdraftAudit = assertOrPrepareOverdraftOverride({
+          account: targetAcc,
+          nextBalance,
+          overdraftOverrideReason: params.overdraftOverrideReason,
+          ledgerId,
+          user,
+          now,
+          contextLabel: `manual_${params.entryType}`,
+        });
         tx.update(doc(db, FIN_COLLECTIONS.ACCOUNTS, targetAcc.id), {
-          currentBalance: roundMoney2((targetAcc.currentBalance || 0) + delta),
+          currentBalance: nextBalance,
+          lastLedgerEntryId: ledgerId,
           updatedAt: now,
           updatedBy: user.id,
         });
@@ -779,6 +851,9 @@ export async function postIncomeExpenseLossTransaction(
       applyLedgerEntryToSummaryState({ state: summaryState, entry, now });
       tx.set(ledgerRef, sanitizeData(entry));
       tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      if (overdraftAudit) {
+        tx.set(doc(db, FIN_COLLECTIONS.AUDIT, overdraftAudit.id), sanitizeData(overdraftAudit));
+      }
       writeFinSummaryStateInTransaction(tx, summaryState);
       return entry;
     });
@@ -804,6 +879,7 @@ export async function postBatchIncomeExpenseTransaction(
   params: {
     entryType: 'expense' | 'income' | 'loss';
     rows: FinBatchRowInput[];
+    overdraftOverrideReason?: string;
   },
   user: Pick<UserProfile, 'id' | 'email' | 'name'>
 ): Promise<{ batchId: string; entries: FinLedgerEntry[]; totalAmount: number }> {
@@ -829,8 +905,11 @@ export async function postBatchIncomeExpenseTransaction(
     if (!row.date) {
       throw new Error(`Row #${idx + 1}: Date is required.`);
     }
+    if (row.accountId === 'cash_in_hand') {
+      throw new Error(`Row #${idx + 1}: Cash in Hand is disabled. Use City Bank or an active wallet.`);
+    }
     if (entryType === 'income' && row.accountId === NON_CASH_LOSS_ACCOUNT_ID) {
-      throw new Error(`Row #${idx + 1}: Select a Cash / Bank / MFS account for income.`);
+      throw new Error(`Row #${idx + 1}: Select a Bank / MFS account for income.`);
     }
     if (!row.accountId) {
       throw new Error(`Row #${idx + 1}: Account is required.`);
@@ -868,6 +947,7 @@ export async function postBatchIncomeExpenseTransaction(
       }
 
       const accountDeltas = new Map<string, number>();
+      const accountLastLedgerIds = new Map<string, string>();
       const createdEntries: FinLedgerEntry[] = [];
       let totalAmount = 0;
 
@@ -891,6 +971,7 @@ export async function postBatchIncomeExpenseTransaction(
           memo: row.note?.trim() || cleanDesc,
         });
         const totals = assertBalancedLines(lines);
+        const ledgerId = `${prefix}_${now}_b${idx + 1}_${buildRandomSuffix()}`;
 
         if (targetAcc) {
           const delta = computeCashAccountDeltaForLines(targetAcc.id, lines);
@@ -898,9 +979,9 @@ export async function postBatchIncomeExpenseTransaction(
             targetAcc.id,
             roundMoney2((accountDeltas.get(targetAcc.id) || 0) + delta)
           );
+          accountLastLedgerIds.set(targetAcc.id, ledgerId);
         }
 
-        const ledgerId = `${prefix}_${now}_b${idx + 1}_${buildRandomSuffix()}`;
         const entry: FinLedgerEntry = {
           id: ledgerId,
           date: row.date,
@@ -929,15 +1010,20 @@ export async function postBatchIncomeExpenseTransaction(
         applyLedgerEntryToSummaryState({ state: summaryState, entry, now });
       });
 
-      // Verify combined deltas never overdraft any touched account
+      const overdraftAudits: FinAuditEntry[] = [];
       for (const [accId, delta] of accountDeltas.entries()) {
         const acc = accountMap.get(accId)!;
         const projected = roundMoney2((acc.currentBalance || 0) + delta);
-        if (projected < 0) {
-          throw new Error(
-            `Insufficient combined balance in ${acc.name} (available ৳${roundMoney2(acc.currentBalance).toFixed(2)}, net change ৳${delta.toFixed(2)}).`
-          );
-        }
+        const odAudit = assertOrPrepareOverdraftOverride({
+          account: acc,
+          nextBalance: projected,
+          overdraftOverrideReason: params.overdraftOverrideReason,
+          ledgerId: accountLastLedgerIds.get(accId) || batchId,
+          user,
+          now,
+          contextLabel: `batch_${entryType}`,
+        });
+        if (odAudit) overdraftAudits.push(odAudit);
       }
 
       for (const [accId, delta] of accountDeltas.entries()) {
@@ -945,6 +1031,7 @@ export async function postBatchIncomeExpenseTransaction(
         const acc = accountMap.get(accId)!;
         tx.update(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId), {
           currentBalance: roundMoney2((acc.currentBalance || 0) + delta),
+          lastLedgerEntryId: accountLastLedgerIds.get(accId) || createdEntries[0].id,
           updatedAt: now,
           updatedBy: user.id,
         });
@@ -970,6 +1057,9 @@ export async function postBatchIncomeExpenseTransaction(
         createdAt: now,
       });
       tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      for (const odAudit of overdraftAudits) {
+        tx.set(doc(db, FIN_COLLECTIONS.AUDIT, odAudit.id), sanitizeData(odAudit));
+      }
       writeFinSummaryStateInTransaction(tx, summaryState);
 
       return { batchId, entries: createdEntries, totalAmount };
@@ -994,6 +1084,7 @@ export async function postTransferTransaction(
     date?: string;
     note?: string;
     idempotencyKey?: string;
+    overdraftOverrideReason?: string;
   },
   user: Pick<UserProfile, 'id' | 'email' | 'name'>
 ): Promise<FinLedgerEntry> {
@@ -1001,6 +1092,9 @@ export async function postTransferTransaction(
   const amount = roundMoney2(params.amount);
   if (!fromAccountId || !toAccountId) {
     throw new Error('Both source and destination accounts are required.');
+  }
+  if (fromAccountId === 'cash_in_hand' || toAccountId === 'cash_in_hand') {
+    throw new Error('Cash in Hand is disabled. Use City Bank or an active wallet.');
   }
   if (fromAccountId === toAccountId) {
     throw new Error('Source and destination accounts must be different.');
@@ -1042,11 +1136,6 @@ export async function postTransferTransaction(
       if (!fromAcc.active || !toAcc.active) {
         throw new Error('Cannot transfer using an inactive account.');
       }
-      if (roundMoney2(fromAcc.currentBalance) < amount) {
-        throw new Error(
-          `Insufficient balance in ${fromAcc.name} (available ৳${roundMoney2(fromAcc.currentBalance).toFixed(2)}).`
-        );
-      }
 
       const lines = buildTransferLedgerLines({
         fromAccount: fromAcc,
@@ -1058,6 +1147,15 @@ export async function postTransferTransaction(
 
       const nextFromBal = roundMoney2(fromAcc.currentBalance - amount);
       const nextToBal = roundMoney2(toAcc.currentBalance + amount);
+      const overdraftAudit = assertOrPrepareOverdraftOverride({
+        account: fromAcc,
+        nextBalance: nextFromBal,
+        overdraftOverrideReason: params.overdraftOverrideReason,
+        ledgerId,
+        user,
+        now,
+        contextLabel: 'manual_transfer',
+      });
 
       const noteSuffix = params.note?.trim() ? ` — ${params.note.trim()}` : '';
       const entry: FinLedgerEntry = {
@@ -1096,16 +1194,21 @@ export async function postTransferTransaction(
       applyLedgerEntryToSummaryState({ state: summaryState, entry, now });
       tx.update(fromRef, {
         currentBalance: nextFromBal,
+        lastLedgerEntryId: ledgerId,
         updatedAt: now,
         updatedBy: user.id,
       });
       tx.update(toRef, {
         currentBalance: nextToBal,
+        lastLedgerEntryId: ledgerId,
         updatedAt: now,
         updatedBy: user.id,
       });
       tx.set(ledgerRef, sanitizeData(entry));
       tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      if (overdraftAudit) {
+        tx.set(doc(db, FIN_COLLECTIONS.AUDIT, overdraftAudit.id), sanitizeData(overdraftAudit));
+      }
       writeFinSummaryStateInTransaction(tx, summaryState);
 
       return entry;
@@ -1126,6 +1229,7 @@ export async function postSweepToCityBankTransaction(
     fee?: number;
     date?: string;
     note?: string;
+    overdraftOverrideReason?: string;
   },
   user: Pick<UserProfile, 'id' | 'email' | 'name'>
 ): Promise<{ transferEntry: FinLedgerEntry; feeEntry: FinLedgerEntry | null }> {
@@ -1136,6 +1240,9 @@ export async function postSweepToCityBankTransaction(
 
   if (!fromAccountId || !toAccountId) {
     throw new Error('Source and destination bank account are required.');
+  }
+  if (fromAccountId === 'cash_in_hand' || toAccountId === 'cash_in_hand') {
+    throw new Error('Cash in Hand is disabled. Use MFS Wallet Sweep to City Bank.');
   }
   if (fromAccountId === toAccountId) {
     throw new Error('Cannot sweep an account into itself.');
@@ -1184,11 +1291,17 @@ export async function postSweepToCityBankTransaction(
 
       const totalWalletDeduction = roundMoney2(amount + fee);
       const available = roundMoney2(fromAcc.currentBalance);
-      if (available < totalWalletDeduction) {
-        throw new Error(
-          `Overdraft blocked: ${fromAcc.name} balance is ৳${available.toFixed(2)}, which is less than ৳${totalWalletDeduction.toFixed(2)} (৳${amount.toFixed(2)} sweep${fee > 0 ? ` + ৳${fee.toFixed(2)} fee` : ''}).`
-        );
-      }
+      const nextFromBal = roundMoney2(available - totalWalletDeduction);
+      const nextToBal = roundMoney2((toAcc.currentBalance || 0) + amount);
+      const overdraftAudit = assertOrPrepareOverdraftOverride({
+        account: fromAcc,
+        nextBalance: nextFromBal,
+        overdraftOverrideReason: params.overdraftOverrideReason,
+        ledgerId: feeId || transferId,
+        user,
+        now,
+        contextLabel: 'manual_sweep',
+      });
 
       const { transferLines, feeExpenseLines } = buildSweepAndFeeLines({
         sourceAccount: fromAcc,
@@ -1199,8 +1312,6 @@ export async function postSweepToCityBankTransaction(
       });
       const transferTotals = assertBalancedLines(transferLines);
 
-      const isCashDeposit = fromAcc.role === 'cash' || fromAcc.type === 'cash';
-      const actionVerb = isCashDeposit ? 'Cash Deposit' : 'Sweep';
       const noteSuffix = params.note?.trim() ? ` — ${params.note.trim()}` : '';
 
       const transferEntry: FinLedgerEntry = {
@@ -1208,8 +1319,8 @@ export async function postSweepToCityBankTransaction(
         date,
         type: 'transfer',
         amount: transferTotals.totalDebit,
-        category: isCashDeposit ? 'Cash Deposit to Bank' : 'Sweep to City Bank',
-        description: `${actionVerb} to ${toAcc.name}: from ${fromAcc.name}${noteSuffix}`.slice(0, 380),
+        category: 'Sweep to City Bank',
+        description: `Sweep to ${toAcc.name}: from ${fromAcc.name}${noteSuffix}`.slice(0, 380),
         ...(params.note?.trim() ? { note: params.note.trim().slice(0, 300) } : {}),
         ...(feeId ? { pairedEntryId: feeId } : {}),
         lines: transferLines,
@@ -1256,15 +1367,12 @@ export async function postSweepToCityBankTransaction(
         };
       }
 
-      const nextFromBal = roundMoney2(available - totalWalletDeduction);
-      const nextToBal = roundMoney2((toAcc.currentBalance || 0) + amount);
-
       const audit = buildAuditEntry({
         id: `audit_${transferId}`,
         action: 'SWEEP_POSTED',
         targetCollection: FIN_COLLECTIONS.LEDGER,
         targetId: transferId,
-        summary: `${actionVerb} ৳${amount.toFixed(2)} from ${fromAcc.name} to ${toAcc.name}${fee > 0 ? ` (+ ৳${fee.toFixed(2)} MFS transfer charge)` : ''}`,
+        summary: `Sweep ৳${amount.toFixed(2)} from ${fromAcc.name} to ${toAcc.name}${fee > 0 ? ` (+ ৳${fee.toFixed(2)} MFS transfer charge)` : ''}`,
         details: {
           fromAccountId,
           toAccountId,
@@ -1284,11 +1392,13 @@ export async function postSweepToCityBankTransaction(
 
       tx.update(fromRef, {
         currentBalance: nextFromBal,
+        lastLedgerEntryId: feeId || transferId,
         updatedAt: now,
         updatedBy: user.id,
       });
       tx.update(toRef, {
         currentBalance: nextToBal,
+        lastLedgerEntryId: transferId,
         updatedAt: now,
         updatedBy: user.id,
       });
@@ -1297,6 +1407,9 @@ export async function postSweepToCityBankTransaction(
         tx.set(feeRef, sanitizeData(feeEntry));
       }
       tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      if (overdraftAudit) {
+        tx.set(doc(db, FIN_COLLECTIONS.AUDIT, overdraftAudit.id), sanitizeData(overdraftAudit));
+      }
       writeFinSummaryStateInTransaction(tx, summaryState);
 
       return { transferEntry, feeEntry };
@@ -1317,6 +1430,7 @@ export async function reverseLedgerEntryTransaction(
   params: {
     entryId: string;
     reason: string;
+    overdraftOverrideReason?: string;
   },
   user: Pick<UserProfile, 'id' | 'email' | 'name'>
 ): Promise<FinLedgerEntry> {
@@ -1385,19 +1499,36 @@ export async function reverseLedgerEntryTransaction(
         ),
       ]);
 
+      const overdraftAudits: FinAuditEntry[] = [];
       for (let i = 0; i < allAffectedAccountIds.length; i += 1) {
         const accId = allAffectedAccountIds[i];
         const accSnap = accountSnaps[i];
         if (!accSnap.exists()) continue;
-        const acc = accSnap.data() as FinAccount;
+        const acc = { ...(accSnap.data() as FinAccount), id: accSnap.id };
         const deltaPrimary = computeCashAccountDeltaForLines(accId, reversalLines);
         const deltaPaired = pairedReversalLines
           ? computeCashAccountDeltaForLines(accId, pairedReversalLines)
           : 0;
         const combinedDelta = roundMoney2(deltaPrimary + deltaPaired);
         if (combinedDelta !== 0) {
+          const nextBal = roundMoney2((acc.currentBalance || 0) + combinedDelta);
+          const ledgerRefId = revPairedId && deltaPaired !== 0 ? revPairedId : reversalId;
+          // Allow recovering legacy cash_in_hand back toward 0 without overdraft lock if improving balance
+          if (!(accId === 'cash_in_hand' && combinedDelta > 0)) {
+            const odAudit = assertOrPrepareOverdraftOverride({
+              account: acc,
+              nextBalance: nextBal,
+              overdraftOverrideReason: params.overdraftOverrideReason,
+              ledgerId: ledgerRefId,
+              user,
+              now,
+              contextLabel: 'entry_reversal',
+            });
+            if (odAudit) overdraftAudits.push(odAudit);
+          }
           tx.update(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId), {
-            currentBalance: roundMoney2((acc.currentBalance || 0) + combinedDelta),
+            currentBalance: nextBal,
+            lastLedgerEntryId: ledgerRefId,
             updatedAt: now,
             updatedBy: user.id,
           });
@@ -1493,6 +1624,9 @@ export async function reverseLedgerEntryTransaction(
         createdAt: now,
       });
       tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      for (const odAudit of overdraftAudits) {
+        tx.set(doc(db, FIN_COLLECTIONS.AUDIT, odAudit.id), sanitizeData(odAudit));
+      }
       writeFinSummaryStateInTransaction(tx, summaryState);
 
       return reversalEntry;
@@ -1967,6 +2101,9 @@ export async function upsertFinCourier(
   const path = `${FIN_COLLECTIONS.COURIERS}/${courierId}`;
 
   try {
+    if (input.defaultSettlementAccountId === 'cash_in_hand') {
+      throw new Error('Cash in Hand is disabled. Select City Bank or an MFS wallet.');
+    }
     const existingList = await getFinCouriers();
     const existing = existingList.find((c) => c.id === courierId);
     const maxSort = existingList.reduce((max, c) => Math.max(max, c.sortOrder || 0), 4);
@@ -2116,17 +2253,26 @@ export async function postReceivableAdjustmentTransaction(
       });
       const totals = assertBalancedLines(lines);
 
+      let recOverdraftAudit: FinAuditEntry | null = null;
       if (fundingAcc) {
+        if (fundingAcc.id === 'cash_in_hand') {
+          throw new Error('Cash in Hand is disabled. Use City Bank or an active wallet.');
+        }
         const cashDelta = computeCashAccountDeltaForLines(fundingAcc.id, lines);
         const projected = roundMoney2((fundingAcc.currentBalance || 0) + cashDelta);
-        if (projected < 0) {
-          throw new Error(
-            `Insufficient balance in ${fundingAcc.name} (available ৳${roundMoney2(fundingAcc.currentBalance).toFixed(2)}).`
-          );
-        }
+        recOverdraftAudit = assertOrPrepareOverdraftOverride({
+          account: fundingAcc,
+          nextBalance: projected,
+          overdraftOverrideReason: undefined,
+          ledgerId,
+          user,
+          now,
+          contextLabel: 'receivable_adjustment',
+        });
         if (cashDelta !== 0) {
           tx.update(fundingRef!, {
             currentBalance: projected,
+            lastLedgerEntryId: ledgerId,
             updatedAt: now,
             updatedBy: user.id,
           });
@@ -2205,6 +2351,9 @@ export async function postReceivableAdjustmentTransaction(
       }
       tx.set(ledgerRef, sanitizeData(ledgerEntry));
       tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+      if (recOverdraftAudit) {
+        tx.set(doc(db, FIN_COLLECTIONS.AUDIT, recOverdraftAudit.id), sanitizeData(recOverdraftAudit));
+      }
       writeFinSummaryStateInTransaction(tx, summaryState);
 
       return { receivable: nextReceivable, ledgerEntry };
@@ -2231,8 +2380,8 @@ export async function recordReceivableReceivedTransaction(
   if (!(receivedAmount > 0)) {
     throw new Error('Received amount must be greater than zero.');
   }
-  if (!params.depositAccountId) {
-    throw new Error('Select the destination Cash / Bank / MFS account.');
+  if (!params.depositAccountId || params.depositAccountId === 'cash_in_hand') {
+    throw new Error('Select a valid Bank / MFS account (Cash in Hand is disabled).');
   }
 
   const now = Date.now();
@@ -2344,6 +2493,7 @@ export async function recordReceivableReceivedTransaction(
 
       tx.update(accRef, {
         currentBalance: roundMoney2((acc.currentBalance || 0) + receivedAmount),
+        lastLedgerEntryId: ledgerId,
         updatedAt: now,
         updatedBy: user.id,
       });
@@ -2602,11 +2752,6 @@ export async function runManualBalanceIntegrityCheck(params: {
   endDate: string;
   maxDocs?: number;
 }): Promise<FinBalanceIntegrityReport> {
-  if (!isFeatureEnabled('financeIntegrityCheck')) {
-    throw new Error(
-      'Finance Balance Integrity Scanner is disabled to protect quota. Enable "Finance Balance Integrity Scanner" in Quota Guard or Finance Settings before running manually.'
-    );
-  }
   const [{ entries, truncated }, accounts, settings, storedGlobal] = await Promise.all([
     fetchBoundedLedgerForIntegrityOrRebuild({
       startDate: params.startDate,
@@ -2641,11 +2786,6 @@ export async function rebuildFinSummariesFromLedgerBounded(params: {
   truncated: boolean;
   globalSummary: FinGlobalSummaryDoc | null;
 }> {
-  if (!isFeatureEnabled('financeSummaryRebuild')) {
-    throw new Error(
-      'Finance Summary Recompute / Rebuild is disabled to protect quota. Enable "Finance Summary Recompute / Rebuild" in Quota Guard or Finance Settings before running manually.'
-    );
-  }
   const [{ entries, truncated }, settings] = await Promise.all([
     fetchBoundedLedgerForIntegrityOrRebuild({
       startDate: params.startDate,
@@ -2673,15 +2813,59 @@ export async function rebuildFinSummariesFromLedgerBounded(params: {
 
   const openingDate = settings.openingDate || FINANCE_OPENING_DATE;
   const shouldWriteGlobal = params.startDate <= openingDate && !truncated;
+  const markerLedgerId = `led_sumrebuild_${now}_${buildRandomSuffix()}`;
+  const markerLines = [
+    {
+      coaCode: '3900',
+      coaName: 'Opening Adjustment',
+      category: 'equity' as const,
+      debit: 0.01,
+      credit: 0,
+      memo: 'Summary rebuild verification marker',
+    },
+    {
+      coaCode: '3900',
+      coaName: 'Opening Adjustment',
+      category: 'equity' as const,
+      debit: 0,
+      credit: 0.01,
+      memo: 'Summary rebuild verification marker (self-cancelling)',
+    },
+  ];
+  const markerEntry: FinLedgerEntry = {
+    id: markerLedgerId,
+    date: getDhakaIsoDate(new Date(now)),
+    type: 'adjustment',
+    amount: 0.01,
+    category: 'Summary Rebuild Marker',
+    description: `Summary rebuild verification (${params.startDate}..${params.endDate})`,
+    lines: markerLines,
+    totalDebit: 0.01,
+    totalCredit: 0.01,
+    accountIds: [],
+    isPreOpening: true,
+    isOpening: true,
+    source: {
+      type: 'system',
+      id: `sumrebuild_${now}`,
+      note: 'Self-cancelling atomic summary rebuild marker',
+    },
+    createdAt: now,
+    createdBy: params.user.id,
+    createdByName: params.user.name || params.user.email || 'Super Admin',
+  };
+
   if (shouldWriteGlobal) {
     state.global.rebuiltAt = now;
     state.global.rebuiltFromDate = params.startDate;
     state.global.rebuiltToDate = params.endDate;
   }
+  state.global.lastLedgerEntryId = markerLedgerId;
+  state.global.updatedAt = now;
 
   // Write via bounded batches (<= 450 writes per batch)
-  const ops: Array<() => void> = [];
   const batch = writeBatch(db);
+  batch.set(doc(db, FIN_COLLECTIONS.LEDGER, markerLedgerId), sanitizeData(markerEntry));
   if (shouldWriteGlobal) {
     batch.set(getFinSummaryGlobalRef(), sanitizeData(state.global));
   }
@@ -2690,21 +2874,35 @@ export async function rebuildFinSummariesFromLedgerBounded(params: {
     if (dailyCount >= 400) break;
     const dayDoc = state.dailyByDate.get(dIso);
     if (dayDoc) {
-      batch.set(getFinSummaryDailyRef(dIso), sanitizeData(dayDoc));
+      batch.set(
+        getFinSummaryDailyRef(dIso),
+        sanitizeData({
+          ...dayDoc,
+          lastLedgerEntryId: markerLedgerId,
+          updatedAt: now,
+        })
+      );
       dailyCount += 1;
     }
   }
   const audit = buildAuditEntry({
     id: `audit_sum_rebuild_${now}`,
-    action: 'SETTINGS_UPDATED',
+    action: 'BALANCE_RECOMPUTED',
     targetCollection: FIN_COLLECTIONS.SUMMARY,
     targetId: shouldWriteGlobal ? 'global' : `${params.startDate}_${params.endDate}`,
     summary: `Manual bounded summary rebuild (${params.startDate}..${params.endDate}): ${entries.length} ledger docs, ${dailyCount} daily summaries${shouldWriteGlobal ? ', global rebuilt' : ''}`,
+    details: {
+      startDate: params.startDate,
+      endDate: params.endDate,
+      scannedEntries: entries.length,
+      dailyCount,
+      rebuiltGlobal: shouldWriteGlobal,
+      markerLedgerId,
+    },
     user: params.user,
     createdAt: now,
   });
   batch.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
-  void ops;
   await batch.commit();
 
   invalidateFinCache(['summaryGlobal', 'summaryDaily', 'aggregations']);

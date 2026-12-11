@@ -105,6 +105,18 @@ export const localStore = {
       return null;
     }
   },
+  getFresh: <T>(key: string, maxAgeMs: number): T | null => {
+    try {
+      const itemStr = localStorage.getItem(STORAGE_PREFIX + key);
+      if (!itemStr) return null;
+      const item = JSON.parse(itemStr);
+      if (!item || typeof item.timestamp !== 'number' || item.timestamp <= 0) return null;
+      if (Date.now() - item.timestamp > maxAgeMs) return null;
+      return item.data as T;
+    } catch {
+      return null;
+    }
+  },
   set: <T>(key: string, data: T): void => {
     try {
       localStorage.setItem(
@@ -117,6 +129,20 @@ export const localStore = {
     } catch (e) {
       console.warn('LocalStorage save error:', e);
     }
+  },
+  invalidate: (key: string): void => {
+    try {
+      const itemStr = localStorage.getItem(STORAGE_PREFIX + key);
+      if (!itemStr) return;
+      const item = JSON.parse(itemStr);
+      localStorage.setItem(
+        STORAGE_PREFIX + key,
+        JSON.stringify({
+          data: item?.data ?? null,
+          timestamp: 0,
+        })
+      );
+    } catch {}
   },
   remove: (key: string): void => {
     try {
@@ -131,7 +157,7 @@ export interface LimitedQueryCacheEntry<T> {
   fetchedAt: number;
 }
 
-const LIMITED_CACHE_TTL_MS = 90_000;
+const LIMITED_CACHE_TTL_MS = 5 * 60 * 1000;
 
 let _ordersCache: any[] | null = null;
 let _customersCache: any[] | null = null;
@@ -139,6 +165,13 @@ let _invoicesCache: any[] | null = null;
 let _ordersLimitedCache: LimitedQueryCacheEntry<any> | null = null;
 let _customersLimitedCache: LimitedQueryCacheEntry<any> | null = null;
 let _invoicesLimitedCache: LimitedQueryCacheEntry<any> | null = null;
+let _usersCache: any[] | null = null;
+let _suppliersCache: any[] | null = null;
+let _categoriesCache: any[] | null = null;
+let _brandsCache: any[] | null = null;
+let _colorsCache: any[] | null = null;
+let _modelsCache: any[] | null = null;
+let _settingsCache: any | null = null;
 
 export const dbCache = {
   products: null as any[] | null,
@@ -149,6 +182,12 @@ export const dbCache = {
   set orders(val: any[] | null) {
     _ordersCache = val;
     _ordersLimitedCache = null;
+    if (val === null) {
+      localStore.invalidate('orders');
+      localStore.invalidate('orders_limited');
+      localStore.invalidate('orders_page');
+      localStore.invalidate('due_orders');
+    }
   },
   get customers(): any[] | null {
     return _customersCache;
@@ -156,6 +195,11 @@ export const dbCache = {
   set customers(val: any[] | null) {
     _customersCache = val;
     _customersLimitedCache = null;
+    if (val === null) {
+      localStore.invalidate('customers');
+      localStore.invalidate('customers_limited');
+      localStore.invalidate('customers_page');
+    }
   },
   get invoices(): any[] | null {
     return _invoicesCache;
@@ -163,6 +207,11 @@ export const dbCache = {
   set invoices(val: any[] | null) {
     _invoicesCache = val;
     _invoicesLimitedCache = null;
+    if (val === null) {
+      localStore.invalidate('invoices');
+      localStore.invalidate('invoices_limited');
+      localStore.invalidate('invoices_page');
+    }
   },
   getLimitedOrders(limitCount: number): any[] | null {
     if (!_ordersLimitedCache) return null;
@@ -206,16 +255,61 @@ export const dbCache = {
   setLimitedInvoices(limitCount: number, data: any[]): void {
     _invoicesLimitedCache = { limitCount, data, fetchedAt: Date.now() };
   },
-  users: null as any[] | null,
-  suppliers: null as any[] | null,
+  get users(): any[] | null {
+    return _usersCache;
+  },
+  set users(val: any[] | null) {
+    _usersCache = val;
+    if (val === null) localStore.invalidate('all_users');
+  },
+  get suppliers(): any[] | null {
+    return _suppliersCache;
+  },
+  set suppliers(val: any[] | null) {
+    _suppliersCache = val;
+    if (val === null) {
+      localStore.invalidate('suppliers');
+      localStore.invalidate('suppliers_page');
+    }
+  },
   expenses: null as any[] | null,
   incomes: null as any[] | null,
   branches: null as any[] | null,
-  categories: null as any[] | null,
-  brands: null as any[] | null,
-  colors: null as any[] | null,
-  models: null as any[] | null,
-  settings: null as any | null,
+  get categories(): any[] | null {
+    return _categoriesCache;
+  },
+  set categories(val: any[] | null) {
+    _categoriesCache = val;
+    if (val === null) localStore.invalidate('categories');
+  },
+  get brands(): any[] | null {
+    return _brandsCache;
+  },
+  set brands(val: any[] | null) {
+    _brandsCache = val;
+    if (val === null) localStore.invalidate('brands');
+  },
+  get colors(): any[] | null {
+    return _colorsCache;
+  },
+  set colors(val: any[] | null) {
+    _colorsCache = val;
+    if (val === null) localStore.invalidate('product_colors');
+  },
+  get models(): any[] | null {
+    return _modelsCache;
+  },
+  set models(val: any[] | null) {
+    _modelsCache = val;
+    if (val === null) localStore.invalidate('product_models');
+  },
+  get settings(): any | null {
+    return _settingsCache;
+  },
+  set settings(val: any | null) {
+    _settingsCache = val;
+    if (val === null) localStore.invalidate('company_settings');
+  },
   clearAll: () => {
     dbCache.products = null;
     dbCache.productsArchived = null;
@@ -225,16 +319,16 @@ export const dbCache = {
     _ordersLimitedCache = null;
     _customersLimitedCache = null;
     _invoicesLimitedCache = null;
-    dbCache.users = null;
-    dbCache.suppliers = null;
+    _usersCache = null;
+    _suppliersCache = null;
     dbCache.expenses = null;
     dbCache.incomes = null;
     dbCache.branches = null;
-    dbCache.categories = null;
-    dbCache.brands = null;
-    dbCache.colors = null;
-    dbCache.models = null;
-    dbCache.settings = null;
+    _categoriesCache = null;
+    _brandsCache = null;
+    _colorsCache = null;
+    _modelsCache = null;
+    _settingsCache = null;
   },
 };
 
@@ -256,6 +350,14 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  if (
+    error instanceof Error &&
+    error.message.startsWith('{"error":') &&
+    error.message.includes('"operationType":') &&
+    error.message.includes('"authInfo":')
+  ) {
+    throw error;
+  }
   const errMessage = error instanceof Error ? error.message : String(error);
   const errInfo: FirestoreErrorInfo = {
     error: errMessage,
@@ -730,7 +832,8 @@ export async function getCompanySettings(): Promise<CompanySettings | null> {
     setActiveImageHostingSettings(dbCache.settings.imageHosting);
     return dbCache.settings;
   }
-  const cached = localStore.get<CompanySettings>('company_settings');
+  const freshCached = localStore.getFresh<CompanySettings>('company_settings', 30 * 60 * 1000);
+  const cached = freshCached || localStore.get<CompanySettings>('company_settings');
   const defaultSettings: CompanySettings = {
     companyName: PARENT_COMPANY_NAME,
     legalName: PARENT_COMPANY_NAME,
@@ -749,7 +852,7 @@ export async function getCompanySettings(): Promise<CompanySettings | null> {
     defaultShowCourierTracking: false,
     imageHosting: { ...DEFAULT_IMAGE_HOSTING_SETTINGS },
   };
-  if (!auth?.currentUser) {
+  if (!auth?.currentUser || freshCached) {
     const resolved = cached
       ? {
           ...defaultSettings,
@@ -757,6 +860,9 @@ export async function getCompanySettings(): Promise<CompanySettings | null> {
           imageHosting: normalizeImageHostingSettings(cached.imageHosting),
         }
       : defaultSettings;
+    if (freshCached) {
+      dbCache.settings = resolved;
+    }
     setActiveImageHostingSettings(resolved.imageHosting);
     return resolved;
   }

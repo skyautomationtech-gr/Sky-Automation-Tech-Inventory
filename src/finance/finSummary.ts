@@ -308,6 +308,8 @@ export function applyLedgerEntryToSummaryState(params: {
       dayDoc.totalTransfer = Math.max(0, roundMoney2((dayDoc.totalTransfer || 0) + signedAmt));
       dayDoc.transferCount = Math.max(0, (dayDoc.transferCount || 0) + opSign);
     }
+    dayDoc.lastLedgerEntryId = entry.id;
+    dayDoc.updatedAt = now;
     state.dirtyDates.add(targetDate);
   }
 
@@ -468,6 +470,7 @@ export function applyLedgerEntryToSummaryState(params: {
       g.byBrand[brandKey] = nextGBrand;
     }
 
+    dayDoc.lastLedgerEntryId = entry.id;
     dayDoc.updatedAt = now;
     state.dirtyDates.add(targetDate);
   }
@@ -503,7 +506,13 @@ export function writeFinSummaryStateInTransaction(
   for (const dateIso of state.dirtyDates) {
     const dayDoc = state.dailyByDate.get(dateIso);
     if (dayDoc) {
-      txn.set(getFinSummaryDailyRef(dateIso), sanitizeSummaryData(dayDoc));
+      const withRef: FinDailySummaryDoc = {
+        ...dayDoc,
+        ...(dayDoc.lastLedgerEntryId || state.global.lastLedgerEntryId
+          ? { lastLedgerEntryId: dayDoc.lastLedgerEntryId || state.global.lastLedgerEntryId }
+          : {}),
+      };
+      txn.set(getFinSummaryDailyRef(dateIso), sanitizeSummaryData(withRef));
     }
   }
 }

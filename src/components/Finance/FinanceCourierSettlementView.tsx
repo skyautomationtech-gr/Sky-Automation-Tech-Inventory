@@ -151,6 +151,8 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
   const [returnOutcome, setReturnOutcome] = useState('Customer unreachable / returned to warehouse');
   const [returnFee, setReturnFee] = useState<number | null>(0);
   const [returnPayAccId, setReturnPayAccId] = useState(''); // empty => Courier Payable (2300)
+  const [returnAllowOverdraft, setReturnAllowOverdraft] = useState(false);
+  const [returnOverdraftReason, setReturnOverdraftReason] = useState('');
   const [returnSubmitting, setReturnSubmitting] = useState(false);
   const [returnError, setReturnError] = useState<string | null>(null);
 
@@ -164,12 +166,16 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
   const [payAccountId, setPayAccountId] = useState('city_bank');
   const [payRefNo, setPayRefNo] = useState('');
   const [payNote, setPayNote] = useState('');
+  const [payAllowOverdraft, setPayAllowOverdraft] = useState(false);
+  const [payOverdraftReason, setPayOverdraftReason] = useState('');
   const [paySubmitting, setPaySubmitting] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
 
   // Reverse Settlement Modal & Receipt Viewer
   const [reverseTarget, setReverseTarget] = useState<OrderSettlementSnapshot | null>(null);
   const [reverseReason, setReverseReason] = useState('');
+  const [reverseAllowOverdraft, setReverseAllowOverdraft] = useState(false);
+  const [reverseOverdraftReason, setReverseOverdraftReason] = useState('');
   const [reverseSubmitting, setReverseSubmitting] = useState(false);
   const [reverseError, setReverseError] = useState<string | null>(null);
   const [receiptModalEntry, setReceiptModalEntry] = useState<FinLedgerEntry | null>(null);
@@ -259,7 +265,10 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
   const thresholdDays = Math.max(1, settings.courierUnsettledThresholdDays || 7);
   const fmt = useCallback((amt: number) => formatBDTAmount(amt, numFmt), [numFmt]);
 
-  const activeAccounts = useMemo(() => accounts.filter((a) => a.active), [accounts]);
+  const activeAccounts = useMemo(
+    () => accounts.filter((a) => a.active && a.id !== 'cash_in_hand'),
+    [accounts]
+  );
   const sellingSubBrands = useMemo(
     () => getSellingSubBrands(subBrands, { companySettings }),
     [subBrands, companySettings]
@@ -672,13 +681,37 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
     setReturnOutcome('Returned to hub / customer did not accept');
     setReturnFee(0);
     setReturnPayAccId('');
+    setReturnAllowOverdraft(false);
+    setReturnOverdraftReason('');
     setReturnError(null);
   };
+
+  const returnSelectedAccount = useMemo(
+    () => activeAccounts.find((a) => a.id === returnPayAccId) || null,
+    [activeAccounts, returnPayAccId]
+  );
+  const returnPredictedAfter = useMemo(() => {
+    if (!returnSelectedAccount) return null;
+    const feeVal = roundMoney2(returnFee || 0);
+    if (!(feeVal > 0)) return roundMoney2(returnSelectedAccount.currentBalance);
+    return roundMoney2(returnSelectedAccount.currentBalance - feeVal);
+  }, [returnSelectedAccount, returnFee]);
+  const returnWillOverdraft = returnPredictedAfter !== null && returnPredictedAfter < 0;
 
   const handleConfirmReturn = async () => {
     if (!returnTarget || returnSubmitting) return;
     if (!returnOutcome.trim()) {
       setReturnError('Return outcome description is required.');
+      return;
+    }
+    if (returnWillOverdraft && !returnAllowOverdraft) {
+      setReturnError(
+        `Paying this fee makes ${returnSelectedAccount?.name} negative (${fmt(returnPredictedAfter || 0)}). Enable Super Admin override with a reason if intentional.`
+      );
+      return;
+    }
+    if (returnAllowOverdraft && !returnOverdraftReason.trim()) {
+      setReturnError('Mandatory Super Admin overdraft override reason is required.');
       return;
     }
     setReturnSubmitting(true);
@@ -691,6 +724,9 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
           outcome: returnOutcome.trim(),
           returnCourierFee: roundMoney2(returnFee || 0),
           paymentAccountId: returnPayAccId || undefined,
+          overdraftOverrideReason: returnAllowOverdraft
+            ? returnOverdraftReason.trim()
+            : undefined,
         },
         user
       );
@@ -719,6 +755,8 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
     setPayAccountId(activeAccounts.find((a) => a.id === 'city_bank')?.id || activeAccounts[0]?.id || '');
     setPayRefNo('');
     setPayNote('');
+    setPayAllowOverdraft(false);
+    setPayOverdraftReason('');
     setPayError(null);
     setPayBalanceOpen(true);
   };
@@ -732,9 +770,21 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
     setPayAccountId(activeAccounts.find((a) => a.id === 'city_bank')?.id || activeAccounts[0]?.id || '');
     setPayRefNo('');
     setPayNote('');
+    setPayAllowOverdraft(false);
+    setPayOverdraftReason('');
     setPayError(null);
     setPayBalanceOpen(true);
   };
+
+  const paySelectedAccount = useMemo(
+    () => activeAccounts.find((a) => a.id === payAccountId) || null,
+    [activeAccounts, payAccountId]
+  );
+  const payPredictedAfter = useMemo(() => {
+    if (!paySelectedAccount) return null;
+    return roundMoney2(paySelectedAccount.currentBalance - roundMoney2(payAmount || 0));
+  }, [paySelectedAccount, payAmount]);
+  const payWillOverdraft = payPredictedAfter !== null && payPredictedAfter < 0;
 
   const handleConfirmPayBalance = async () => {
     if (paySubmitting) return;
@@ -743,9 +793,20 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
       setPayError('Payment amount must be greater than zero.');
       return;
     }
+    if (payWillOverdraft && !payAllowOverdraft) {
+      setPayError(
+        `This payment makes ${paySelectedAccount?.name} negative (${fmt(payPredictedAfter || 0)}). Enable Super Admin override with a reason if intentional.`
+      );
+      return;
+    }
+    if (payAllowOverdraft && !payOverdraftReason.trim()) {
+      setPayError('Mandatory Super Admin overdraft override reason is required.');
+      return;
+    }
     setPaySubmitting(true);
     setPayError(null);
     try {
+      const override = payAllowOverdraft ? payOverdraftReason.trim() : undefined;
       if (payBalanceMode === 'pay_payable') {
         await postPayCourierBalanceTransaction(
           {
@@ -756,6 +817,7 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
             date: payDate,
             referenceNo: payRefNo,
             note: payNote,
+            overdraftOverrideReason: override,
           },
           user
         );
@@ -771,6 +833,7 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
             paymentAccountId: payAccountId,
             date: payDate,
             referenceNo: payRefNo,
+            overdraftOverrideReason: override,
           },
           user
         );
@@ -796,6 +859,10 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
       setReverseError('Mandatory reason is required to reverse a settlement.');
       return;
     }
+    if (reverseAllowOverdraft && !reverseOverdraftReason.trim()) {
+      setReverseError('Enter a Super Admin overdraft override reason.');
+      return;
+    }
     setReverseSubmitting(true);
     setReverseError(null);
     try {
@@ -804,12 +871,17 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
           ledgerEntryId: reverseTarget.order.courierSettlementLedgerId,
           orderId: reverseTarget.order.id,
           reason: reverseReason.trim(),
+          overdraftOverrideReason: reverseAllowOverdraft
+            ? reverseOverdraftReason.trim()
+            : undefined,
         },
         user
       );
       showToast(`Reversed settlement for ${reverseTarget.invoiceLabel}.`, 'success');
       setReverseTarget(null);
       setReverseReason('');
+      setReverseAllowOverdraft(false);
+      setReverseOverdraftReason('');
       await loadWorkspace(true);
     } catch (err: any) {
       setReverseError(err?.message || 'Failed to reverse settlement.');
@@ -1254,7 +1326,8 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
                                 >
                                   Settle
                                 </Button>
-                              ) : (
+                              ) : !snap.isOwnDelivery &&
+                                !(snap.order.courierFeePaid && snap.order.courierFeePaid > 0) ? (
                                 <Button
                                   variant="outline"
                                   size="xs"
@@ -1262,7 +1335,7 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
                                 >
                                   Pay Fee
                                 </Button>
-                              )}
+                              ) : null}
                               <Button
                                 variant="ghost"
                                 size="xs"
@@ -1301,6 +1374,8 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
                                   onClick={() => {
                                     setReverseTarget(snap);
                                     setReverseReason('');
+                                    setReverseAllowOverdraft(false);
+                                    setReverseOverdraftReason('');
                                     setReverseError(null);
                                   }}
                                   leftIcon={<RotateCcw size={11} />}
@@ -1404,7 +1479,7 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
                   >
                     {activeAccounts.map((a) => (
                       <option key={a.id} value={a.id}>
-                        {a.name}
+                        {a.name} ({fmt(a.currentBalance)}){a.currentBalance < 0 ? ' — NEGATIVE' : ''}
                       </option>
                     ))}
                   </select>
@@ -1713,7 +1788,7 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
                 >
                   {activeAccounts.map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.name}
+                      {a.name} ({fmt(a.currentBalance)}){a.currentBalance < 0 ? ' — NEGATIVE' : ''}
                     </option>
                   ))}
                 </select>
@@ -1838,11 +1913,38 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
               <option value="">Courier Payable (2300) — Unpaid Liability</option>
               {activeAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
-                  Paid now from: {a.name}
+                  Paid now from: {a.name} ({fmt(a.currentBalance)}){a.currentBalance < 0 ? ' — NEGATIVE' : ''}
                 </option>
               ))}
             </select>
           </div>
+
+          {returnWillOverdraft && (
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-xs">
+              <div className="font-bold text-rose-800 dark:text-rose-300">
+                Overdraft Warning: {returnSelectedAccount?.name} will become{' '}
+                {fmt(returnPredictedAfter || 0)}.
+              </div>
+              <label className="inline-flex items-center gap-2 font-semibold text-rose-900 dark:text-rose-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={returnAllowOverdraft}
+                  onChange={(e) => setReturnAllowOverdraft(e.target.checked)}
+                  className="rounded border-rose-400"
+                />
+                <span>Super Admin Overdraft Override (logs audit entry)</span>
+              </label>
+              {returnAllowOverdraft && (
+                <input
+                  type="text"
+                  value={returnOverdraftReason}
+                  onChange={(e) => setReturnOverdraftReason(e.target.value)}
+                  placeholder="Mandatory reason for negative balance override..."
+                  className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                />
+              )}
+            </div>
+          )}
 
           <div>
             <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
@@ -1948,12 +2050,39 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
               >
                 {activeAccounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name}
+                    {a.name} ({fmt(a.currentBalance)}){a.currentBalance < 0 ? ' — NEGATIVE' : ''}
                   </option>
                 ))}
               </select>
             </div>
           </div>
+
+          {payWillOverdraft && (
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-xs">
+              <div className="font-bold text-rose-800 dark:text-rose-300">
+                Overdraft Warning: {paySelectedAccount?.name} will become{' '}
+                {fmt(payPredictedAfter || 0)}.
+              </div>
+              <label className="inline-flex items-center gap-2 font-semibold text-rose-900 dark:text-rose-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={payAllowOverdraft}
+                  onChange={(e) => setPayAllowOverdraft(e.target.checked)}
+                  className="rounded border-rose-400"
+                />
+                <span>Super Admin Overdraft Override (logs audit entry)</span>
+              </label>
+              {payAllowOverdraft && (
+                <input
+                  type="text"
+                  value={payOverdraftReason}
+                  onChange={(e) => setPayOverdraftReason(e.target.value)}
+                  placeholder="Mandatory reason for negative balance override..."
+                  className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                />
+              )}
+            </div>
+          )}
 
           <div>
             <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
@@ -2034,6 +2163,26 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
               placeholder="Reason for reversing this courier settlement..."
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
             />
+          </div>
+          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+            <label className="inline-flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={reverseAllowOverdraft}
+                onChange={(e) => setReverseAllowOverdraft(e.target.checked)}
+                className="rounded border-slate-400"
+              />
+              <span>Allow Super Admin negative balance override if destination balance drops below ৳0</span>
+            </label>
+            {reverseAllowOverdraft && (
+              <input
+                type="text"
+                value={reverseOverdraftReason}
+                onChange={(e) => setReverseOverdraftReason(e.target.value)}
+                placeholder="Mandatory overdraft override reason..."
+                className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              />
+            )}
           </div>
           <div className="pt-2 flex justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
             <Button variant="ghost" size="sm" onClick={() => setReverseTarget(null)}>
