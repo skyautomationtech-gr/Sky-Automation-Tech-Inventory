@@ -111,7 +111,8 @@ const SPIKE_WINDOW_MS = 60 * 1000;
 const TEN_MIN_WINDOW_MS = 10 * 60 * 1000;
 
 export const CIRCUIT_BREAKER_WINDOW_MS = 10 * 1000;
-export const CIRCUIT_BREAKER_MAX_CALLS = 14;
+export const CIRCUIT_BREAKER_MAX_CALLS = 4; // Trips on 5th identical callsite+collection+op call in 10s (first sign of a loop)
+export const CIRCUIT_BREAKER_COLLECTION_BURST_MAX = 8; // Trips on 9th call to the same collection+op in 10s across any callsites
 export const CIRCUIT_BREAKER_CALLSITE_READS_LIMIT = 350;
 const CIRCUIT_BREAKER_CALLSITE_MIN_CALLS = 4;
 
@@ -120,6 +121,7 @@ export interface ParsedCallSite {
   file: string;
   line: string;
   functionName: string;
+  callerChain?: string;
 }
 
 export interface CircuitBreakerTrip {
@@ -139,7 +141,7 @@ export class FirestoreCircuitBreakerError extends Error {
   trip: CircuitBreakerTrip;
   constructor(trip: CircuitBreakerTrip) {
     super(
-      `[Firestore Circuit Breaker] Stopped "${trip.callSite}" after ${trip.callsIn10s} calls in 10s (op=${trip.op}, collection=${trip.collection})`
+      `[Firestore Circuit Breaker] Stopped "${trip.callSite}" (${trip.functionName} in ${trip.file}:${trip.line}) after ${trip.callsIn10s} calls in 10s (op=${trip.op}, collection=${trip.collection})`
     );
     this.name = 'FirestoreCircuitBreakerError';
     this.trip = trip;
@@ -162,6 +164,15 @@ export class FirestoreQuotaCapError extends Error {
     this.maxPerMinute = maxPerMinute;
     this.collection = collection;
   }
+}
+
+export function isBreakerOrQuotaStopError(err: unknown): boolean {
+  if (!err) return false;
+  if (err instanceof FirestoreCircuitBreakerError || err instanceof FirestoreQuotaCapError) {
+    return true;
+  }
+  const name = typeof (err as any)?.name === 'string' ? (err as any).name : '';
+  return name === 'FirestoreCircuitBreakerError' || name === 'FirestoreQuotaCapError';
 }
 
 export interface MeterOffenderEntry {
@@ -266,8 +277,9 @@ const offenders = new Map<string, MeterOffenderEntry>();
 const activeListeners = new Map<string, ActiveListenerInfo>();
 const listenerUnsubById = new Map<string, () => void>();
 
-// 10-second sliding loop circuit breaker per call site
+// 10-second sliding loop circuit breaker per call site + collection burst detector
 const callSiteTimestamps = new Map<string, number[]>();
+const collectionOpTimestamps = new Map<string, number[]>();
 const callSiteReadTimestamps = new Map<string, Array<{ ts: number; count: number }>>();
 const trippedCallSites = new Map<string, CircuitBreakerTrip>();
 
@@ -376,10 +388,42 @@ function cleanFilePath(rawLocation: string): { file: string; line: string } {
   return { file: withoutQuery || 'unknown', line: '0' };
 }
 
+const TRANSPARENT_WRAPPER_NAMES = new Set([
+  'getDocsCacheFirstWhenSynced',
+  'dedupeDbRead',
+  'dedupeFinRead',
+  'captureCallSite',
+  'checkCircuitBreaker',
+  'recordOp',
+]);
+
+function parseRawStackFrame(lineText: string): { file: string; line: string; functionName: string } | null {
+  const v8Named = /^at\s+(?:async\s+)?([^\s(]+)\s+\((.+)\)$/.exec(lineText);
+  if (v8Named) {
+    const fnName = v8Named[1].replace(/^Object\./, '');
+    const loc = cleanFilePath(v8Named[2]);
+    return { file: loc.file, line: loc.line, functionName: fnName };
+  }
+  const v8Anon = /^at\s+(?:async\s+)?(.+)$/.exec(lineText);
+  if (v8Anon) {
+    const loc = cleanFilePath(v8Anon[1]);
+    return { file: loc.file, line: loc.line, functionName: 'anonymous' };
+  }
+  const ffMatch = /^([^@]*)@(.+)$/.exec(lineText);
+  if (ffMatch) {
+    const fnName = ffMatch[1] || 'anonymous';
+    const loc = cleanFilePath(ffMatch[2]);
+    return { file: loc.file, line: loc.line, functionName: fnName };
+  }
+  return null;
+}
+
 export function captureCallSite(): ParsedCallSite {
   try {
     const stack = new Error().stack || '';
     const lines = stack.split('\n').slice(1);
+    const frames: Array<{ file: string; line: string; functionName: string }> = [];
+
     for (const rawLine of lines) {
       const lineText = rawLine.trim();
       if (!lineText) continue;
@@ -388,32 +432,36 @@ export function captureCallSite(): ParsedCallSite {
         lineText.includes('captureCallSite') ||
         lineText.includes('checkCircuitBreaker') ||
         lineText.includes('recordOp') ||
-        lineText.includes('node_modules')
+        lineText.includes('node_modules') ||
+        lineText.startsWith('node:')
       ) {
         continue;
       }
-      // V8 format: "at fnName (http://.../src/foo.ts?t=123:45:12)" or "at http://.../src/foo.ts:45:12"
-      const v8Named = /^at\s+([^\s(]+)\s+\((.+)\)$/.exec(lineText);
-      if (v8Named) {
-        const fnName = v8Named[1].replace(/^Object\./, '');
-        const loc = cleanFilePath(v8Named[2]);
-        const cs = `${loc.file}:${loc.line} (${fnName})`;
-        return { callSite: cs, file: loc.file, line: loc.line, functionName: fnName };
-      }
-      const v8Anon = /^at\s+(.+)$/.exec(lineText);
-      if (v8Anon) {
-        const loc = cleanFilePath(v8Anon[1]);
-        const cs = `${loc.file}:${loc.line} (anonymous)`;
-        return { callSite: cs, file: loc.file, line: loc.line, functionName: 'anonymous' };
-      }
-      // Firefox / Safari format: "fnName@http://.../src/foo.ts:45:12"
-      const ffMatch = /^([^@]*)@(.+)$/.exec(lineText);
-      if (ffMatch) {
-        const fnName = ffMatch[1] || 'anonymous';
-        const loc = cleanFilePath(ffMatch[2]);
-        const cs = `${loc.file}:${loc.line} (${fnName})`;
-        return { callSite: cs, file: loc.file, line: loc.line, functionName: fnName };
-      }
+      const parsed = parseRawStackFrame(lineText);
+      if (!parsed) continue;
+      frames.push(parsed);
+      if (frames.length >= 6) break;
+    }
+
+    if (frames.length > 0) {
+      const nonWrapperFrames = frames.filter((f) => {
+        const shortName = f.functionName.split('.').pop() || f.functionName;
+        return !TRANSPARENT_WRAPPER_NAMES.has(shortName);
+      });
+      const primary = nonWrapperFrames[0] || frames[0];
+      const caller = nonWrapperFrames.find(
+        (f, idx) => idx > 0 && (f.file !== primary.file || f.functionName !== primary.functionName)
+      );
+      const baseLabel = `${primary.file}:${primary.line} (${primary.functionName})`;
+      const callerLabel = caller ? `${caller.file}:${caller.line} (${caller.functionName})` : undefined;
+      const callSite = callerLabel ? `${baseLabel} <- ${callerLabel}` : baseLabel;
+      return {
+        callSite,
+        file: primary.file,
+        line: primary.line,
+        functionName: primary.functionName,
+        ...(callerLabel ? { callerChain: callerLabel } : {}),
+      };
     }
   } catch {}
   return {
@@ -443,7 +491,8 @@ function checkCircuitBreaker(
   collectionName: string,
   screenName: string
 ): void {
-  const existingTrip = trippedCallSites.get(site.callSite);
+  const breakerKey = `${site.callSite}::${collectionName}::${op}`;
+  const existingTrip = trippedCallSites.get(breakerKey) || trippedCallSites.get(site.callSite);
   if (existingTrip) {
     existingTrip.blockedAttempts += 1;
     scheduleNotify();
@@ -451,15 +500,31 @@ function checkCircuitBreaker(
   }
 
   const now = Date.now();
-  const timestamps = callSiteTimestamps.get(site.callSite) || [];
-  timestamps.push(now);
   const cutoff = now - CIRCUIT_BREAKER_WINDOW_MS;
+
+  const timestamps = callSiteTimestamps.get(breakerKey) || [];
+  timestamps.push(now);
   while (timestamps.length > 0 && timestamps[0] < cutoff) {
     timestamps.shift();
   }
-  callSiteTimestamps.set(site.callSite, timestamps);
+  callSiteTimestamps.set(breakerKey, timestamps);
 
-  if (timestamps.length > CIRCUIT_BREAKER_MAX_CALLS) {
+  const colOpKey = `${collectionName}::${op}`;
+  const colTimestamps = collectionOpTimestamps.get(colOpKey) || [];
+  colTimestamps.push(now);
+  while (colTimestamps.length > 0 && colTimestamps[0] < cutoff) {
+    colTimestamps.shift();
+  }
+  collectionOpTimestamps.set(colOpKey, colTimestamps);
+
+  const callSiteLoopExceeded = timestamps.length > CIRCUIT_BREAKER_MAX_CALLS;
+  const collectionBurstExceeded = colTimestamps.length > CIRCUIT_BREAKER_COLLECTION_BURST_MAX;
+
+  if (callSiteLoopExceeded || collectionBurstExceeded) {
+    const observedCount = callSiteLoopExceeded ? timestamps.length : colTimestamps.length;
+    const limitUsed = callSiteLoopExceeded
+      ? CIRCUIT_BREAKER_MAX_CALLS
+      : CIRCUIT_BREAKER_COLLECTION_BURST_MAX;
     const trip: CircuitBreakerTrip = {
       callSite: site.callSite,
       file: site.file,
@@ -468,13 +533,13 @@ function checkCircuitBreaker(
       op,
       collection: collectionName,
       screen: screenName,
-      callsIn10s: timestamps.length,
+      callsIn10s: observedCount,
       blockedAttempts: 1,
       trippedAt: now,
     };
-    trippedCallSites.set(site.callSite, trip);
+    trippedCallSites.set(breakerKey, trip);
     console.error(
-      `[SAT FIRESTORE CIRCUIT BREAKER TRIPPED] File: "${site.file}" (line ${site.line}) | Function: "${site.functionName}" | Op: ${op} | Collection: "${collectionName}" | Screen: "${screenName}" | Calls in 10s: ${timestamps.length} (> ${CIRCUIT_BREAKER_MAX_CALLS}). Stopping this call site to protect Firebase Spark quota.`
+      `[SAT FIRESTORE CIRCUIT BREAKER TRIPPED] File: "${site.file}" (line ${site.line}) | Function: "${site.functionName}"${site.callerChain ? ` | Caller: "${site.callerChain}"` : ''} | Op: ${op} | Collection: "${collectionName}" | Screen: "${screenName}" | Calls in 10s: ${observedCount} (> ${limitUsed}). Stopping this call site to protect Firebase Spark quota.`
     );
     haltListenersForCallSite(site.callSite);
     if (typeof window !== 'undefined') {
@@ -884,14 +949,35 @@ export function getCircuitBreakerTrips(): CircuitBreakerTrip[] {
   return Array.from(trippedCallSites.values()).sort((a, b) => b.trippedAt - a.trippedAt);
 }
 
+export interface MeteredFirestoreMockHandlers {
+  getDocs?: (q: any) => Promise<any>;
+  getDocsFromCache?: (q: any) => Promise<any>;
+  getDoc?: (ref: any) => Promise<any>;
+  getDocFromCache?: (ref: any) => Promise<any>;
+  addDoc?: (ref: any, data: any) => Promise<any>;
+  setDoc?: (ref: any, data: any, options?: any) => Promise<any>;
+  updateDoc?: (ref: any, ...rest: any[]) => Promise<any>;
+}
+
+let mockHandlers: MeteredFirestoreMockHandlers | null = null;
+
+export function setMeteredFirestoreMockHandlers(handlers: MeteredFirestoreMockHandlers | null): void {
+  mockHandlers = handlers;
+}
+
 export function resetCircuitBreaker(callSite?: string): void {
   if (callSite) {
-    trippedCallSites.delete(callSite);
-    callSiteTimestamps.delete(callSite);
+    trippedCallSites.forEach((trip, key) => {
+      if (key === callSite || trip.callSite === callSite) {
+        trippedCallSites.delete(key);
+        callSiteTimestamps.delete(key);
+      }
+    });
     callSiteReadTimestamps.delete(callSite);
   } else {
     trippedCallSites.clear();
     callSiteTimestamps.clear();
+    collectionOpTimestamps.clear();
     callSiteReadTimestamps.clear();
   }
   scheduleNotify();
@@ -956,7 +1042,7 @@ export const getDoc = (async (reference: any) => {
   const label = pendingListenerLabel;
   checkCircuitBreaker(site, 'getDoc', col, screenAtCall);
   checkFinanceQuotaCap(screenAtCall, col);
-  const snap = await fbGetDoc(reference);
+  const snap = mockHandlers?.getDoc ? await mockHandlers.getDoc(reference) : await fbGetDoc(reference);
   recordOp({
     op: 'getDoc',
     collection: col,
@@ -991,7 +1077,9 @@ export const getDocFromCache = (async (reference: any) => {
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
   checkCircuitBreaker(site, 'getDocFromCache', col, screenAtCall);
-  const snap = await fbGetDocFromCache(reference);
+  const snap = mockHandlers?.getDocFromCache
+    ? await mockHandlers.getDocFromCache(reference)
+    : await fbGetDocFromCache(reference);
   recordOp({
     op: 'getDocFromCache',
     collection: col,
@@ -1010,7 +1098,7 @@ export const getDocs = (async (q: any) => {
   const label = pendingListenerLabel;
   checkCircuitBreaker(site, 'getDocs', col, screenAtCall);
   checkFinanceQuotaCap(screenAtCall, col);
-  const snap = await fbGetDocs(q);
+  const snap = mockHandlers?.getDocs ? await mockHandlers.getDocs(q) : await fbGetDocs(q);
   const fromCache = Boolean(snap?.metadata?.fromCache);
   const docsRead = fromCache ? 0 : Math.max(1, Number(snap?.size || 0));
   recordOp({
@@ -1030,7 +1118,9 @@ export const getDocsFromCache = (async (q: any) => {
   const col = extractFirestoreCollection(q);
   const screenAtCall = currentScreen;
   checkCircuitBreaker(site, 'getDocsFromCache', col, screenAtCall);
-  const snap = await fbGetDocsFromCache(q);
+  const snap = mockHandlers?.getDocsFromCache
+    ? await mockHandlers.getDocsFromCache(q)
+    : await fbGetDocsFromCache(q);
   recordOp({
     op: 'getDocsFromCache',
     collection: col,
@@ -1081,8 +1171,11 @@ export const setDoc = (async (reference: any, data: any, options?: any) => {
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
   checkCircuitBreaker(site, 'setDoc', col, screenAtCall);
-  const res =
-    options !== undefined
+  const res = mockHandlers?.setDoc
+    ? options !== undefined
+      ? await mockHandlers.setDoc(reference, data, options)
+      : await mockHandlers.setDoc(reference, data)
+    : options !== undefined
       ? await fbSetDoc(reference, data, options)
       : await fbSetDoc(reference, data);
   recordOp({
@@ -1100,7 +1193,9 @@ export const updateDoc = (async (reference: any, ...rest: any[]) => {
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
   checkCircuitBreaker(site, 'updateDoc', col, screenAtCall);
-  const res = await (fbUpdateDoc as any)(reference, ...rest);
+  const res = mockHandlers?.updateDoc
+    ? await mockHandlers.updateDoc(reference, ...rest)
+    : await (fbUpdateDoc as any)(reference, ...rest);
   recordOp({
     op: 'updateDoc',
     collection: col,
@@ -1116,7 +1211,9 @@ export const addDoc = (async (reference: any, data: any) => {
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
   checkCircuitBreaker(site, 'addDoc', col, screenAtCall);
-  const res = await fbAddDoc(reference, data);
+  const res = mockHandlers?.addDoc
+    ? await mockHandlers.addDoc(reference, data)
+    : await fbAddDoc(reference, data);
   recordOp({
     op: 'addDoc',
     collection: col,

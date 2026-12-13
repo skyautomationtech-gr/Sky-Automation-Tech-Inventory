@@ -172,6 +172,9 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    esbuild: {
+      keepNames: true,
+    },
     build: {
       chunkSizeWarningLimit: 700,
       rollupOptions: {

@@ -26,6 +26,7 @@ import {
   increment,
   QueryDocumentSnapshot,
   DocumentData,
+  isBreakerOrQuotaStopError,
 } from './meteredFirestore';
 import { pushProductToReseller } from '../services/resellerSync';
 import { normalizeProductImages } from '../utils/productImageUpload';
@@ -235,6 +236,7 @@ export async function getAllUsers(forceRefresh: boolean = false): Promise<UserPr
       localStore.set('all_users', users);
       return users;
     } catch (error: any) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('getAllUsers failed, returning local cache:', error);
       if (cached) {
         dbCache.users = cached;
@@ -314,6 +316,7 @@ export async function getCategories(forceRefresh: boolean = false): Promise<Cate
       localStore.set('categories', categories);
       return categories;
     } catch (error: any) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('Error fetching categories, falling back to local storage:', error);
       return cached || [];
     }
@@ -422,6 +425,7 @@ export async function getBrands(forceRefresh: boolean = false): Promise<Brand[]>
       localStore.set('brands', brands);
       return brands;
     } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('Error fetching brands, returning empty:', error);
       return cached || [];
     }
@@ -531,6 +535,7 @@ export async function getProductColors(forceRefresh: boolean = false): Promise<P
       localStore.set('product_colors', colors);
       return colors;
     } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('Error fetching colors, returning empty:', error);
       return cached || [];
     }
@@ -650,6 +655,7 @@ export async function getProductModels(forceRefresh: boolean = false): Promise<P
       localStore.set('product_models', models);
       return models;
     } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('Error fetching models, returning empty:', error);
       return cached || [];
     }
@@ -971,6 +977,12 @@ export async function getProductBadgeCounts(forceRefresh: boolean = false): Prom
         getCountFromServer(query(colRef, where('archived', '==', false), where('status', '==', 'pending_review'))),
         getCountFromServer(query(colRef, where('deletionStatus', '==', 'pending_approval'))),
       ]);
+      const rejectedStop = [oosRes, archRes, pendRes, delRes].find(
+        (r): r is PromiseRejectedResult => r.status === 'rejected' && isBreakerOrQuotaStopError(r.reason)
+      );
+      if (rejectedStop) {
+        throw rejectedStop.reason;
+      }
       const trackedCount = [oosRes, archRes, pendRes, delRes].filter((r) => r.status === 'fulfilled').length;
       if (trackedCount > 0) {
         perfTrackRead('products/badgeCounts', trackedCount);
@@ -984,7 +996,8 @@ export async function getProductBadgeCounts(forceRefresh: boolean = false): Prom
       };
       localStore.set('products_badge_counts', result);
       return result;
-    } catch {
+    } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       return (
         cached || {
           outOfStockCount: 0,
@@ -1086,6 +1099,7 @@ export async function getProducts(
 
       return products;
     } catch (error: any) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('Error fetching products, falling back to local storage:', error);
       if (cached && cached.length > 0) {
         if (includeArchived) dbCache.productsArchived = cached;
@@ -1989,17 +2003,39 @@ export async function checkOutUser(userId: string, sessionId: string | null): Pr
   ).catch(() => {});
 }
 
-export async function getTodayAttendance(userId: string): Promise<any[]> {
-  const colRef = collection(db, 'attendance');
+export async function getTodayAttendance(userId: string, forceRefresh: boolean = false): Promise<any[]> {
+  if (!userId || !auth?.currentUser) return [];
   const dateStr = getDhakaIsoDate();
-  const q = query(colRef, where('userId', '==', userId), where('date', '==', dateStr), orderBy('checkInTime', 'desc'));
-  
-  const querySnapshot = await getDocs(q);
-  const records: any[] = [];
-  querySnapshot.forEach((doc) => {
-    records.push({ id: doc.id, ...doc.data() });
-  });
-  return records;
+  const cacheKey = `attendance_today_${userId}_${dateStr}`;
+  if (!forceRefresh) {
+    const fresh = localStore.getFresh<any[]>(cacheKey, TXN_PAGE_TTL_MS);
+    if (fresh) return fresh;
+  }
+  return dedupeDbRead(`getTodayAttendance:${userId}:${dateStr}`, async () => {
+    try {
+      const colRef = collection(db, 'attendance');
+      const q = query(
+        colRef,
+        where('userId', '==', userId),
+        where('date', '==', dateStr),
+        orderBy('checkInTime', 'desc'),
+        limit(20)
+      );
+      const querySnapshot = await getDocs(q);
+      if (!querySnapshot?.metadata?.fromCache) {
+        perfTrackRead('attendance/getTodayAttendance', querySnapshot.size || 1);
+      }
+      const records: any[] = [];
+      querySnapshot.forEach((docSnap) => {
+        records.push({ id: docSnap.id, ...docSnap.data() });
+      });
+      localStore.set(cacheKey, records);
+      return records;
+    } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
+      throw error;
+    }
+  }, forceRefresh);
 }
 
 export async function deleteAttendanceRecord(id: string): Promise<void> {
@@ -2129,6 +2165,7 @@ export async function getAllAttendanceRecords(
     });
     return records;
   } catch (error) {
+    if (isBreakerOrQuotaStopError(error)) throw error;
     console.warn('Error fetching attendance logs with index, falling back to bounded query:', error);
     // Bounded fallback if composite index is missing — never scan entire history unboundedly
     const fallbackQuery = query(colRef, orderBy('checkInTime', 'desc'), limit(cap));
@@ -2304,6 +2341,7 @@ export async function getCustomers(options?: { limitCount?: number; forceRefresh
       }
       return list;
     } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('Error fetching customers, returning local cache:', error);
       if (cached) {
         return limitCount ? cached.slice(0, limitCount) : cached;
@@ -2328,7 +2366,8 @@ export async function getCollectionCount(collectionName: string, forceRefresh: b
       const total = snap.data().count;
       localStore.set(countKey, total);
       return total;
-    } catch {
+    } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       return typeof staleCount === 'number' ? staleCount : 0;
     }
   }, forceRefresh);
@@ -2397,6 +2436,7 @@ export async function getCustomersPage(options?: {
         hasMore: snapshot.docs.length >= pageSize,
       };
     } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('getCustomersPage fallback to cache:', error);
       return {
         items: options?.cursor ? [] : cached.slice(0, pageSize),
@@ -2658,6 +2698,7 @@ export async function getOrders(options?: { limitCount?: number; forceRefresh?: 
       }
       return list;
     } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('Error fetching orders, returning cached:', error);
       if (cached) {
         return limitCount ? cached.slice(0, limitCount) : cached;
@@ -2740,6 +2781,7 @@ export async function getOrdersPage(options?: {
         hasMore: snapshot.docs.length >= pageSize,
       };
     } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('getOrdersPage fallback to cache:', error);
       return {
         items: options?.cursor ? [] : cached.slice(0, pageSize),
@@ -2766,7 +2808,8 @@ export async function getOrdersByCustomer(customerId: string, limitCount: number
     perfTrackRead('orders/byCustomer', snapshot.size || 1);
     const list: Order[] = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as Order));
     return list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  } catch {
+  } catch (error) {
+    if (isBreakerOrQuotaStopError(error)) throw error;
     return [];
   }
 }
@@ -2791,8 +2834,11 @@ export async function getDueOrders(limitCount: number = 50, forceRefresh: boolea
       list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       localStore.set('due_orders', { limitCount, items: list });
       return list;
-    } catch {
-      return getOrders({ limitCount });
+    } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
+      console.warn('getDueOrders failed without cascading into getOrders:', error);
+      const staleDue = localStore.get<{ limitCount: number; items: Order[] }>('due_orders');
+      return staleDue?.items?.slice(0, limitCount) || [];
     }
   }, forceRefresh);
 }
@@ -2807,7 +2853,8 @@ export async function getOrderById(id: string): Promise<Order | null> {
     const snap = await getDoc(doc(db, 'orders', id));
     perfTrackRead('orders/getById', 1);
     return snap.exists() ? ({ id: snap.id, ...snap.data() } as Order) : null;
-  } catch {
+  } catch (error) {
+    if (isBreakerOrQuotaStopError(error)) throw error;
     return null;
   }
 }
@@ -2833,7 +2880,9 @@ export function subscribeToOrders(callback: (orders: Order[]) => void, limitCoun
       callback(list);
     }, (error) => {
       console.warn('subscribeToOrders listener notice:', error);
-      getOrders({ limitCount }).then(callback).catch(() => {});
+      if (!isBreakerOrQuotaStopError(error)) {
+        getOrders({ limitCount }).then(callback).catch(() => {});
+      }
     });
     return () => {
       releaseListener();
@@ -2841,7 +2890,9 @@ export function subscribeToOrders(callback: (orders: Order[]) => void, limitCoun
     };
   } catch (err) {
     console.warn('Failed to attach subscribeToOrders:', err);
-    getOrders({ limitCount }).then(callback).catch(() => {});
+    if (!isBreakerOrQuotaStopError(err)) {
+      getOrders({ limitCount }).then(callback).catch(() => {});
+    }
     return () => {};
   }
 }
@@ -3814,6 +3865,7 @@ export async function getInvoices(options?: { limitCount?: number; forceRefresh?
       }
       return list;
     } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       if (cached) {
         return limitCount ? cached.slice(0, limitCount) : cached;
       }
@@ -3915,6 +3967,7 @@ export async function getInvoicesPage(options?: {
         hasMore: snapshot.docs.length >= pageSize,
       };
     } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('getInvoicesPage fallback to cache:', error);
       return {
         items: options?.cursor ? [] : cached.slice(0, pageSize),
@@ -4808,6 +4861,7 @@ export async function getSuppliers(forceRefresh: boolean = false): Promise<Suppl
       localStore.set('suppliers', list);
       return list;
     } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('Error fetching suppliers, returning cached:', error);
       if (cached) {
         dbCache.suppliers = cached;
@@ -4879,6 +4933,7 @@ export async function getSuppliersPage(options?: {
         hasMore: snapshot.docs.length >= pageSize,
       };
     } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('getSuppliersPage fallback to cache:', error);
       return {
         items: options?.cursor ? [] : cached.slice(0, pageSize),
@@ -5147,6 +5202,7 @@ export async function getNotifications(
       localStore.set('notifications_cache', { limitCount: lim, items: list });
       return list;
     } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('Unable to fetch remote notifications:', error);
       if (throwOnError) throw error;
       return [];
@@ -5275,6 +5331,7 @@ export async function getBranches(): Promise<Branch[]> {
     dbCache.branches = list;
     return list;
   } catch (error) {
+    if (isBreakerOrQuotaStopError(error)) throw error;
     console.warn('getBranches using defaults:', error);
     return defaultBranches;
   }
@@ -5386,6 +5443,7 @@ export async function getAuditLogs(forceRefresh: boolean = false): Promise<Audit
       localStore.set('audit_logs_latest', logs);
       return logs;
     } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.error('Failed to fetch audit logs:', error);
       return stale || [];
     }

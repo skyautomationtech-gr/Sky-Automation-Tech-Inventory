@@ -17,8 +17,14 @@ import {
   ChevronRight,
   RefreshCw,
 } from 'lucide-react';
-import { collection, getDocs, limit, query } from '../firebase/meteredFirestore';
-import type { Product, UserProfile, Order, Customer, Invoice, SubBrand, PresenceRecord } from '../types';
+import {
+  collection,
+  getDocs,
+  isBreakerOrQuotaStopError,
+  limit,
+  query,
+} from '../firebase/meteredFirestore';
+import type { Product, UserProfile, Invoice, SubBrand, PresenceRecord, Order } from '../types';
 import {
   formatDhakaTime12h,
   formatDurationCompact,
@@ -28,14 +34,22 @@ import { getWorkingPresenceOnce } from '../firebase/attendance';
 import {
   checkInUser,
   checkOutUser,
-  getTodayAttendance,
-  getOrders,
-  getCustomers,
   getInvoices,
-  getAllUsers,
+  getPendingApprovalUsers,
   localStore,
 } from '../firebase/db';
+import {
+  filterDashboardOrdersByScope,
+  loadDashboardOrdersSnapshot,
+} from '../firebase/dashboardLoader';
 import { auth, db } from '../firebase/config';
+import {
+  DHAKA_TIMEZONE,
+  getDhakaDateNDaysAgoIso,
+  getDhakaDayStartMs,
+  getDhakaIsoDate,
+  getDhakaMonthPrefix,
+} from '../utils/dhakaDate';
 import {
   formatBrandBadgeMeta,
   getSellingSubBrands,
@@ -90,125 +104,115 @@ export default function DashboardView({
   onRequestCheckOut,
 }: DashboardViewProps) {
   const { showToast } = useToast();
-  const isAdminOrSuperAdmin = user?.role === 'admin' || user?.role === 'superadmin';
+  const isSuperAdmin = user?.role === 'superadmin';
+  const isAdminOrSuperAdmin = user?.role === 'admin' || isSuperAdmin;
 
-  const [attendanceRecords, setAttendanceRecords] = useState<any[]>([]);
-  const [loadingAttendance, setLoadingAttendance] = useState(false);
   const [processingAttendance, setProcessingAttendance] = useState(false);
 
-  // Search and scan states
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<any[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
   const [allOrders, setAllOrders] = useState<Order[]>(
-    () => localStore.get<Order[]>('orders')?.slice(0, 60) || []
-  );
-  const [allCustomers, setAllCustomers] = useState<Customer[]>(
-    () => localStore.get<Customer[]>('customers')?.slice(0, 50) || []
+    () => localStore.get<Order[]>('orders')?.slice(0, 120) || []
   );
   const [allInvoices, setAllInvoices] = useState<Invoice[]>(
-    () => localStore.get<Invoice[]>('invoices')?.slice(0, 40) || []
+    () => localStore.get<Invoice[]>('invoices')?.slice(0, 10) || []
   );
-  const [allUsers, setAllUsers] = useState<UserProfile[]>(
-    () => localStore.get<UserProfile[]>('all_users') || []
-  );
-  const [loadingData, setLoadingData] = useState(
-    () => !(localStore.get<Order[]>('orders')?.length)
-  );
+  const [pendingUsersCount, setPendingUsersCount] = useState<number>(0);
+  const [loadingData, setLoadingData] = useState<boolean>(false);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [liveLoginCodes, setLiveLoginCodes] = useState<any[]>([]);
   const [workingPresence, setWorkingPresence] = useState<PresenceRecord[]>([]);
   const [refreshingDashboard, setRefreshingDashboard] = useState(false);
 
   useEffect(() => {
-    if (user?.role !== 'superadmin' || !auth?.currentUser) {
+    if (!isSuperAdmin || !auth?.currentUser) {
       setWorkingPresence([]);
       setLiveLoginCodes([]);
+      setPendingUsersCount(0);
     }
-  }, [user?.role]);
+  }, [isSuperAdmin]);
 
-  const fetchDashboardData = async (forceRefresh: boolean = false) => {
-    if (!auth?.currentUser) {
-      setLoadingData(false);
-      return;
-    }
-    if (allOrders.length === 0) setLoadingData(true);
-    if (forceRefresh) setRefreshingDashboard(true);
-    try {
-      const [orders, customers, invoices, users] = await Promise.all([
-        getOrders({ limitCount: 60, forceRefresh }),
-        getCustomers({ limitCount: 60, forceRefresh }),
-        getInvoices({ limitCount: 60, forceRefresh }),
-        isAdminOrSuperAdmin ? getAllUsers(forceRefresh) : Promise.resolve([]),
-      ]);
-      setAllOrders(orders || []);
-      setAllCustomers(customers || []);
-      setAllInvoices(invoices || []);
-      setAllUsers(users || []);
-      if (forceRefresh && user?.role === 'superadmin') {
-        const [pres, codesSnap] = await Promise.all([
-          getWorkingPresenceOnce().catch(() => [] as PresenceRecord[]),
-          getDocs(query(collection(db, 'liveLoginCodes'), limit(20))).catch(() => null),
+  const loadDashboardOverview = React.useCallback(
+    async (forceRefresh: boolean = false, isCancelled?: () => boolean) => {
+      if (!auth?.currentUser || !user?.id) {
+        setLoadingData(false);
+        setRefreshingDashboard(false);
+        return;
+      }
+      if (forceRefresh) {
+        setRefreshingDashboard(true);
+      } else if (allOrders.length === 0) {
+        setLoadingData(true);
+      }
+      setDashboardError(null);
+
+      try {
+        const [ordersSnap, invoices, pendingUsers, pres] = await Promise.all([
+          loadDashboardOrdersSnapshot({
+            userId: user.id,
+            brandScope: globalBrandFilter,
+            forceRefresh,
+          }),
+          getInvoices({ limitCount: 10, forceRefresh }),
+          isSuperAdmin ? getPendingApprovalUsers(20, forceRefresh) : Promise.resolve([]),
+          isSuperAdmin ? getWorkingPresenceOnce(forceRefresh) : Promise.resolve([] as PresenceRecord[]),
         ]);
-        setWorkingPresence(pres);
-        if (codesSnap) {
+
+        if (isCancelled?.()) return;
+
+        setAllOrders(ordersSnap.orders || []);
+        setAllInvoices(invoices || []);
+        setPendingUsersCount(Array.isArray(pendingUsers) ? pendingUsers.length : 0);
+        setWorkingPresence(pres || []);
+
+        if (forceRefresh && isSuperAdmin) {
+          const codesSnap = await getDocs(query(collection(db, 'liveLoginCodes'), limit(20)));
+          if (isCancelled?.()) return;
           const codes: any[] = [];
           codesSnap.forEach((docSnap) => codes.unshift({ id: docSnap.id, ...docSnap.data() }));
           setLiveLoginCodes(codes);
         }
+      } catch (err: any) {
+        if (isCancelled?.()) return;
+        console.error('Error fetching dashboard data', err);
+        if (isBreakerOrQuotaStopError(err)) {
+          const msg = err?.message || 'Firestore read guard stopped repeated requests.';
+          setAllOrders([]);
+          setDashboardError(msg);
+          showToast(msg, 'error');
+        }
+      } finally {
+        if (!isCancelled?.()) {
+          setLoadingData(false);
+          setRefreshingDashboard(false);
+        }
       }
-    } catch (err) {
-      console.error('Error fetching dashboard data', err);
-    } finally {
-      setLoadingData(false);
-      setRefreshingDashboard(false);
-    }
-  };
+    },
+    // Primitive stable dependencies only: brandScope changes filter in memory without re-fetching orders
+    [user?.id, isSuperAdmin]
+  );
 
   useEffect(() => {
-    if (!auth?.currentUser) {
+    if (!auth?.currentUser || !user?.id) {
       setLoadingData(false);
       return;
     }
     let cancelled = false;
-    (async () => {
-      if (allOrders.length === 0) setLoadingData(true);
-      try {
-        const [orders, customers, invoices, users] = await Promise.all([
-          getOrders({ limitCount: 60 }),
-          getCustomers({ limitCount: 60 }),
-          getInvoices({ limitCount: 60 }),
-          isAdminOrSuperAdmin ? getAllUsers() : Promise.resolve([]),
-        ]);
-        if (cancelled) return;
-        setAllOrders(orders || []);
-        setAllCustomers(customers || []);
-        setAllInvoices(invoices || []);
-        setAllUsers(users || []);
-      } catch (err) {
-        console.error('Error fetching dashboard data', err);
-      } finally {
-        if (!cancelled) setLoadingData(false);
-      }
-    })();
+    void loadDashboardOverview(false, () => cancelled);
     return () => {
       cancelled = true;
     };
-  }, [user?.id, isAdminOrSuperAdmin]);
+  }, [loadDashboardOverview]);
 
-  useEffect(() => {
-    if (!searchQuery.trim()) {
-      setSearchResults([]);
-      return;
-    }
-    const timer = setTimeout(() => {
-      performSearch(searchQuery);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchQuery, allOrders, allCustomers, products]);
+  const userBrandAccessKey = Array.isArray(user?.subBrandAccess)
+    ? user.subBrandAccess.join(',')
+    : '';
+  const subBrandsKey = useMemo(
+    () => subBrands.map((sb) => `${sb.shortCode}:${sb.active ? 1 : 0}`).join(','),
+    [subBrands]
+  );
 
   const allowedBrandIds = useMemo(
     () => getUserAllowedSubBrandIds(user, subBrands, { includeInactive: true }),
-    [user, subBrands]
+    [user?.id, user?.role, userBrandAccessKey, subBrandsKey]
   );
 
   const canAccessBrandRecord = (rawBrand?: string | null): boolean => {
@@ -216,73 +220,6 @@ export default function DashboardView({
     const code = normalizeSubBrandCode(rawBrand);
     if (!code || isLegacySatCode(code)) return false;
     return allowedBrandIds.includes(code);
-  };
-
-  const performSearch = (query: string) => {
-    setIsSearching(true);
-    const q = (query || '').toLowerCase().trim();
-    if (!q) {
-      setSearchResults([]);
-      setIsSearching(false);
-      return;
-    }
-    const results: any[] = [];
-    
-    // Search Products
-    products.forEach(p => {
-      if (!p) return;
-      if (!canAccessBrandRecord(p.subBrand) || !matchesGlobalBrandFilter(p.subBrand, globalBrandFilter)) return;
-      const pName = (p.name || '').toLowerCase();
-      const pSku = (p.sku || '').toLowerCase();
-      if (!p.archived && (pName.includes(q) || pSku.includes(q))) {
-        results.push({ type: 'product', item: p });
-      }
-    });
-
-    // Search Orders
-    allOrders.forEach(o => {
-      if (!o) return;
-      if (!canAccessBrandRecord(o.subBrand) || !matchesGlobalBrandFilter(o.subBrand, globalBrandFilter)) return;
-      const oId = (o.id || '').toLowerCase();
-      const invId = (o.invoiceId || '').toLowerCase();
-      const cName = (o.customerName || '').toLowerCase();
-      const cPhone = o.customerPhone || '';
-      if (oId.includes(q) || invId.includes(q) || cName.includes(q) || cPhone.includes(q)) {
-        results.push({ type: 'order', item: o });
-      }
-    });
-
-    // Search Customers
-    allCustomers.forEach(c => {
-      if (!c) return;
-      const cName = (c.name || '').toLowerCase();
-      const cPhone = c.phone || '';
-      if (cName.includes(q) || cPhone.includes(q)) {
-        results.push({ type: 'customer', item: c });
-      }
-    });
-
-    setSearchResults(results.slice(0, 15));
-    setIsSearching(false);
-  };
-
-  useEffect(() => {
-    if (user?.id && auth?.currentUser) {
-      loadAttendance();
-    }
-  }, [user?.id]);
-
-  const loadAttendance = async () => {
-    if (!user || !auth?.currentUser) return;
-    setLoadingAttendance(true);
-    try {
-      const records = await getTodayAttendance(user.id);
-      setAttendanceRecords(records);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoadingAttendance(false);
-    }
   };
 
   const isCheckedIn = Boolean(
@@ -341,9 +278,11 @@ export default function DashboardView({
     const scopedProducts = products.filter(
       (p) => canAccessBrandRecord(p.subBrand) && matchesGlobalBrandFilter(p.subBrand, globalBrandFilter)
     );
-    const scopedOrders = allOrders.filter(
-      (o) => canAccessBrandRecord(o.subBrand) && matchesGlobalBrandFilter(o.subBrand, globalBrandFilter)
-    );
+    const scopedOrders = filterDashboardOrdersByScope(allOrders, {
+      isAdminOrSuperAdmin,
+      allowedBrandIds,
+      brandScope: globalBrandFilter,
+    });
     const scopedInvoices = allInvoices.filter(
       (inv) => canAccessBrandRecord(inv.subBrand) && matchesGlobalBrandFilter(inv.subBrand, globalBrandFilter)
     );
@@ -365,26 +304,13 @@ export default function DashboardView({
       }
     });
 
-    const isSameDay = (timestamp: number, targetDate: Date) => {
-      const d = new Date(timestamp);
-      return (
-        d.getFullYear() === targetDate.getFullYear() &&
-        d.getMonth() === targetDate.getMonth() &&
-        d.getDate() === targetDate.getDate()
-      );
-    };
-
-    const today = new Date();
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-
-    const startOfThisMonth = new Date();
-    startOfThisMonth.setDate(1);
-    startOfThisMonth.setHours(0, 0, 0, 0);
-    const monthStartMs = startOfThisMonth.getTime();
+    const nowMs = Date.now();
+    const todayDhakaIso = getDhakaIsoDate(nowMs);
+    const yesterdayDhakaIso = getDhakaDateNDaysAgoIso(1, nowMs);
+    const monthStartMs = getDhakaDayStartMs(`${getDhakaMonthPrefix(nowMs)}-01`);
 
     const todayOrders = scopedOrders.filter(
-      (o) => isSameDay(o.createdAt, today) && o.status !== 'Returned/Cancelled'
+      (o) => getDhakaIsoDate(o.createdAt) === todayDhakaIso && o.status !== 'Returned/Cancelled'
     );
     const todaySales = todayOrders.reduce((sum, o) => sum + o.totalAmount, 0);
     const todayOrdersCount = todayOrders.length;
@@ -401,7 +327,7 @@ export default function DashboardView({
     });
 
     const yesterdayOrders = scopedOrders.filter(
-      (o) => isSameDay(o.createdAt, yesterday) && o.status !== 'Returned/Cancelled'
+      (o) => getDhakaIsoDate(o.createdAt) === yesterdayDhakaIso && o.status !== 'Returned/Cancelled'
     );
     const yesterdaySales = yesterdayOrders.reduce((sum, o) => sum + o.totalAmount, 0);
 
@@ -442,7 +368,6 @@ export default function DashboardView({
     const pendingProductsCount = scopedProducts.filter(
       (p) => p.status === 'pending_review' && !p.archived
     ).length;
-    const pendingUsersCount = allUsers.filter((u) => u.status === 'pending_approval').length;
 
     const salesMap = new Map<
       string,
@@ -526,26 +451,20 @@ export default function DashboardView({
       .sort((a, b) => b.qty - a.qty)
       .slice(0, 5);
 
-    const activeStaff = allUsers.filter((u) => u.currentSessionStatus === 'checked_in');
-
     const weeklySalesTrend: { day: string; amount: number; count: number }[] = [];
     for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      d.setHours(0, 0, 0, 0);
+      const targetIso = getDhakaDateNDaysAgoIso(i, nowMs);
+      const dayStartMs = getDhakaDayStartMs(targetIso);
 
-      const dayOrders = scopedOrders.filter((o) => {
-        const orderDate = new Date(o.createdAt);
-        return (
-          orderDate.getFullYear() === d.getFullYear() &&
-          orderDate.getMonth() === d.getMonth() &&
-          orderDate.getDate() === d.getDate() &&
-          o.status !== 'Returned/Cancelled'
-        );
-      });
+      const dayOrders = scopedOrders.filter(
+        (o) => getDhakaIsoDate(o.createdAt) === targetIso && o.status !== 'Returned/Cancelled'
+      );
 
       const dayAmount = dayOrders.reduce((sum, o) => sum + o.totalAmount, 0);
-      const dayName = d.toLocaleDateString([], { weekday: 'short' });
+      const dayName = new Date(dayStartMs + 12 * 60 * 60 * 1000).toLocaleDateString('en-US', {
+        weekday: 'short',
+        timeZone: DHAKA_TIMEZONE,
+      });
       weeklySalesTrend.push({
         day: dayName,
         amount: dayAmount,
@@ -580,17 +499,15 @@ export default function DashboardView({
       dueBrandSplit,
       collectionRate,
       pendingProductsCount,
-      pendingUsersCount,
       topSellingProducts,
       consolidatedMonthlyRevenue,
       subBrandSalesRows,
-      activeStaff,
       weeklySalesTrend,
       categoryStockData,
       recentOrders,
       recentInvoices,
     };
-  }, [products, allOrders, allInvoices, allUsers, globalBrandFilter, sellingBrandsList, subBrands, isAdminOrSuperAdmin, allowedBrandIds]);
+  }, [products, allOrders, allInvoices, globalBrandFilter, sellingBrandsList, subBrands, isAdminOrSuperAdmin, allowedBrandIds]);
 
   const {
     totalStockUnits,
@@ -604,11 +521,9 @@ export default function DashboardView({
     dueBrandSplit,
     collectionRate,
     pendingProductsCount,
-    pendingUsersCount,
     topSellingProducts,
     consolidatedMonthlyRevenue,
     subBrandSalesRows,
-    activeStaff,
     weeklySalesTrend,
     categoryStockData,
     recentOrders,
@@ -673,7 +588,7 @@ export default function DashboardView({
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => void fetchDashboardData(true)}
+            onClick={() => void loadDashboardOverview(true)}
             disabled={refreshingDashboard}
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer disabled:opacity-60"
             title="Refresh Dashboard data on demand"
@@ -697,6 +612,22 @@ export default function DashboardView({
           </button>
         </div>
       </div>
+
+      {dashboardError && (
+        <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-2xl p-4 flex items-center justify-between gap-3 text-xs text-rose-800 dark:text-rose-200">
+          <div className="flex items-center gap-2 font-medium">
+            <AlertCircle size={16} className="shrink-0 text-rose-600 dark:text-rose-400" />
+            <span>{dashboardError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadDashboardOverview(true)}
+            className="px-3 py-1 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Row 1: Soft-UI KPI Cards Grid (12 Columns) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-4">
@@ -1223,7 +1154,7 @@ export default function DashboardView({
                     Working Now
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                    {workingPresence.length > 0 ? workingPresence.length : activeStaff.length} checked in currently
+                    {workingPresence.length} checked in currently
                   </p>
                 </div>
                 <button
@@ -1268,23 +1199,6 @@ export default function DashboardView({
                       </div>
                     );
                   })
-                ) : activeStaff.length > 0 ? (
-                  activeStaff.map((staff) => (
-                    <div key={staff.id} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-7 h-7 rounded-full bg-gold-500/20 text-gold-700 dark:text-gold-300 font-bold text-xs flex items-center justify-center">
-                          {staff.name.charAt(0)}
-                        </div>
-                        <div>
-                          <div className="text-xs font-bold text-slate-900 dark:text-white">{staff.name}</div>
-                          <div className="text-[10px] text-slate-400 capitalize">{staff.role}</div>
-                        </div>
-                      </div>
-                      <span className="px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                        Active
-                      </span>
-                    </div>
-                  ))
                 ) : (
                   <div className="text-xs text-slate-400 italic text-center py-4">No staff checked in currently</div>
                 )}

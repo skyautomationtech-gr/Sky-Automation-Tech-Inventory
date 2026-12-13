@@ -6,6 +6,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  isBreakerOrQuotaStopError,
   limit,
   orderBy,
   query,
@@ -667,15 +668,21 @@ export async function getUserProfile(
   throw lastError || new Error('Failed to load user profile from Firestore.');
 }
 
-let pendingUsersCache: { ts: number; data: UserProfile[] } | null = null;
+const PENDING_USERS_TTL_MS = 2 * 60 * 1000;
+let pendingUsersCache: { ts: number; data: UserProfile[]; limitCount: number } | null = null;
 let pendingUsersInFlight: Promise<UserProfile[]> | null = null;
 export async function getPendingApprovalUsers(
   limitCount: number = 25,
   forceRefresh = false
 ): Promise<UserProfile[]> {
   if (!auth?.currentUser) return [];
-  if (!forceRefresh && pendingUsersCache && Date.now() - pendingUsersCache.ts < 60_000) {
-    return pendingUsersCache.data;
+  if (
+    !forceRefresh &&
+    pendingUsersCache &&
+    pendingUsersCache.limitCount >= limitCount &&
+    Date.now() - pendingUsersCache.ts < PENDING_USERS_TTL_MS
+  ) {
+    return pendingUsersCache.data.slice(0, limitCount);
   }
   if (!forceRefresh && pendingUsersInFlight) {
     return pendingUsersInFlight;
@@ -689,12 +696,15 @@ export async function getPendingApprovalUsers(
       const list: UserProfile[] = snap.docs.map(
         (d) => ({ id: d.id, ...(d.data() as any) } as UserProfile)
       );
-      pendingUsersCache = { ts: Date.now(), data: list };
+      pendingUsersCache = { ts: Date.now(), data: list, limitCount };
       return list;
-    } catch {
+    } catch (err) {
+      if (isBreakerOrQuotaStopError(err)) throw err;
       return pendingUsersCache?.data || [];
     } finally {
-      pendingUsersInFlight = null;
+      if (pendingUsersInFlight === run) {
+        pendingUsersInFlight = null;
+      }
     }
   })();
   if (!forceRefresh) pendingUsersInFlight = run;
@@ -735,6 +745,7 @@ export async function findUserProfileByEmail(email: string): Promise<UserProfile
       }
       return null;
     } catch (error: any) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       attempts++;
       console.warn(`findUserProfileByEmail attempt ${attempts} failed:`, error);
       if (isQuotaErrorMessage(error?.message || String(error)) || attempts >= maxAttempts) {
@@ -1007,6 +1018,7 @@ export async function getCompanySettings(): Promise<CompanySettings | null> {
       setActiveImageHostingSettings(defaultSettings.imageHosting);
       return defaultSettings;
     } catch (error: any) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('getCompanySettings failed, using cached settings:', error);
       if (cached) {
         const mergedCached: CompanySettings = {
@@ -1051,26 +1063,49 @@ export async function saveCompanySettings(settings: CompanySettings): Promise<vo
   }
 }
 
+const LOGIN_HISTORY_DEDUPE_MS = 60 * 1000;
+const loginHistoryInFlight = new Map<string, Promise<void>>();
+const loginHistoryLastWrittenAt = new Map<string, number>();
+
 export async function addLoginHistory(
   userId: string,
   record: { timestamp: number; userAgent: string; platform: string; status: string }
 ): Promise<void> {
   if (!auth?.currentUser) return;
   const targetUid = userId === auth.currentUser.uid ? userId : auth.currentUser.uid;
-  try {
-    const colRef = collection(db, 'users', targetUid, 'loginHistory');
-    await addDoc(colRef, sanitizeData(record));
-
-    const q = query(colRef, orderBy('timestamp', 'desc'), limit(25));
-    const snapshot = await getDocs(q);
-    if (snapshot.size > 20) {
-      const batch = writeBatch(db);
-      snapshot.docs.slice(20).forEach((docSnap) => batch.delete(docSnap.ref));
-      await batch.commit();
-    }
-  } catch (e) {
-    console.warn('addLoginHistory notice:', e);
+  const now = Date.now();
+  const lastWritten = loginHistoryLastWrittenAt.get(targetUid) || 0;
+  if (lastWritten > 0 && now - lastWritten < LOGIN_HISTORY_DEDUPE_MS) {
+    return;
   }
+  const existing = loginHistoryInFlight.get(targetUid);
+  if (existing) return existing;
+
+  const run = (async () => {
+    try {
+      const colRef = collection(db, 'users', targetUid, 'loginHistory');
+      await addDoc(colRef, sanitizeData(record));
+      loginHistoryLastWrittenAt.set(targetUid, Date.now());
+
+      const q = query(colRef, orderBy('timestamp', 'desc'), limit(25));
+      const snapshot = await getDocs(q);
+      if (snapshot.size > 20) {
+        const batch = writeBatch(db);
+        snapshot.docs.slice(20).forEach((docSnap) => batch.delete(docSnap.ref));
+        await batch.commit();
+      }
+    } catch (e) {
+      if (isBreakerOrQuotaStopError(e)) throw e;
+      console.warn('addLoginHistory notice:', e);
+    } finally {
+      if (loginHistoryInFlight.get(targetUid) === run) {
+        loginHistoryInFlight.delete(targetUid);
+      }
+    }
+  })();
+
+  loginHistoryInFlight.set(targetUid, run);
+  return run;
 }
 
 export async function getLoginHistory(
@@ -1084,6 +1119,7 @@ export async function getLoginHistory(
     const snapshot = await getDocs(q);
     return snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }));
   } catch (e) {
+    if (isBreakerOrQuotaStopError(e)) throw e;
     console.warn('getLoginHistory notice:', e);
     return [];
   }

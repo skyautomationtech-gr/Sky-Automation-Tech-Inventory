@@ -20,6 +20,7 @@ import {
   limit,
   orderBy,
   query,
+  isBreakerOrQuotaStopError,
 } from '../firebase/meteredFirestore';
 import type {
   AppNotification,
@@ -222,7 +223,10 @@ export default function NotificationCenter({
       const productsList =
         propProducts && propProducts.length > 0
           ? propProducts
-          : await getProducts().catch(() => [] as Product[]);
+          : await getProducts().catch((err) => {
+              if (isBreakerOrQuotaStopError(err)) throw err;
+              return [] as Product[];
+            });
 
       productsList
         .filter((p) => !p.archived)
@@ -251,7 +255,10 @@ export default function NotificationCenter({
         const now = Date.now();
         let pendingCount = pendingApprovalCacheRef.current.count;
         if (now - pendingApprovalCacheRef.current.ts > 3 * 60 * 1000) {
-          const pendingUsers = await getPendingApprovalUsers(20).catch(() => []);
+          const pendingUsers = await getPendingApprovalUsers(20).catch((err) => {
+            if (isBreakerOrQuotaStopError(err)) throw err;
+            return [];
+          });
           pendingCount = pendingUsers.length;
           pendingApprovalCacheRef.current = { ts: now, count: pendingCount };
         }
@@ -350,9 +357,10 @@ export default function NotificationCenter({
       setHasLoadedOnce(true);
     } catch (err: any) {
       console.error('Failed to load notifications:', err);
-      const message =
-        err?.code === 'permission-denied' ||
-        String(err?.message || '').toLowerCase().includes('permission')
+      const message = isBreakerOrQuotaStopError(err)
+        ? err?.message || 'Firestore safety circuit breaker stopped repeated reads.'
+        : err?.code === 'permission-denied' ||
+            String(err?.message || '').toLowerCase().includes('permission')
           ? 'Unable to load notifications due to missing permissions.'
           : 'Could not load notifications right now. Please try again.';
       setFetchError(message);

@@ -37,6 +37,7 @@ import {
   getBrands,
   localStore,
 } from '../firebase/db';
+import { isBreakerOrQuotaStopError } from '../firebase/meteredFirestore';
 import { searchPreOrdersForCommandPalette } from '../firebase/preOrderDb';
 import {
   PRE_ORDER_NAV_ITEMS,
@@ -83,6 +84,7 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
   const [activeFilter, setActiveFilter] = useState<FilterCategory>('all');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
 
   // Lazy loaded supplementary data caches
   const [orders, setOrders] = useState<Order[]>([]);
@@ -121,18 +123,23 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
       return;
     }
     setLoading(true);
+    setCloudError(null);
+    const rethrowBreaker = (err: unknown) => {
+      if (isBreakerOrQuotaStopError(err)) throw err;
+      return [];
+    };
     try {
       const [ord, poList, inv, cust, sup, usr, cats, brds] = await Promise.all([
-        getOrders({ limitCount: 60 }).catch(() => []),
+        getOrders({ limitCount: 60 }).catch(rethrowBreaker),
         canViewPreOrders
-          ? searchPreOrdersForCommandPalette(allowedSubBrands, 60).catch(() => [])
+          ? searchPreOrdersForCommandPalette(allowedSubBrands, 60).catch(rethrowBreaker)
           : Promise.resolve([]),
-        getInvoices({ limitCount: 60 }).catch(() => []),
-        getCustomers({ limitCount: 60 }).catch(() => []),
-        getSuppliers().catch(() => []),
-        isPrivileged ? getAllUsers().catch(() => []) : Promise.resolve([]),
-        getCategories().catch(() => []),
-        getBrands().catch(() => [])
+        getInvoices({ limitCount: 60 }).catch(rethrowBreaker),
+        getCustomers({ limitCount: 60 }).catch(rethrowBreaker),
+        getSuppliers().catch(rethrowBreaker),
+        isPrivileged ? getAllUsers().catch(rethrowBreaker) : Promise.resolve([]),
+        getCategories().catch(rethrowBreaker),
+        getBrands().catch(rethrowBreaker)
       ]);
       setOrders(ord || []);
       setPreOrders(poList || []);
@@ -143,8 +150,11 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
       setCategories(cats || []);
       setBrands(brds || []);
       lastLoadedAtRef.current = Date.now();
-    } catch (e) {
+    } catch (e: any) {
       console.warn('Global search data load notice:', e);
+      if (isBreakerOrQuotaStopError(e)) {
+        setCloudError(e?.message || 'Firestore circuit breaker stopped repeated search reads.');
+      }
     } finally {
       setLoading(false);
     }
@@ -623,7 +633,19 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
           </kbd>
         </div>
 
-        {lastLoadedAtRef.current === 0 && (
+        {cloudError ? (
+          <div className="px-4 py-2 bg-rose-50/90 dark:bg-rose-950/30 border-b border-rose-200 dark:border-rose-800/60 flex items-center justify-between gap-2 text-[11px] text-rose-700 dark:text-rose-300 font-medium">
+            <span>{cloudError}</span>
+            <button
+              type="button"
+              onClick={() => void loadCloudSearchIndex(true)}
+              disabled={loading}
+              className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-60"
+            >
+              Retry
+            </button>
+          </div>
+        ) : lastLoadedAtRef.current === 0 && (
           <div className="px-4 py-2 bg-amber-50/90 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-2 text-[11px]">
             <span className="text-amber-800 dark:text-amber-300 font-medium">
               Instant local search active (0 cloud reads).

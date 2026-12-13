@@ -1,4 +1,4 @@
-import { doc, getDoc } from './meteredFirestore';
+import { doc, getDoc, isBreakerOrQuotaStopError } from './meteredFirestore';
 import { auth, db } from './config';
 import { PreOrderStats, RolePermissionsMap } from '../types';
 import { mergeWithDefaultRolePermissions } from '../preOrders/constants';
@@ -91,6 +91,7 @@ export async function getRolePermissions(options?: { forceRefresh?: boolean }): 
       } catch {}
       return resolved;
     } catch (err) {
+      if (isBreakerOrQuotaStopError(err)) throw err;
       console.warn('getRolePermissions fallback to defaults:', err);
       return cachedSync || mergeWithDefaultRolePermissions(null);
     } finally {
@@ -160,6 +161,7 @@ export async function getPreOrderStatsSummary(options?: { forceRefresh?: boolean
       } catch {}
       return normalized;
     } catch (err) {
+      if (isBreakerOrQuotaStopError(err)) throw err;
       console.warn('getPreOrderStatsSummary fallback:', err);
       return statsSummaryMemory?.data || null;
     } finally {

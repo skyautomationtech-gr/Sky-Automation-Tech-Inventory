@@ -42,10 +42,12 @@ import {
 } from './firebase/attendance';
 import {
   getCircuitBreakerTrips,
+  isBreakerOrQuotaStopError,
   resetCircuitBreaker,
   setMeterScreen,
   type CircuitBreakerTrip,
 } from './firebase/meteredFirestore';
+import { resetDashboardLoaderCache } from './firebase/dashboardLoader';
 import {
   isPresenceStale,
   isUserAttendanceRequired,
@@ -873,6 +875,7 @@ function AppContent() {
           }
           clearCachedAuthSession();
           dbCache.clearAll();
+          resetDashboardLoaderCache();
           setFirebaseAuthed(false);
           setProfileLoaded(false);
           setProfileLoadError(null);
@@ -966,7 +969,11 @@ function AppContent() {
             .then((pendingUsers) => {
               setPendingUsersCount(pendingUsers.length);
             })
-            .catch(() => {});
+            .catch((err) => {
+              if (isBreakerOrQuotaStopError(err)) {
+                setCircuitBreakerTrips(getCircuitBreakerTrips());
+              }
+            });
         }
 
         if (hasPermission(user, rolePermissions, 'preOrderView')) {
@@ -974,12 +981,19 @@ function AppContent() {
             .then((stats) => {
               setPendingPreOrderVerificationsCount(stats?.pendingPaymentCount || 0);
             })
-            .catch(() => {});
+            .catch((err) => {
+              if (isBreakerOrQuotaStopError(err)) {
+                setCircuitBreakerTrips(getCircuitBreakerTrips());
+              }
+            });
         }
       } catch (error: any) {
         console.warn("Firestore access error in refreshApplicationData:", error);
         if (checkIfQuotaError(error)) {
           setIsQuotaExceeded(true);
+        }
+        if (isBreakerOrQuotaStopError(error)) {
+          setCircuitBreakerTrips(getCircuitBreakerTrips());
         }
       } finally {
         setDataLoading(false);
@@ -1222,7 +1236,10 @@ function AppContent() {
             dbMod.getProductColors(),
             dbMod.getProductModels(),
             dbMod.getProducts(false),
-            dbMod.getProductBadgeCounts().catch(() => null),
+            dbMod.getProductBadgeCounts().catch((err) => {
+              if (isBreakerOrQuotaStopError(err)) throw err;
+              return null;
+            }),
           ])
             .then(([perms, cats, brs, cols, mods, activeProds, badgeCountsRes]) => {
               if (cancelled) return;
@@ -1238,7 +1255,10 @@ function AppContent() {
               }
               if (badgeCountsRes) setProductBadgeCounts(badgeCountsRes);
             })
-            .catch(() => {
+            .catch((err) => {
+              if (isBreakerOrQuotaStopError(err)) {
+                setCircuitBreakerTrips(getCircuitBreakerTrips());
+              }
               if (!cancelled) setRolePermissionsLoaded(true);
             });
         })
@@ -1372,6 +1392,7 @@ function AppContent() {
   const handleLogout = async () => {
     clearCachedAuthSession();
     dbCache.clearAll();
+    resetDashboardLoaderCache();
     try {
       await signOut(auth);
     } catch (e) {}

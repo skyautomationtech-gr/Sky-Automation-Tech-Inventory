@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
+  isBreakerOrQuotaStopError,
   limit,
   onSnapshot,
   orderBy,
@@ -104,20 +105,47 @@ async function notifySuperAdminsAttendance(
   }
 }
 
+const OWN_PRESENCE_TTL_MS = 30 * 1000;
+const ownPresenceCache = new Map<string, { data: PresenceRecord | null; ts: number }>();
+const ownPresenceInFlight = new Map<string, Promise<PresenceRecord | null>>();
+
 /**
- * Fetches single presence/{uid} document once (used in Safe Mode / on-demand refresh).
+ * Fetches single presence/{uid} document once (deduped + cached 30s to prevent duplicate mount reads).
  */
-export async function getOwnPresenceOnce(uid: string): Promise<PresenceRecord | null> {
+export async function getOwnPresenceOnce(
+  uid: string,
+  forceRefresh: boolean = false
+): Promise<PresenceRecord | null> {
   if (!uid || !auth?.currentUser) return null;
-  try {
-    const snap = await getDoc(doc(db, 'presence', uid));
-    perfTrackRead('presence/own_once', 1);
-    if (!snap.exists()) return null;
-    return { ...(snap.data() as PresenceRecord), userId: snap.id };
-  } catch (err) {
-    console.warn('getOwnPresenceOnce notice:', err);
-    return null;
+  if (!forceRefresh) {
+    const cached = ownPresenceCache.get(uid);
+    if (cached && Date.now() - cached.ts < OWN_PRESENCE_TTL_MS) {
+      return cached.data;
+    }
+    const existing = ownPresenceInFlight.get(uid);
+    if (existing) return existing;
   }
+
+  const run = (async () => {
+    try {
+      const snap = await getDoc(doc(db, 'presence', uid));
+      perfTrackRead('presence/own_once', 1);
+      const record = snap.exists() ? ({ ...(snap.data() as PresenceRecord), userId: snap.id }) : null;
+      ownPresenceCache.set(uid, { data: record, ts: Date.now() });
+      return record;
+    } catch (err) {
+      if (isBreakerOrQuotaStopError(err)) throw err;
+      console.warn('getOwnPresenceOnce notice:', err);
+      return null;
+    } finally {
+      if (ownPresenceInFlight.get(uid) === run) {
+        ownPresenceInFlight.delete(uid);
+      }
+    }
+  })();
+
+  ownPresenceInFlight.set(uid, run);
+  return run;
 }
 
 const CLOCK_OFFSET_SESSION_KEY = 'sat_server_clock_offset_v1';
@@ -225,26 +253,54 @@ let workingPresenceUnsub: Unsubscribe | null = null;
 let workingPresenceReleasePerf: (() => void) | null = null;
 let lastWorkingPresenceList: PresenceRecord[] = [];
 
+const WORKING_PRESENCE_TTL_MS = 2 * 60 * 1000;
+let workingPresenceFetchedAt = 0;
+let workingPresenceInFlight: Promise<PresenceRecord[]> | null = null;
+
 /**
- * One-shot fetch for currently checked-in team members (used in Safe Mode / Low Data Mode).
+ * One-shot fetch for currently checked-in team members (2-min in-memory cache + in-flight dedup).
  */
-export async function getWorkingPresenceOnce(): Promise<PresenceRecord[]> {
+export async function getWorkingPresenceOnce(
+  forceRefresh: boolean = false
+): Promise<PresenceRecord[]> {
   if (!auth?.currentUser) return [];
-  try {
-    const q = query(collection(db, 'presence'), where('checkedIn', '==', true), limit(50));
-    const snap = await getDocs(q);
-    perfTrackRead('presence/working_once', snap.size || 1);
-    const items: PresenceRecord[] = [];
-    snap.forEach((d) => {
-      items.push({ ...(d.data() as PresenceRecord), userId: d.id });
-    });
-    items.sort((a, b) => (a.checkedInAt || 0) - (b.checkedInAt || 0));
-    lastWorkingPresenceList = items;
-    return items;
-  } catch (err) {
-    console.warn('getWorkingPresenceOnce notice:', err);
+  if (
+    !forceRefresh &&
+    workingPresenceFetchedAt > 0 &&
+    Date.now() - workingPresenceFetchedAt < WORKING_PRESENCE_TTL_MS
+  ) {
     return lastWorkingPresenceList;
   }
+  if (!forceRefresh && workingPresenceInFlight) {
+    return workingPresenceInFlight;
+  }
+
+  const run = (async () => {
+    try {
+      const q = query(collection(db, 'presence'), where('checkedIn', '==', true), limit(50));
+      const snap = await getDocs(q);
+      perfTrackRead('presence/working_once', snap.size || 1);
+      const items: PresenceRecord[] = [];
+      snap.forEach((d) => {
+        items.push({ ...(d.data() as PresenceRecord), userId: d.id });
+      });
+      items.sort((a, b) => (a.checkedInAt || 0) - (b.checkedInAt || 0));
+      lastWorkingPresenceList = items;
+      workingPresenceFetchedAt = Date.now();
+      return items;
+    } catch (err) {
+      if (isBreakerOrQuotaStopError(err)) throw err;
+      console.warn('getWorkingPresenceOnce notice:', err);
+      return lastWorkingPresenceList;
+    } finally {
+      if (workingPresenceInFlight === run) {
+        workingPresenceInFlight = null;
+      }
+    }
+  })();
+
+  workingPresenceInFlight = run;
+  return run;
 }
 
 /**
@@ -307,26 +363,42 @@ export function subscribeToWorkingPresence(
   };
 }
 
+const openSessionInFlight = new Map<string, Promise<AttendanceRecord | null>>();
+
 export async function findOpenUnclosedSessionForUser(
   uid: string
 ): Promise<AttendanceRecord | null> {
   if (!auth?.currentUser || !uid) return null;
-  try {
-    const q = query(
-      collection(db, 'attendance'),
-      where('userId', '==', uid),
-      where('checkOutTime', '==', null)
-    );
-    const snap = await getDocs(q);
-    perfTrackRead('attendance/open_check', snap.size || 1);
-    if (snap.empty) return null;
-    const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttendanceRecord, 'id'>) }));
-    rows.sort((a, b) => (b.checkInTime || 0) - (a.checkInTime || 0));
-    return rows[0];
-  } catch (err) {
-    console.warn('Failed to inspect open sessions:', err);
-    return null;
-  }
+  const existing = openSessionInFlight.get(uid);
+  if (existing) return existing;
+
+  const run = (async () => {
+    try {
+      const q = query(
+        collection(db, 'attendance'),
+        where('userId', '==', uid),
+        where('checkOutTime', '==', null),
+        limit(10)
+      );
+      const snap = await getDocs(q);
+      perfTrackRead('attendance/open_check', snap.size || 1);
+      if (snap.empty) return null;
+      const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttendanceRecord, 'id'>) }));
+      rows.sort((a, b) => (b.checkInTime || 0) - (a.checkInTime || 0));
+      return rows[0];
+    } catch (err) {
+      if (isBreakerOrQuotaStopError(err)) throw err;
+      console.warn('Failed to inspect open sessions:', err);
+      return null;
+    } finally {
+      if (openSessionInFlight.get(uid) === run) {
+        openSessionInFlight.delete(uid);
+      }
+    }
+  })();
+
+  openSessionInFlight.set(uid, run);
+  return run;
 }
 
 export async function strictCheckIn(params: {
@@ -987,6 +1059,7 @@ export async function getPendingReviewAttendanceRecords(): Promise<AttendanceRec
     items.sort((a, b) => (b.checkInTime || 0) - (a.checkInTime || 0));
     return items;
   } catch (err) {
+    if (isBreakerOrQuotaStopError(err)) throw err;
     console.warn('Failed to fetch pending review attendance records:', err);
     return [];
   }
@@ -1079,8 +1152,9 @@ export async function getOwnAttendanceRecords(uid: string, maxRows: number = 60)
       ...(d.data() as Omit<AttendanceRecord, 'id'>),
     }));
   } catch (err) {
+    if (isBreakerOrQuotaStopError(err)) throw err;
     // Fallback without orderBy if composite index isn't built yet
-    const qFallback = query(collection(db, 'attendance'), where('userId', '==', uid));
+    const qFallback = query(collection(db, 'attendance'), where('userId', '==', uid), limit(maxRows));
     const snap = await getDocs(qFallback);
     perfTrackRead('attendance/own_list_fallback', snap.size || 1);
     const list = snap.docs.map((d) => ({

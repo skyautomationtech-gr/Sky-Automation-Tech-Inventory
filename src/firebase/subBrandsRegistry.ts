@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  isBreakerOrQuotaStopError,
   limit,
   query,
   setDoc,
@@ -153,6 +154,7 @@ export async function getSubBrands(options?: {
       writeSubBrandsSyncedAt(Date.now());
       return fallback;
     } catch (err) {
+      if (isBreakerOrQuotaStopError(err)) throw err;
       console.warn('getSubBrands fallback to local defaults:', err);
       return cached;
     } finally {
