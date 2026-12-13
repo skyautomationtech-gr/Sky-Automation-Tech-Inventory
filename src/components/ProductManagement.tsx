@@ -109,7 +109,8 @@ import {
   getProductAvailableStock,
   getVariantAvailableStock,
   addNotification,
-  logAuditAction
+  logAuditAction,
+  localStore
 } from '../firebase/db';
 
 export type ProductSubTab =
@@ -1120,14 +1121,17 @@ export default function ProductManagement({
 
   const checkProductReferences = async (productId: string): Promise<{ ordersCount: number, invoicesCount: number, logsCount: number }> => {
     try {
+      const cachedOrders = localStore.getFresh<any[]>('orders', 5 * 60_000);
+      const cachedInvoices = localStore.getFresh<any[]>('invoices', 5 * 60_000);
+
       const [allOrders, allInvoices, allLogs] = await Promise.all([
-        getOrders({ limitCount: 60 }),
-        getInvoices({ limitCount: 60 }),
-        getStockLogs(productId, 50)
+        cachedOrders ? Promise.resolve(cachedOrders) : getOrders({ limitCount: 40 }),
+        cachedInvoices ? Promise.resolve(cachedInvoices) : getInvoices({ limitCount: 40 }),
+        getStockLogs(productId, 15)
       ]);
 
-      const ordersCount = (allOrders || []).filter(o => o.items?.some(item => item.productId === productId)).length;
-      const invoicesCount = (allInvoices || []).filter(i => i.items?.some(item => item.productId === productId)).length;
+      const ordersCount = (allOrders || []).filter(o => o.items?.some((item: any) => item.productId === productId)).length;
+      const invoicesCount = (allInvoices || []).filter(i => i.items?.some((item: any) => item.productId === productId)).length;
       const logsCount = (allLogs || []).length;
 
       return { ordersCount, invoicesCount, logsCount };

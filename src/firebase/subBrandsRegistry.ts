@@ -181,7 +181,7 @@ export async function ensureSubBrandsSeeded(
 
   seedInFlight = (async () => {
     try {
-      const snap = await getDocs(collection(db, 'subBrands'));
+      const snap = await getDocs(query(collection(db, 'subBrands'), limit(50)));
       perfTrackRead('subBrands(seedCheck)', snap.size || 1);
 
       const isAdminRole =
@@ -592,7 +592,7 @@ export async function migrateUsersSatAccess(): Promise<{
   const activeIds = getSellingSubBrands(subBrands, { includeInactive: false }).map((b) => b.shortCode);
   const safeIds = activeIds.length > 0 ? activeIds : DEFAULT_SELLING_SUB_BRANDS.map((b) => b.shortCode);
 
-  const usersSnap = await getDocs(collection(db, 'users'));
+  const usersSnap = await getDocs(query(collection(db, 'users'), limit(500)));
   const details: Array<{
     id: string;
     name: string;
@@ -679,10 +679,10 @@ export interface LegacySatReassignmentPreview {
 export async function getLegacySatReassignmentPreview(): Promise<LegacySatReassignmentPreview> {
   const subBrands = await getSubBrands({ forceRefresh: true });
   const [prodSnap, ordSnap, invSnap, poSnap] = await Promise.all([
-    getDocs(collection(db, 'products')),
-    getDocs(query(collection(db, 'orders'), where('subBrand', '==', PARENT_COMPANY_ID))),
-    getDocs(query(collection(db, 'invoices'), where('subBrand', '==', PARENT_COMPANY_ID))),
-    getDocs(query(collection(db, 'preOrders'), where('subBrand', '==', PARENT_COMPANY_ID))),
+    getDocs(query(collection(db, 'products'), limit(500))),
+    getDocs(query(collection(db, 'orders'), where('subBrand', '==', PARENT_COMPANY_ID), limit(500))),
+    getDocs(query(collection(db, 'invoices'), where('subBrand', '==', PARENT_COMPANY_ID), limit(500))),
+    getDocs(query(collection(db, 'preOrders'), where('subBrand', '==', PARENT_COMPANY_ID), limit(500))),
   ]);
 
   const products = prodSnap.docs

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getApps, initializeApp } from 'firebase/app';
-import { createUserWithEmailAndPassword, getAuth } from 'firebase/auth';
+import { createUserWithEmailAndPassword, getAuth, inMemoryPersistence, initializeAuth } from 'firebase/auth';
 import { deleteDoc, doc } from '../firebase/meteredFirestore';
 import { db, firebaseConfig, auth } from '../firebase/config';
 import { RolePermissionSet, RolePermissionsMap, SubBrand, UserProfile, UserRole } from '../types';
@@ -537,10 +537,17 @@ export default function UserManagement({
 
       // Firebase Auth user creation is MANDATORY — never create an orphan Firestore doc on failure
       let secondaryApp = getApps().find((app) => app.name === 'SecondaryApp');
+      let secondaryAuth;
       if (!secondaryApp) {
         secondaryApp = initializeApp(firebaseConfig, 'SecondaryApp');
+        try {
+          secondaryAuth = initializeAuth(secondaryApp, { persistence: inMemoryPersistence });
+        } catch {
+          secondaryAuth = getAuth(secondaryApp);
+        }
+      } else {
+        secondaryAuth = getAuth(secondaryApp);
       }
-      const secondaryAuth = getAuth(secondaryApp);
 
       const userCredential = await createUserWithEmailAndPassword(
         secondaryAuth,

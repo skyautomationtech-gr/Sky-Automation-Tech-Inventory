@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import CatalogItemSelection from "./CatalogItemSelection";
 import { 
   Search, 
@@ -302,30 +302,43 @@ export default function OrderManagement({
     setCurrentPage(1);
   }, [debouncedSearch, statusFilter, subBrandFilter, salesChannelFilter, courierFilter, paymentStatusFilter, dateFrom, dateTo]);
 
-  const fetchData = async (fromVal: string = dateFrom, toVal: string = dateTo) => {
+  const referenceLoadedRef = useRef(false);
+
+  const fetchData = async (
+    fromVal: string = dateFrom,
+    toVal: string = dateTo,
+    includeReference: boolean = !referenceLoadedRef.current
+  ) => {
     if (orders.length === 0) setLoading(true);
     setError('');
     try {
-      const [ordersPage, totalCount, customersData, productsData] = await Promise.all([
-        getOrdersPage({
-          pageSize: 30,
-          dateFrom: fromVal || undefined,
-          dateTo: toVal || undefined,
-        }),
-        getCollectionCount('orders').catch(() => 0),
-        getCustomers({ limitCount: 60 }),
-        getProducts(false)
-      ]);
-      
-      setOrders(ordersPage.items || []);
-      setLastOrderDoc(ordersPage.lastDoc);
-      setHasMoreOrders(ordersPage.hasMore);
-      if (totalCount > 0) setTotalOrdersCount(totalCount);
-      setCustomers(customersData || []);
-      
-      // Exclude archived and non-approved products
-      const approvedProducts = (productsData || []).filter(p => p.status === 'approved' && !p.archived);
-      setProducts(approvedProducts);
+      const ordersPagePromise = getOrdersPage({
+        pageSize: 30,
+        dateFrom: fromVal || undefined,
+        dateTo: toVal || undefined,
+      });
+
+      if (includeReference) {
+        const [ordersPage, totalCount, customersData, productsData] = await Promise.all([
+          ordersPagePromise,
+          getCollectionCount('orders').catch(() => 0),
+          getCustomers({ limitCount: 60 }),
+          getProducts(false)
+        ]);
+        referenceLoadedRef.current = true;
+        setOrders(ordersPage.items || []);
+        setLastOrderDoc(ordersPage.lastDoc);
+        setHasMoreOrders(ordersPage.hasMore);
+        if (totalCount > 0) setTotalOrdersCount(totalCount);
+        setCustomers(customersData || []);
+        const approvedProducts = (productsData || []).filter(p => p.status === 'approved' && !p.archived);
+        setProducts(approvedProducts);
+      } else {
+        const ordersPage = await ordersPagePromise;
+        setOrders(ordersPage.items || []);
+        setLastOrderDoc(ordersPage.lastDoc);
+        setHasMoreOrders(ordersPage.hasMore);
+      }
     } catch (err: any) {
       console.error('OrderManagement: Error fetching logs:', err);
       setError('Could not retrieve active records. Verify Firestore rules.');

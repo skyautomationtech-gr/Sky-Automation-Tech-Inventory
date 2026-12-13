@@ -16,13 +16,14 @@ import {
   where,
   writeBatch,
   arrayUnion,
+  isBreakerOrQuotaStopError,
   onSnapshot,
   DocumentData,
   QueryDocumentSnapshot,
   Transaction,
 } from './meteredFirestore';
 import { auth, db } from './config';
-import { perfTrackRead, perfTrackWrite, perfTimeAsync } from '../utils/perfLogger';
+import { perfTrackListener, perfTrackRead, perfTrackWrite, perfTimeAsync } from '../utils/perfLogger';
 import { registerPublicTrackingSyncer } from './trackingSyncBridge';
 import {
   SHARED_ACCOUNTING_TAG,
@@ -3375,7 +3376,7 @@ export async function backfillPaymentTxnLocks(
   const now = Date.now();
   const [paymentsSnap, existingLocksSnap, ordersSnap] = await Promise.all([
     getDocs(query(collectionGroup(db, 'payments'), limit(2000))),
-    getDocs(collection(db, 'payments_txn_locks')),
+    getDocs(query(collection(db, 'payments_txn_locks'), limit(2000))),
     getDocs(query(collection(db, 'orders'), limit(1000))).catch(() => null),
   ]);
 
@@ -7107,24 +7108,34 @@ export function subscribeToAccountingPostings(
   limitCount: number = 400
 ): () => void {
   if (!auth?.currentUser) return () => {};
+  const safeLimit = Math.min(Math.max(1, limitCount), 400);
   try {
     const q = query(
       collection(db, 'accountingPostings'),
       orderBy('timestamp', 'desc'),
-      limit(limitCount)
+      limit(safeLimit)
     );
-    return onSnapshot(
+    const releaseListener = perfTrackListener('accountingPostings/subscribe');
+    const unsubscribe = onSnapshot(
       q,
       (snap) => {
+        if (!snap?.metadata?.fromCache) {
+          perfTrackRead('accountingPostings/snapshot', snap.docChanges().length || 1);
+        }
         const rows = snap.docs.map((d) => ({ ...(d.data() as AccountingPosting), id: d.id }));
         callback(rows);
       },
-      () => {
-        getPreOrderAccountingPostings(undefined, limitCount)
+      (err) => {
+        if (isBreakerOrQuotaStopError(err)) return;
+        getPreOrderAccountingPostings(undefined, safeLimit)
           .then(callback)
           .catch(() => callback([]));
       }
     );
+    return () => {
+      releaseListener();
+      unsubscribe();
+    };
   } catch {
     return () => {};
   }

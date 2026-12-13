@@ -102,30 +102,46 @@ export default function InvoiceManagement({
     setCurrentPage(1);
   }, [debouncedSearch, subBrandFilter, paymentStatusFilter, voidFilter, sortOrder, dateFrom, dateTo]);
 
-  const fetchData = async (fromVal: string = dateFrom, toVal: string = dateTo) => {
+  const referenceLoadedRef = useRef(false);
+
+  const fetchData = async (
+    fromVal: string = dateFrom,
+    toVal: string = dateTo,
+    includeReference: boolean = !referenceLoadedRef.current
+  ) => {
     if (invoices.length === 0) setLoading(true);
     setError('');
     try {
-      const [invoicesPage, totalCount, ordersData, settingsData, productsData, permsData] = await Promise.all([
-        getInvoicesPage({
-          pageSize: 30,
-          dateFrom: fromVal || undefined,
-          dateTo: toVal || undefined,
-        }),
-        getCollectionCount('invoices').catch(() => 0),
-        getOrders({ limitCount: 40 }),
-        getCompanySettings(),
-        getProducts(false),
-        getRolePermissions()
-      ]);
-      setCompanySettings(settingsData);
-      setInvoices(invoicesPage.items || []);
-      setLastInvoiceDoc(invoicesPage.lastDoc);
-      setHasMoreInvoices(invoicesPage.hasMore);
-      if (totalCount > 0) setTotalInvoicesCount(totalCount);
-      setOrders(ordersData || []);
-      setProducts(productsData || []);
-      if (permsData) setRolePermissions(permsData);
+      const invoicesPagePromise = getInvoicesPage({
+        pageSize: 30,
+        dateFrom: fromVal || undefined,
+        dateTo: toVal || undefined,
+      });
+
+      if (includeReference) {
+        const [invoicesPage, totalCount, ordersData, settingsData, productsData, permsData] = await Promise.all([
+          invoicesPagePromise,
+          getCollectionCount('invoices').catch(() => 0),
+          getOrders({ limitCount: 40 }),
+          getCompanySettings(),
+          getProducts(false),
+          getRolePermissions()
+        ]);
+        referenceLoadedRef.current = true;
+        setCompanySettings(settingsData);
+        setInvoices(invoicesPage.items || []);
+        setLastInvoiceDoc(invoicesPage.lastDoc);
+        setHasMoreInvoices(invoicesPage.hasMore);
+        if (totalCount > 0) setTotalInvoicesCount(totalCount);
+        setOrders(ordersData || []);
+        setProducts(productsData || []);
+        if (permsData) setRolePermissions(permsData);
+      } else {
+        const invoicesPage = await invoicesPagePromise;
+        setInvoices(invoicesPage.items || []);
+        setLastInvoiceDoc(invoicesPage.lastDoc);
+        setHasMoreInvoices(invoicesPage.hasMore);
+      }
     } catch (err: any) {
       console.error('InvoiceManagement: Error fetching data:', err);
       setError('Could not retrieve invoices. Verify your connection.');

@@ -637,6 +637,26 @@ function AppContent() {
     setAuthReady(true);
     setProfileLoadError(null);
 
+    // Check device-bound OTP verified marker BEFORE hitting Firestore so password-only
+    // pre-OTP sign-in transitions in SplashAndAuth do not trigger duplicate profile reads.
+    let isOtpVerified = false;
+    try {
+      const otpFlag =
+        sessionStorage.getItem('sat_otp_verified') === 'true' ||
+        localStorage.getItem('sat_otp_verified') === 'true';
+      const verifiedUid = localStorage.getItem('sat_active_uid');
+      isOtpVerified = otpFlag && (!verifiedUid || verifiedUid === firebaseUser.uid);
+    } catch {}
+
+    if (!isOtpVerified) {
+      if (!isMountedRef.current) return;
+      setUser(null);
+      setProfileLoaded(false);
+      setProfileLoadError(null);
+      setAuthChecking(false);
+      return;
+    }
+
     let profile: UserProfile | null = null;
     let firestoreError: any = null;
 
@@ -728,24 +748,6 @@ function AppContent() {
     if (profile.active === false && profile.role !== 'superadmin') {
       console.warn('App: Attempted access by suspended account:', profile.email);
       await handleLogout();
-      return;
-    }
-
-    // Additional Check: OTP verified marker bound to this device/UID (never replaces Firebase Auth)
-    let isOtpVerified = false;
-    try {
-      const otpFlag =
-        sessionStorage.getItem('sat_otp_verified') === 'true' ||
-        localStorage.getItem('sat_otp_verified') === 'true';
-      const verifiedUid = localStorage.getItem('sat_active_uid');
-      isOtpVerified = otpFlag && (!verifiedUid || verifiedUid === firebaseUser.uid);
-    } catch {}
-
-    if (!isOtpVerified) {
-      setUser(null);
-      setProfileLoaded(false);
-      setProfileLoadError(null);
-      setAuthChecking(false);
       return;
     }
 

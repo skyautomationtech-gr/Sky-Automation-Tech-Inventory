@@ -600,6 +600,8 @@ export async function ensurePermanentSuperAdminProfile(
   return permanentProfile;
 }
 
+const userProfileInFlight = new Map<string, Promise<UserProfile | null>>();
+
 export async function getUserProfile(
   userId: string,
   _options?: { strictFirestore?: boolean }
@@ -609,15 +611,21 @@ export async function getUserProfile(
     return null;
   }
 
-  let attempts = 0;
-  const maxAttempts = 2;
-  let lastError: any = null;
+  const existing = userProfileInFlight.get(trimmedUid);
+  if (existing) {
+    return existing;
+  }
 
-  while (attempts < maxAttempts) {
-    try {
-      const docRef = doc(db, 'users', trimmedUid);
-      const docSnap = await getDoc(docRef);
-      perfTrackRead('users/getUserProfile', 1);
+  const run = (async (): Promise<UserProfile | null> => {
+    let attempts = 0;
+    const maxAttempts = 2;
+    let lastError: any = null;
+
+    while (attempts < maxAttempts) {
+      try {
+        const docRef = doc(db, 'users', trimmedUid);
+        const docSnap = await getDoc(docRef);
+        perfTrackRead('users/getUserProfile', 1);
 
       if (docSnap.exists()) {
         const data = docSnap.data();
@@ -665,7 +673,15 @@ export async function getUserProfile(
       await new Promise((resolve) => setTimeout(resolve, 100 * attempts));
     }
   }
-  throw lastError || new Error('Failed to load user profile from Firestore.');
+    throw lastError || new Error('Failed to load user profile from Firestore.');
+  })().finally(() => {
+    if (userProfileInFlight.get(trimmedUid) === run) {
+      userProfileInFlight.delete(trimmedUid);
+    }
+  });
+
+  userProfileInFlight.set(trimmedUid, run);
+  return run;
 }
 
 const PENDING_USERS_TTL_MS = 2 * 60 * 1000;
@@ -1183,8 +1199,8 @@ export async function purgeStoredPasswordsFromFirestore(
     return found;
   };
 
-  // 1. Scan users + users/{uid}/private
-  const usersSnap = await getDocs(collection(db, 'users'));
+  // 1. Scan users + users/{uid}/private (bounded)
+  const usersSnap = await getDocs(query(collection(db, 'users'), limit(500)));
   for (const userDoc of usersSnap.docs) {
     scannedDocs += 1;
     const keys = findForbiddenKeys(userDoc.data());
@@ -1203,7 +1219,7 @@ export async function purgeStoredPasswordsFromFirestore(
     }
 
     try {
-      const privSnap = await getDocs(collection(db, 'users', userDoc.id, 'private'));
+      const privSnap = await getDocs(query(collection(db, 'users', userDoc.id, 'private'), limit(10)));
       for (const privDoc of privSnap.docs) {
         scannedDocs += 1;
         const pKeys = findForbiddenKeys(privDoc.data());

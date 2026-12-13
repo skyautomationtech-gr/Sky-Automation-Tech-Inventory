@@ -13,7 +13,7 @@ import {
   Receipt,
   FileCheck
 } from 'lucide-react';
-import { getInvoices, getOrders } from '../firebase/db';
+import { findInvoiceForVerification } from '../firebase/db';
 import { Invoice, Order } from '../types';
 import { getSubBrandCompanyInfo } from '../utils/brandLogos';
 import { DEFAULT_SELLING_SUB_BRANDS, formatBrandBadgeMeta } from '../utils/subBrands';
@@ -89,35 +89,19 @@ export const PublicInvoiceVerification: React.FC<PublicInvoiceVerificationProps>
 
       setParams({ inv, brand, brandName, name, phone, total, due, paid, date, order });
 
-      // Try fetching live invoice if online
+      // Targeted single-record lookup (never scans whole invoices/orders collections)
       if (inv) {
-        getInvoices().then(invoices => {
-          const matched = invoices.find(i => 
-            (i.invoiceNumber && i.invoiceNumber.toLowerCase() === inv.toLowerCase()) ||
-            (i.id && i.id.toLowerCase() === inv.toLowerCase())
-          );
-          if (matched) {
-            setLiveInvoice(matched);
-            if (matched.orderId) {
-              getOrders().then(orders => {
-                const o = orders.find(ord => ord.id === matched.orderId);
-                if (o) setLiveOrder(o);
-              }).catch(() => {});
-            }
-          } else {
-            getOrders().then(orders => {
-              const matchedOrder = orders.find(o => 
-                (o.invoiceId && o.invoiceId.toLowerCase() === inv.toLowerCase()) ||
-                (o.id && o.id.toLowerCase() === inv.toLowerCase())
-              );
-              if (matchedOrder) setLiveOrder(matchedOrder);
-            }).catch(() => {});
-          }
-        }).catch(err => {
-          console.warn('Public verification fallback to URL params:', err);
-        }).finally(() => {
-          setLoading(false);
-        });
+        findInvoiceForVerification(inv)
+          .then(({ invoice, order }) => {
+            if (invoice) setLiveInvoice(invoice);
+            if (order) setLiveOrder(order);
+          })
+          .catch((err) => {
+            console.warn('Public verification fallback to URL params:', err);
+          })
+          .finally(() => {
+            setLoading(false);
+          });
       } else {
         setLoading(false);
       }

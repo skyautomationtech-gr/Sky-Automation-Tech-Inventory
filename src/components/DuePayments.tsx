@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Coins, 
   Search, 
@@ -21,7 +21,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { CompanySettings, Order, SubBrand, UserProfile } from '../types';
-import { getOrders, getDueOrders, recordOrderPayment, deleteOrderPayment } from '../firebase/db';
+import { getOrders, getDueOrders, recordOrderPayment, deleteOrderPayment, localStore } from '../firebase/db';
 import {
   formatBrandBadgeMeta,
   getSellingSubBrands,
@@ -85,21 +85,49 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
     setCurrentPage(1);
   }, [activeTab, debouncedSearch, subBrandFilter, paymentStatusFilter]);
 
-  const fetchData = async () => {
-    if (orders.length === 0) setLoading(true);
-    setError('');
-    try {
-      const [dueList, recentList] = await Promise.all([
-        getDueOrders(50),
-        getOrders({ limitCount: 60 })
-      ]);
+  const settledLoadedRef = useRef(false);
+
+  const mergeReceivableOrders = (incoming: Order[], preserveSettled: boolean = true) => {
+    setOrders((prev) => {
       const byId = new Map<string, Order>();
-      [...(dueList || []), ...(recentList || [])].forEach((o) => {
+      if (preserveSettled) {
+        prev.forEach((o) => {
+          if (o && o.amountDue === 0 && o.paymentHistory && o.paymentHistory.length > 0) {
+            byId.set(o.id, o);
+          }
+        });
+      }
+      const cachedSettled = localStore.get<Order[]>('orders') || [];
+      cachedSettled.forEach((o) => {
+        if (o && o.amountDue === 0 && o.paymentHistory && o.paymentHistory.length > 0 && !byId.has(o.id)) {
+          byId.set(o.id, o);
+        }
+      });
+      incoming.forEach((o) => {
         if (o && (o.amountDue > 0 || (o.amountDue === 0 && o.paymentHistory && o.paymentHistory.length > 0))) {
           byId.set(o.id, o);
         }
       });
-      setOrders(Array.from(byId.values()));
+      return Array.from(byId.values());
+    });
+  };
+
+  const fetchData = async (options?: { includeSettled?: boolean }) => {
+    const includeSettled = Boolean(options?.includeSettled);
+    if (orders.length === 0) setLoading(true);
+    setError('');
+    try {
+      if (includeSettled) {
+        const [dueList, recentList] = await Promise.all([
+          getDueOrders(50),
+          getOrders({ limitCount: 60 })
+        ]);
+        settledLoadedRef.current = true;
+        mergeReceivableOrders([...(dueList || []), ...(recentList || [])], false);
+      } else {
+        const dueList = await getDueOrders(50);
+        mergeReceivableOrders(dueList || [], true);
+      }
     } catch (err: any) {
       console.error('DuePayments: Error fetching orders:', err);
       setError('Could not retrieve outstanding receivable registers.');
@@ -109,8 +137,30 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
   };
 
   useEffect(() => {
-    fetchData();
+    fetchData({ includeSettled: false });
   }, []);
+
+  useEffect(() => {
+    if (activeTab === 'recently_settled' && !settledLoadedRef.current) {
+      let cancelled = false;
+      setLoading(true);
+      getOrders({ limitCount: 60 })
+        .then((recentList) => {
+          if (cancelled) return;
+          settledLoadedRef.current = true;
+          mergeReceivableOrders(recentList || [], true);
+        })
+        .catch((err) => {
+          console.error('DuePayments: Error fetching settled orders:', err);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [activeTab]);
 
   const getDaysSinceOrder = (timestamp: number) => {
     const diffTime = Date.now() - timestamp;
@@ -146,14 +196,18 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
         paymentMethod !== 'Cash' && paymentRef.trim() ? { referenceNo: paymentRef.trim() } : undefined
       );
 
+      const becameSettled = amt >= selectedOrderForPayment.amountDue;
       const okMsg = `Successfully recorded a payment of ৳${amt.toLocaleString()} via ${paymentMethod} for ${selectedOrderForPayment.customerName}.`;
       setSuccess(okMsg);
       showToast(okMsg, 'success');
       setSelectedOrderForPayment(null);
       setPaymentAmount('');
       setPaymentRef('');
-      
-      await fetchData();
+
+      if (becameSettled && activeTab !== 'recently_settled') {
+        settledLoadedRef.current = false;
+      }
+      await fetchData({ includeSettled: activeTab === 'recently_settled' });
     } catch (err: any) {
       console.error('Failed to record payment:', err);
       const errMsg = err?.message || 'Could not save payment to transaction logs. Please try again.';
