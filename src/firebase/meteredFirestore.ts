@@ -101,15 +101,18 @@ export type {
 
 const IS_DEV = Boolean((import.meta as any)?.env?.DEV);
 const METER_STORAGE_KEY = 'sat_dev_fs_meter_enabled';
-const READ_SPIKE_THRESHOLD_PER_MIN = 500;
-export const FINANCE_MAX_READS_PER_MIN = 500;
-export const GENERAL_SCREEN_MAX_READS_PER_MIN = 900;
-export const GLOBAL_MAX_READS_PER_MIN = 1200;
+const PERSISTED_QUOTA_WINDOW_KEY = 'sat_fs_quota_window_v1';
+const READ_SPIKE_THRESHOLD_PER_MIN = 350;
+export const FINANCE_MAX_READS_PER_MIN = 350;
+export const GENERAL_SCREEN_MAX_READS_PER_MIN = 450;
+export const GLOBAL_MAX_READS_PER_MIN = 600;
+export const GLOBAL_MAX_READS_PER_10_MIN = 2200;
 const SPIKE_WINDOW_MS = 60 * 1000;
+const TEN_MIN_WINDOW_MS = 10 * 60 * 1000;
 
 export const CIRCUIT_BREAKER_WINDOW_MS = 10 * 1000;
-export const CIRCUIT_BREAKER_MAX_CALLS = 18;
-export const CIRCUIT_BREAKER_CALLSITE_READS_LIMIT = 450;
+export const CIRCUIT_BREAKER_MAX_CALLS = 14;
+export const CIRCUIT_BREAKER_CALLSITE_READS_LIMIT = 350;
 const CIRCUIT_BREAKER_CALLSITE_MIN_CALLS = 4;
 
 export interface ParsedCallSite {
@@ -268,11 +271,81 @@ const callSiteTimestamps = new Map<string, number[]>();
 const callSiteReadTimestamps = new Map<string, Array<{ ts: number; count: number }>>();
 const trippedCallSites = new Map<string, CircuitBreakerTrip>();
 
-// 60-second sliding read spike detector per screen + global
+// 60-second & 10-minute sliding read spike detector per screen + global (persisted across reloads)
 const screenReadTimestamps = new Map<string, Array<{ ts: number; count: number }>>();
 let globalReadTimestamps: Array<{ ts: number; count: number }> = [];
 const lastSpikeWarnedAt = new Map<string, number>();
 let spikeAlerts: ReadSpikeAlert[] = [];
+
+type PersistedBucket = [number, string, number]; // [bucket10sSec, screen, count]
+let quotaWindowSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function hydratePersistedQuotaWindow(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const raw = window.localStorage.getItem(PERSISTED_QUOTA_WINDOW_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return;
+    const now = Date.now();
+    const minCutoff = now - SPIKE_WINDOW_MS;
+    const tenMinCutoff = now - TEN_MIN_WINDOW_MS;
+    for (const item of parsed) {
+      if (!Array.isArray(item) || item.length < 3) continue;
+      const ts = Number(item[0]) * 1000;
+      const scr = String(item[1] || 'unknown');
+      const cnt = Number(item[2] || 0);
+      if (!Number.isFinite(ts) || !Number.isFinite(cnt) || cnt <= 0 || ts < tenMinCutoff) continue;
+      globalReadTimestamps.push({ ts, count: cnt });
+      if (ts >= minCutoff) {
+        const list = screenReadTimestamps.get(scr) || [];
+        list.push({ ts, count: cnt });
+        screenReadTimestamps.set(scr, list);
+      }
+    }
+  } catch {}
+}
+
+function flushPersistedQuotaWindowNow(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const now = Date.now();
+    const tenMinCutoff = now - TEN_MIN_WINDOW_MS;
+    const aggregated = new Map<string, PersistedBucket>();
+    // Aggregate screen events for last 60s + global events up to 10m into compact 10s buckets
+    screenReadTimestamps.forEach((list, scr) => {
+      for (const e of list) {
+        if (e.ts < now - SPIKE_WINDOW_MS) continue;
+        const bSec = Math.floor(e.ts / 10_000) * 10;
+        const key = `${bSec}:${scr}`;
+        const existing = aggregated.get(key);
+        if (existing) existing[2] += e.count;
+        else aggregated.set(key, [bSec, scr, e.count]);
+      }
+    });
+    for (const e of globalReadTimestamps) {
+      if (e.ts < tenMinCutoff || e.ts >= now - SPIKE_WINDOW_MS) continue;
+      const bSec = Math.floor(e.ts / 10_000) * 10;
+      const key = `${bSec}:_g`;
+      const existing = aggregated.get(key);
+      if (existing) existing[2] += e.count;
+      else aggregated.set(key, [bSec, '_g', e.count]);
+    }
+    const payload = Array.from(aggregated.values()).slice(-120);
+    window.localStorage.setItem(PERSISTED_QUOTA_WINDOW_KEY, JSON.stringify(payload));
+  } catch {}
+}
+
+function schedulePersistedQuotaWindowSave(): void {
+  if (typeof window === 'undefined') return;
+  if (quotaWindowSaveTimer) return;
+  quotaWindowSaveTimer = setTimeout(() => {
+    quotaWindowSaveTimer = null;
+    flushPersistedQuotaWindowNow();
+  }, 400);
+}
+
+hydratePersistedQuotaWindow();
 
 const meterSubscribers = new Set<() => void>();
 let notifyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -451,8 +524,21 @@ export function extractFirestoreCollection(target: any): string {
 }
 
 function getGlobalWindowReads(now = Date.now()): number {
-  const cutoff = now - SPIKE_WINDOW_MS;
-  while (globalReadTimestamps.length > 0 && globalReadTimestamps[0].ts < cutoff) {
+  const cutoff10m = now - TEN_MIN_WINDOW_MS;
+  while (globalReadTimestamps.length > 0 && globalReadTimestamps[0].ts < cutoff10m) {
+    globalReadTimestamps.shift();
+  }
+  const cutoff1m = now - SPIKE_WINDOW_MS;
+  let sum1m = 0;
+  for (const item of globalReadTimestamps) {
+    if (item.ts >= cutoff1m) sum1m += item.count;
+  }
+  return sum1m;
+}
+
+export function getGlobalReadsLast10Minutes(now = Date.now()): number {
+  const cutoff10m = now - TEN_MIN_WINDOW_MS;
+  while (globalReadTimestamps.length > 0 && globalReadTimestamps[0].ts < cutoff10m) {
     globalReadTimestamps.shift();
   }
   return globalReadTimestamps.reduce((acc, item) => acc + item.count, 0);
@@ -485,6 +571,7 @@ export function resetFinanceQuotaCap(screen?: string): void {
       }
     });
   }
+  flushPersistedQuotaWindowNow();
   scheduleNotify();
 }
 
@@ -511,6 +598,12 @@ function emitSpikeAlert(screen: string, readsLastMinute: number, collectionName:
 
 function checkFinanceQuotaCap(screen: string, collectionName: string): void {
   const now = Date.now();
+  const globalLast10m = getGlobalReadsLast10Minutes(now);
+  if (globalLast10m >= GLOBAL_MAX_READS_PER_10_MIN) {
+    emitSpikeAlert(screen, globalLast10m, collectionName, now);
+    throw new FirestoreQuotaCapError(screen, globalLast10m, collectionName, GLOBAL_MAX_READS_PER_10_MIN);
+  }
+
   const globalLastMinute = getGlobalWindowReads(now);
   if (globalLastMinute >= GLOBAL_MAX_READS_PER_MIN) {
     emitSpikeAlert(screen, globalLastMinute, collectionName, now);
@@ -577,19 +670,25 @@ function recordCallSiteReads(
 function recordSpikeCheck(screen: string, collectionName: string, count: number): void {
   if (count <= 0) return;
   const now = Date.now();
-  const cutoff = now - SPIKE_WINDOW_MS;
+  const cutoff10m = now - TEN_MIN_WINDOW_MS;
+  const cutoff1m = now - SPIKE_WINDOW_MS;
 
   globalReadTimestamps.push({ ts: now, count });
-  while (globalReadTimestamps.length > 0 && globalReadTimestamps[0].ts < cutoff) {
+  while (globalReadTimestamps.length > 0 && globalReadTimestamps[0].ts < cutoff10m) {
     globalReadTimestamps.shift();
   }
 
   const list = screenReadTimestamps.get(screen) || [];
   list.push({ ts: now, count });
-  while (list.length > 0 && list[0].ts < cutoff) {
+  while (list.length > 0 && list[0].ts < cutoff1m) {
     list.shift();
   }
   screenReadTimestamps.set(screen, list);
+  if (count >= 10) {
+    flushPersistedQuotaWindowNow();
+  } else {
+    schedulePersistedQuotaWindowSave();
+  }
 
   const sumLastMinute = list.reduce((acc, item) => acc + item.count, 0);
   if (sumLastMinute > READ_SPIKE_THRESHOLD_PER_MIN) {
@@ -775,6 +874,9 @@ export function resetFirestoreMeter(): void {
   screenReadTimestamps.clear();
   globalReadTimestamps = [];
   lastSpikeWarnedAt.clear();
+  try {
+    window.localStorage?.removeItem(PERSISTED_QUOTA_WINDOW_KEY);
+  } catch {}
   scheduleNotify();
 }
 
@@ -1344,6 +1446,7 @@ if (typeof window !== 'undefined') {
     isEnabled: isFirestoreMeterEnabled,
     setScreen: setMeterScreen,
     getScreenReadsLastMinute,
+    getGlobalReadsLast10Minutes,
     resetFinanceQuotaCap,
     getTrips: getCircuitBreakerTrips,
     resetBreaker: resetCircuitBreaker,

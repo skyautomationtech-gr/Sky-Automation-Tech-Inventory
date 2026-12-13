@@ -313,7 +313,7 @@ export default function OrderManagement({
           dateTo: toVal || undefined,
         }),
         getCollectionCount('orders').catch(() => 0),
-        getCustomers({ limitCount: 80 }),
+        getCustomers({ limitCount: 60 }),
         getProducts(false)
       ]);
       

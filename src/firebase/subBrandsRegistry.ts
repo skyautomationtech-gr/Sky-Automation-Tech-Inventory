@@ -44,6 +44,7 @@ const SUB_BRANDS_TTL_MS = 30 * 60 * 1000;
 const SUB_BRANDS_SYNCED_KEY = 'sat_cache_sub_brands_synced_at';
 let lastSubBrandsFetchedAt = 0;
 let seedInFlight: Promise<SubBrand[]> | null = null;
+let subBrandsInFlight: Promise<SubBrand[]> | null = null;
 const subscribers = new Set<(list: SubBrand[]) => void>();
 
 function readSubBrandsSyncedAt(): number {
@@ -88,6 +89,28 @@ export function invalidateSubBrandsCache(): void {
   } catch {}
 }
 
+function mapSubBrandDocs(docs: any[]): SubBrand[] {
+  return docs
+    .map((d) => {
+      const data = d.data() as Partial<SubBrand>;
+      const shortCode = normalizeSubBrandCode(data.shortCode || d.id);
+      return {
+        ...data,
+        id: shortCode,
+        shortCode,
+        name: String(data.name || shortCode),
+        invoicePrefix: String(data.invoicePrefix || `${shortCode}-INV`),
+        skuPrefix: String(data.skuPrefix || shortCode),
+        accentColor: sanitizeHexColor(data.accentColor, shortCode === 'RTX' ? '#C2410C' : '#0F766E'),
+        active: data.active !== false,
+        isSellingBrand: data.isSellingBrand !== false && !isLegacySatCode(shortCode),
+        createdAt: Number(data.createdAt || 0),
+        updatedAt: Number(data.updatedAt || 0),
+      } as SubBrand;
+    })
+    .filter((sb) => sb.shortCode && !isLegacySatCode(sb.shortCode));
+}
+
 export async function getSubBrands(options?: {
   forceRefresh?: boolean;
   companySettings?: CompanySettings | null;
@@ -107,46 +130,38 @@ export async function getSubBrands(options?: {
     return cached;
   }
 
-  try {
-    const snap = await getDocs(collection(db, 'subBrands'));
-    perfTrackRead('subBrands', snap.size || 1);
-    if (!snap.empty) {
-      const list = snap.docs
-        .map((d) => {
-          const data = d.data() as Partial<SubBrand>;
-          const shortCode = normalizeSubBrandCode(data.shortCode || d.id);
-          return {
-            ...data,
-            id: shortCode,
-            shortCode,
-            name: String(data.name || shortCode),
-            invoicePrefix: String(data.invoicePrefix || `${shortCode}-INV`),
-            skuPrefix: String(data.skuPrefix || shortCode),
-            accentColor: sanitizeHexColor(data.accentColor, shortCode === 'RTX' ? '#C2410C' : '#0F766E'),
-            active: data.active !== false,
-            isSellingBrand: data.isSellingBrand !== false && !isLegacySatCode(shortCode),
-            createdAt: Number(data.createdAt || 0),
-            updatedAt: Number(data.updatedAt || 0),
-          } as SubBrand;
-        })
-        .filter((sb) => sb.shortCode && !isLegacySatCode(sb.shortCode));
-
-      if (list.length > 0) {
-        setRegistrySubBrandsCache(list);
-        writeSubBrandsSyncedAt(Date.now());
-        notifySubscribers(list);
-        return list;
-      }
-    }
-
-    const fallback = mergeDefaultsWithCompanySettings(options?.companySettings);
-    setRegistrySubBrandsCache(fallback);
-    writeSubBrandsSyncedAt(Date.now());
-    return fallback;
-  } catch (err) {
-    console.warn('getSubBrands fallback to local defaults:', err);
-    return cached;
+  if (!options?.forceRefresh && subBrandsInFlight) {
+    return subBrandsInFlight;
   }
+
+  const run = (async () => {
+    try {
+      const snap = await getDocs(query(collection(db, 'subBrands'), limit(50)));
+      perfTrackRead('subBrands', snap.size || 1);
+      if (!snap.empty) {
+        const list = mapSubBrandDocs(snap.docs);
+        if (list.length > 0) {
+          setRegistrySubBrandsCache(list);
+          writeSubBrandsSyncedAt(Date.now());
+          notifySubscribers(list);
+          return list;
+        }
+      }
+
+      const fallback = mergeDefaultsWithCompanySettings(options?.companySettings);
+      setRegistrySubBrandsCache(fallback);
+      writeSubBrandsSyncedAt(Date.now());
+      return fallback;
+    } catch (err) {
+      console.warn('getSubBrands fallback to local defaults:', err);
+      return cached;
+    } finally {
+      subBrandsInFlight = null;
+    }
+  })();
+
+  if (!options?.forceRefresh) subBrandsInFlight = run;
+  return run;
 }
 
 /**
@@ -250,7 +265,19 @@ export async function ensureSubBrandsSeeded(
         return defaults;
       }
 
-      return await getSubBrands({ forceRefresh: true, companySettings });
+      if (!snap.empty) {
+        const list = mapSubBrandDocs(snap.docs);
+        if (list.length > 0) {
+          setRegistrySubBrandsCache(list);
+          writeSubBrandsSyncedAt(Date.now());
+          notifySubscribers(list);
+          return list;
+        }
+      }
+      const fallback = mergeDefaultsWithCompanySettings(companySettings);
+      setRegistrySubBrandsCache(fallback);
+      writeSubBrandsSyncedAt(Date.now());
+      return fallback;
     } finally {
       seedInFlight = null;
     }

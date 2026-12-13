@@ -568,13 +568,27 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
     setShowConfetti(false);
   }, [token]);
 
-  // Initial fetch + quota-friendly 60s single-getDoc polling
+  // Initial fetch + visibility-aware 5-minute single-getDoc polling
   useEffect(() => {
+    let lastFetchAt = Date.now();
     fetchTracking(false);
     const interval = window.setInterval(() => {
-      fetchTracking(true);
-    }, 60_000);
-    return () => window.clearInterval(interval);
+      if (document.visibilityState === 'visible') {
+        lastFetchAt = Date.now();
+        fetchTracking(true);
+      }
+    }, 300_000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastFetchAt >= 300_000) {
+        lastFetchAt = Date.now();
+        fetchTracking(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [fetchTracking]);
 
   const record = state.status === 'ok' ? state.record : null;

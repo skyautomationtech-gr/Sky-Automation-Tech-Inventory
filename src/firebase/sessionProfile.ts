@@ -93,9 +93,59 @@ interface FirestoreErrorInfo {
 }
 
 const STORAGE_PREFIX = 'sat_cache_';
+const SYNC_TS_PREFIX = 'sat_sync_ts_';
+const MAX_LOCAL_STORAGE_ITEM_BYTES = 350 * 1024; // ~350KB per cached key so critical small TTL keys never hit 5MB quota
+const EVICTABLE_LARGE_CACHE_KEYS = [
+  'products_archived',
+  'products_active',
+  'orders',
+  'orders_limited',
+  'orders_page',
+  'customers',
+  'customers_limited',
+  'customers_page',
+  'invoices',
+  'invoices_limited',
+  'invoices_page',
+  'audit_logs_latest',
+  'supplier_payments_ALL',
+];
 const memoryLocalCache = new Map<string, { data: any; timestamp: number }>();
+const memorySyncTimestamps = new Map<string, number>();
+
+function pruneOversizedLocalStorage(): void {
+  if (typeof localStorage === 'undefined') return;
+  for (const k of EVICTABLE_LARGE_CACHE_KEYS) {
+    try {
+      localStorage.removeItem(STORAGE_PREFIX + k);
+    } catch {}
+  }
+}
 
 export const localStore = {
+  markSynced: (key: string, ts: number = Date.now()): void => {
+    memorySyncTimestamps.set(key, ts);
+    try {
+      localStorage.setItem(SYNC_TS_PREFIX + key, String(ts));
+    } catch {
+      pruneOversizedLocalStorage();
+      try {
+        localStorage.setItem(SYNC_TS_PREFIX + key, String(ts));
+      } catch {}
+    }
+  },
+  isSyncFresh: (key: string, maxAgeMs: number): boolean => {
+    let ts = memorySyncTimestamps.get(key) || 0;
+    if (ts <= 0) {
+      try {
+        ts = Number(localStorage.getItem(SYNC_TS_PREFIX + key) || '0');
+        if (ts > 0) memorySyncTimestamps.set(key, ts);
+      } catch {
+        ts = 0;
+      }
+    }
+    return ts > 0 && Date.now() - ts <= maxAgeMs;
+  },
   get: <T>(key: string): T | null => {
     const mem = memoryLocalCache.get(key);
     if (mem && mem.data !== undefined && mem.data !== null) {
@@ -134,12 +184,30 @@ export const localStore = {
     }
   },
   set: <T>(key: string, data: T): void => {
-    const entry = { data, timestamp: Date.now() };
+    const nowTs = Date.now();
+    const entry = { data, timestamp: nowTs };
     memoryLocalCache.set(key, entry);
+    localStore.markSynced(key, nowTs);
     try {
-      localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(entry));
+      const serialized = JSON.stringify(entry);
+      if (serialized.length > MAX_LOCAL_STORAGE_ITEM_BYTES) {
+        // Keep oversized payloads in RAM + rely on IndexedDB persistentLocalCache & sat_sync_ts_* across reloads
+        try {
+          localStorage.removeItem(STORAGE_PREFIX + key);
+        } catch {}
+        return;
+      }
+      localStorage.setItem(STORAGE_PREFIX + key, serialized);
     } catch (e) {
-      console.warn('LocalStorage save error:', e);
+      pruneOversizedLocalStorage();
+      try {
+        const serialized = JSON.stringify(entry);
+        if (serialized.length <= MAX_LOCAL_STORAGE_ITEM_BYTES) {
+          localStorage.setItem(STORAGE_PREFIX + key, serialized);
+        }
+      } catch {
+        console.warn('LocalStorage save skipped after prune:', key, e);
+      }
     }
   },
   invalidate: (key: string): void => {
@@ -147,6 +215,10 @@ export const localStore = {
     if (mem) {
       memoryLocalCache.set(key, { data: mem.data, timestamp: 0 });
     }
+    memorySyncTimestamps.delete(key);
+    try {
+      localStorage.removeItem(SYNC_TS_PREFIX + key);
+    } catch {}
     try {
       const itemStr = localStorage.getItem(STORAGE_PREFIX + key);
       if (!itemStr) return;
@@ -162,6 +234,10 @@ export const localStore = {
   },
   remove: (key: string): void => {
     memoryLocalCache.delete(key);
+    memorySyncTimestamps.delete(key);
+    try {
+      localStorage.removeItem(SYNC_TS_PREFIX + key);
+    } catch {}
     try {
       localStorage.removeItem(STORAGE_PREFIX + key);
     } catch {}
@@ -592,6 +668,7 @@ export async function getUserProfile(
 }
 
 let pendingUsersCache: { ts: number; data: UserProfile[] } | null = null;
+let pendingUsersInFlight: Promise<UserProfile[]> | null = null;
 export async function getPendingApprovalUsers(
   limitCount: number = 25,
   forceRefresh = false
@@ -600,19 +677,28 @@ export async function getPendingApprovalUsers(
   if (!forceRefresh && pendingUsersCache && Date.now() - pendingUsersCache.ts < 60_000) {
     return pendingUsersCache.data;
   }
-  try {
-    const colRef = collection(db, 'users');
-    const q = query(colRef, where('status', '==', 'pending_approval'), limit(limitCount));
-    const snap = await getDocs(q);
-    perfTrackRead('users/pendingApproval', snap.size || 1);
-    const list: UserProfile[] = snap.docs.map(
-      (d) => ({ id: d.id, ...(d.data() as any) } as UserProfile)
-    );
-    pendingUsersCache = { ts: Date.now(), data: list };
-    return list;
-  } catch {
-    return pendingUsersCache?.data || [];
+  if (!forceRefresh && pendingUsersInFlight) {
+    return pendingUsersInFlight;
   }
+  const run = (async () => {
+    try {
+      const colRef = collection(db, 'users');
+      const q = query(colRef, where('status', '==', 'pending_approval'), limit(limitCount));
+      const snap = await getDocs(q);
+      perfTrackRead('users/pendingApproval', snap.size || 1);
+      const list: UserProfile[] = snap.docs.map(
+        (d) => ({ id: d.id, ...(d.data() as any) } as UserProfile)
+      );
+      pendingUsersCache = { ts: Date.now(), data: list };
+      return list;
+    } catch {
+      return pendingUsersCache?.data || [];
+    } finally {
+      pendingUsersInFlight = null;
+    }
+  })();
+  if (!forceRefresh) pendingUsersInFlight = run;
+  return run;
 }
 
 export async function findUserProfileByEmail(email: string): Promise<UserProfile | null> {
@@ -847,6 +933,7 @@ export async function updateUserProfile(
   }
 }
 
+let companySettingsInFlight: Promise<CompanySettings | null> | null = null;
 export async function getCompanySettings(): Promise<CompanySettings | null> {
   if (dbCache.settings) {
     setActiveImageHostingSettings(dbCache.settings.imageHosting);
@@ -887,48 +974,58 @@ export async function getCompanySettings(): Promise<CompanySettings | null> {
     return resolved;
   }
 
-  try {
-    const docRef = doc(db, 'settings', 'company');
-    const docSnap = await getDoc(docRef);
-    perfTrackRead('settings/company', 1);
-    if (docSnap.exists()) {
-      const raw = docSnap.data() as CompanySettings;
-      const settings: CompanySettings = {
-        ...defaultSettings,
-        ...raw,
-        imageHosting: normalizeImageHostingSettings(raw.imageHosting),
-      };
-      dbCache.settings = settings;
-      localStore.set('company_settings', settings);
-      setActiveImageHostingSettings(settings.imageHosting);
-      return settings;
-    }
-    if (cached) {
-      const resolvedCached: CompanySettings = {
-        ...defaultSettings,
-        ...cached,
-        imageHosting: normalizeImageHostingSettings(cached.imageHosting),
-      };
-      setActiveImageHostingSettings(resolvedCached.imageHosting);
-      return resolvedCached;
-    }
-    setActiveImageHostingSettings(defaultSettings.imageHosting);
-    return defaultSettings;
-  } catch (error: any) {
-    console.warn('getCompanySettings failed, using cached settings:', error);
-    if (cached) {
-      const mergedCached: CompanySettings = {
-        ...defaultSettings,
-        ...cached,
-        imageHosting: normalizeImageHostingSettings(cached.imageHosting),
-      };
-      dbCache.settings = mergedCached;
-      setActiveImageHostingSettings(mergedCached.imageHosting);
-      return mergedCached;
-    }
-    setActiveImageHostingSettings(defaultSettings.imageHosting);
-    return defaultSettings;
+  if (companySettingsInFlight) {
+    return companySettingsInFlight;
   }
+
+  companySettingsInFlight = (async () => {
+    try {
+      const docRef = doc(db, 'settings', 'company');
+      const docSnap = await getDoc(docRef);
+      perfTrackRead('settings/company', 1);
+      if (docSnap.exists()) {
+        const raw = docSnap.data() as CompanySettings;
+        const settings: CompanySettings = {
+          ...defaultSettings,
+          ...raw,
+          imageHosting: normalizeImageHostingSettings(raw.imageHosting),
+        };
+        dbCache.settings = settings;
+        localStore.set('company_settings', settings);
+        setActiveImageHostingSettings(settings.imageHosting);
+        return settings;
+      }
+      if (cached) {
+        const resolvedCached: CompanySettings = {
+          ...defaultSettings,
+          ...cached,
+          imageHosting: normalizeImageHostingSettings(cached.imageHosting),
+        };
+        setActiveImageHostingSettings(resolvedCached.imageHosting);
+        return resolvedCached;
+      }
+      setActiveImageHostingSettings(defaultSettings.imageHosting);
+      return defaultSettings;
+    } catch (error: any) {
+      console.warn('getCompanySettings failed, using cached settings:', error);
+      if (cached) {
+        const mergedCached: CompanySettings = {
+          ...defaultSettings,
+          ...cached,
+          imageHosting: normalizeImageHostingSettings(cached.imageHosting),
+        };
+        dbCache.settings = mergedCached;
+        setActiveImageHostingSettings(mergedCached.imageHosting);
+        return mergedCached;
+      }
+      setActiveImageHostingSettings(defaultSettings.imageHosting);
+      return defaultSettings;
+    } finally {
+      companySettingsInFlight = null;
+    }
+  })();
+
+  return companySettingsInFlight;
 }
 
 export async function saveCompanySettings(settings: CompanySettings): Promise<void> {
@@ -964,7 +1061,7 @@ export async function addLoginHistory(
     const colRef = collection(db, 'users', targetUid, 'loginHistory');
     await addDoc(colRef, sanitizeData(record));
 
-    const q = query(colRef, orderBy('timestamp', 'desc'), limit(50));
+    const q = query(colRef, orderBy('timestamp', 'desc'), limit(25));
     const snapshot = await getDocs(q);
     if (snapshot.size > 20) {
       const batch = writeBatch(db);

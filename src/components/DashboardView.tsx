@@ -136,8 +136,8 @@ export default function DashboardView({
     try {
       const [orders, customers, invoices, users] = await Promise.all([
         getOrders({ limitCount: 60, forceRefresh }),
-        getCustomers({ limitCount: 50, forceRefresh }),
-        getInvoices({ limitCount: 40, forceRefresh }),
+        getCustomers({ limitCount: 60, forceRefresh }),
+        getInvoices({ limitCount: 60, forceRefresh }),
         isAdminOrSuperAdmin ? getAllUsers(forceRefresh) : Promise.resolve([]),
       ]);
       setAllOrders(orders || []);
@@ -175,8 +175,8 @@ export default function DashboardView({
       try {
         const [orders, customers, invoices, users] = await Promise.all([
           getOrders({ limitCount: 60 }),
-          getCustomers({ limitCount: 50 }),
-          getInvoices({ limitCount: 40 }),
+          getCustomers({ limitCount: 60 }),
+          getInvoices({ limitCount: 60 }),
           isAdminOrSuperAdmin ? getAllUsers() : Promise.resolve([]),
         ]);
         if (cancelled) return;

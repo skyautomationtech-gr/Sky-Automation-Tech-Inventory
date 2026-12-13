@@ -91,7 +91,7 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
     try {
       const [dueList, recentList] = await Promise.all([
         getDueOrders(50),
-        getOrders({ limitCount: 40 })
+        getOrders({ limitCount: 60 })
       ]);
       const byId = new Map<string, Order>();
       [...(dueList || []), ...(recentList || [])].forEach((o) => {

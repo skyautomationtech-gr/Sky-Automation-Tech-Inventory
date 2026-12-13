@@ -35,10 +35,12 @@ import {
   toPaisa,
 } from './chartOfAccounts';
 import {
+  FIN_CACHE_TTL_MS,
   FIN_COLLECTIONS,
   getFinCouriers,
   getFinSummaryGlobal,
   invalidateFinCache,
+  registerFinPageCacheClearer,
 } from './finDb';
 import {
   applyLedgerEntryToSummaryState,
@@ -525,6 +527,16 @@ export interface CourierSettlementPageResult {
   deliveryHeldNet: number;
 }
 
+const courierSettlementPageCache = new Map<
+  string,
+  { data: CourierSettlementPageResult; fetchedAt: number }
+>();
+const courierSettlementPageInFlight = new Map<string, Promise<CourierSettlementPageResult>>();
+
+registerFinPageCacheClearer(() => {
+  courierSettlementPageCache.clear();
+});
+
 /**
  * Low-read paginated loader for Courier Settlement view (zero onSnapshot listeners).
  * - Fetches 1 page (30 docs + 1 lookahead) using single-field order queries (no composite index required).
@@ -535,106 +547,134 @@ export async function fetchCourierSettlementPage(params: {
   pageSize?: number;
   cursor?: DocumentSnapshot | null;
   includeSummary?: boolean;
+  forceRefresh?: boolean;
 }): Promise<CourierSettlementPageResult> {
   const pageSize = Math.min(Math.max(params.pageSize ?? 30, 10), 50);
   const filter = params.statusFilter || 'delivered_unsettled';
+  const cacheKey = !params.cursor
+    ? `${filter}:${pageSize}:${params.includeSummary !== false ? 1 : 0}`
+    : '';
 
-  let ordQuery: ReturnType<typeof query>;
-  if (filter === 'delivered_unsettled') {
-    ordQuery = params.cursor
-      ? query(
-          collection(db, 'orders'),
-          where('status', '==', 'Delivered'),
-          startAfter(params.cursor),
-          limit(pageSize + 1)
-        )
-      : query(collection(db, 'orders'), where('status', '==', 'Delivered'), limit(pageSize + 1));
-  } else if (filter === 'with_courier') {
-    ordQuery = params.cursor
-      ? query(
-          collection(db, 'orders'),
-          where('status', 'in', ['Confirmed', 'Packed', 'Shipped']),
-          startAfter(params.cursor),
-          limit(pageSize + 1)
-        )
-      : query(
-          collection(db, 'orders'),
-          where('status', 'in', ['Confirmed', 'Packed', 'Shipped']),
-          limit(pageSize + 1)
-        );
-  } else if (filter === 'settled') {
-    ordQuery = params.cursor
-      ? query(
-          collection(db, 'orders'),
-          where('courierSettlementStatus', '==', 'settled'),
-          startAfter(params.cursor),
-          limit(pageSize + 1)
-        )
-      : query(
-          collection(db, 'orders'),
-          where('courierSettlementStatus', '==', 'settled'),
-          limit(pageSize + 1)
-        );
-  } else if (filter === 'disputed') {
-    ordQuery = params.cursor
-      ? query(
-          collection(db, 'orders'),
-          where('courierSettlementStatus', '==', 'disputed'),
-          startAfter(params.cursor),
-          limit(pageSize + 1)
-        )
-      : query(
-          collection(db, 'orders'),
-          where('courierSettlementStatus', '==', 'disputed'),
-          limit(pageSize + 1)
-        );
-  } else if (filter === 'returned') {
-    ordQuery = params.cursor
-      ? query(
-          collection(db, 'orders'),
-          where('status', '==', 'Returned/Cancelled'),
-          startAfter(params.cursor),
-          limit(pageSize + 1)
-        )
-      : query(
-          collection(db, 'orders'),
-          where('status', '==', 'Returned/Cancelled'),
-          limit(pageSize + 1)
-        );
-  } else {
-    ordQuery = params.cursor
-      ? query(
-          collection(db, 'orders'),
-          orderBy('createdAt', 'desc'),
-          startAfter(params.cursor),
-          limit(pageSize + 1)
-        )
-      : query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(pageSize + 1));
+  if (cacheKey && !params.forceRefresh) {
+    const cached = courierSettlementPageCache.get(cacheKey);
+    if (cached && Date.now() - cached.fetchedAt < FIN_CACHE_TTL_MS) {
+      return cached.data;
+    }
+    const existing = courierSettlementPageInFlight.get(cacheKey);
+    if (existing) return existing;
   }
 
-  try {
-    const [ordersSnap, globalSummary] = await Promise.all([
-      getDocs(ordQuery),
-      params.includeSummary !== false ? getFinSummaryGlobal() : Promise.resolve(null),
-    ]);
+  const run = (async (): Promise<CourierSettlementPageResult> => {
+    let ordQuery: ReturnType<typeof query>;
+    if (filter === 'delivered_unsettled') {
+      ordQuery = params.cursor
+        ? query(
+            collection(db, 'orders'),
+            where('status', '==', 'Delivered'),
+            startAfter(params.cursor),
+            limit(pageSize + 1)
+          )
+        : query(collection(db, 'orders'), where('status', '==', 'Delivered'), limit(pageSize + 1));
+    } else if (filter === 'with_courier') {
+      ordQuery = params.cursor
+        ? query(
+            collection(db, 'orders'),
+            where('status', 'in', ['Confirmed', 'Packed', 'Shipped']),
+            startAfter(params.cursor),
+            limit(pageSize + 1)
+          )
+        : query(
+            collection(db, 'orders'),
+            where('status', 'in', ['Confirmed', 'Packed', 'Shipped']),
+            limit(pageSize + 1)
+          );
+    } else if (filter === 'settled') {
+      ordQuery = params.cursor
+        ? query(
+            collection(db, 'orders'),
+            where('courierSettlementStatus', '==', 'settled'),
+            startAfter(params.cursor),
+            limit(pageSize + 1)
+          )
+        : query(
+            collection(db, 'orders'),
+            where('courierSettlementStatus', '==', 'settled'),
+            limit(pageSize + 1)
+          );
+    } else if (filter === 'disputed') {
+      ordQuery = params.cursor
+        ? query(
+            collection(db, 'orders'),
+            where('courierSettlementStatus', '==', 'disputed'),
+            startAfter(params.cursor),
+            limit(pageSize + 1)
+          )
+        : query(
+            collection(db, 'orders'),
+            where('courierSettlementStatus', '==', 'disputed'),
+            limit(pageSize + 1)
+          );
+    } else if (filter === 'returned') {
+      ordQuery = params.cursor
+        ? query(
+            collection(db, 'orders'),
+            where('status', '==', 'Returned/Cancelled'),
+            startAfter(params.cursor),
+            limit(pageSize + 1)
+          )
+        : query(
+            collection(db, 'orders'),
+            where('status', '==', 'Returned/Cancelled'),
+            limit(pageSize + 1)
+          );
+    } else {
+      ordQuery = params.cursor
+        ? query(
+            collection(db, 'orders'),
+            orderBy('createdAt', 'desc'),
+            startAfter(params.cursor),
+            limit(pageSize + 1)
+          )
+        : query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(pageSize + 1));
+    }
 
-    const hasMore = ordersSnap.docs.length > pageSize;
-    const docs = hasMore ? ordersSnap.docs.slice(0, pageSize) : ordersSnap.docs;
-    const rawOrders = docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) } as Order));
-    const orders = rawOrders.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-    const lastDoc = docs.length > 0 ? docs[docs.length - 1] : null;
+    try {
+      const [ordersSnap, globalSummary] = await Promise.all([
+        getDocs(ordQuery),
+        params.includeSummary !== false
+          ? getFinSummaryGlobal({ forceRefresh: params.forceRefresh })
+          : Promise.resolve(null),
+      ]);
 
-    return {
-      orders,
-      hasMore,
-      lastDoc,
-      courierReceivableNet: roundMoney2(globalSummary?.coa1300Balance || 0),
-      courierPayableNet: roundMoney2(globalSummary?.coa2300Balance || 0),
-      deliveryHeldNet: roundMoney2(globalSummary?.coa2150Balance || 0),
-    };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'orders');
-  }
+      const hasMore = ordersSnap.docs.length > pageSize;
+      const docs = hasMore ? ordersSnap.docs.slice(0, pageSize) : ordersSnap.docs;
+      const rawOrders = docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) } as Order));
+      const orders = rawOrders.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+      const lastDoc = docs.length > 0 ? docs[docs.length - 1] : null;
+
+      const result: CourierSettlementPageResult = {
+        orders,
+        hasMore,
+        lastDoc,
+        courierReceivableNet: roundMoney2(globalSummary?.coa1300Balance || 0),
+        courierPayableNet: roundMoney2(globalSummary?.coa2300Balance || 0),
+        deliveryHeldNet: roundMoney2(globalSummary?.coa2150Balance || 0),
+      };
+      if (cacheKey) {
+        courierSettlementPageCache.set(cacheKey, { data: result, fetchedAt: Date.now() });
+      }
+      return result;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'orders');
+    }
+  })().finally(() => {
+    if (cacheKey && courierSettlementPageInFlight.get(cacheKey) === run) {
+      courierSettlementPageInFlight.delete(cacheKey);
+    }
+  });
+
+  if (cacheKey) courierSettlementPageInFlight.set(cacheKey, run);
+  return run;
 }
 
 /**

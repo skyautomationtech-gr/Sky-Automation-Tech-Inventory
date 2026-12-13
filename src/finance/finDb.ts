@@ -117,6 +117,7 @@ const finMemoryCache: {
   summaryDaily: Map<string, CachedValue<FinDailySummaryDoc | null>>;
   aggregations: Map<string, CachedValue<FinLedgerSummaryAggregations>>;
   receipts: Map<string, CachedValue<FinReceiptAttachment | null>>;
+  ledgerPages: Map<string, CachedValue<FinLedgerPageResult>>;
 } = {
   settings: null,
   accounts: null,
@@ -128,7 +129,32 @@ const finMemoryCache: {
   summaryDaily: new Map(),
   aggregations: new Map(),
   receipts: new Map(),
+  ledgerPages: new Map(),
 };
+
+const finInFlight = new Map<string, Promise<unknown>>();
+const finPageCacheClearers = new Set<() => void>();
+
+export function registerFinPageCacheClearer(clearer: () => void): () => void {
+  finPageCacheClearers.add(clearer);
+  return () => {
+    finPageCacheClearers.delete(clearer);
+  };
+}
+
+function dedupeFinRead<T>(key: string, fetcher: () => Promise<T>, bypass?: boolean): Promise<T> {
+  if (!bypass) {
+    const existing = finInFlight.get(key) as Promise<T> | undefined;
+    if (existing) return existing;
+  }
+  const p = fetcher().finally(() => {
+    if (finInFlight.get(key) === p) {
+      finInFlight.delete(key);
+    }
+  });
+  finInFlight.set(key, p);
+  return p;
+}
 
 function isCacheFresh<T>(entry: CachedValue<T> | null | undefined): entry is CachedValue<T> {
   return Boolean(entry && Date.now() - entry.fetchedAt < FIN_CACHE_TTL_MS);
@@ -144,7 +170,8 @@ export type FinCacheKey =
   | 'summaryGlobal'
   | 'summaryDaily'
   | 'aggregations'
-  | 'receipts';
+  | 'receipts'
+  | 'ledgerPages';
 
 export function invalidateFinCache(keys?: FinCacheKey[]): void {
   if (!keys || keys.length === 0) {
@@ -158,18 +185,41 @@ export function invalidateFinCache(keys?: FinCacheKey[]): void {
     finMemoryCache.summaryDaily.clear();
     finMemoryCache.aggregations.clear();
     finMemoryCache.receipts.clear();
+    finMemoryCache.ledgerPages.clear();
+    finPageCacheClearers.forEach((fn) => {
+      try {
+        fn();
+      } catch {}
+    });
     return;
   }
+  let shouldClearPages = false;
   for (const key of keys) {
     if (key === 'aggregations') {
       finMemoryCache.aggregations.clear();
+      shouldClearPages = true;
     } else if (key === 'receipts') {
       finMemoryCache.receipts.clear();
     } else if (key === 'summaryDaily') {
       finMemoryCache.summaryDaily.clear();
+      shouldClearPages = true;
+    } else if (key === 'ledgerPages') {
+      finMemoryCache.ledgerPages.clear();
+      shouldClearPages = true;
     } else {
+      if (key === 'accounts' || key === 'summaryGlobal' || key === 'reversedIds') {
+        shouldClearPages = true;
+      }
       finMemoryCache[key] = null;
     }
+  }
+  if (shouldClearPages) {
+    finMemoryCache.ledgerPages.clear();
+    finPageCacheClearers.forEach((fn) => {
+      try {
+        fn();
+      } catch {}
+    });
   }
 }
 
@@ -236,44 +286,50 @@ export async function getFinSettings(options?: { forceRefresh?: boolean }): Prom
     return finMemoryCache.settings.data;
   }
   const path = `${FIN_COLLECTIONS.SETTINGS}/config`;
-  try {
-    const snap = await getDoc(doc(db, FIN_COLLECTIONS.SETTINGS, 'config'));
-    const defaults = getDefaultFinSettings();
-    const raw = snap.exists() ? (snap.data() as Partial<FinSettings>) : {};
-    const resolved: FinSettings = snap.exists()
-      ? {
-          ...defaults,
-          ...raw,
-          id: 'config',
-          numberFormat: (raw.numberFormat === 'en' ? 'en' : 'bn') as FinNumberDisplayFormat,
-          saleRecognitionPoint: raw.saleRecognitionPoint === 'delivered' ? 'delivered' : 'confirmation',
-          legacyAccountingPostingsEnabled:
-            typeof raw.legacyAccountingPostingsEnabled === 'boolean'
-              ? raw.legacyAccountingPostingsEnabled
-              : defaults.legacyAccountingPostingsEnabled,
-          courierUnsettledThresholdDays:
-            typeof raw.courierUnsettledThresholdDays === 'number' &&
-            Number.isFinite(raw.courierUnsettledThresholdDays) &&
-            raw.courierUnsettledThresholdDays >= 1
-              ? Math.min(90, Math.round(raw.courierUnsettledThresholdDays))
-              : defaults.courierUnsettledThresholdDays,
-          defaultCashAccountId:
-            typeof raw.defaultCashAccountId === 'string' &&
-            raw.defaultCashAccountId.trim() &&
-            raw.defaultCashAccountId !== 'cash_in_hand'
-              ? raw.defaultCashAccountId.trim()
-              : defaults.defaultCashAccountId,
-          autoPosting: {
-            ...defaults.autoPosting,
-            ...(raw.autoPosting || {}),
-          },
-        }
-      : defaults;
-    finMemoryCache.settings = { data: resolved, fetchedAt: Date.now() };
-    return resolved;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
-  }
+  return dedupeFinRead(
+    'settings',
+    async () => {
+      try {
+        const snap = await getDoc(doc(db, FIN_COLLECTIONS.SETTINGS, 'config'));
+        const defaults = getDefaultFinSettings();
+        const raw = snap.exists() ? (snap.data() as Partial<FinSettings>) : {};
+        const resolved: FinSettings = snap.exists()
+          ? {
+              ...defaults,
+              ...raw,
+              id: 'config',
+              numberFormat: (raw.numberFormat === 'en' ? 'en' : 'bn') as FinNumberDisplayFormat,
+              saleRecognitionPoint: raw.saleRecognitionPoint === 'delivered' ? 'delivered' : 'confirmation',
+              legacyAccountingPostingsEnabled:
+                typeof raw.legacyAccountingPostingsEnabled === 'boolean'
+                  ? raw.legacyAccountingPostingsEnabled
+                  : defaults.legacyAccountingPostingsEnabled,
+              courierUnsettledThresholdDays:
+                typeof raw.courierUnsettledThresholdDays === 'number' &&
+                Number.isFinite(raw.courierUnsettledThresholdDays) &&
+                raw.courierUnsettledThresholdDays >= 1
+                  ? Math.min(90, Math.round(raw.courierUnsettledThresholdDays))
+                  : defaults.courierUnsettledThresholdDays,
+              defaultCashAccountId:
+                typeof raw.defaultCashAccountId === 'string' &&
+                raw.defaultCashAccountId.trim() &&
+                raw.defaultCashAccountId !== 'cash_in_hand'
+                  ? raw.defaultCashAccountId.trim()
+                  : defaults.defaultCashAccountId,
+              autoPosting: {
+                ...defaults.autoPosting,
+                ...(raw.autoPosting || {}),
+              },
+            }
+          : defaults;
+        finMemoryCache.settings = { data: resolved, fetchedAt: Date.now() };
+        return resolved;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    },
+    Boolean(options?.forceRefresh)
+  );
 }
 
 export async function saveFinSettings(
@@ -355,21 +411,27 @@ export async function getFinAccounts(options?: { forceRefresh?: boolean }): Prom
     return finMemoryCache.accounts.data;
   }
   const path = FIN_COLLECTIONS.ACCOUNTS;
-  try {
-    const q = query(
-      collection(db, FIN_COLLECTIONS.ACCOUNTS),
-      orderBy('sortOrder', 'asc'),
-      limit(100)
-    );
-    const snap = await getDocs(q);
-    const list = snap.docs
-      .map((d) => ({ ...(d.data() as FinAccount), id: d.id }))
-      .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
-    finMemoryCache.accounts = { data: list, fetchedAt: Date.now() };
-    return list;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+  return dedupeFinRead(
+    'accounts',
+    async () => {
+      try {
+        const q = query(
+          collection(db, FIN_COLLECTIONS.ACCOUNTS),
+          orderBy('sortOrder', 'asc'),
+          limit(100)
+        );
+        const snap = await getDocs(q);
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as FinAccount), id: d.id }))
+          .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
+        finMemoryCache.accounts = { data: list, fetchedAt: Date.now() };
+        return list;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+    Boolean(options?.forceRefresh)
+  );
 }
 
 export async function createFinAccount(
@@ -547,17 +609,23 @@ export async function getFinCategories(options?: {
   if (!options?.forceRefresh && isCacheFresh(finMemoryCache.categories)) {
     return finMemoryCache.categories.data;
   }
-  try {
-    const snap = await getDocs(
-      query(collection(db, FIN_COLLECTIONS.CATEGORIES), orderBy('sortOrder', 'asc'), limit(100))
-    );
-    const customDocs = snap.docs.map((d) => ({ ...(d.data() as FinCategory), id: d.id }));
-    const merged = mergeCategoriesWithDefaults(customDocs);
-    finMemoryCache.categories = { data: merged, fetchedAt: Date.now() };
-    return merged;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.CATEGORIES);
-  }
+  return dedupeFinRead(
+    'categories',
+    async () => {
+      try {
+        const snap = await getDocs(
+          query(collection(db, FIN_COLLECTIONS.CATEGORIES), orderBy('sortOrder', 'asc'), limit(100))
+        );
+        const customDocs = snap.docs.map((d) => ({ ...(d.data() as FinCategory), id: d.id }));
+        const merged = mergeCategoriesWithDefaults(customDocs);
+        finMemoryCache.categories = { data: merged, fetchedAt: Date.now() };
+        return merged;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.CATEGORIES);
+      }
+    },
+    Boolean(options?.forceRefresh)
+  );
 }
 
 export async function saveFinCategory(
@@ -1711,48 +1779,79 @@ export async function getLedgerPage(params: {
   type?: FinLedgerEntryType | 'all';
   typesIn?: FinLedgerEntryType[];
   category?: string;
+  forceRefresh?: boolean;
 }): Promise<FinLedgerPageResult> {
   const pageSize = Math.min(Math.max(params.pageSize ?? 30, 10), 50);
-  const constraints: QueryConstraint[] = [];
+  const pageCacheKey = !params.cursor
+    ? JSON.stringify({
+        p: pageSize,
+        s: params.startDate || '',
+        e: params.endDate || '',
+        a: params.accountId || 'all',
+        t: params.type || 'all',
+        ti: params.typesIn || [],
+        c: params.category || 'all',
+      })
+    : '';
 
-  const hasAccountFilter = Boolean(params.accountId && params.accountId !== 'all');
-  if (hasAccountFilter) {
-    constraints.push(where('accountIds', 'array-contains', params.accountId));
-  }
-  if (params.type && params.type !== 'all') {
-    constraints.push(where('type', '==', params.type));
-  } else if (!hasAccountFilter && params.typesIn && params.typesIn.length > 0) {
-    // Only combine `in` when `array-contains` is NOT present (Firestore constraint)
-    constraints.push(where('type', 'in', params.typesIn));
-  }
-
-  if (params.category && params.category !== 'all') {
-    constraints.push(where('category', '==', params.category));
-  }
-  if (params.startDate) {
-    constraints.push(where('date', '>=', params.startDate));
-  }
-  if (params.endDate) {
-    constraints.push(where('date', '<=', params.endDate));
+  if (pageCacheKey && !params.forceRefresh) {
+    const cached = finMemoryCache.ledgerPages.get(pageCacheKey);
+    if (isCacheFresh(cached)) {
+      return cached.data;
+    }
   }
 
-  constraints.push(orderBy('date', 'desc'));
-  constraints.push(orderBy('createdAt', 'desc'));
-  if (params.cursor) {
-    constraints.push(startAfter(params.cursor));
-  }
-  constraints.push(limit(pageSize + 1));
+  const runFetch = async (): Promise<FinLedgerPageResult> => {
+    const constraints: QueryConstraint[] = [];
 
-  try {
-    const snap = await getDocs(query(collection(db, FIN_COLLECTIONS.LEDGER), ...constraints));
-    const hasMore = snap.docs.length > pageSize;
-    const docs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
-    const entries = docs.map((d) => ({ ...(d.data() as FinLedgerEntry), id: d.id }));
-    const lastDoc = docs.length > 0 ? docs[docs.length - 1] : null;
-    return { entries, hasMore, lastDoc };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.LEDGER);
+    const hasAccountFilter = Boolean(params.accountId && params.accountId !== 'all');
+    if (hasAccountFilter) {
+      constraints.push(where('accountIds', 'array-contains', params.accountId));
+    }
+    if (params.type && params.type !== 'all') {
+      constraints.push(where('type', '==', params.type));
+    } else if (!hasAccountFilter && params.typesIn && params.typesIn.length > 0) {
+      // Only combine `in` when `array-contains` is NOT present (Firestore constraint)
+      constraints.push(where('type', 'in', params.typesIn));
+    }
+
+    if (params.category && params.category !== 'all') {
+      constraints.push(where('category', '==', params.category));
+    }
+    if (params.startDate) {
+      constraints.push(where('date', '>=', params.startDate));
+    }
+    if (params.endDate) {
+      constraints.push(where('date', '<=', params.endDate));
+    }
+
+    constraints.push(orderBy('date', 'desc'));
+    constraints.push(orderBy('createdAt', 'desc'));
+    if (params.cursor) {
+      constraints.push(startAfter(params.cursor));
+    }
+    constraints.push(limit(pageSize + 1));
+
+    try {
+      const snap = await getDocs(query(collection(db, FIN_COLLECTIONS.LEDGER), ...constraints));
+      const hasMore = snap.docs.length > pageSize;
+      const docs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+      const entries = docs.map((d) => ({ ...(d.data() as FinLedgerEntry), id: d.id }));
+      const lastDoc = docs.length > 0 ? docs[docs.length - 1] : null;
+      const result: FinLedgerPageResult = { entries, hasMore, lastDoc };
+      if (pageCacheKey) {
+        finMemoryCache.ledgerPages.set(pageCacheKey, { data: result, fetchedAt: Date.now() });
+      }
+      return result;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.LEDGER);
+    }
+  };
+
+  if (pageCacheKey) {
+    return dedupeFinRead(`ledgerPage:${pageCacheKey}`, runFetch, Boolean(params.forceRefresh));
   }
+  return runFetch();
 }
 
 export async function getReversedEntryIdsSet(options?: {
@@ -1761,24 +1860,30 @@ export async function getReversedEntryIdsSet(options?: {
   if (!options?.forceRefresh && isCacheFresh(finMemoryCache.reversedIds)) {
     return new Set(finMemoryCache.reversedIds.data);
   }
-  try {
-    const snap = await getDocs(
-      query(
-        collection(db, FIN_COLLECTIONS.LEDGER),
-        where('type', '==', 'reversal'),
-        orderBy('date', 'desc'),
-        orderBy('createdAt', 'desc'),
-        limit(50)
-      )
-    );
-    const ids = snap.docs
-      .map((d) => String((d.data() as FinLedgerEntry).reversesEntryId || '').trim())
-      .filter(Boolean);
-    finMemoryCache.reversedIds = { data: ids, fetchedAt: Date.now() };
-    return new Set(ids);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.LEDGER);
-  }
+  return dedupeFinRead(
+    'reversedIds',
+    async () => {
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db, FIN_COLLECTIONS.LEDGER),
+            where('type', '==', 'reversal'),
+            orderBy('date', 'desc'),
+            orderBy('createdAt', 'desc'),
+            limit(50)
+          )
+        );
+        const ids = snap.docs
+          .map((d) => String((d.data() as FinLedgerEntry).reversesEntryId || '').trim())
+          .filter(Boolean);
+        finMemoryCache.reversedIds = { data: ids, fetchedAt: Date.now() };
+        return new Set(ids);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.LEDGER);
+      }
+    },
+    Boolean(options?.forceRefresh)
+  );
 }
 
 /**
@@ -1887,16 +1992,22 @@ export async function getFinSummaryGlobal(options?: {
     return finMemoryCache.summaryGlobal.data;
   }
   const path = `${FIN_COLLECTIONS.SUMMARY}/global`;
-  try {
-    const snap = await getDoc(getFinSummaryGlobalRef());
-    const resolved = snap.exists()
-      ? ({ ...(snap.data() as FinGlobalSummaryDoc), id: 'global' } as FinGlobalSummaryDoc)
-      : null;
-    finMemoryCache.summaryGlobal = { data: resolved, fetchedAt: Date.now() };
-    return resolved;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
-  }
+  return dedupeFinRead(
+    'summaryGlobal',
+    async () => {
+      try {
+        const snap = await getDoc(getFinSummaryGlobalRef());
+        const resolved = snap.exists()
+          ? ({ ...(snap.data() as FinGlobalSummaryDoc), id: 'global' } as FinGlobalSummaryDoc)
+          : null;
+        finMemoryCache.summaryGlobal = { data: resolved, fetchedAt: Date.now() };
+        return resolved;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    },
+    Boolean(options?.forceRefresh)
+  );
 }
 
 /**
@@ -2068,18 +2179,24 @@ export async function getFinCouriers(options?: { forceRefresh?: boolean }): Prom
   if (!options?.forceRefresh && isCacheFresh(finMemoryCache.couriers)) {
     return finMemoryCache.couriers.data;
   }
-  try {
-    const snap = await getDocs(
-      query(collection(db, FIN_COLLECTIONS.COURIERS), orderBy('sortOrder', 'asc'), limit(100))
-    );
-    const list = snap.docs
-      .map((d) => ({ ...(d.data() as FinCourier), id: d.id }))
-      .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
-    finMemoryCache.couriers = { data: list, fetchedAt: Date.now() };
-    return list;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.COURIERS);
-  }
+  return dedupeFinRead(
+    'couriers',
+    async () => {
+      try {
+        const snap = await getDocs(
+          query(collection(db, FIN_COLLECTIONS.COURIERS), orderBy('sortOrder', 'asc'), limit(100))
+        );
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as FinCourier), id: d.id }))
+          .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
+        finMemoryCache.couriers = { data: list, fetchedAt: Date.now() };
+        return list;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.COURIERS);
+      }
+    },
+    Boolean(options?.forceRefresh)
+  );
 }
 
 export async function upsertFinCourier(

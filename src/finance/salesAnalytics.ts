@@ -45,6 +45,7 @@ import {
   getFinSummaryDailyRange,
   getFinSummaryGlobal,
   getReversedEntryIdsSet,
+  registerFinPageCacheClearer,
 } from './finDb';
 import { formatBDTAmount, formatDigits, roundMoney2 } from './format';
 import {
@@ -382,6 +383,16 @@ export interface CustomerDuePageResult {
   coa2100Balance: number;
 }
 
+const customerDuePageCache = new Map<string, { data: CustomerDuePageResult; fetchedAt: number }>();
+const customerDuePageInFlight = new Map<string, Promise<CustomerDuePageResult>>();
+const salesCollectionPageCache = new Map<string, { data: SalesCollectionPageResult; fetchedAt: number }>();
+const salesCollectionPageInFlight = new Map<string, Promise<SalesCollectionPageResult>>();
+
+registerFinPageCacheClearer(() => {
+  customerDuePageCache.clear();
+  salesCollectionPageCache.clear();
+});
+
 /**
  * Low-read cursor-paginated loader for Customer Due & Advances (max 30 + 30 + 1 summary doc = 63 reads on open).
  * - Uses single-field queries only (`where + orderBy` on the same field, no composite index needed).
@@ -400,69 +411,96 @@ export async function fetchCustomerDuePage(params?: {
   const shouldLoadOrders = params?.loadOrders !== false;
   const shouldLoadPreOrders = params?.loadPreOrders !== false;
 
-  try {
-    const ordersQ = params?.orderCursor
-      ? query(
-          collection(db, 'orders'),
-          where('amountDue', '>', 0),
-          orderBy('amountDue', 'desc'),
-          startAfter(params.orderCursor),
-          limit(pageSize + 1)
-        )
-      : query(
-          collection(db, 'orders'),
-          where('amountDue', '>', 0),
-          orderBy('amountDue', 'desc'),
-          limit(pageSize + 1)
-        );
+  const isFirstPage = !params?.orderCursor && !params?.preOrderCursor;
+  const cacheKey = isFirstPage
+    ? `${pageSize}:${shouldLoadOrders ? 1 : 0}:${shouldLoadPreOrders ? 1 : 0}:${params?.includeSummary !== false ? 1 : 0}`
+    : '';
 
-    const preOrdersQ = params?.preOrderCursor
-      ? query(
-          collection(db, 'preOrders'),
-          where('advancePaid', '>', 0),
-          orderBy('advancePaid', 'desc'),
-          startAfter(params.preOrderCursor),
-          limit(pageSize + 1)
-        )
-      : query(
-          collection(db, 'preOrders'),
-          where('advancePaid', '>', 0),
-          orderBy('advancePaid', 'desc'),
-          limit(pageSize + 1)
-        );
-
-    const [dueOrdersSnap, activePoSnap, globalSummary] = await Promise.all([
-      shouldLoadOrders ? getDocs(ordersQ) : Promise.resolve(null),
-      shouldLoadPreOrders ? getDocs(preOrdersQ) : Promise.resolve(null),
-      params?.includeSummary !== false
-        ? getFinSummaryGlobal({ forceRefresh: params?.forceRefresh })
-        : Promise.resolve(null),
-    ]);
-
-    const orderDocs = dueOrdersSnap?.docs || [];
-    const orderHasMore = orderDocs.length > pageSize;
-    const trimmedOrders = orderHasMore ? orderDocs.slice(0, pageSize) : orderDocs;
-    const orders = trimmedOrders.map((d) => ({ id: d.id, ...d.data() } as Order));
-    const orderLastDoc = trimmedOrders.length > 0 ? trimmedOrders[trimmedOrders.length - 1] : null;
-
-    const poDocs = activePoSnap?.docs || [];
-    const preOrderHasMore = poDocs.length > pageSize;
-    const trimmedPos = preOrderHasMore ? poDocs.slice(0, pageSize) : poDocs;
-    const preOrders = trimmedPos.map((d) => ({ id: d.id, ...d.data() } as PreOrder));
-    const preOrderLastDoc = trimmedPos.length > 0 ? trimmedPos[trimmedPos.length - 1] : null;
-
-    return {
-      orders,
-      preOrders,
-      orderHasMore,
-      orderLastDoc,
-      preOrderHasMore,
-      preOrderLastDoc,
-      coa2100Balance: roundMoney2(globalSummary?.coa2100Balance || 0),
-    };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'orders');
+  if (cacheKey && !params?.forceRefresh) {
+    const cached = customerDuePageCache.get(cacheKey);
+    if (cached && Date.now() - cached.fetchedAt < FIN_CACHE_TTL_MS) {
+      return cached.data;
+    }
+    const existing = customerDuePageInFlight.get(cacheKey);
+    if (existing) return existing;
   }
+
+  const run = (async (): Promise<CustomerDuePageResult> => {
+    try {
+      const ordersQ = params?.orderCursor
+        ? query(
+            collection(db, 'orders'),
+            where('amountDue', '>', 0),
+            orderBy('amountDue', 'desc'),
+            startAfter(params.orderCursor),
+            limit(pageSize + 1)
+          )
+        : query(
+            collection(db, 'orders'),
+            where('amountDue', '>', 0),
+            orderBy('amountDue', 'desc'),
+            limit(pageSize + 1)
+          );
+
+      const preOrdersQ = params?.preOrderCursor
+        ? query(
+            collection(db, 'preOrders'),
+            where('advancePaid', '>', 0),
+            orderBy('advancePaid', 'desc'),
+            startAfter(params.preOrderCursor),
+            limit(pageSize + 1)
+          )
+        : query(
+            collection(db, 'preOrders'),
+            where('advancePaid', '>', 0),
+            orderBy('advancePaid', 'desc'),
+            limit(pageSize + 1)
+          );
+
+      const [dueOrdersSnap, activePoSnap, globalSummary] = await Promise.all([
+        shouldLoadOrders ? getDocs(ordersQ) : Promise.resolve(null),
+        shouldLoadPreOrders ? getDocs(preOrdersQ) : Promise.resolve(null),
+        params?.includeSummary !== false
+          ? getFinSummaryGlobal({ forceRefresh: params?.forceRefresh })
+          : Promise.resolve(null),
+      ]);
+
+      const orderDocs = dueOrdersSnap?.docs || [];
+      const orderHasMore = orderDocs.length > pageSize;
+      const trimmedOrders = orderHasMore ? orderDocs.slice(0, pageSize) : orderDocs;
+      const orders = trimmedOrders.map((d) => ({ id: d.id, ...d.data() } as Order));
+      const orderLastDoc = trimmedOrders.length > 0 ? trimmedOrders[trimmedOrders.length - 1] : null;
+
+      const poDocs = activePoSnap?.docs || [];
+      const preOrderHasMore = poDocs.length > pageSize;
+      const trimmedPos = preOrderHasMore ? poDocs.slice(0, pageSize) : poDocs;
+      const preOrders = trimmedPos.map((d) => ({ id: d.id, ...d.data() } as PreOrder));
+      const preOrderLastDoc = trimmedPos.length > 0 ? trimmedPos[trimmedPos.length - 1] : null;
+
+      const result: CustomerDuePageResult = {
+        orders,
+        preOrders,
+        orderHasMore,
+        orderLastDoc,
+        preOrderHasMore,
+        preOrderLastDoc,
+        coa2100Balance: roundMoney2(globalSummary?.coa2100Balance || 0),
+      };
+      if (cacheKey) {
+        customerDuePageCache.set(cacheKey, { data: result, fetchedAt: Date.now() });
+      }
+      return result;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'orders');
+    }
+  })().finally(() => {
+    if (cacheKey && customerDuePageInFlight.get(cacheKey) === run) {
+      customerDuePageInFlight.delete(cacheKey);
+    }
+  });
+
+  if (cacheKey) customerDuePageInFlight.set(cacheKey, run);
+  return run;
 }
 
 /**
@@ -938,64 +976,90 @@ export async function fetchSalesCollectionPage(params: {
       ? normalizeSubBrandCode(params.brandFilter)
       : '';
 
-  const constraints: QueryConstraint[] = [];
-  if (brandCode) {
-    constraints.push(where('sellingBrand', '==', brandCode));
-  }
-  if (params.startDate) {
-    constraints.push(where('date', '>=', params.startDate));
-  }
-  if (params.endDate) {
-    constraints.push(where('date', '<=', params.endDate));
-  }
-  constraints.push(orderBy('date', 'desc'));
-  constraints.push(orderBy('createdAt', 'desc'));
-  if (params.cursor) {
-    constraints.push(startAfter(params.cursor));
-  }
-  constraints.push(limit(pageSize + 1));
+  const cacheKey = !params.cursor
+    ? `${params.startDate || ''}:${params.endDate || ''}:${brandCode}:${pageSize}:${params.includeSummary !== false ? 1 : 0}`
+    : '';
 
-  try {
-    const useDateSummary = Boolean(params.startDate && params.endDate);
-    const [ledgerSnap, reversedIds, dailySummaries, globalSummary] = await Promise.all([
-      getDocs(query(collection(db, FIN_COLLECTIONS.LEDGER), ...constraints)),
-      getReversedEntryIdsSet({ forceRefresh: params.forceRefresh }),
-      params.includeSummary !== false && useDateSummary
-        ? getFinSummaryDailyRange({
-            startDate: params.startDate!,
-            endDate: params.endDate!,
-            forceRefresh: params.forceRefresh,
-          })
-        : Promise.resolve([] as FinDailySummaryDoc[]),
-      params.includeSummary !== false && !useDateSummary
-        ? getFinSummaryGlobal({ forceRefresh: params.forceRefresh })
-        : Promise.resolve(null),
-    ]);
-
-    const hasMore = ledgerSnap.docs.length > pageSize;
-    const docs = hasMore ? ledgerSnap.docs.slice(0, pageSize) : ledgerSnap.docs;
-    const entries = docs.map((d) => ({ ...(d.data() as FinLedgerEntry), id: d.id }));
-    const lastDoc = docs.length > 0 ? docs[docs.length - 1] : null;
-
-    const neededOrderIds = entries
-      .filter((e) => e.source?.type === 'order' && e.source?.id)
-      .map((e) => String(e.source!.id));
-    const ordersById = await getOrdersByIdsCached(neededOrderIds, {
-      forceRefresh: params.forceRefresh,
-    });
-
-    return {
-      entries,
-      reversedIds,
-      ordersById,
-      hasMore,
-      lastDoc,
-      dailySummaries,
-      globalSummary,
-    };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.LEDGER);
+  if (cacheKey && !params.forceRefresh) {
+    const cached = salesCollectionPageCache.get(cacheKey);
+    if (cached && Date.now() - cached.fetchedAt < FIN_CACHE_TTL_MS) {
+      return cached.data;
+    }
+    const existing = salesCollectionPageInFlight.get(cacheKey);
+    if (existing) return existing;
   }
+
+  const run = (async (): Promise<SalesCollectionPageResult> => {
+    const constraints: QueryConstraint[] = [];
+    if (brandCode) {
+      constraints.push(where('sellingBrand', '==', brandCode));
+    }
+    if (params.startDate) {
+      constraints.push(where('date', '>=', params.startDate));
+    }
+    if (params.endDate) {
+      constraints.push(where('date', '<=', params.endDate));
+    }
+    constraints.push(orderBy('date', 'desc'));
+    constraints.push(orderBy('createdAt', 'desc'));
+    if (params.cursor) {
+      constraints.push(startAfter(params.cursor));
+    }
+    constraints.push(limit(pageSize + 1));
+
+    try {
+      const useDateSummary = Boolean(params.startDate && params.endDate);
+      const [ledgerSnap, reversedIds, dailySummaries, globalSummary] = await Promise.all([
+        getDocs(query(collection(db, FIN_COLLECTIONS.LEDGER), ...constraints)),
+        getReversedEntryIdsSet({ forceRefresh: params.forceRefresh }),
+        params.includeSummary !== false && useDateSummary
+          ? getFinSummaryDailyRange({
+              startDate: params.startDate!,
+              endDate: params.endDate!,
+              forceRefresh: params.forceRefresh,
+            })
+          : Promise.resolve([] as FinDailySummaryDoc[]),
+        params.includeSummary !== false && !useDateSummary
+          ? getFinSummaryGlobal({ forceRefresh: params.forceRefresh })
+          : Promise.resolve(null),
+      ]);
+
+      const hasMore = ledgerSnap.docs.length > pageSize;
+      const docs = hasMore ? ledgerSnap.docs.slice(0, pageSize) : ledgerSnap.docs;
+      const entries = docs.map((d) => ({ ...(d.data() as FinLedgerEntry), id: d.id }));
+      const lastDoc = docs.length > 0 ? docs[docs.length - 1] : null;
+
+      const neededOrderIds = entries
+        .filter((e) => e.source?.type === 'order' && e.source?.id)
+        .map((e) => String(e.source!.id));
+      const ordersById = await getOrdersByIdsCached(neededOrderIds, {
+        forceRefresh: params.forceRefresh,
+      });
+
+      const result: SalesCollectionPageResult = {
+        entries,
+        reversedIds,
+        ordersById,
+        hasMore,
+        lastDoc,
+        dailySummaries,
+        globalSummary,
+      };
+      if (cacheKey) {
+        salesCollectionPageCache.set(cacheKey, { data: result, fetchedAt: Date.now() });
+      }
+      return result;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.LEDGER);
+    }
+  })().finally(() => {
+    if (cacheKey && salesCollectionPageInFlight.get(cacheKey) === run) {
+      salesCollectionPageInFlight.delete(cacheKey);
+    }
+  });
+
+  if (cacheKey) salesCollectionPageInFlight.set(cacheKey, run);
+  return run;
 }
 
 /**

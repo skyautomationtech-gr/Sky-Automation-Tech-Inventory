@@ -3,6 +3,7 @@ import {
   doc, 
   getDoc, 
   getDocs, 
+  getDocsFromCache,
   setDoc, 
   addDoc, 
   updateDoc, 
@@ -168,6 +169,46 @@ const DIRECTORY_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const TXN_PAGE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const NOTIF_TTL_MS = 3 * 60 * 1000; // 3 minutes
 
+const dbInFlightRequests = new Map<string, Promise<any>>();
+function dedupeDbRead<T>(key: string, fn: () => Promise<T>, bypass: boolean = false): Promise<T> {
+  if (bypass) return fn();
+  const existing = dbInFlightRequests.get(key);
+  if (existing) return existing as Promise<T>;
+  const promise = fn().finally(() => {
+    if (dbInFlightRequests.get(key) === promise) {
+      dbInFlightRequests.delete(key);
+    }
+  });
+  dbInFlightRequests.set(key, promise);
+  return promise;
+}
+
+async function getDocsCacheFirstWhenSynced(
+  q: any,
+  syncKey: string,
+  maxAgeMs: number,
+  forceRefresh: boolean = false,
+  minExpectedCount?: number
+) {
+  if (!forceRefresh && localStore.isSyncFresh(syncKey, maxAgeMs)) {
+    try {
+      const cachedSnap = await getDocsFromCache(q);
+      if (
+        cachedSnap &&
+        !cachedSnap.empty &&
+        (minExpectedCount === undefined || cachedSnap.size >= minExpectedCount || cachedSnap.size > 0)
+      ) {
+        return cachedSnap;
+      }
+    } catch {
+      // Cache empty or query unsupported from cache; fall through to server
+    }
+  }
+  const serverSnap = await getDocs(q);
+  localStore.markSynced(syncKey);
+  return serverSnap;
+}
+
 export async function getAllUsers(forceRefresh: boolean = false): Promise<UserProfile[]> {
   if (!forceRefresh && dbCache.users) return dbCache.users;
   const freshCached = !forceRefresh ? localStore.getFresh<UserProfile[]>('all_users', DIRECTORY_TTL_MS) : null;
@@ -177,26 +218,31 @@ export async function getAllUsers(forceRefresh: boolean = false): Promise<UserPr
   }
   const cached = localStore.get<UserProfile[]>('all_users');
   if (!auth?.currentUser) return cached || [];
-  try {
-    const colRef = collection(db, 'users');
-    const querySnapshot = await getDocs(query(colRef, limit(250)));
-    perfTrackRead('users/getAllUsers', querySnapshot.size || 1);
-    const users: UserProfile[] = [];
-    querySnapshot.forEach((doc) => {
-      const data = doc.data();
-      users.push(stripPasswordFields({ id: doc.id, ...(data as any) } as UserProfile));
-    });
-    dbCache.users = users;
-    localStore.set('all_users', users);
-    return users;
-  } catch (error: any) {
-    console.warn('getAllUsers failed, returning local cache:', error);
-    if (cached) {
-      dbCache.users = cached;
-      return cached;
+  return dedupeDbRead(`getAllUsers`, async () => {
+    try {
+      const colRef = collection(db, 'users');
+      const q = query(colRef, limit(250));
+      const querySnapshot = await getDocsCacheFirstWhenSynced(q, 'all_users', DIRECTORY_TTL_MS, forceRefresh);
+      if (!querySnapshot?.metadata?.fromCache) {
+        perfTrackRead('users/getAllUsers', querySnapshot.size || 1);
+      }
+      const users: UserProfile[] = [];
+      querySnapshot.forEach((doc) => {
+        const data = doc.data();
+        users.push(stripPasswordFields({ id: doc.id, ...(data as any) } as UserProfile));
+      });
+      dbCache.users = users;
+      localStore.set('all_users', users);
+      return users;
+    } catch (error: any) {
+      console.warn('getAllUsers failed, returning local cache:', error);
+      if (cached) {
+        dbCache.users = cached;
+        return cached;
+      }
+      return [];
     }
-    return [];
-  }
+  }, forceRefresh);
 }
 
 
@@ -253,21 +299,25 @@ export async function getCategories(forceRefresh: boolean = false): Promise<Cate
   }
   const cached = localStore.get<Category[]>('categories');
   if (!auth?.currentUser) return cached || [];
-  
-  try {
-    const colRef = collection(db, 'categories');
-    const querySnapshot = await getDocs(colRef);
-    const categories: Category[] = [];
-    querySnapshot.forEach((doc) => {
-      categories.push({ id: doc.id, ...(doc.data() as any) } as Category);
-    });
-    dbCache.categories = categories;
-    localStore.set('categories', categories);
-    return categories;
-  } catch (error: any) {
-    console.warn('Error fetching categories, falling back to local storage:', error);
-    return cached || [];
-  }
+  return dedupeDbRead('getCategories', async () => {
+    try {
+      const colRef = collection(db, 'categories');
+      const querySnapshot = await getDocsCacheFirstWhenSynced(query(colRef, limit(300)), 'categories', REF_DATA_TTL_MS, forceRefresh);
+      if (!querySnapshot?.metadata?.fromCache) {
+        perfTrackRead('categories/getCategories', querySnapshot.size || 1);
+      }
+      const categories: Category[] = [];
+      querySnapshot.forEach((doc) => {
+        categories.push({ id: doc.id, ...(doc.data() as any) } as Category);
+      });
+      dbCache.categories = categories;
+      localStore.set('categories', categories);
+      return categories;
+    } catch (error: any) {
+      console.warn('Error fetching categories, falling back to local storage:', error);
+      return cached || [];
+    }
+  }, forceRefresh);
 }
 
 export function subscribeToCategories(callback: (categories: Category[]) => void): () => void {
@@ -357,20 +407,25 @@ export async function getBrands(forceRefresh: boolean = false): Promise<Brand[]>
   }
   const cached = localStore.get<Brand[]>('brands');
   if (!auth?.currentUser) return cached || [];
-  try {
-    const colRef = collection(db, 'brands');
-    const querySnapshot = await getDocs(colRef);
-    const brands: Brand[] = [];
-    querySnapshot.forEach((doc) => {
-      brands.push({ id: doc.id, ...(doc.data() as any) } as Brand);
-    });
-    dbCache.brands = brands;
-    localStore.set('brands', brands);
-    return brands;
-  } catch (error) {
-    console.warn('Error fetching brands, returning empty:', error);
-    return cached || [];
-  }
+  return dedupeDbRead('getBrands', async () => {
+    try {
+      const colRef = collection(db, 'brands');
+      const querySnapshot = await getDocsCacheFirstWhenSynced(query(colRef, limit(300)), 'brands', REF_DATA_TTL_MS, forceRefresh);
+      if (!querySnapshot?.metadata?.fromCache) {
+        perfTrackRead('brands/getBrands', querySnapshot.size || 1);
+      }
+      const brands: Brand[] = [];
+      querySnapshot.forEach((doc) => {
+        brands.push({ id: doc.id, ...(doc.data() as any) } as Brand);
+      });
+      dbCache.brands = brands;
+      localStore.set('brands', brands);
+      return brands;
+    } catch (error) {
+      console.warn('Error fetching brands, returning empty:', error);
+      return cached || [];
+    }
+  }, forceRefresh);
 }
 
 export function subscribeToBrands(callback: (brands: Brand[]) => void): () => void {
@@ -461,20 +516,25 @@ export async function getProductColors(forceRefresh: boolean = false): Promise<P
   }
   const cached = localStore.get<ProductColor[]>('product_colors');
   if (!auth?.currentUser) return cached || [];
-  try {
-    const colRef = collection(db, 'productColors');
-    const querySnapshot = await getDocs(colRef);
-    const colors: ProductColor[] = [];
-    querySnapshot.forEach((doc) => {
-      colors.push({ id: doc.id, ...(doc.data() as any) } as ProductColor);
-    });
-    dbCache.colors = colors;
-    localStore.set('product_colors', colors);
-    return colors;
-  } catch (error) {
-    console.warn('Error fetching colors, returning empty:', error);
-    return cached || [];
-  }
+  return dedupeDbRead('getProductColors', async () => {
+    try {
+      const colRef = collection(db, 'productColors');
+      const querySnapshot = await getDocsCacheFirstWhenSynced(query(colRef, limit(300)), 'product_colors', REF_DATA_TTL_MS, forceRefresh);
+      if (!querySnapshot?.metadata?.fromCache) {
+        perfTrackRead('productColors/get', querySnapshot.size || 1);
+      }
+      const colors: ProductColor[] = [];
+      querySnapshot.forEach((doc) => {
+        colors.push({ id: doc.id, ...(doc.data() as any) } as ProductColor);
+      });
+      dbCache.colors = colors;
+      localStore.set('product_colors', colors);
+      return colors;
+    } catch (error) {
+      console.warn('Error fetching colors, returning empty:', error);
+      return cached || [];
+    }
+  }, forceRefresh);
 }
 
 export function subscribeToProductColors(callback: (colors: ProductColor[]) => void): () => void {
@@ -575,20 +635,25 @@ export async function getProductModels(forceRefresh: boolean = false): Promise<P
   }
   const cached = localStore.get<ProductModel[]>('product_models');
   if (!auth?.currentUser) return cached || [];
-  try {
-    const colRef = collection(db, 'productModels');
-    const querySnapshot = await getDocs(colRef);
-    const models: ProductModel[] = [];
-    querySnapshot.forEach((doc) => {
-      models.push({ id: doc.id, ...(doc.data() as any) } as ProductModel);
-    });
-    dbCache.models = models;
-    localStore.set('product_models', models);
-    return models;
-  } catch (error) {
-    console.warn('Error fetching models, returning empty:', error);
-    return cached || [];
-  }
+  return dedupeDbRead('getProductModels', async () => {
+    try {
+      const colRef = collection(db, 'productModels');
+      const querySnapshot = await getDocsCacheFirstWhenSynced(query(colRef, limit(300)), 'product_models', REF_DATA_TTL_MS, forceRefresh);
+      if (!querySnapshot?.metadata?.fromCache) {
+        perfTrackRead('productModels/get', querySnapshot.size || 1);
+      }
+      const models: ProductModel[] = [];
+      querySnapshot.forEach((doc) => {
+        models.push({ id: doc.id, ...(doc.data() as any) } as ProductModel);
+      });
+      dbCache.models = models;
+      localStore.set('product_models', models);
+      return models;
+    } catch (error) {
+      console.warn('Error fetching models, returning empty:', error);
+      return cached || [];
+    }
+  }, forceRefresh);
 }
 
 export function subscribeToProductModels(callback: (models: ProductModel[]) => void): () => void {
@@ -897,38 +962,40 @@ export async function getProductBadgeCounts(forceRefresh: boolean = false): Prom
       }
     );
   }
-  try {
-    const colRef = collection(db, 'products');
-    const [oosRes, archRes, pendRes, delRes] = await Promise.allSettled([
-      getCountFromServer(query(colRef, where('archived', '==', false), where('stockStatus', '==', 'out_of_stock'))),
-      getCountFromServer(query(colRef, where('archived', '==', true))),
-      getCountFromServer(query(colRef, where('archived', '==', false), where('status', '==', 'pending_review'))),
-      getCountFromServer(query(colRef, where('deletionStatus', '==', 'pending_approval'))),
-    ]);
-    const trackedCount = [oosRes, archRes, pendRes, delRes].filter((r) => r.status === 'fulfilled').length;
-    if (trackedCount > 0) {
-      perfTrackRead('products/badgeCounts', trackedCount);
-    }
-    const result: ProductBadgeCounts = {
-      outOfStockCount: oosRes.status === 'fulfilled' ? oosRes.value.data().count : (cached?.outOfStockCount ?? 0),
-      archiveCount: archRes.status === 'fulfilled' ? archRes.value.data().count : (cached?.archiveCount ?? 0),
-      pendingProductsCount: pendRes.status === 'fulfilled' ? pendRes.value.data().count : (cached?.pendingProductsCount ?? 0),
-      deletionRequestsCount: delRes.status === 'fulfilled' ? delRes.value.data().count : (cached?.deletionRequestsCount ?? 0),
-      fetchedAt: Date.now(),
-    };
-    localStore.set('products_badge_counts', result);
-    return result;
-  } catch {
-    return (
-      cached || {
-        outOfStockCount: 0,
-        archiveCount: 0,
-        pendingProductsCount: 0,
-        deletionRequestsCount: 0,
-        fetchedAt: Date.now(),
+  return dedupeDbRead('getProductBadgeCounts', async () => {
+    try {
+      const colRef = collection(db, 'products');
+      const [oosRes, archRes, pendRes, delRes] = await Promise.allSettled([
+        getCountFromServer(query(colRef, where('archived', '==', false), where('stockStatus', '==', 'out_of_stock'))),
+        getCountFromServer(query(colRef, where('archived', '==', true))),
+        getCountFromServer(query(colRef, where('archived', '==', false), where('status', '==', 'pending_review'))),
+        getCountFromServer(query(colRef, where('deletionStatus', '==', 'pending_approval'))),
+      ]);
+      const trackedCount = [oosRes, archRes, pendRes, delRes].filter((r) => r.status === 'fulfilled').length;
+      if (trackedCount > 0) {
+        perfTrackRead('products/badgeCounts', trackedCount);
       }
-    );
-  }
+      const result: ProductBadgeCounts = {
+        outOfStockCount: oosRes.status === 'fulfilled' ? oosRes.value.data().count : (cached?.outOfStockCount ?? 0),
+        archiveCount: archRes.status === 'fulfilled' ? archRes.value.data().count : (cached?.archiveCount ?? 0),
+        pendingProductsCount: pendRes.status === 'fulfilled' ? pendRes.value.data().count : (cached?.pendingProductsCount ?? 0),
+        deletionRequestsCount: delRes.status === 'fulfilled' ? delRes.value.data().count : (cached?.deletionRequestsCount ?? 0),
+        fetchedAt: Date.now(),
+      };
+      localStore.set('products_badge_counts', result);
+      return result;
+    } catch {
+      return (
+        cached || {
+          outOfStockCount: 0,
+          archiveCount: 0,
+          pendingProductsCount: 0,
+          deletionRequestsCount: 0,
+          fetchedAt: Date.now(),
+        }
+      );
+    }
+  }, forceRefresh);
 }
 
 export async function getProducts(
@@ -971,49 +1038,63 @@ export async function getProducts(
     } catch {}
   }
 
-  try {
-    const colRef = collection(db, 'products');
-    let qSnapshot;
-    if (includeArchived) {
-      qSnapshot = await getDocs(colRef);
-    } else {
-      const q = query(colRef, where('archived', '==', false));
-      qSnapshot = await getDocs(q);
-    }
-    const products: Product[] = [];
-    qSnapshot.forEach((docSnap) => {
-      products.push(normalizeProduct(docSnap.id, docSnap.data()));
-    });
-    perfTrackRead(includeArchived ? 'products/all' : 'products/active', qSnapshot.size || 1);
-
-    const nowTs = Date.now();
-    if (includeArchived) {
-      dbCache.productsArchived = products;
-      productsArchivedSyncedAt = nowTs;
-      const activeOnly = products.filter((p) => !p.archived);
-      dbCache.products = activeOnly;
-      productsActiveSyncedAt = nowTs;
-      localStore.set('products_active', activeOnly);
-    } else {
-      dbCache.products = products;
-      productsActiveSyncedAt = nowTs;
-    }
-
-    localStore.set(cacheKey, products);
+  return dedupeDbRead(`getProducts:${includeArchived ? 'all' : 'active'}`, async () => {
     try {
-      localStorage.setItem(syncedKey, String(nowTs));
-    } catch {}
+      const colRef = collection(db, 'products');
+      const q = includeArchived
+        ? query(colRef, limit(600))
+        : query(colRef, where('archived', '==', false), limit(400));
 
-    return products;
-  } catch (error: any) {
-    console.warn('Error fetching products, falling back to local storage:', error);
-    if (cached && cached.length > 0) {
-      if (includeArchived) dbCache.productsArchived = cached;
-      else dbCache.products = cached;
-      return cached;
+      let qSnapshot: any = null;
+      if (!forceRefresh && (localStore.isSyncFresh(cacheKey, PRODUCTS_CACHE_TTL_MS) || (!includeArchived && localStore.isSyncFresh('products_archived', PRODUCTS_CACHE_TTL_MS)))) {
+        try {
+          const cacheSnap = await getDocsFromCache(q);
+          if (cacheSnap && !cacheSnap.empty) {
+            qSnapshot = cacheSnap;
+          }
+        } catch {}
+      }
+      if (!qSnapshot) {
+        qSnapshot = await getDocs(q);
+      }
+
+      const products: Product[] = [];
+      qSnapshot.forEach((docSnap: any) => {
+        products.push(normalizeProduct(docSnap.id, docSnap.data()));
+      });
+      if (!qSnapshot?.metadata?.fromCache) {
+        perfTrackRead(includeArchived ? 'products/all' : 'products/active', qSnapshot.size || 1);
+      }
+
+      const nowTs = Date.now();
+      if (includeArchived) {
+        dbCache.productsArchived = products;
+        productsArchivedSyncedAt = nowTs;
+        const activeOnly = products.filter((p) => !p.archived);
+        dbCache.products = activeOnly;
+        productsActiveSyncedAt = nowTs;
+        localStore.set('products_active', activeOnly);
+      } else {
+        dbCache.products = products;
+        productsActiveSyncedAt = nowTs;
+      }
+
+      localStore.set(cacheKey, products);
+      try {
+        localStorage.setItem(syncedKey, String(nowTs));
+      } catch {}
+
+      return products;
+    } catch (error: any) {
+      console.warn('Error fetching products, falling back to local storage:', error);
+      if (cached && cached.length > 0) {
+        if (includeArchived) dbCache.productsArchived = cached;
+        else dbCache.products = cached;
+        return cached;
+      }
+      return [];
     }
-    return [];
-  }
+  }, forceRefresh);
 }
 
 export function subscribeToProducts(
@@ -2185,46 +2266,51 @@ export async function getCustomers(options?: { limitCount?: number; forceRefresh
   if (!auth?.currentUser) {
     return limitCount && cached ? cached.slice(0, limitCount) : (cached || []);
   }
-  try {
-    const colRef = collection(db, 'customers');
-    const q = limitCount
-      ? query(colRef, orderBy('createdAt', 'desc'), limit(limitCount))
-      : query(colRef, orderBy('createdAt', 'desc'));
-    const snapshot = await getDocs(q);
-    perfTrackRead(`customers/getCustomers${limitCount ? `(${limitCount})` : ''}`, snapshot.size || 1);
-    const list: Customer[] = [];
-    snapshot.forEach(docSnap => {
-      list.push({ id: docSnap.id, ...docSnap.data() } as Customer);
-    });
-    if (!limitCount) {
-      dbCache.customers = list;
-      localStore.set('customers', list);
-    } else {
-      dbCache.setLimitedCustomers(limitCount, list);
-      localStore.set('customers_limited', { limitCount, items: list });
-      if (limitCount >= 25) {
-        const existingPage = localStore.getFresh<{ pageSize: number }>('customers_page', TXN_PAGE_TTL_MS);
-        if (!existingPage || existingPage.pageSize < limitCount) {
-          localStore.set('customers_page', {
-            pageSize: limitCount,
-            items: list,
-            hasMore: list.length >= limitCount,
-            lastSortValue: list[list.length - 1]?.createdAt ?? null,
-          });
+  return dedupeDbRead(`getCustomers:${limitCount || 'all'}`, async () => {
+    try {
+      const colRef = collection(db, 'customers');
+      const q = limitCount
+        ? query(colRef, orderBy('createdAt', 'desc'), limit(limitCount))
+        : query(colRef, orderBy('createdAt', 'desc'), limit(500));
+      const syncKey = limitCount ? 'customers_limited' : 'customers';
+      const snapshot = await getDocsCacheFirstWhenSynced(q, syncKey, TXN_PAGE_TTL_MS, Boolean(options?.forceRefresh), limitCount);
+      if (!snapshot?.metadata?.fromCache) {
+        perfTrackRead(`customers/getCustomers${limitCount ? `(${limitCount})` : ''}`, snapshot.size || 1);
+      }
+      const list: Customer[] = [];
+      snapshot.forEach((docSnap: any) => {
+        list.push({ id: docSnap.id, ...docSnap.data() } as Customer);
+      });
+      if (!limitCount) {
+        dbCache.customers = list;
+        localStore.set('customers', list);
+      } else {
+        dbCache.setLimitedCustomers(limitCount, list);
+        localStore.set('customers_limited', { limitCount, items: list });
+        if (limitCount >= 25) {
+          const existingPage = localStore.getFresh<{ pageSize: number }>('customers_page', TXN_PAGE_TTL_MS);
+          if (!existingPage || existingPage.pageSize < limitCount) {
+            localStore.set('customers_page', {
+              pageSize: limitCount,
+              items: list,
+              hasMore: list.length >= limitCount,
+              lastSortValue: list[list.length - 1]?.createdAt ?? null,
+            });
+          }
+        }
+        if (!cached || cached.length === 0) {
+          localStore.set('customers', list);
         }
       }
-      if (!cached || cached.length === 0) {
-        localStore.set('customers', list);
+      return list;
+    } catch (error) {
+      console.warn('Error fetching customers, returning local cache:', error);
+      if (cached) {
+        return limitCount ? cached.slice(0, limitCount) : cached;
       }
+      return [];
     }
-    return list;
-  } catch (error) {
-    console.warn('Error fetching customers, returning local cache:', error);
-    if (cached) {
-      return limitCount ? cached.slice(0, limitCount) : cached;
-    }
-    return [];
-  }
+  }, Boolean(options?.forceRefresh));
 }
 
 export async function getCollectionCount(collectionName: string, forceRefresh: boolean = false): Promise<number> {
@@ -2235,15 +2321,17 @@ export async function getCollectionCount(collectionName: string, forceRefresh: b
   }
   const staleCount = localStore.get<number>(countKey);
   if (!auth?.currentUser) return typeof staleCount === 'number' ? staleCount : 0;
-  try {
-    const snap = await getCountFromServer(collection(db, collectionName));
-    perfTrackRead(`${collectionName}/count`, 1);
-    const total = snap.data().count;
-    localStore.set(countKey, total);
-    return total;
-  } catch {
-    return typeof staleCount === 'number' ? staleCount : 0;
-  }
+  return dedupeDbRead(`getCollectionCount:${collectionName}`, async () => {
+    try {
+      const snap = await getCountFromServer(collection(db, collectionName));
+      perfTrackRead(`${collectionName}/count`, 1);
+      const total = snap.data().count;
+      localStore.set(countKey, total);
+      return total;
+    } catch {
+      return typeof staleCount === 'number' ? staleCount : 0;
+    }
+  }, forceRefresh);
 }
 
 export async function getCustomersPage(options?: {
@@ -2272,42 +2360,52 @@ export async function getCustomersPage(options?: {
       hasMore: false,
     };
   }
-  try {
-    const colRef = collection(db, 'customers');
-    const constraints: any[] = [orderBy('createdAt', 'desc')];
-    if (options?.cursor) {
-      if (typeof options.cursor === 'object' && '_sortCursor' in options.cursor && options.cursor._sortCursor !== undefined) {
-        constraints.push(startAfter(options.cursor._sortCursor));
-      } else {
-        constraints.push(startAfter(options.cursor));
+  const fetchFn = async (): Promise<CursorPageResult<Customer>> => {
+    try {
+      const colRef = collection(db, 'customers');
+      const constraints: any[] = [orderBy('createdAt', 'desc')];
+      if (options?.cursor) {
+        if (typeof options.cursor === 'object' && '_sortCursor' in options.cursor && options.cursor._sortCursor !== undefined) {
+          constraints.push(startAfter(options.cursor._sortCursor));
+        } else {
+          constraints.push(startAfter(options.cursor));
+        }
       }
-    }
-    constraints.push(limit(pageSize));
-    const snapshot = await getDocs(query(colRef, ...constraints));
-    perfTrackRead(`customers/getCustomersPage(${pageSize})`, snapshot.size || 1);
-    const items = snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() } as Customer));
-    if (!options?.cursor && items.length > 0) {
-      localStore.set('customers', items);
-      localStore.set('customers_page', {
-        pageSize,
+      constraints.push(limit(pageSize));
+      const q = query(colRef, ...constraints);
+      const snapshot = !options?.cursor
+        ? await getDocsCacheFirstWhenSynced(q, 'customers_page', TXN_PAGE_TTL_MS, Boolean(options?.forceRefresh), pageSize)
+        : await getDocs(q);
+      if (!snapshot?.metadata?.fromCache) {
+        perfTrackRead(`customers/getCustomersPage(${pageSize})`, snapshot.size || 1);
+      }
+      const items = snapshot.docs.map((docSnap: any) => ({ id: docSnap.id, ...docSnap.data() } as Customer));
+      if (!options?.cursor && items.length > 0) {
+        localStore.set('customers', items);
+        localStore.set('customers_page', {
+          pageSize,
+          items,
+          hasMore: snapshot.docs.length >= pageSize,
+          lastSortValue: items[items.length - 1]?.createdAt ?? null,
+        });
+        dbCache.setLimitedCustomers(pageSize, items);
+        localStore.set('customers_limited', { limitCount: pageSize, items });
+      }
+      return {
         items,
+        lastDoc: snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null,
         hasMore: snapshot.docs.length >= pageSize,
-        lastSortValue: items[items.length - 1]?.createdAt ?? null,
-      });
+      };
+    } catch (error) {
+      console.warn('getCustomersPage fallback to cache:', error);
+      return {
+        items: options?.cursor ? [] : cached.slice(0, pageSize),
+        lastDoc: null,
+        hasMore: false,
+      };
     }
-    return {
-      items,
-      lastDoc: snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null,
-      hasMore: snapshot.docs.length >= pageSize,
-    };
-  } catch (error) {
-    console.warn('getCustomersPage fallback to cache:', error);
-    return {
-      items: options?.cursor ? [] : cached.slice(0, pageSize),
-      lastDoc: null,
-      hasMore: false,
-    };
-  }
+  };
+  return options?.cursor ? fetchFn() : dedupeDbRead(`getCustomersPage:${pageSize}`, fetchFn, Boolean(options?.forceRefresh));
 }
 
 export async function addCustomer(customerData: Omit<Customer, 'id'>): Promise<string> {
@@ -2522,46 +2620,51 @@ export async function getOrders(options?: { limitCount?: number; forceRefresh?: 
   if (!auth?.currentUser) {
     return limitCount && cached ? cached.slice(0, limitCount) : (cached || []);
   }
-  try {
-    const colRef = collection(db, 'orders');
-    const q = limitCount
-      ? query(colRef, orderBy('createdAt', 'desc'), limit(limitCount))
-      : query(colRef, orderBy('createdAt', 'desc'));
-    const snapshot = await getDocs(q);
-    perfTrackRead(`orders/getOrders${limitCount ? `(${limitCount})` : ''}`, snapshot.size || 1);
-    const list: Order[] = [];
-    snapshot.forEach(docSnap => {
-      list.push({ id: docSnap.id, ...docSnap.data() } as Order);
-    });
-    if (!limitCount) {
-      dbCache.orders = list;
-      localStore.set('orders', list);
-    } else {
-      dbCache.setLimitedOrders(limitCount, list);
-      localStore.set('orders_limited', { limitCount, items: list });
-      if (limitCount >= 25) {
-        const existingPage = localStore.getFresh<{ pageSize: number }>('orders_page', TXN_PAGE_TTL_MS);
-        if (!existingPage || existingPage.pageSize < limitCount) {
-          localStore.set('orders_page', {
-            pageSize: limitCount,
-            items: list,
-            hasMore: list.length >= limitCount,
-            lastSortValue: list[list.length - 1]?.createdAt ?? null,
-          });
+  return dedupeDbRead(`getOrders:${limitCount || 'all'}`, async () => {
+    try {
+      const colRef = collection(db, 'orders');
+      const q = limitCount
+        ? query(colRef, orderBy('createdAt', 'desc'), limit(limitCount))
+        : query(colRef, orderBy('createdAt', 'desc'), limit(500));
+      const syncKey = limitCount ? 'orders_limited' : 'orders';
+      const snapshot = await getDocsCacheFirstWhenSynced(q, syncKey, TXN_PAGE_TTL_MS, Boolean(options?.forceRefresh), limitCount);
+      if (!snapshot?.metadata?.fromCache) {
+        perfTrackRead(`orders/getOrders${limitCount ? `(${limitCount})` : ''}`, snapshot.size || 1);
+      }
+      const list: Order[] = [];
+      snapshot.forEach((docSnap: any) => {
+        list.push({ id: docSnap.id, ...docSnap.data() } as Order);
+      });
+      if (!limitCount) {
+        dbCache.orders = list;
+        localStore.set('orders', list);
+      } else {
+        dbCache.setLimitedOrders(limitCount, list);
+        localStore.set('orders_limited', { limitCount, items: list });
+        if (limitCount >= 25) {
+          const existingPage = localStore.getFresh<{ pageSize: number }>('orders_page', TXN_PAGE_TTL_MS);
+          if (!existingPage || existingPage.pageSize < limitCount) {
+            localStore.set('orders_page', {
+              pageSize: limitCount,
+              items: list,
+              hasMore: list.length >= limitCount,
+              lastSortValue: list[list.length - 1]?.createdAt ?? null,
+            });
+          }
+        }
+        if (!cached || cached.length === 0) {
+          localStore.set('orders', list);
         }
       }
-      if (!cached || cached.length === 0) {
-        localStore.set('orders', list);
+      return list;
+    } catch (error) {
+      console.warn('Error fetching orders, returning cached:', error);
+      if (cached) {
+        return limitCount ? cached.slice(0, limitCount) : cached;
       }
+      return [];
     }
-    return list;
-  } catch (error) {
-    console.warn('Error fetching orders, returning cached:', error);
-    if (cached) {
-      return limitCount ? cached.slice(0, limitCount) : cached;
-    }
-    return [];
-  }
+  }, Boolean(options?.forceRefresh));
 }
 
 export async function getOrdersPage(options?: {
@@ -2592,49 +2695,62 @@ export async function getOrdersPage(options?: {
       hasMore: false,
     };
   }
-  try {
-    const colRef = collection(db, 'orders');
-    const constraints: any[] = [];
-    if (options?.dateFrom) {
-      constraints.push(where('createdAt', '>=', getDhakaDayStartMs(options.dateFrom)));
-    }
-    if (options?.dateTo) {
-      constraints.push(where('createdAt', '<=', getDhakaDayEndMs(options.dateTo)));
-    }
-    constraints.push(orderBy('createdAt', 'desc'));
-    if (options?.cursor) {
-      if (typeof options.cursor === 'object' && '_sortCursor' in options.cursor && options.cursor._sortCursor !== undefined) {
-        constraints.push(startAfter(options.cursor._sortCursor));
-      } else {
-        constraints.push(startAfter(options.cursor));
+  const hasDateFilter = Boolean(options?.dateFrom || options?.dateTo);
+  const fetchFn = async (): Promise<CursorPageResult<Order>> => {
+    try {
+      const colRef = collection(db, 'orders');
+      const constraints: any[] = [];
+      if (options?.dateFrom) {
+        constraints.push(where('createdAt', '>=', getDhakaDayStartMs(options.dateFrom)));
       }
-    }
-    constraints.push(limit(pageSize));
-    const snapshot = await getDocs(query(colRef, ...constraints));
-    perfTrackRead(`orders/getOrdersPage(${pageSize})`, snapshot.size || 1);
-    const items = snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() } as Order));
-    if (!options?.cursor && !options?.dateFrom && !options?.dateTo && items.length > 0) {
-      localStore.set('orders', items);
-      localStore.set('orders_page', {
-        pageSize,
+      if (options?.dateTo) {
+        constraints.push(where('createdAt', '<=', getDhakaDayEndMs(options.dateTo)));
+      }
+      constraints.push(orderBy('createdAt', 'desc'));
+      if (options?.cursor) {
+        if (typeof options.cursor === 'object' && '_sortCursor' in options.cursor && options.cursor._sortCursor !== undefined) {
+          constraints.push(startAfter(options.cursor._sortCursor));
+        } else {
+          constraints.push(startAfter(options.cursor));
+        }
+      }
+      constraints.push(limit(pageSize));
+      const q = query(colRef, ...constraints);
+      const snapshot = !options?.cursor && !hasDateFilter
+        ? await getDocsCacheFirstWhenSynced(q, 'orders_page', TXN_PAGE_TTL_MS, Boolean(options?.forceRefresh), pageSize)
+        : await getDocs(q);
+      if (!snapshot?.metadata?.fromCache) {
+        perfTrackRead(`orders/getOrdersPage(${pageSize})`, snapshot.size || 1);
+      }
+      const items = snapshot.docs.map((docSnap: any) => ({ id: docSnap.id, ...docSnap.data() } as Order));
+      if (!options?.cursor && !hasDateFilter && items.length > 0) {
+        localStore.set('orders', items);
+        localStore.set('orders_page', {
+          pageSize,
+          items,
+          hasMore: snapshot.docs.length >= pageSize,
+          lastSortValue: items[items.length - 1]?.createdAt ?? null,
+        });
+        dbCache.setLimitedOrders(pageSize, items);
+        localStore.set('orders_limited', { limitCount: pageSize, items });
+      }
+      return {
         items,
+        lastDoc: snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null,
         hasMore: snapshot.docs.length >= pageSize,
-        lastSortValue: items[items.length - 1]?.createdAt ?? null,
-      });
+      };
+    } catch (error) {
+      console.warn('getOrdersPage fallback to cache:', error);
+      return {
+        items: options?.cursor ? [] : cached.slice(0, pageSize),
+        lastDoc: null,
+        hasMore: false,
+      };
     }
-    return {
-      items,
-      lastDoc: snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null,
-      hasMore: snapshot.docs.length >= pageSize,
-    };
-  } catch (error) {
-    console.warn('getOrdersPage fallback to cache:', error);
-    return {
-      items: options?.cursor ? [] : cached.slice(0, pageSize),
-      lastDoc: null,
-      hasMore: false,
-    };
-  }
+  };
+  return options?.cursor || hasDateFilter
+    ? fetchFn()
+    : dedupeDbRead(`getOrdersPage:${pageSize}`, fetchFn, Boolean(options?.forceRefresh));
 }
 
 export async function getOrdersByCustomer(customerId: string, limitCount: number = 50): Promise<Order[]> {
@@ -2663,18 +2779,22 @@ export async function getDueOrders(limitCount: number = 50, forceRefresh: boolea
       return freshDue.items.slice(0, limitCount);
     }
   }
-  try {
-    const colRef = collection(db, 'orders');
-    const q = query(colRef, where('amountDue', '>', 0), limit(limitCount));
-    const snapshot = await getDocs(q);
-    perfTrackRead('orders/getDueOrders', snapshot.size || 1);
-    const list: Order[] = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as Order));
-    list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    localStore.set('due_orders', { limitCount, items: list });
-    return list;
-  } catch {
-    return getOrders({ limitCount });
-  }
+  return dedupeDbRead(`getDueOrders:${limitCount}`, async () => {
+    try {
+      const colRef = collection(db, 'orders');
+      const q = query(colRef, where('amountDue', '>', 0), limit(limitCount));
+      const snapshot = await getDocsCacheFirstWhenSynced(q, 'due_orders', TXN_PAGE_TTL_MS, forceRefresh);
+      if (!snapshot?.metadata?.fromCache) {
+        perfTrackRead('orders/getDueOrders', snapshot.size || 1);
+      }
+      const list: Order[] = snapshot.docs.map((d: any) => ({ id: d.id, ...d.data() } as Order));
+      list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      localStore.set('due_orders', { limitCount, items: list });
+      return list;
+    } catch {
+      return getOrders({ limitCount });
+    }
+  }, forceRefresh);
 }
 
 export async function getOrderById(id: string): Promise<Order | null> {
@@ -3426,6 +3546,9 @@ export async function updateOrderAndHandleStock(
       transaction.update(orderDocRef, sanitizedOrder);
     });
     invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
+    dbCache.orders = null;
+    dbCache.invoices = null;
+    invalidateProductsCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, 'orders/' + orderId);
   }
@@ -3634,65 +3757,70 @@ export async function getInvoices(options?: { limitCount?: number; forceRefresh?
   if (!auth?.currentUser) {
     return limitCount && cached ? cached.slice(0, limitCount) : (cached || []);
   }
-  try {
-    const colRef = collection(db, 'invoices');
-    const q = limitCount
-      ? query(colRef, orderBy('generatedAt', 'desc'), limit(limitCount))
-      : colRef;
-    const snapshot = await getDocs(q);
-    perfTrackRead(`invoices/getInvoices${limitCount ? `(${limitCount})` : ''}`, snapshot.size || 1);
-    const list: Invoice[] = [];
-    snapshot.forEach(docSnap => {
-      const data = docSnap.data();
-      list.push({ 
-        id: docSnap.id, 
-        invoiceNumber: data.invoiceNumber || `INV-${docSnap.id.substring(0, 8)}`,
-        generatedAt: data.generatedAt || data.createdAt || Date.now(),
-        voided: data.voided ?? false,
-        discountAmount: data.discountAmount || 0,
-        shippingCharge: data.shippingCharge || 0,
-        totalAmount: data.totalAmount || 0,
-        amountPaid: data.amountPaid || 0,
-        amountDue: data.amountDue || 0,
-        paymentStatus: data.paymentStatus || 'Paid',
-        orderId: data.orderId || '',
-        customerName: data.customerName || 'Walk-in Customer',
-        customerPhone: data.customerPhone || '',
-        items: data.items || [],
-        ...data 
-      } as Invoice);
-    });
-    // Sort in memory by generatedAt desc
-    list.sort((a, b) => (b.generatedAt || 0) - (a.generatedAt || 0));
-    if (!limitCount) {
-      dbCache.invoices = list;
-      localStore.set('invoices', list);
-    } else {
-      dbCache.setLimitedInvoices(limitCount, list);
-      localStore.set('invoices_limited', { limitCount, items: list });
-      if (limitCount >= 25) {
-        const existingPage = localStore.getFresh<{ pageSize: number }>('invoices_page', TXN_PAGE_TTL_MS);
-        if (!existingPage || existingPage.pageSize < limitCount) {
-          localStore.set('invoices_page', {
-            pageSize: limitCount,
-            items: list,
-            hasMore: list.length >= limitCount,
-            lastSortValue: list[list.length - 1]?.generatedAt ?? null,
-          });
+  return dedupeDbRead(`getInvoices:${limitCount || 'all'}`, async () => {
+    try {
+      const colRef = collection(db, 'invoices');
+      const q = limitCount
+        ? query(colRef, orderBy('generatedAt', 'desc'), limit(limitCount))
+        : query(colRef, orderBy('generatedAt', 'desc'), limit(500));
+      const syncKey = limitCount ? 'invoices_limited' : 'invoices';
+      const snapshot = await getDocsCacheFirstWhenSynced(q, syncKey, TXN_PAGE_TTL_MS, Boolean(options?.forceRefresh), limitCount);
+      if (!snapshot?.metadata?.fromCache) {
+        perfTrackRead(`invoices/getInvoices${limitCount ? `(${limitCount})` : ''}`, snapshot.size || 1);
+      }
+      const list: Invoice[] = [];
+      snapshot.forEach((docSnap: any) => {
+        const data = docSnap.data();
+        list.push({ 
+          id: docSnap.id, 
+          invoiceNumber: data.invoiceNumber || `INV-${docSnap.id.substring(0, 8)}`,
+          generatedAt: data.generatedAt || data.createdAt || Date.now(),
+          voided: data.voided ?? false,
+          discountAmount: data.discountAmount || 0,
+          shippingCharge: data.shippingCharge || 0,
+          totalAmount: data.totalAmount || 0,
+          amountPaid: data.amountPaid || 0,
+          amountDue: data.amountDue || 0,
+          paymentStatus: data.paymentStatus || 'Paid',
+          orderId: data.orderId || '',
+          customerName: data.customerName || 'Walk-in Customer',
+          customerPhone: data.customerPhone || '',
+          items: data.items || [],
+          ...data 
+        } as Invoice);
+      });
+      // Sort in memory by generatedAt desc
+      list.sort((a, b) => (b.generatedAt || 0) - (a.generatedAt || 0));
+      if (!limitCount) {
+        dbCache.invoices = list;
+        localStore.set('invoices', list);
+      } else {
+        dbCache.setLimitedInvoices(limitCount, list);
+        localStore.set('invoices_limited', { limitCount, items: list });
+        if (limitCount >= 25) {
+          const existingPage = localStore.getFresh<{ pageSize: number }>('invoices_page', TXN_PAGE_TTL_MS);
+          if (!existingPage || existingPage.pageSize < limitCount) {
+            localStore.set('invoices_page', {
+              pageSize: limitCount,
+              items: list,
+              hasMore: list.length >= limitCount,
+              lastSortValue: list[list.length - 1]?.generatedAt ?? null,
+            });
+          }
+        }
+        if (!cached || cached.length === 0) {
+          localStore.set('invoices', list);
         }
       }
-      if (!cached || cached.length === 0) {
-        localStore.set('invoices', list);
+      return list;
+    } catch (error) {
+      if (cached) {
+        return limitCount ? cached.slice(0, limitCount) : cached;
       }
+      console.warn('Error fetching invoices, returning empty:', error);
+      return [];
     }
-    return list;
-  } catch (error) {
-    if (cached) {
-      return limitCount ? cached.slice(0, limitCount) : cached;
-    }
-    console.warn('Error fetching invoices, returning empty:', error);
-    return [];
-  }
+  }, Boolean(options?.forceRefresh));
 }
 
 export async function getInvoicesPage(options?: {
@@ -3723,68 +3851,81 @@ export async function getInvoicesPage(options?: {
       hasMore: false,
     };
   }
-  try {
-    const colRef = collection(db, 'invoices');
-    const constraints: any[] = [];
-    if (options?.dateFrom) {
-      constraints.push(where('generatedAt', '>=', getDhakaDayStartMs(options.dateFrom)));
-    }
-    if (options?.dateTo) {
-      constraints.push(where('generatedAt', '<=', getDhakaDayEndMs(options.dateTo)));
-    }
-    constraints.push(orderBy('generatedAt', 'desc'));
-    if (options?.cursor) {
-      if (typeof options.cursor === 'object' && '_sortCursor' in options.cursor && options.cursor._sortCursor !== undefined) {
-        constraints.push(startAfter(options.cursor._sortCursor));
-      } else {
-        constraints.push(startAfter(options.cursor));
+  const hasDateFilter = Boolean(options?.dateFrom || options?.dateTo);
+  const fetchFn = async (): Promise<CursorPageResult<Invoice>> => {
+    try {
+      const colRef = collection(db, 'invoices');
+      const constraints: any[] = [];
+      if (options?.dateFrom) {
+        constraints.push(where('generatedAt', '>=', getDhakaDayStartMs(options.dateFrom)));
       }
-    }
-    constraints.push(limit(pageSize));
-    const snapshot = await getDocs(query(colRef, ...constraints));
-    perfTrackRead(`invoices/getInvoicesPage(${pageSize})`, snapshot.size || 1);
-    const items: Invoice[] = snapshot.docs.map((docSnap) => {
-      const data = docSnap.data();
-      return {
-        id: docSnap.id,
-        invoiceNumber: data.invoiceNumber || `INV-${docSnap.id.substring(0, 8)}`,
-        generatedAt: data.generatedAt || data.createdAt || Date.now(),
-        voided: data.voided ?? false,
-        discountAmount: data.discountAmount || 0,
-        shippingCharge: data.shippingCharge || 0,
-        totalAmount: data.totalAmount || 0,
-        amountPaid: data.amountPaid || 0,
-        amountDue: data.amountDue || 0,
-        paymentStatus: data.paymentStatus || 'Paid',
-        orderId: data.orderId || '',
-        customerName: data.customerName || 'Walk-in Customer',
-        customerPhone: data.customerPhone || '',
-        items: data.items || [],
-        ...data,
-      } as Invoice;
-    });
-    if (!options?.cursor && !options?.dateFrom && !options?.dateTo && items.length > 0) {
-      localStore.set('invoices', items);
-      localStore.set('invoices_page', {
-        pageSize,
-        items,
-        hasMore: snapshot.docs.length >= pageSize,
-        lastSortValue: items[items.length - 1]?.generatedAt ?? null,
+      if (options?.dateTo) {
+        constraints.push(where('generatedAt', '<=', getDhakaDayEndMs(options.dateTo)));
+      }
+      constraints.push(orderBy('generatedAt', 'desc'));
+      if (options?.cursor) {
+        if (typeof options.cursor === 'object' && '_sortCursor' in options.cursor && options.cursor._sortCursor !== undefined) {
+          constraints.push(startAfter(options.cursor._sortCursor));
+        } else {
+          constraints.push(startAfter(options.cursor));
+        }
+      }
+      constraints.push(limit(pageSize));
+      const q = query(colRef, ...constraints);
+      const snapshot = !options?.cursor && !hasDateFilter
+        ? await getDocsCacheFirstWhenSynced(q, 'invoices_page', TXN_PAGE_TTL_MS, Boolean(options?.forceRefresh), pageSize)
+        : await getDocs(q);
+      if (!snapshot?.metadata?.fromCache) {
+        perfTrackRead(`invoices/getInvoicesPage(${pageSize})`, snapshot.size || 1);
+      }
+      const items: Invoice[] = snapshot.docs.map((docSnap: any) => {
+        const data = docSnap.data();
+        return {
+          id: docSnap.id,
+          invoiceNumber: data.invoiceNumber || `INV-${docSnap.id.substring(0, 8)}`,
+          generatedAt: data.generatedAt || data.createdAt || Date.now(),
+          voided: data.voided ?? false,
+          discountAmount: data.discountAmount || 0,
+          shippingCharge: data.shippingCharge || 0,
+          totalAmount: data.totalAmount || 0,
+          amountPaid: data.amountPaid || 0,
+          amountDue: data.amountDue || 0,
+          paymentStatus: data.paymentStatus || 'Paid',
+          orderId: data.orderId || '',
+          customerName: data.customerName || 'Walk-in Customer',
+          customerPhone: data.customerPhone || '',
+          items: data.items || [],
+          ...data,
+        } as Invoice;
       });
+      if (!options?.cursor && !hasDateFilter && items.length > 0) {
+        localStore.set('invoices', items);
+        localStore.set('invoices_page', {
+          pageSize,
+          items,
+          hasMore: snapshot.docs.length >= pageSize,
+          lastSortValue: items[items.length - 1]?.generatedAt ?? null,
+        });
+        dbCache.setLimitedInvoices(pageSize, items);
+        localStore.set('invoices_limited', { limitCount: pageSize, items });
+      }
+      return {
+        items,
+        lastDoc: snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null,
+        hasMore: snapshot.docs.length >= pageSize,
+      };
+    } catch (error) {
+      console.warn('getInvoicesPage fallback to cache:', error);
+      return {
+        items: options?.cursor ? [] : cached.slice(0, pageSize),
+        lastDoc: null,
+        hasMore: false,
+      };
     }
-    return {
-      items,
-      lastDoc: snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null,
-      hasMore: snapshot.docs.length >= pageSize,
-    };
-  } catch (error) {
-    console.warn('getInvoicesPage fallback to cache:', error);
-    return {
-      items: options?.cursor ? [] : cached.slice(0, pageSize),
-      lastDoc: null,
-      hasMore: false,
-    };
-  }
+  };
+  return options?.cursor || hasDateFilter
+    ? fetchFn()
+    : dedupeDbRead(`getInvoicesPage:${pageSize}`, fetchFn, Boolean(options?.forceRefresh));
 }
 
 export function subscribeToInvoices(callback: (invoices: Invoice[]) => void, limitCount?: number): () => void {
@@ -3993,6 +4134,8 @@ export async function generateInvoiceForOrder(orderId: string, userId: string): 
       invoiceIdResult = invoiceId;
     });
     
+    dbCache.orders = null;
+    dbCache.invoices = null;
     return invoiceIdResult;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `orders/${orderId}/generateInvoice`);
@@ -4035,6 +4178,8 @@ export async function voidInvoiceRecord(
         transaction.update(orderRef, { invoiceId: '' });
       }
     });
+    dbCache.orders = null;
+    dbCache.invoices = null;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `invoices/${invoiceId}/void`);
   }
@@ -4647,26 +4792,30 @@ export async function getSuppliers(forceRefresh: boolean = false): Promise<Suppl
     return freshCached;
   }
   const cached = localStore.get<Supplier[]>('suppliers');
-  try {
-    const colRef = collection(db, 'suppliers');
-    const q = query(colRef, orderBy('createdAt', 'desc'), limit(250));
-    const snapshot = await getDocs(q);
-    perfTrackRead('suppliers/getSuppliers', snapshot.size || 1);
-    const list: Supplier[] = [];
-    snapshot.forEach((docSnap) => {
-      list.push(mapSupplierDoc(docSnap));
-    });
-    dbCache.suppliers = list;
-    localStore.set('suppliers', list);
-    return list;
-  } catch (error) {
-    console.warn('Error fetching suppliers, returning cached:', error);
-    if (cached) {
-      dbCache.suppliers = cached;
-      return cached;
+  return dedupeDbRead('getSuppliers', async () => {
+    try {
+      const colRef = collection(db, 'suppliers');
+      const q = query(colRef, orderBy('createdAt', 'desc'), limit(250));
+      const snapshot = await getDocsCacheFirstWhenSynced(q, 'suppliers', DIRECTORY_TTL_MS, forceRefresh);
+      if (!snapshot?.metadata?.fromCache) {
+        perfTrackRead('suppliers/getSuppliers', snapshot.size || 1);
+      }
+      const list: Supplier[] = [];
+      snapshot.forEach((docSnap: any) => {
+        list.push(mapSupplierDoc(docSnap));
+      });
+      dbCache.suppliers = list;
+      localStore.set('suppliers', list);
+      return list;
+    } catch (error) {
+      console.warn('Error fetching suppliers, returning cached:', error);
+      if (cached) {
+        dbCache.suppliers = cached;
+        return cached;
+      }
+      return [];
     }
-    return [];
-  }
+  }, forceRefresh);
 }
 
 export async function getSuppliersPage(options?: {
@@ -4695,42 +4844,50 @@ export async function getSuppliersPage(options?: {
       hasMore: false,
     };
   }
-  try {
-    const colRef = collection(db, 'suppliers');
-    const constraints: any[] = [orderBy('createdAt', 'desc')];
-    if (options?.cursor) {
-      if (typeof options.cursor === 'object' && '_sortCursor' in options.cursor && options.cursor._sortCursor !== undefined) {
-        constraints.push(startAfter(options.cursor._sortCursor));
-      } else {
-        constraints.push(startAfter(options.cursor));
+  const fetchFn = async (): Promise<CursorPageResult<Supplier>> => {
+    try {
+      const colRef = collection(db, 'suppliers');
+      const constraints: any[] = [orderBy('createdAt', 'desc')];
+      if (options?.cursor) {
+        if (typeof options.cursor === 'object' && '_sortCursor' in options.cursor && options.cursor._sortCursor !== undefined) {
+          constraints.push(startAfter(options.cursor._sortCursor));
+        } else {
+          constraints.push(startAfter(options.cursor));
+        }
       }
-    }
-    constraints.push(limit(pageSize));
-    const snapshot = await getDocs(query(colRef, ...constraints));
-    perfTrackRead(`suppliers/getSuppliersPage(${pageSize})`, snapshot.size || 1);
-    const items = snapshot.docs.map((docSnap) => mapSupplierDoc(docSnap));
-    if (!options?.cursor && items.length > 0) {
-      localStore.set('suppliers', items);
-      localStore.set('suppliers_page', {
-        pageSize,
+      constraints.push(limit(pageSize));
+      const q = query(colRef, ...constraints);
+      const snapshot = !options?.cursor
+        ? await getDocsCacheFirstWhenSynced(q, 'suppliers_page', DIRECTORY_TTL_MS, Boolean(options?.forceRefresh), pageSize)
+        : await getDocs(q);
+      if (!snapshot?.metadata?.fromCache) {
+        perfTrackRead(`suppliers/getSuppliersPage(${pageSize})`, snapshot.size || 1);
+      }
+      const items = snapshot.docs.map((docSnap: any) => mapSupplierDoc(docSnap));
+      if (!options?.cursor && items.length > 0) {
+        localStore.set('suppliers', items);
+        localStore.set('suppliers_page', {
+          pageSize,
+          items,
+          hasMore: snapshot.docs.length >= pageSize,
+          lastSortValue: items[items.length - 1]?.createdAt ?? null,
+        });
+      }
+      return {
         items,
+        lastDoc: snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null,
         hasMore: snapshot.docs.length >= pageSize,
-        lastSortValue: items[items.length - 1]?.createdAt ?? null,
-      });
+      };
+    } catch (error) {
+      console.warn('getSuppliersPage fallback to cache:', error);
+      return {
+        items: options?.cursor ? [] : cached.slice(0, pageSize),
+        lastDoc: null,
+        hasMore: false,
+      };
     }
-    return {
-      items,
-      lastDoc: snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null,
-      hasMore: snapshot.docs.length >= pageSize,
-    };
-  } catch (error) {
-    console.warn('getSuppliersPage fallback to cache:', error);
-    return {
-      items: options?.cursor ? [] : cached.slice(0, pageSize),
-      lastDoc: null,
-      hasMore: false,
-    };
-  }
+  };
+  return options?.cursor ? fetchFn() : dedupeDbRead(`getSuppliersPage:${pageSize}`, fetchFn, Boolean(options?.forceRefresh));
 }
 
 export async function getSuppliersSummaryAggregate(): Promise<{
@@ -4975,22 +5132,26 @@ export async function getNotifications(
       return fresh.items.slice(0, lim);
     }
   }
-  try {
-    const colRef = collection(db, 'notifications');
-    const q = query(colRef, orderBy('createdAt', 'desc'), limit(lim));
-    const snapshot = await getDocs(q);
-    perfTrackRead('notifications/get', snapshot.size || 1);
-    const list: AppNotification[] = [];
-    snapshot.forEach(docSnap => {
-      list.push({ id: docSnap.id, ...docSnap.data() } as AppNotification);
-    });
-    localStore.set('notifications_cache', { limitCount: lim, items: list });
-    return list;
-  } catch (error) {
-    console.warn('Unable to fetch remote notifications:', error);
-    if (throwOnError) throw error;
-    return [];
-  }
+  return dedupeDbRead(`getNotifications:${lim}`, async () => {
+    try {
+      const colRef = collection(db, 'notifications');
+      const q = query(colRef, orderBy('createdAt', 'desc'), limit(lim));
+      const snapshot = await getDocsCacheFirstWhenSynced(q, 'notifications_cache', NOTIF_TTL_MS, Boolean(options?.forceRefresh));
+      if (!snapshot?.metadata?.fromCache) {
+        perfTrackRead('notifications/get', snapshot.size || 1);
+      }
+      const list: AppNotification[] = [];
+      snapshot.forEach((docSnap: any) => {
+        list.push({ id: docSnap.id, ...docSnap.data() } as AppNotification);
+      });
+      localStore.set('notifications_cache', { limitCount: lim, items: list });
+      return list;
+    } catch (error) {
+      console.warn('Unable to fetch remote notifications:', error);
+      if (throwOnError) throw error;
+      return [];
+    }
+  }, Boolean(options?.forceRefresh));
 }
 
 export async function addNotification(
@@ -5210,21 +5371,25 @@ export async function getAuditLogs(forceRefresh: boolean = false): Promise<Audit
   }
   const stale = localStore.get<AuditLog[]>('audit_logs_latest');
   if (!auth?.currentUser) return stale || [];
-  try {
-    const colRef = collection(db, 'auditLogs');
-    const q = query(colRef, orderBy('timestamp', 'desc'), limit(100));
-    const snapshot = await getDocs(q);
-    perfTrackRead('auditLogs/getAuditLogs', snapshot.size || 1);
-    const logs: AuditLog[] = [];
-    snapshot.forEach(docSnap => {
-      logs.push({ id: docSnap.id, ...docSnap.data() } as AuditLog);
-    });
-    localStore.set('audit_logs_latest', logs);
-    return logs;
-  } catch (error) {
-    console.error('Failed to fetch audit logs:', error);
-    return stale || [];
-  }
+  return dedupeDbRead('getAuditLogs', async () => {
+    try {
+      const colRef = collection(db, 'auditLogs');
+      const q = query(colRef, orderBy('timestamp', 'desc'), limit(100));
+      const snapshot = await getDocsCacheFirstWhenSynced(q, 'audit_logs_latest', NOTIF_TTL_MS, forceRefresh);
+      if (!snapshot?.metadata?.fromCache) {
+        perfTrackRead('auditLogs/getAuditLogs', snapshot.size || 1);
+      }
+      const logs: AuditLog[] = [];
+      snapshot.forEach((docSnap: any) => {
+        logs.push({ id: docSnap.id, ...docSnap.data() } as AuditLog);
+      });
+      localStore.set('audit_logs_latest', logs);
+      return logs;
+    } catch (error) {
+      console.error('Failed to fetch audit logs:', error);
+      return stale || [];
+    }
+  }, forceRefresh);
 }
 
 // (Login history and session revocation helpers extracted to ./sessionProfile and re-exported above)

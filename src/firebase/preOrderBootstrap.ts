@@ -11,10 +11,13 @@ const STATS_SUMMARY_CACHE_KEY = 'sat_cache_preorder_stats_summary';
 const STATS_SUMMARY_TTL_MS = 10 * 60 * 1000;
 
 let rolePermsMemory: { data: RolePermissionsMap; ts: number } | null = null;
+let rolePermsInFlight: Promise<RolePermissionsMap> | null = null;
 let statsSummaryMemory: { data: PreOrderStats | null; ts: number } | null = null;
+let statsSummaryInFlight: Promise<PreOrderStats | null> | null = null;
 
 export function invalidateRolePermissionsCache(): void {
   rolePermsMemory = null;
+  rolePermsInFlight = null;
   try {
     localStorage.removeItem(ROLE_PERMISSIONS_CACHE_KEY);
   } catch {}
@@ -22,6 +25,7 @@ export function invalidateRolePermissionsCache(): void {
 
 export function invalidatePreOrderStatsSummaryCache(): void {
   statsSummaryMemory = null;
+  statsSummaryInFlight = null;
   try {
     localStorage.removeItem(STATS_SUMMARY_CACHE_KEY);
   } catch {}
@@ -68,22 +72,34 @@ export async function getRolePermissions(options?: { forceRefresh?: boolean }): 
     return cachedSync || mergeWithDefaultRolePermissions(null);
   }
 
-  try {
-    const ref = doc(db, 'settings', 'rolePermissions');
-    const snap = await getDoc(ref);
-    perfTrackRead('settings/rolePermissions', 1);
-    const resolved = snap.exists()
-      ? mergeWithDefaultRolePermissions(snap.data() as RolePermissionsMap)
-      : mergeWithDefaultRolePermissions(null);
-    rolePermsMemory = { data: resolved, ts: Date.now() };
-    try {
-      localStorage.setItem(ROLE_PERMISSIONS_CACHE_KEY, JSON.stringify({ data: resolved, ts: Date.now() }));
-    } catch {}
-    return resolved;
-  } catch (err) {
-    console.warn('getRolePermissions fallback to defaults:', err);
-    return cachedSync || mergeWithDefaultRolePermissions(null);
+  if (!options?.forceRefresh && rolePermsInFlight) {
+    return rolePermsInFlight;
   }
+
+  const run = (async () => {
+    try {
+      const ref = doc(db, 'settings', 'rolePermissions');
+      const snap = await getDoc(ref);
+      perfTrackRead('settings/rolePermissions', 1);
+      const resolved = snap.exists()
+        ? mergeWithDefaultRolePermissions(snap.data() as RolePermissionsMap)
+        : mergeWithDefaultRolePermissions(null);
+      const now = Date.now();
+      rolePermsMemory = { data: resolved, ts: now };
+      try {
+        localStorage.setItem(ROLE_PERMISSIONS_CACHE_KEY, JSON.stringify({ data: resolved, ts: now }));
+      } catch {}
+      return resolved;
+    } catch (err) {
+      console.warn('getRolePermissions fallback to defaults:', err);
+      return cachedSync || mergeWithDefaultRolePermissions(null);
+    } finally {
+      if (rolePermsInFlight === run) rolePermsInFlight = null;
+    }
+  })();
+
+  rolePermsInFlight = run;
+  return run;
 }
 
 export async function getPreOrderStatsSummary(options?: { forceRefresh?: boolean }): Promise<PreOrderStats | null> {
@@ -102,43 +118,55 @@ export async function getPreOrderStatsSummary(options?: { forceRefresh?: boolean
         }
       }
     } catch {}
+    if (statsSummaryInFlight) {
+      return statsSummaryInFlight;
+    }
   }
-  try {
-    const snap = await getDoc(doc(db, 'preOrderStats', 'summary'));
-    perfTrackRead('preOrderStats/summary', 1);
-    if (!snap.exists()) {
-      statsSummaryMemory = { data: null, ts: Date.now() };
-      return null;
-    }
-    const base = createEmptyPreOrderStats();
-    const raw = snap.data() as Partial<PreOrderStats>;
-    const mergedBrandStats: PreOrderStats['subBrandStats'] = {
-      ...base.subBrandStats,
-    };
-    if (raw.subBrandStats && typeof raw.subBrandStats === 'object') {
-      Object.entries(raw.subBrandStats).forEach(([k, v]) => {
-        if (!v) return;
-        mergedBrandStats[k] = {
-          count: Number(v.count || 0),
-          totalAmount: Number(v.totalAmount || 0),
-          advancePaid: Number(v.advancePaid || 0),
-          dueAmount: Number(v.dueAmount || 0),
-        };
-      });
-    }
-    const normalized: PreOrderStats = {
-      ...base,
-      ...raw,
-      statusCounts: { ...base.statusCounts, ...(raw.statusCounts || {}) },
-      subBrandStats: mergedBrandStats,
-    };
-    statsSummaryMemory = { data: normalized, ts: Date.now() };
+
+  const run = (async () => {
     try {
-      localStorage.setItem(STATS_SUMMARY_CACHE_KEY, JSON.stringify({ data: normalized, ts: Date.now() }));
-    } catch {}
-    return normalized;
-  } catch (err) {
-    console.warn('getPreOrderStatsSummary fallback:', err);
-    return statsSummaryMemory?.data || null;
-  }
+      const snap = await getDoc(doc(db, 'preOrderStats', 'summary'));
+      perfTrackRead('preOrderStats/summary', 1);
+      if (!snap.exists()) {
+        statsSummaryMemory = { data: null, ts: Date.now() };
+        return null;
+      }
+      const base = createEmptyPreOrderStats();
+      const raw = snap.data() as Partial<PreOrderStats>;
+      const mergedBrandStats: PreOrderStats['subBrandStats'] = {
+        ...base.subBrandStats,
+      };
+      if (raw.subBrandStats && typeof raw.subBrandStats === 'object') {
+        Object.entries(raw.subBrandStats).forEach(([k, v]) => {
+          if (!v) return;
+          mergedBrandStats[k] = {
+            count: Number(v.count || 0),
+            totalAmount: Number(v.totalAmount || 0),
+            advancePaid: Number(v.advancePaid || 0),
+            dueAmount: Number(v.dueAmount || 0),
+          };
+        });
+      }
+      const normalized: PreOrderStats = {
+        ...base,
+        ...raw,
+        statusCounts: { ...base.statusCounts, ...(raw.statusCounts || {}) },
+        subBrandStats: mergedBrandStats,
+      };
+      const now = Date.now();
+      statsSummaryMemory = { data: normalized, ts: now };
+      try {
+        localStorage.setItem(STATS_SUMMARY_CACHE_KEY, JSON.stringify({ data: normalized, ts: now }));
+      } catch {}
+      return normalized;
+    } catch (err) {
+      console.warn('getPreOrderStatsSummary fallback:', err);
+      return statsSummaryMemory?.data || null;
+    } finally {
+      if (statsSummaryInFlight === run) statsSummaryInFlight = null;
+    }
+  })();
+
+  statsSummaryInFlight = run;
+  return run;
 }
