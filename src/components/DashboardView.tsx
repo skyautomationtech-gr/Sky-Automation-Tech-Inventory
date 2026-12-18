@@ -34,9 +34,14 @@ import { getWorkingPresenceOnce } from '../firebase/attendance';
 import {
   checkInUser,
   checkOutUser,
+  computeInventorySummaryFromProducts,
+  getInventoryDashboardSummary,
   getInvoices,
   getPendingApprovalUsers,
+  getProducts,
   localStore,
+  saveInventoryDashboardSummary,
+  type InventoryDashboardSummary,
 } from '../firebase/db';
 import {
   filterDashboardOrdersByScope,
@@ -88,6 +93,9 @@ interface DashboardViewProps {
   pendingAttendanceReviewCount?: number;
   onRequestCheckIn?: () => void;
   onRequestCheckOut?: () => void;
+  inventorySummary?: InventoryDashboardSummary | null;
+  onInventorySummaryUpdated?: (summary: InventoryDashboardSummary) => void;
+  pendingProductsBadgeCount?: number;
 }
 
 export default function DashboardView({
@@ -102,6 +110,9 @@ export default function DashboardView({
   pendingAttendanceReviewCount = 0,
   onRequestCheckIn,
   onRequestCheckOut,
+  inventorySummary = null,
+  onInventorySummaryUpdated,
+  pendingProductsBadgeCount,
 }: DashboardViewProps) {
   const { showToast } = useToast();
   const isSuperAdmin = user?.role === 'superadmin';
@@ -121,6 +132,35 @@ export default function DashboardView({
   const [liveLoginCodes, setLiveLoginCodes] = useState<any[]>([]);
   const [workingPresence, setWorkingPresence] = useState<PresenceRecord[]>([]);
   const [refreshingDashboard, setRefreshingDashboard] = useState(false);
+  const [loadedSummary, setLoadedSummary] = useState<InventoryDashboardSummary | null>(
+    () => inventorySummary || localStore.get<InventoryDashboardSummary>('inventory_summary') || null
+  );
+  const [syncingSummary, setSyncingSummary] = useState(false);
+
+  useEffect(() => {
+    if (inventorySummary) {
+      setLoadedSummary(inventorySummary);
+    }
+  }, [inventorySummary]);
+
+  const effectiveSummary = inventorySummary || loadedSummary;
+
+  const handleRebuildInventorySummary = async () => {
+    if (!isAdminOrSuperAdmin || syncingSummary) return;
+    setSyncingSummary(true);
+    try {
+      const allActive = await getProducts(false, true);
+      const nextSummary = computeInventorySummaryFromProducts(allActive, user?.id);
+      await saveInventoryDashboardSummary(nextSummary);
+      setLoadedSummary(nextSummary);
+      onInventorySummaryUpdated?.(nextSummary);
+      showToast('Inventory dashboard summary updated.', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to update inventory summary.', 'error');
+    } finally {
+      setSyncingSummary(false);
+    }
+  };
 
   useEffect(() => {
     if (!isSuperAdmin || !auth?.currentUser) {
@@ -145,13 +185,14 @@ export default function DashboardView({
       setDashboardError(null);
 
       try {
-        const [ordersSnap, invoices, pendingUsers, pres] = await Promise.all([
+        const [ordersSnap, invoices, summaryDoc, pendingUsers, pres] = await Promise.all([
           loadDashboardOrdersSnapshot({
             userId: user.id,
             brandScope: globalBrandFilter,
             forceRefresh,
           }),
           getInvoices({ limitCount: 10, forceRefresh }),
+          getInventoryDashboardSummary(forceRefresh).catch(() => null),
           isSuperAdmin ? getPendingApprovalUsers(20, forceRefresh) : Promise.resolve([]),
           isSuperAdmin ? getWorkingPresenceOnce(forceRefresh) : Promise.resolve([] as PresenceRecord[]),
         ]);
@@ -160,6 +201,10 @@ export default function DashboardView({
 
         setAllOrders(ordersSnap.orders || []);
         setAllInvoices(invoices || []);
+        if (summaryDoc) {
+          setLoadedSummary(summaryDoc);
+          onInventorySummaryUpdated?.(summaryDoc);
+        }
         setPendingUsersCount(Array.isArray(pendingUsers) ? pendingUsers.length : 0);
         setWorkingPresence(pres || []);
 
@@ -294,15 +339,57 @@ export default function DashboardView({
     let totalStockUnits = 0;
     let totalStockValue = 0;
     let lowStockCount = 0;
+    const summaryCatMap: Record<string, number> = {};
 
-    approvedProducts.forEach((product) => {
-      const productQty = product.variants.reduce((sum, v) => sum + (v.stock || 0), 0);
-      totalStockUnits += productQty;
-      totalStockValue += computeProductInventoryValue(product);
-      if (isProductOrAnyVariantLowStock(product)) {
-        lowStockCount++;
+    if (products.length === 0 && effectiveSummary) {
+      const normalizedScope = globalBrandFilter && globalBrandFilter !== 'ALL'
+        ? (globalBrandFilter === 'LEGACY_SAT' ? 'LEGACY_SAT' : normalizeSubBrandCode(globalBrandFilter))
+        : 'ALL';
+
+      if (normalizedScope !== 'ALL') {
+        const brandBucket =
+          normalizedScope === 'LEGACY_SAT'
+            ? (isAdminOrSuperAdmin ? effectiveSummary.bySubBrand?.LEGACY_SAT : null)
+            : (isAdminOrSuperAdmin || allowedBrandIds.includes(normalizedScope)
+                ? effectiveSummary.bySubBrand?.[normalizedScope]
+                : null);
+        if (brandBucket) {
+          totalStockUnits = brandBucket.totalUnits || 0;
+          totalStockValue = brandBucket.totalValuation || 0;
+          lowStockCount = brandBucket.lowStockCount || 0;
+          Object.entries(brandBucket.categoryBreakdown || {}).forEach(([k, v]) => {
+            summaryCatMap[k] = (summaryCatMap[k] || 0) + (Number(v) || 0);
+          });
+        }
+      } else if (isAdminOrSuperAdmin) {
+        totalStockUnits = effectiveSummary.totalUnits || 0;
+        totalStockValue = effectiveSummary.totalValuation || 0;
+        lowStockCount = effectiveSummary.lowStockCount || 0;
+        Object.entries(effectiveSummary.categoryBreakdown || {}).forEach(([k, v]) => {
+          summaryCatMap[k] = (summaryCatMap[k] || 0) + (Number(v) || 0);
+        });
+      } else {
+        for (const brandCode of allowedBrandIds) {
+          const b = effectiveSummary.bySubBrand?.[brandCode];
+          if (!b) continue;
+          totalStockUnits += b.totalUnits || 0;
+          totalStockValue += b.totalValuation || 0;
+          lowStockCount += b.lowStockCount || 0;
+          Object.entries(b.categoryBreakdown || {}).forEach(([k, v]) => {
+            summaryCatMap[k] = (summaryCatMap[k] || 0) + (Number(v) || 0);
+          });
+        }
       }
-    });
+    } else {
+      approvedProducts.forEach((product) => {
+        const productQty = product.variants.reduce((sum, v) => sum + (v.stock || 0), 0);
+        totalStockUnits += productQty;
+        totalStockValue += computeProductInventoryValue(product);
+        if (isProductOrAnyVariantLowStock(product)) {
+          lowStockCount++;
+        }
+      });
+    }
 
     const nowMs = Date.now();
     const todayDhakaIso = getDhakaIsoDate(nowMs);
@@ -365,9 +452,10 @@ export default function DashboardView({
         ? Math.round((activePaidSum / (activePaidSum + activeDueSum)) * 100)
         : 100;
 
-    const pendingProductsCount = scopedProducts.filter(
-      (p) => p.status === 'pending_review' && !p.archived
-    ).length;
+    const pendingProductsCount =
+      products.length > 0
+        ? scopedProducts.filter((p) => p.status === 'pending_review' && !p.archived).length
+        : (pendingProductsBadgeCount ?? 0);
 
     const salesMap = new Map<
       string,
@@ -472,12 +560,17 @@ export default function DashboardView({
       });
     }
 
-    const catMap: Record<string, number> = {};
-    approvedProducts.forEach((p) => {
-      const cat = p.mainCategory || p.category || 'Uncategorized';
-      const stock = p.variants.reduce((sum, v) => sum + (v.stock || 0), 0);
-      catMap[cat] = (catMap[cat] || 0) + stock;
-    });
+    const catMap: Record<string, number> =
+      products.length === 0 && effectiveSummary
+        ? summaryCatMap
+        : {};
+    if (products.length > 0 || !effectiveSummary) {
+      approvedProducts.forEach((p) => {
+        const cat = p.mainCategory || p.category || 'Uncategorized';
+        const stock = p.variants.reduce((sum, v) => sum + (v.stock || 0), 0);
+        catMap[cat] = (catMap[cat] || 0) + stock;
+      });
+    }
     const categoryStockData = Object.entries(catMap).map(([name, value]) => ({ name, value }));
 
     const recentOrders = [...scopedOrders]
@@ -507,7 +600,7 @@ export default function DashboardView({
       recentOrders,
       recentInvoices,
     };
-  }, [products, allOrders, allInvoices, globalBrandFilter, sellingBrandsList, subBrands, isAdminOrSuperAdmin, allowedBrandIds]);
+  }, [products, effectiveSummary, pendingProductsBadgeCount, allOrders, allInvoices, globalBrandFilter, sellingBrandsList, subBrands, isAdminOrSuperAdmin, allowedBrandIds]);
 
   const {
     totalStockUnits,
@@ -678,13 +771,23 @@ export default function DashboardView({
                 ? `৳ ${totalStockValue.toLocaleString()}`
                 : `${totalStockUnits.toLocaleString()} Units`}
             </div>
-            <div className="flex items-center gap-2 mt-2 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex items-center justify-between gap-2 mt-2 text-xs text-slate-500 dark:text-slate-400">
               {isAdminOrSuperAdmin ? (
-                <>
+                <span>
                   <span className="font-semibold text-slate-700 dark:text-slate-300 tabular-nums">{totalStockUnits.toLocaleString()}</span> units across catalog
-                </>
+                </span>
               ) : (
                 <span>Across {categoryStockData.length} categories in brand scope</span>
+              )}
+              {isAdminOrSuperAdmin && products.length === 0 && !effectiveSummary && (
+                <button
+                  type="button"
+                  onClick={() => void handleRebuildInventorySummary()}
+                  disabled={syncingSummary}
+                  className="text-[11px] font-bold text-amber-600 hover:underline cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  {syncingSummary ? 'Syncing…' : 'Sync summary'}
+                </button>
               )}
             </div>
           </div>

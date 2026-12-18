@@ -7,18 +7,37 @@ import {
   validateImageUploadFile,
 } from './mediaUpload';
 
-export function isSafeImageSrc(src: unknown): src is string {
+export function isPersistableImageUrl(src: unknown): src is string {
   if (typeof src !== 'string') return false;
   const trimmed = src.trim();
   if (!trimmed) return false;
   const lower = trimmed.toLowerCase();
-  if (lower.startsWith('javascript:') || lower.startsWith('vbscript:')) {
+  if (
+    lower.startsWith('data:') ||
+    lower.startsWith('blob:') ||
+    lower.startsWith('javascript:') ||
+    lower.startsWith('vbscript:')
+  ) {
     return false;
   }
   return (
     lower.startsWith('https://') ||
     lower.startsWith('http://') ||
-    lower.startsWith('data:image/') ||
+    trimmed.startsWith('/')
+  );
+}
+
+export function isSafeImageSrc(src: unknown): src is string {
+  if (typeof src !== 'string') return false;
+  const trimmed = src.trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('javascript:') || lower.startsWith('vbscript:') || lower.startsWith('data:')) {
+    return false;
+  }
+  return (
+    lower.startsWith('https://') ||
+    lower.startsWith('http://') ||
     lower.startsWith('blob:') ||
     trimmed.startsWith('/')
   );
@@ -27,14 +46,14 @@ export function isSafeImageSrc(src: unknown): src is string {
 function extractImageEntry(item: unknown): string | null {
   if (typeof item === 'string') {
     const trimmed = item.trim();
-    return isSafeImageSrc(trimmed) ? trimmed : null;
+    return isPersistableImageUrl(trimmed) ? trimmed : null;
   }
   if (item && typeof item === 'object') {
     const obj = item as Record<string, unknown>;
     const candidate = obj.url ?? obj.downloadUrl ?? obj.src ?? obj.imageUrl;
     if (typeof candidate === 'string') {
       const trimmed = candidate.trim();
-      return isSafeImageSrc(trimmed) ? trimmed : null;
+      return isPersistableImageUrl(trimmed) ? trimmed : null;
     }
   }
   return null;

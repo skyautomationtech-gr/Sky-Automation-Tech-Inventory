@@ -47,7 +47,7 @@ import {
   getOrdersPage,
   getCollectionCount,
   getCustomers, 
-  getProducts, 
+  getProductsPage, 
   addOrder, 
   addCustomer, 
   updateOrderAndHandleStock, 
@@ -323,7 +323,7 @@ export default function OrderManagement({
           ordersPagePromise,
           getCollectionCount('orders').catch(() => 0),
           getCustomers({ limitCount: 60 }),
-          getProducts(false)
+          getProductsPage({ pageSize: 30, archived: false, status: 'approved' }).then((p) => p.items)
         ]);
         referenceLoadedRef.current = true;
         setOrders(ordersPage.items || []);

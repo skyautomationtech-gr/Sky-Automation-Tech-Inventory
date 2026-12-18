@@ -16,7 +16,7 @@ import {
 } from './firebase/sessionProfile';
 import { getProductAvailableStock } from './utils/productVariants';
 import { formatDhakaDateTime, getDhakaIsoDate } from './utils/dhakaDate';
-import type { ProductBadgeCounts } from './firebase/db';
+import type { InventoryDashboardSummary, ProductBadgeCounts } from './firebase/db';
 import type {
   UserProfile,
   Product,
@@ -404,6 +404,10 @@ function AppContent() {
   const [productBadgeCounts, setProductBadgeCounts] = useState<ProductBadgeCounts | null>(() =>
     localStore.get<ProductBadgeCounts>('products_badge_counts')
   );
+  const [inventorySummary, setInventorySummary] = useState<InventoryDashboardSummary | null>(() =>
+    localStore.get<InventoryDashboardSummary>('inventory_summary')
+  );
+  const [productsRefreshNonce, setProductsRefreshNonce] = useState(0);
   const [categories, setCategories] = useState<Category[]>(
     () => localStore.get<Category[]>('categories') || []
   );
@@ -945,10 +949,9 @@ function AppContent() {
       setDataLoading(true);
       try {
         const dbMod = await import('./firebase/db');
-        const includeArchived = currentTab === 'products';
-        // Parallelize non-blocking reads to minimize latency & network round-trips
-        const [prodsList, badgeCountsRes, catsList, brandsList, colorsList, modelsList] = await Promise.all([
-          dbMod.getProducts(includeArchived, forceRefresh),
+        // Refresh compact summary doc, aggregate badge counts, and cached lookup tables (never eager-load 400+ products)
+        const [summaryRes, badgeCountsRes, catsList, brandsList, colorsList, modelsList] = await Promise.all([
+          dbMod.getInventoryDashboardSummary(forceRefresh).catch(() => null),
           dbMod.getProductBadgeCounts(forceRefresh).catch(() => null),
           dbMod.getCategories(forceRefresh),
           dbMod.getBrands(forceRefresh),
@@ -956,11 +959,9 @@ function AppContent() {
           dbMod.getProductModels(forceRefresh)
         ]);
 
-        if (prodsList && prodsList.length > 0) {
-          setProducts(prodsList);
-          if (includeArchived) setHasFullCatalog(true);
-        }
+        if (summaryRes) setInventorySummary(summaryRes);
         if (badgeCountsRes) setProductBadgeCounts(badgeCountsRes);
+        setProductsRefreshNonce((prev) => prev + 1);
         if (catsList && catsList.length > 0) setCategories(catsList);
         if (brandsList && brandsList.length > 0) setBrands(brandsList);
         if (colorsList && colorsList.length > 0) setProductColors(colorsList);
@@ -1230,20 +1231,23 @@ function AppContent() {
       import('./firebase/db')
         .then((dbMod) => {
           if (cancelled) return;
-          // Load static lookup tables + cached active catalog + count badges in one parallel batch (0 persistent startup listeners)
+          // Load static lookup tables + compact 1-doc inventory summary + count badges (0 product collection scans on login)
           Promise.all([
             getRolePermissions(),
             dbMod.getCategories(),
             dbMod.getBrands(),
             dbMod.getProductColors(),
             dbMod.getProductModels(),
-            dbMod.getProducts(false),
+            dbMod.getInventoryDashboardSummary().catch((err) => {
+              if (isBreakerOrQuotaStopError(err)) throw err;
+              return null;
+            }),
             dbMod.getProductBadgeCounts().catch((err) => {
               if (isBreakerOrQuotaStopError(err)) throw err;
               return null;
             }),
           ])
-            .then(([perms, cats, brs, cols, mods, activeProds, badgeCountsRes]) => {
+            .then(([perms, cats, brs, cols, mods, summaryRes, badgeCountsRes]) => {
               if (cancelled) return;
               setRolePermissions(perms);
               setRolePermissionsLoaded(true);
@@ -1251,10 +1255,7 @@ function AppContent() {
               if (brs?.length) setBrands(brs);
               if (cols?.length) setProductColors(cols);
               if (mods?.length) setProductModels(mods);
-              if (activeProds) {
-                setProducts(activeProds);
-                setHasFullCatalog(false);
-              }
+              if (summaryRes) setInventorySummary(summaryRes);
               if (badgeCountsRes) setProductBadgeCounts(badgeCountsRes);
             })
             .catch((err) => {
@@ -1273,27 +1274,6 @@ function AppContent() {
       };
     }
   }, [isAttendanceGateCleared, user?.id]);
-
-  // Load full catalog (including archived) one-shot from cache only when viewing Products tab
-  useEffect(() => {
-    if (currentTab !== 'products' || !isAttendanceGateCleared || !user || hasFullCatalog) {
-      return;
-    }
-
-    let cancelled = false;
-    import('./firebase/db')
-      .then((dbMod) => dbMod.getProducts(true))
-      .then((prods) => {
-        if (cancelled || !prods) return;
-        setProducts(prods);
-        setHasFullCatalog(true);
-      })
-      .catch(() => {});
-
-    return () => {
-      cancelled = true;
-    };
-  }, [currentTab, isAttendanceGateCleared, user?.id, hasFullCatalog]);
 
   // Handle Auth success from Login Screen
   const handleAuthSuccess = async (profile: UserProfile) => {
@@ -1479,15 +1459,22 @@ function AppContent() {
   }, [user, isUserSuperAdmin, rolePermissions, currentTab]);
 
   const sidebarBadges: SidebarBadgeCounts = useMemo(() => {
-    const outOfStockCount = products.filter(
-      (p) => !p.archived && (p.stockStatus === 'out_of_stock' || getProductAvailableStock(p) <= 0)
-    ).length;
+    const outOfStockCount = hasFullCatalog
+      ? products.filter(
+          (p) => !p.archived && (p.stockStatus === 'out_of_stock' || getProductAvailableStock(p) <= 0)
+        ).length
+      : (productBadgeCounts?.outOfStockCount ??
+        inventorySummary?.outOfStockCount ??
+        products.filter(
+          (p) => !p.archived && (p.stockStatus === 'out_of_stock' || getProductAvailableStock(p) <= 0)
+        ).length);
     const archiveCount = hasFullCatalog
       ? products.filter((p) => p.archived).length
       : (productBadgeCounts?.archiveCount ?? products.filter((p) => p.archived).length);
-    const pendingProductsCount = products.filter(
-      (p) => !p.archived && p.status === 'pending_review'
-    ).length;
+    const pendingProductsCount = hasFullCatalog
+      ? products.filter((p) => !p.archived && p.status === 'pending_review').length
+      : (productBadgeCounts?.pendingProductsCount ??
+        products.filter((p) => !p.archived && p.status === 'pending_review').length);
     const deletionRequestsCount = hasFullCatalog
       ? products.filter((p) => p.deletionStatus === 'pending_approval').length
       : Math.max(
@@ -1502,7 +1489,7 @@ function AppContent() {
       pendingPreOrderVerificationsCount,
       pendingUsersCount,
     };
-  }, [products, hasFullCatalog, productBadgeCounts, pendingPreOrderVerificationsCount, pendingUsersCount]);
+  }, [products, hasFullCatalog, productBadgeCounts, inventorySummary, pendingPreOrderVerificationsCount, pendingUsersCount]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !user) return;
@@ -2262,6 +2249,9 @@ function AppContent() {
               pendingAttendanceReviewCount={pendingAttendanceReviewCount}
               onRequestCheckIn={handleStrictCheckIn}
               onRequestCheckOut={() => setShowCheckOutConfirm(true)}
+              inventorySummary={inventorySummary}
+              onInventorySummaryUpdated={setInventorySummary}
+              pendingProductsBadgeCount={sidebarBadges.pendingProductsCount}
             />
           </ErrorBoundary>
         )}
@@ -2296,6 +2286,9 @@ function AppContent() {
               subBrands={subBrands}
               globalBrandFilter={globalBrandFilter}
               companySettings={companySettings}
+              refreshNonce={productsRefreshNonce}
+              productBadgeCounts={productBadgeCounts}
+              onInventorySummaryUpdated={setInventorySummary}
             />
           </ErrorBoundary>
         )}

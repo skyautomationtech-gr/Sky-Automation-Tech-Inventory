@@ -14,7 +14,7 @@ import {
   Coins,
 } from 'lucide-react';
 import { Product, Variant, StockLog, StockLogType, UserProfile, RolePermissionsMap } from '../types';
-import { addStockLog, updateProduct, getStockLogs, getVariantAvailableStock } from '../firebase/db';
+import { addStockLog, updateProduct, getStockLogs, getVariantAvailableStock, getProductsPage, getProductById } from '../firebase/db';
 import { auth } from '../firebase/config';
 import { matchesGlobalBrandFilter } from '../utils/subBrands';
 import {
@@ -49,16 +49,62 @@ export default function StockOperations({
   initialProductId = '',
   globalBrandFilter = 'ALL',
 }: StockOperationsProps) {
+  const [lazyProducts, setLazyProducts] = useState<Product[]>([]);
+  const mergedProducts = React.useMemo(() => {
+    const map = new Map<string, Product>();
+    products.forEach((p) => {
+      if (p?.id) map.set(p.id, p);
+    });
+    lazyProducts.forEach((p) => {
+      if (p?.id && !map.has(p.id)) map.set(p.id, p);
+    });
+    return Array.from(map.values());
+  }, [products, lazyProducts]);
+
+  useEffect(() => {
+    if (!auth?.currentUser || !user?.id) return;
+    let cancelled = false;
+    if (products.length === 0) {
+      getProductsPage({ pageSize: 30, archived: false, status: 'approved' })
+        .then((page) => {
+          if (!cancelled && page.items.length > 0) {
+            setLazyProducts((prev) => {
+              const map = new Map<string, Product>(prev.map((x) => [x.id, x]));
+              page.items.forEach((x) => map.set(x.id, x));
+              return Array.from(map.values());
+            });
+          }
+        })
+        .catch(() => {});
+    }
+    if (initialProductId && !products.some((p) => p.id === initialProductId)) {
+      getProductById(initialProductId)
+        .then((prod) => {
+          if (!cancelled && prod) {
+            setLazyProducts((prev) => {
+              const map = new Map<string, Product>(prev.map((x) => [x.id, x]));
+              map.set(prod.id, prod);
+              return Array.from(map.values());
+            });
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, products.length, initialProductId]);
+
   const visibleProducts = React.useMemo(
     () =>
-      products.filter(
+      mergedProducts.filter(
         (p) =>
           p.id === initialProductId ||
           !globalBrandFilter ||
           globalBrandFilter === 'ALL' ||
           matchesGlobalBrandFilter(p.subBrand, globalBrandFilter)
       ),
-    [products, globalBrandFilter, initialProductId]
+    [mergedProducts, globalBrandFilter, initialProductId]
   );
   const isStaff = user?.role === 'staff';
   const canViewCost = canViewProductCost(user, rolePermissions) && (!isStaff || user?.permissionOverrides?.viewProductCost === true);
@@ -118,7 +164,7 @@ export default function StockOperations({
   }, [user?.id]);
 
   // Pre-fill variant prices on selection
-  const selectedProduct = products.find(p => p.id === selectedProductId);
+  const selectedProduct = mergedProducts.find(p => p.id === selectedProductId);
   const availableVariants = React.useMemo(() => {
     if (!selectedProduct) return [];
     const active = getActiveVariants(selectedProduct);

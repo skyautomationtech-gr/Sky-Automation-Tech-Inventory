@@ -10,7 +10,7 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: [
           'favicon.ico',
           'apple-touch-icon.png',
@@ -52,10 +52,12 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          skipWaiting: true,
+          cacheId: 'sat-erp-shell-v2',
+          skipWaiting: false,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
-          navigateFallbackDenylist: [/^\/api(?:\/|$)/],
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/__/],
           maximumFileSizeToCacheInBytes: 2 * 1024 * 1024, // 2 MB app-shell cap
           // Precache ONLY the app shell (index.html, entry CSS/JS); includeAssets & manifest are added automatically by VitePWA
           globPatterns: [
@@ -74,19 +76,17 @@ export default defineConfig(() => {
             '**/purify*.js',
             '**/*.map',
           ],
+          // Never register runtimeCaching routes for googleapis.com, identitytoolkit, securetoken,
+          // firestore, firebasestorage, or cloudinary — let the browser hit them directly with zero SW interception.
           runtimeCaching: [
             {
               urlPattern: ({ sameOrigin, url }) =>
-                sameOrigin && url.pathname.startsWith('/api/'),
-              handler: 'NetworkOnly',
-            },
-            {
-              urlPattern: /\/assets\/.*\.js$/i,
+                sameOrigin && /^\/assets\/.*\.(?:js|css)$/i.test(url.pathname),
               handler: 'StaleWhileRevalidate',
               options: {
-                cacheName: 'app-lazy-chunks',
+                cacheName: 'sat-erp-shell-v2-assets',
                 expiration: {
-                  maxEntries: 60,
+                  maxEntries: 80,
                   maxAgeSeconds: 60 * 60 * 24 * 14,
                 },
                 cacheableResponse: {
@@ -96,10 +96,10 @@ export default defineConfig(() => {
             },
             {
               urlPattern: ({ sameOrigin, url }) =>
-                sameOrigin && /\.(?:png|jpg|jpeg|svg|webp|ico)$/i.test(url.pathname),
+                sameOrigin && /\.(?:png|jpg|jpeg|svg|webp|ico|woff2?)$/i.test(url.pathname),
               handler: 'CacheFirst',
               options: {
-                cacheName: 'static-images-cache',
+                cacheName: 'sat-erp-shell-v2-static',
                 expiration: {
                   maxEntries: 80,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
@@ -108,56 +108,6 @@ export default defineConfig(() => {
                   statuses: [200],
                 },
               },
-            },
-            {
-              urlPattern: /^https:\/\/res\.cloudinary\.com\/.*/i,
-              handler: 'StaleWhileRevalidate',
-              options: {
-                cacheName: 'cloudinary-images-cache',
-                expiration: {
-                  maxEntries: 200,
-                  maxAgeSeconds: 60 * 60 * 24 * 30,
-                },
-                cacheableResponse: {
-                  statuses: [200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-              handler: 'StaleWhileRevalidate',
-              options: {
-                cacheName: 'google-fonts-stylesheets',
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'gstatic-fonts-cache',
-                expiration: {
-                  maxEntries: 20,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/(?:firestore|identitytoolkit|securetoken|firebasestorage)\.googleapis\.com\/.*/i,
-              handler: 'NetworkOnly',
-            },
-            {
-              urlPattern: /^https:\/\/api\.cloudinary\.com\/.*/i,
-              handler: 'NetworkOnly',
             },
           ],
         },

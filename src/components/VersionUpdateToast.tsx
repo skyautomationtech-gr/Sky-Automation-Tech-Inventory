@@ -22,6 +22,12 @@ export const VersionUpdateToast: React.FC = () => {
       } catch {}
     };
 
+    // Listen for Workbox SW prompt-update event
+    const handleSwUpdate = () => {
+      setUpdateAvailable(true);
+    };
+    window.addEventListener('sat-sw-update-available', handleSwUpdate);
+
     // Check version on mount and every 10 minutes
     void checkVersion();
     const interval = window.setInterval(checkVersion, 10 * 60 * 1000);
@@ -35,8 +41,22 @@ export const VersionUpdateToast: React.FC = () => {
     return () => {
       window.clearInterval(interval);
       window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('sat-sw-update-available', handleSwUpdate);
     };
   }, []);
+
+  const handleRefresh = async () => {
+    const applyUpdate = (window as any).__SAT_APPLY_SW_UPDATE__;
+    if (typeof applyUpdate === 'function') {
+      try {
+        await applyUpdate();
+        return;
+      } catch {
+        // fallback to hard reload below
+      }
+    }
+    window.location.reload();
+  };
 
   if (!updateAvailable) return null;
 
@@ -52,7 +72,7 @@ export const VersionUpdateToast: React.FC = () => {
       <div className="flex items-center gap-2 shrink-0">
         <button
           type="button"
-          onClick={() => window.location.reload()}
+          onClick={() => { void handleRefresh(); }}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs transition-colors cursor-pointer"
         >
           <RefreshCw size={13} />

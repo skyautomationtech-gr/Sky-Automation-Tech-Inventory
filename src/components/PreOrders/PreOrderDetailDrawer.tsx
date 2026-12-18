@@ -106,7 +106,7 @@ import {
   isSafeTrackingTokenFormat,
   isValidHttpsUrl,
 } from '../../preOrders/tracking';
-import { getBrands, getProducts } from '../../firebase/db';
+import { getBrands, getProductsPage } from '../../firebase/db';
 import {
   actorFromUser,
   getPreOrderAccountingPostings,
@@ -472,7 +472,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
           : Promise.resolve([] as PreOrderSupplierPayment[]),
         getPreOrderReceipts(preOrderId, 50).catch(() => [] as PreOrderReceipt[]),
         getPreOrderAccountingPostings(preOrderId, 100).catch(() => [] as AccountingPosting[]),
-        !currentProds || currentProds.length === 0 ? getProducts(true).catch(() => [] as Product[]) : Promise.resolve(null),
+        !currentProds || currentProds.length === 0 ? getProductsPage({ pageSize: 30, archived: false }).then((p) => p.items).catch(() => [] as Product[]) : Promise.resolve(null),
         !currentBrands || currentBrands.length === 0 ? getBrands().catch(() => [] as Brand[]) : Promise.resolve(null),
       ]);
       if (!detail) {

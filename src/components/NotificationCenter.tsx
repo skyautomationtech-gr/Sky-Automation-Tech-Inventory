@@ -33,7 +33,7 @@ import {
   getNotifications,
   markNotificationRead,
   markAllNotificationsRead,
-  getProducts,
+  getLowStockProductsBounded,
   getPendingApprovalUsers,
   getProductAvailableStock,
 } from '../firebase/db';
@@ -219,11 +219,11 @@ export default function NotificationCenter({
           });
         });
 
-      // 2. Low Stock Check (reuses already-subscribed products when available; only fetches in live/manual refresh)
+      // 2. Low Stock Check (reuses already-loaded products when available; otherwise runs a bounded low_stock query <= 30)
       const productsList =
         propProducts && propProducts.length > 0
           ? propProducts
-          : await getProducts().catch((err) => {
+          : await getLowStockProductsBounded(30).catch((err) => {
               if (isBreakerOrQuotaStopError(err)) throw err;
               return [] as Product[];
             });

@@ -101,6 +101,15 @@ import {
   getStockLogs,
   getOrders,
   getInvoices,
+  getProducts,
+  getProductsPage,
+  getLowStockProductsBounded,
+  searchProductsBounded,
+  getProductById,
+  computeInventorySummaryFromProducts,
+  saveInventoryDashboardSummary,
+  InventoryDashboardSummary,
+  ProductBadgeCounts,
   addProduct,
   addProductColor,
   deleteProductColor,
@@ -112,6 +121,7 @@ import {
   logAuditAction,
   localStore
 } from '../firebase/db';
+import type { QueryDocumentSnapshot, DocumentData } from '../firebase/meteredFirestore';
 
 export type ProductSubTab =
   | 'catalog'
@@ -142,6 +152,9 @@ interface ProductManagementProps {
   subBrands?: SubBrand[];
   globalBrandFilter?: string;
   companySettings?: CompanySettings | null;
+  refreshNonce?: number;
+  productBadgeCounts?: ProductBadgeCounts | null;
+  onInventorySummaryUpdated?: (summary: InventoryDashboardSummary) => void;
 }
 
 function ProductThumbnail({
@@ -239,6 +252,9 @@ export default function ProductManagement({
   subBrands,
   globalBrandFilter = 'ALL',
   companySettings,
+  refreshNonce = 0,
+  productBadgeCounts = null,
+  onInventorySummaryUpdated,
 }: ProductManagementProps) {
   const isStaff = user?.role === 'staff';
   const isSuperAdmin = user?.role === 'superadmin' || (user?.role as string) === 'super_admin';
@@ -294,7 +310,25 @@ export default function ProductManagement({
   const [sortBy, setSortBy] = useState<'name' | 'stock' | 'price'>('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 25;
+  const pageSize = 30;
+
+  // Bounded 30/page server-side cursor pagination states
+  const [pageProducts, setPageProducts] = useState<Product[]>(() => products);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [cursorHistory, setCursorHistory] = useState<Array<QueryDocumentSnapshot<DocumentData> | null>>([null]);
+  const [nextCursor, setNextCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMorePage, setHasMorePage] = useState(false);
+  const [pageLoading, setPageLoading] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [remoteFetchedProduct, setRemoteFetchedProduct] = useState<Product | null>(null);
+  const [exportingAllCatalog, setExportingAllCatalog] = useState(false);
+  const [internalRefreshTick, setInternalRefreshTick] = useState(0);
+  const prevRefreshNonceRef = useRef(refreshNonce);
+  const prevInternalRefreshTickRef = useRef(0);
+  const pageIndexRef = useRef(0);
+  pageIndexRef.current = pageIndex;
+  const cursorHistoryRef = useRef<Array<QueryDocumentSnapshot<DocumentData> | null>>([null]);
+  cursorHistoryRef.current = cursorHistory;
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 250);
@@ -303,7 +337,114 @@ export default function ProductManagement({
 
   useEffect(() => {
     setCurrentPage(1);
+    setPageIndex(0);
+    setCursorHistory([null]);
+    setNextCursor(null);
+    setHasMorePage(false);
   }, [debouncedSearch, filterCategory, filterBrand, filterSubBrand, filterStockStatus, sortBy, sortOrder, activeSubTab, globalBrandFilter]);
+
+  const effectiveProducts = useMemo(() => {
+    const map = new Map<string, Product>();
+    products.forEach((p) => {
+      if (p?.id) map.set(p.id, p);
+    });
+    pageProducts.forEach((p) => {
+      if (p?.id) map.set(p.id, p);
+    });
+    if (remoteFetchedProduct?.id) {
+      map.set(remoteFetchedProduct.id, remoteFetchedProduct);
+    }
+    return Array.from(map.values());
+  }, [products, pageProducts, remoteFetchedProduct]);
+
+  const loadPagedTab = async (
+    targetIdx: number,
+    cursorOverride: QueryDocumentSnapshot<DocumentData> | null | undefined,
+    forceRefresh: boolean = false
+  ) => {
+    const paginatedTabs: ProductSubTab[] = [
+      'catalog',
+      'out_of_stock',
+      'pending',
+      'archive',
+      'deletion_requests',
+    ];
+    if (!paginatedTabs.includes(activeSubTab)) return;
+
+    setPageLoading(true);
+    setPageError(null);
+    if (activeSubTab === 'pending') {
+      setPendingLoading(true);
+      setPendingError(null);
+    }
+
+    try {
+      const cursor = cursorOverride !== undefined
+        ? cursorOverride
+        : (cursorHistoryRef.current[targetIdx] ?? null);
+
+      if (activeSubTab === 'catalog' && debouncedSearch.trim()) {
+        const items = await searchProductsBounded(debouncedSearch.trim(), pageSize);
+        setPageProducts(items);
+        setPageIndex(0);
+        setNextCursor(null);
+        setHasMorePage(false);
+      } else if (activeSubTab === 'catalog' && filterStockStatus === 'lowstock') {
+        const items = await getLowStockProductsBounded(pageSize, forceRefresh);
+        setPageProducts(items);
+        setPageIndex(0);
+        setNextCursor(null);
+        setHasMorePage(false);
+      } else {
+        const res = await getProductsPage(
+          activeSubTab === 'catalog'
+            ? filterStockStatus === 'out'
+              ? { pageSize, archived: false, stockStatus: 'out_of_stock', cursor, forceRefresh }
+              : { pageSize, archived: false, status: 'approved', cursor, forceRefresh }
+            : activeSubTab === 'out_of_stock'
+              ? { pageSize, archived: false, stockStatus: 'out_of_stock', cursor, forceRefresh }
+              : activeSubTab === 'pending'
+                ? { pageSize, archived: false, status: 'pending_review', cursor, forceRefresh }
+                : activeSubTab === 'archive'
+                  ? { pageSize, archived: true, cursor, forceRefresh }
+                  : { pageSize, deletionStatus: 'pending_approval', cursor, forceRefresh }
+        );
+        setPageProducts(res.items || []);
+        setPageIndex(targetIdx);
+        setNextCursor(res.lastDoc || null);
+        setHasMorePage(Boolean(res.hasMore));
+        if (res.lastDoc) {
+          setCursorHistory((prev) => {
+            const next = prev.slice(0, targetIdx + 1);
+            next[targetIdx + 1] = res.lastDoc;
+            return next;
+          });
+        }
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to load products page.';
+      setPageError(msg);
+      if (activeSubTab === 'pending') {
+        setPendingError(msg);
+      }
+    } finally {
+      setPageLoading(false);
+      if (activeSubTab === 'pending') {
+        setPendingLoading(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const nonceChanged = refreshNonce !== prevRefreshNonceRef.current;
+    const internalTickChanged = internalRefreshTick !== prevInternalRefreshTickRef.current;
+    prevRefreshNonceRef.current = refreshNonce;
+    prevInternalRefreshTickRef.current = internalRefreshTick;
+    const force = nonceChanged || internalTickChanged;
+    const idx = force ? pageIndexRef.current : 0;
+    const cursor = force ? (cursorHistoryRef.current[idx] ?? null) : null;
+    void loadPagedTab(idx, cursor, force);
+  }, [activeSubTab, debouncedSearch, filterStockStatus, refreshNonce, internalRefreshTick]);
 
   // Detail / Action States
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -403,6 +544,7 @@ export default function ProductManagement({
     setPendingError(null);
     try {
       await onRefreshData?.();
+      setInternalRefreshTick((t) => t + 1);
     } catch (err: any) {
       setPendingError(err?.message || 'Failed to load pending products queue.');
     } finally {
@@ -754,7 +896,7 @@ export default function ProductManagement({
 
   // Helper to bulk download barcode sheets for selected products
   const handleBulkBarcodeDownload = async () => {
-    const selectedProducts = products.filter(p => selectedProductIds.includes(p.id));
+    const selectedProducts = effectiveProducts.filter(p => selectedProductIds.includes(p.id));
     if (selectedProducts.length === 0) return;
 
     const itemsToPrint: { value: string; label: string; subLabel?: string; priceLabel?: string }[] = [];
@@ -819,20 +961,45 @@ export default function ProductManagement({
   };
 
   useEffect(() => {
-    if (initialProductId) {
-      const p = products.find(p => p.id === initialProductId);
-      if (p) {
-        if (p.status === 'pending_review' && (isSuperAdmin || p.submittedBy?.uid === user?.id || p.createdById === user?.id)) {
-          setReviewProductId(p.id);
-        } else {
-          setSelectedProduct(p);
-        }
+    if (!initialProductId) return;
+    let cancelled = false;
+    const openByProduct = (p: Product | null) => {
+      if (cancelled || !p) return;
+      setRemoteFetchedProduct(p);
+      if (p.status === 'pending_review' && (isSuperAdmin || p.submittedBy?.uid === user?.id || p.createdById === user?.id)) {
+        setReviewProductId(p.id);
+      } else {
+        setSelectedProduct(p);
       }
       if (clearInitialProductId) {
         clearInitialProductId();
       }
+    };
+
+    const existing = effectiveProducts.find(p => p.id === initialProductId);
+    if (existing) {
+      openByProduct(existing);
+      return;
     }
-  }, [initialProductId, products, clearInitialProductId, isSuperAdmin, user?.id]);
+
+    getProductById(initialProductId)
+      .then((fetched) => {
+        if (fetched) {
+          openByProduct(fetched);
+        } else if (!cancelled && clearInitialProductId) {
+          clearInitialProductId();
+        }
+      })
+      .catch(() => {
+        if (!cancelled && clearInitialProductId) {
+          clearInitialProductId();
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialProductId, effectiveProducts, clearInitialProductId, isSuperAdmin, user?.id]);
 
   // Fetch product logs on product selection
   useEffect(() => {
@@ -1268,7 +1435,7 @@ export default function ProductManagement({
     setFormSuccess('');
     
     // Check if category is in use
-    const inUse = products.some(p => 
+    const inUse = effectiveProducts.some(p => 
       (p.category === name || p.mainCategory === name || p.subCategory === name || p.childCategory === name) && 
       !p.archived
     );
@@ -1332,7 +1499,7 @@ export default function ProductManagement({
     setFormSuccess('');
     
     // Check if brand is in use
-    const inUse = products.some(p => p.brand === name && !p.archived);
+    const inUse = effectiveProducts.some(p => p.brand === name && !p.archived);
     if (inUse) {
       setFormError(`Cannot delete brand "${name}" because it is currently in use by one or more products. Please reassign those products first.`);
       return;
@@ -1393,7 +1560,7 @@ export default function ProductManagement({
     setFormSuccess('');
     
     // Check if color is in use
-    const inUse = products.some(p => (p.variants || []).some(v => v.color === name) && !p.archived);
+    const inUse = effectiveProducts.some(p => (p.variants || []).some(v => v.color === name) && !p.archived);
     if (inUse) {
       setFormError(`Cannot delete color "${name}" because it is currently in use by one or more products.`);
       return;
@@ -1452,7 +1619,7 @@ export default function ProductManagement({
     setFormSuccess('');
     
     // Check if model is in use
-    const inUse = products.some(p => (p.variants || []).some(v => v.model === name) && !p.archived);
+    const inUse = effectiveProducts.some(p => (p.variants || []).some(v => v.model === name) && !p.archived);
     if (inUse) {
       setFormError(`Cannot delete model/size "${name}" because it is currently in use by one or more products.`);
       return;
@@ -1609,7 +1776,7 @@ export default function ProductManagement({
   };
 
   // Filtering & Sorting Logic (memoized + 250ms debounced)
-  const filteredProducts = useMemo(() => products.filter((product) => {
+  const filteredProducts = useMemo(() => effectiveProducts.filter((product) => {
     if (!product) return false;
     const matchesSearch = doesProductMatchQuery(product, debouncedSearch);
     
@@ -1642,7 +1809,7 @@ export default function ProductManagement({
     const matchesStockStatus = product.stockStatus !== 'out_of_stock';
     
     return matchesSearch && matchesCategory && matchesBrand && matchesGlobalBrand && matchesSubBrand && matchesStock && matchesStatus && matchesArchived && matchesStockStatus;
-  }), [products, debouncedSearch, filterCategory, filterBrand, filterSubBrand, filterStockStatus, globalBrandFilter, subBrands, companySettings]);
+  }), [effectiveProducts, debouncedSearch, filterCategory, filterBrand, filterSubBrand, filterStockStatus, globalBrandFilter, subBrands, companySettings]);
 
   // Sort
   const sortedProducts = useMemo(() => [...filteredProducts].sort((a, b) => {
@@ -1676,7 +1843,7 @@ export default function ProductManagement({
   };
 
   const reviewProduct = reviewProductId
-    ? products.find((p) => p.id === reviewProductId) || null
+    ? effectiveProducts.find((p) => p.id === reviewProductId) || null
     : null;
 
   return (
@@ -1725,20 +1892,43 @@ export default function ProductManagement({
 
                 <button
                   type="button"
-                  onClick={() => {
+                  disabled={exportingAllCatalog}
+                  onClick={async () => {
                     setIsExportDropdownOpen(false);
-                    const activeProds = products.filter(p => !p.archived);
-                    exportProductsToCSV(
-                      activeProds,
-                      `products-all-${activeProds.length}-${getDhakaIsoDate()}.csv`,
-                      { includeCost: canViewCost }
-                    );
+                    setExportingAllCatalog(true);
+                    try {
+                      const catalogSource =
+                        products.length > 0
+                          ? products
+                          : await getProducts(false);
+                      const activeProds = catalogSource.filter(p => !p.archived);
+                      if (products.length === 0 && catalogSource.length > 0 && onInventorySummaryUpdated) {
+                        const summary = computeInventorySummaryFromProducts(catalogSource, user?.id);
+                        onInventorySummaryUpdated(summary);
+                        void saveInventoryDashboardSummary(summary).catch(() => {});
+                      }
+                      exportProductsToCSV(
+                        activeProds,
+                        `products-all-${activeProds.length}-${getDhakaIsoDate()}.csv`,
+                        { includeCost: canViewCost }
+                      );
+                    } catch (err: any) {
+                      setFormError(err?.message || 'Failed to export catalog.');
+                    } finally {
+                      setExportingAllCatalog(false);
+                    }
                   }}
-                  className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-900 flex items-center justify-between cursor-pointer transition-colors"
+                  className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-900 flex items-center justify-between cursor-pointer transition-colors disabled:opacity-50"
                 >
                   <div className="flex items-center gap-2">
                     <Download size={13} className="text-emerald-600" />
-                    <span>Export All Catalog ({products.filter(p => !p.archived).length})</span>
+                    <span>
+                      {exportingAllCatalog
+                        ? 'Exporting Catalog...'
+                        : products.length > 0
+                          ? `Export All Catalog (${products.filter(p => !p.archived).length})`
+                          : 'Export All Catalog (On-Demand)'}
+                    </span>
                   </div>
                   <span className="text-[10px] font-mono text-emerald-700 font-bold bg-emerald-100/70 px-1.5 py-0.5 rounded">.CSV</span>
                 </button>
@@ -2057,7 +2247,7 @@ export default function ProductManagement({
                     filterStockStatus === 'all' ? 'bg-slate-900 text-white shadow-xs' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
                   }`}
                 >
-                  All Items ({products.filter(p => !p.archived && p.status === 'approved').length})
+                  All Items ({products.length > 0 ? products.filter(p => !p.archived && p.status === 'approved').length : `${pageProducts.filter(p => !p.archived && p.status === 'approved').length}${hasMorePage ? '+' : ''}`})
                 </button>
                 <button
                   onClick={() => setFilterStockStatus('instock')}
@@ -2531,25 +2721,46 @@ export default function ProductManagement({
                 )}
               </div>
 
-              {sortedProducts.length > pageSize && (
+              {(pageIndex > 0 || hasMorePage || sortedProducts.length > pageSize || pageLoading) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-slate-100 bg-slate-50/70 text-xs text-slate-600">
                   <span>
-                    Showing {(safeCatalogPage - 1) * pageSize + 1}–{Math.min(safeCatalogPage * pageSize, sortedProducts.length)} of {sortedProducts.length} products
+                    {pageLoading
+                      ? 'Loading products page...'
+                      : sortedProducts.length > pageSize
+                        ? `Showing ${(safeCatalogPage - 1) * pageSize + 1}–${Math.min(safeCatalogPage * pageSize, sortedProducts.length)} of ${sortedProducts.length} products`
+                        : `Page ${pageIndex + 1} • Showing ${paginatedProducts.length} product(s) (max ${pageSize}/page)`}
+                    {pageError ? ` • ${pageError}` : ''}
                   </span>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      disabled={safeCatalogPage <= 1}
-                      onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                      disabled={pageLoading || (sortedProducts.length > pageSize ? safeCatalogPage <= 1 : pageIndex <= 0)}
+                      onClick={() => {
+                        if (sortedProducts.length > pageSize) {
+                          setCurrentPage(p => Math.max(1, p - 1));
+                        } else if (pageIndex > 0) {
+                          void loadPagedTab(pageIndex - 1, cursorHistory[pageIndex - 1] ?? null);
+                        }
+                      }}
                       className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
                     >
                       Prev
                     </button>
-                    <span className="font-mono font-bold">Page {safeCatalogPage}/{totalCatalogPages}</span>
+                    <span className="font-mono font-bold">
+                      {sortedProducts.length > pageSize
+                        ? `Page ${safeCatalogPage}/${totalCatalogPages}`
+                        : `Page ${pageIndex + 1}`}
+                    </span>
                     <button
                       type="button"
-                      disabled={safeCatalogPage >= totalCatalogPages}
-                      onClick={() => setCurrentPage(p => Math.min(totalCatalogPages, p + 1))}
+                      disabled={pageLoading || (sortedProducts.length > pageSize ? safeCatalogPage >= totalCatalogPages : !hasMorePage)}
+                      onClick={() => {
+                        if (sortedProducts.length > pageSize) {
+                          setCurrentPage(p => Math.min(totalCatalogPages, p + 1));
+                        } else if (hasMorePage && nextCursor) {
+                          void loadPagedTab(pageIndex + 1, nextCursor);
+                        }
+                      }}
                       className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
                     >
                       Next
@@ -2589,7 +2800,7 @@ export default function ProductManagement({
                   <button
                     type="button"
                     onClick={() => {
-                      const selectedItems = products.filter(p => selectedProductIds.includes(p.id));
+                      const selectedItems = effectiveProducts.filter(p => selectedProductIds.includes(p.id));
                       exportProductsToCSV(
                         selectedItems,
                         `selected-products-${selectedItems.length}-${getDhakaIsoDate()}.csv`,
@@ -2716,7 +2927,7 @@ export default function ProductManagement({
 
             {/* FULL SCREEN PRODUCT OVERVIEW MODAL */}
             {selectedProduct && (() => {
-              const liveSelectedProduct = products.find((p) => p.id === selectedProduct.id) || selectedProduct;
+              const liveSelectedProduct = effectiveProducts.find((p) => p.id === selectedProduct.id) || selectedProduct;
               const overviewSellRange = getProductSellingPriceRange(liveSelectedProduct);
               const overviewCostRange = getProductCostPriceRange(liveSelectedProduct);
               return (
@@ -3801,7 +4012,7 @@ export default function ProductManagement({
         </div>
       )}
       {activeSubTab === 'pending' && isSuperAdmin && (() => {
-        const allPendingProducts = products
+        const allPendingProducts = effectiveProducts
           .filter((p) => p.status === 'pending_review' && !p.archived)
           .sort((a, b) => (b.submittedAt || b.createdAt || 0) - (a.submittedAt || a.createdAt || 0));
 
@@ -4337,14 +4548,14 @@ export default function ProductManagement({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {products.filter(p => (p.stockStatus === 'out_of_stock' || getProductAvailableStock(p) <= 0) && !p.archived).length === 0 ? (
+                {effectiveProducts.filter(p => (p.stockStatus === 'out_of_stock' || getProductAvailableStock(p) <= 0) && !p.archived).length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-10 text-center text-slate-400 italic">
-                      No out of stock products found.
+                      {pageLoading ? 'Loading out of stock products...' : 'No out of stock products found.'}
                     </td>
                   </tr>
                 ) : (
-                  products.filter(p => (p.stockStatus === 'out_of_stock' || getProductAvailableStock(p) <= 0) && !p.archived).map((product) => {
+                  effectiveProducts.filter(p => (p.stockStatus === 'out_of_stock' || getProductAvailableStock(p) <= 0) && !p.archived).map((product) => {
                     const totalQty = getActiveVariants(product).reduce((s, v) => s + (v.stock || 0), 0);
                     const reservedQty = Number(product.reservedQty) || 0;
                     const sellRange = getProductSellingPriceRange(product);
@@ -4432,14 +4643,14 @@ export default function ProductManagement({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {products.filter(p => p.archived).length === 0 ? (
+                {effectiveProducts.filter(p => p.archived).length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-slate-400 italic">
-                      No archived products found.
+                      {pageLoading ? 'Loading archived products...' : 'No archived products found.'}
                     </td>
                   </tr>
                 ) : (
-                  products.filter(p => p.archived).map((product) => {
+                  effectiveProducts.filter(p => p.archived).map((product) => {
                     return (
                       <tr key={product.id} className="hover:bg-slate-50/50 transition-colors">
                         <td className="py-3 px-4">
@@ -4512,12 +4723,12 @@ export default function ProductManagement({
           </div>
           
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {products.filter(p => p.deletionStatus === 'pending_approval').length === 0 ? (
+            {effectiveProducts.filter(p => p.deletionStatus === 'pending_approval').length === 0 ? (
               <div className="col-span-full py-10 text-center text-slate-400 italic text-sm">
-                No pending deletion requests found.
+                {pageLoading ? 'Loading deletion requests...' : 'No pending deletion requests found.'}
               </div>
             ) : (
-              products.filter(p => p.deletionStatus === 'pending_approval').map((product) => {
+              effectiveProducts.filter(p => p.deletionStatus === 'pending_approval').map((product) => {
                 return (
                   <div key={product.id} className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3 flex flex-col justify-between animate-in fade-in zoom-in-95 duration-200">
                     <div className="space-y-3">
@@ -4616,7 +4827,7 @@ export default function ProductManagement({
         isSuperAdmin={isSuperAdmin}
         user={user}
         rolePermissions={rolePermissions}
-        products={products}
+        products={effectiveProducts}
         categories={categories}
         brands={brands}
         productColors={productColors}
@@ -5062,7 +5273,7 @@ export default function ProductManagement({
       <ResellerSyncModal
         isOpen={isResellerSyncModalOpen}
         onClose={() => setIsResellerSyncModalOpen(false)}
-        products={products}
+        products={effectiveProducts}
       />
 
     </div>

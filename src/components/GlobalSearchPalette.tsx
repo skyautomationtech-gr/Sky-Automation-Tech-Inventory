@@ -35,6 +35,7 @@ import {
   getAllUsers, 
   getCategories, 
   getBrands,
+  getProductsPage,
   localStore,
 } from '../firebase/db';
 import { isBreakerOrQuotaStopError } from '../firebase/meteredFirestore';
@@ -87,6 +88,7 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
   const [cloudError, setCloudError] = useState<string | null>(null);
 
   // Lazy loaded supplementary data caches
+  const [lazyProducts, setLazyProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [preOrders, setPreOrders] = useState<PreOrder[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -129,7 +131,10 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
       return [];
     };
     try {
-      const [ord, poList, inv, cust, sup, usr, cats, brds] = await Promise.all([
+      const [prodsPage, ord, poList, inv, cust, sup, usr, cats, brds] = await Promise.all([
+        products.length === 0
+          ? getProductsPage({ pageSize: 30, archived: false }).then((p) => p.items).catch(rethrowBreaker)
+          : Promise.resolve([]),
         getOrders({ limitCount: 60 }).catch(rethrowBreaker),
         canViewPreOrders
           ? searchPreOrdersForCommandPalette(allowedSubBrands, 60).catch(rethrowBreaker)
@@ -141,6 +146,7 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
         getCategories().catch(rethrowBreaker),
         getBrands().catch(rethrowBreaker)
       ]);
+      if (prodsPage && prodsPage.length > 0) setLazyProducts(prodsPage);
       setOrders(ord || []);
       setPreOrders(poList || []);
       setInvoices(inv || []);
@@ -158,12 +164,15 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [canViewPreOrders, isPrivileged, allowedSubBrandsKey]);
+  }, [canViewPreOrders, isPrivileged, allowedSubBrandsKey, products.length]);
 
   // Populate immediately from local caches on palette open (0 Firestore reads until user requests cloud records)
   useEffect(() => {
     if (isOpen) {
       setTimeout(() => inputRef.current?.focus(), 50);
+      if (products.length === 0) {
+        setLazyProducts(localStore.get<Product[]>('products_active')?.slice(0, 30) || []);
+      }
       setOrders(localStore.get<Order[]>('orders')?.slice(0, 60) || []);
       setInvoices(localStore.get<Invoice[]>('invoices')?.slice(0, 60) || []);
       setCustomers(localStore.get<Customer[]>('customers')?.slice(0, 60) || []);
@@ -245,11 +254,22 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
       }));
   }, [query, activeFilter, user, rolePermissions, onNavigate, onClose]);
 
-  // 2. Products
+  // 2. Products (merges passed products + bounded lazy page when app-level catalog is not eagerly loaded)
+  const mergedProducts = useMemo(() => {
+    const map = new Map<string, Product>();
+    products.forEach((p) => {
+      if (p?.id) map.set(p.id, p);
+    });
+    lazyProducts.forEach((p) => {
+      if (p?.id && !map.has(p.id)) map.set(p.id, p);
+    });
+    return Array.from(map.values());
+  }, [products, lazyProducts]);
+
   const productResults = useMemo(() => {
     if (activeFilter !== 'all' && activeFilter !== 'products') return [];
-    if (!query.trim() && query.length === 0 && activeFilter === 'all') return products.slice(0, 3).map(p => wrapProduct(p));
-    return products
+    if (!query.trim() && query.length === 0 && activeFilter === 'all') return mergedProducts.slice(0, 3).map(p => wrapProduct(p));
+    return mergedProducts
       .filter(p => Boolean(p) && doesProductMatchQuery(p, query))
       .slice(0, 8)
       .map(p => wrapProduct(p));
@@ -270,7 +290,7 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
         }
       };
     }
-  }, [query, activeFilter, products, onNavigate, onClose]);
+  }, [query, activeFilter, mergedProducts, onNavigate, onClose]);
 
   // 3. Orders
   const orderResults = useMemo(() => {

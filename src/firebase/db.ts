@@ -1,6 +1,7 @@
 import { 
   collection, 
   doc, 
+  documentId,
   getDoc, 
   getDocs, 
   getDocsFromCache,
@@ -972,6 +973,8 @@ export function normalizeProduct(id: string, data: any): Product {
 
 const PRODUCTS_CACHE_TTL_MS = 15 * 60 * 1000;
 const PRODUCTS_BADGE_TTL_MS = 15 * 60 * 1000;
+const INVENTORY_SUMMARY_TTL_MS = 15 * 60 * 1000;
+const PRODUCTS_PAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 let productsActiveSyncedAt = 0;
 let productsArchivedSyncedAt = 0;
 
@@ -983,25 +986,429 @@ export interface ProductBadgeCounts {
   fetchedAt: number;
 }
 
+export interface InventorySubBrandSummary {
+  totalProducts: number;
+  totalUnits: number;
+  totalValuation: number;
+  lowStockCount: number;
+  categoryBreakdown: Record<string, number>;
+}
+
+export interface InventoryDashboardSummary {
+  totalProducts: number;
+  totalUnits: number;
+  totalValuation: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  categoryBreakdown: Record<string, number>;
+  bySubBrand: Record<string, InventorySubBrandSummary>;
+  updatedAt: number;
+  updatedBy?: string;
+}
+
 export interface CursorPageResult<T> {
   items: T[];
   lastDoc: any;
   hasMore: boolean;
 }
 
+export interface ProductsPageQueryOptions {
+  pageSize?: number;
+  cursor?: any;
+  archived?: boolean;
+  stockStatus?: 'in_stock' | 'low_stock' | 'out_of_stock';
+  status?: 'approved' | 'pending_review' | 'rejected';
+  deletionStatus?: 'pending_approval';
+  forceRefresh?: boolean;
+}
+
+const productsPageMemoryCache = new Map<string, { result: CursorPageResult<Product>; ts: number }>();
+let inventorySummaryMemoryCache: { data: InventoryDashboardSummary; ts: number } | null = null;
+
 export function invalidateProductsCache(): void {
   dbCache.products = null;
   dbCache.productsArchived = null;
   productsActiveSyncedAt = 0;
   productsArchivedSyncedAt = 0;
+  productsPageMemoryCache.clear();
   localStore.invalidate('products_active');
   localStore.invalidate('products_archived');
   localStore.invalidate('products_badge_counts');
+  localStore.invalidate('products_low_stock_bounded');
   try {
     localStorage.removeItem('sat_products_active_synced_at');
     localStorage.removeItem('sat_products_all_synced_at');
     localStorage.removeItem('products_badge_counts');
   } catch {}
+}
+
+export function computeInventorySummaryFromProducts(
+  products: Product[],
+  updatedBy?: string
+): InventoryDashboardSummary {
+  const summary: InventoryDashboardSummary = {
+    totalProducts: 0,
+    totalUnits: 0,
+    totalValuation: 0,
+    lowStockCount: 0,
+    outOfStockCount: 0,
+    categoryBreakdown: {},
+    bySubBrand: {},
+    updatedAt: Date.now(),
+    ...(updatedBy ? { updatedBy } : {}),
+  };
+
+  for (const p of products) {
+    if (!p || p.archived) continue;
+    const avail = getProductAvailableStock(p);
+    if (avail <= 0) {
+      summary.outOfStockCount += 1;
+    }
+    if (p.status !== 'approved') continue;
+
+    const activeVars = (p.variants || []).filter((v) => !v.inactive);
+    const listVars = activeVars.length > 0 ? activeVars : (p.variants || []);
+    const units = listVars.reduce((acc, v) => acc + Math.max(0, Number(v.stock) || 0), 0);
+    const costVal = listVars.reduce((acc, v) => {
+      const qty = Math.max(0, Number(v.stock) || 0);
+      const cost = resolveVariantCostPrice(p.costPrice, v);
+      return acc + qty * cost;
+    }, 0);
+    const isLow =
+      avail <= (Number(p.reorderThreshold) || 0) ||
+      listVars.some(
+        (v) => getVariantAvailableStock(v) <= resolveVariantReorderThreshold(p.reorderThreshold, v)
+      );
+    const cat = p.mainCategory || p.category || 'Uncategorized';
+    const rawCode = normalizeSubBrandCode(p.subBrand);
+    const brandKey = !rawCode || isLegacySatCode(rawCode) ? 'LEGACY_SAT' : rawCode;
+
+    summary.totalProducts += 1;
+    summary.totalUnits += units;
+    summary.totalValuation += costVal;
+    if (isLow) summary.lowStockCount += 1;
+    summary.categoryBreakdown[cat] = (summary.categoryBreakdown[cat] || 0) + units;
+
+    if (!summary.bySubBrand[brandKey]) {
+      summary.bySubBrand[brandKey] = {
+        totalProducts: 0,
+        totalUnits: 0,
+        totalValuation: 0,
+        lowStockCount: 0,
+        categoryBreakdown: {},
+      };
+    }
+    const sb = summary.bySubBrand[brandKey];
+    sb.totalProducts += 1;
+    sb.totalUnits += units;
+    sb.totalValuation += costVal;
+    if (isLow) sb.lowStockCount += 1;
+    sb.categoryBreakdown[cat] = (sb.categoryBreakdown[cat] || 0) + units;
+  }
+
+  return summary;
+}
+
+export async function getInventoryDashboardSummary(
+  forceRefresh: boolean = false
+): Promise<InventoryDashboardSummary | null> {
+  if (
+    !forceRefresh &&
+    inventorySummaryMemoryCache &&
+    Date.now() - inventorySummaryMemoryCache.ts < INVENTORY_SUMMARY_TTL_MS
+  ) {
+    return inventorySummaryMemoryCache.data;
+  }
+  const freshCached = !forceRefresh
+    ? localStore.getFresh<InventoryDashboardSummary>('inventory_summary', INVENTORY_SUMMARY_TTL_MS)
+    : null;
+  if (freshCached) {
+    inventorySummaryMemoryCache = { data: freshCached, ts: Date.now() };
+    return freshCached;
+  }
+  const fallbackCached = localStore.get<InventoryDashboardSummary>('inventory_summary');
+  if (!auth?.currentUser) return fallbackCached || null;
+
+  return dedupeDbRead('getInventoryDashboardSummary', async () => {
+    try {
+      const ref = doc(db, 'settings', 'inventorySummary');
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        return fallbackCached || null;
+      }
+      const data = snap.data() as InventoryDashboardSummary;
+      if (!snap?.metadata?.fromCache) {
+        perfTrackRead('settings/inventorySummary', 1);
+      }
+      inventorySummaryMemoryCache = { data, ts: Date.now() };
+      localStore.set('inventory_summary', data);
+      return data;
+    } catch (err) {
+      if (isBreakerOrQuotaStopError(err)) throw err;
+      return fallbackCached || null;
+    }
+  }, forceRefresh);
+}
+
+export async function saveInventoryDashboardSummary(
+  summary: InventoryDashboardSummary
+): Promise<void> {
+  const payload = sanitizeData({
+    ...summary,
+    updatedAt: summary.updatedAt || Date.now(),
+  });
+  await setDoc(doc(db, 'settings', 'inventorySummary'), payload, { merge: true });
+  perfTrackWrite('settings/inventorySummary', 1);
+  inventorySummaryMemoryCache = { data: summary, ts: Date.now() };
+  localStore.set('inventory_summary', summary);
+}
+
+export async function getProductById(
+  id: string,
+  forceRefresh: boolean = false
+): Promise<Product | null> {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) return null;
+
+  if (!forceRefresh) {
+    const inMem =
+      dbCache.products?.find((p) => p.id === cleanId) ||
+      dbCache.productsArchived?.find((p) => p.id === cleanId);
+    if (inMem) return inMem;
+    const localActive = localStore.get<Product[]>('products_active');
+    const inLocal = localActive?.find((p) => p.id === cleanId);
+    if (inLocal) return inLocal;
+  }
+
+  if (!auth?.currentUser) return null;
+  return dedupeDbRead(`getProductById:${cleanId}`, async () => {
+    try {
+      const snap = await getDoc(doc(db, 'products', cleanId));
+      if (!snap.exists()) return null;
+      if (!snap?.metadata?.fromCache) {
+        perfTrackRead('products/getById', 1);
+      }
+      return normalizeProduct(snap.id, snap.data());
+    } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
+      return null;
+    }
+  }, forceRefresh);
+}
+
+export async function getProductsPage(
+  options: ProductsPageQueryOptions = {}
+): Promise<CursorPageResult<Product>> {
+  const safePageSize = Math.max(1, Math.min(options.pageSize ?? 30, 50));
+  const isFirstPage = !options.cursor;
+  const cacheKey = `${options.archived ?? 'any'}:${options.stockStatus ?? 'any'}:${options.status ?? 'any'}:${options.deletionStatus ?? 'any'}:${safePageSize}`;
+
+  if (!options.forceRefresh && isFirstPage) {
+    const mem = productsPageMemoryCache.get(cacheKey);
+    if (mem && Date.now() - mem.ts < PRODUCTS_PAGE_CACHE_TTL_MS) {
+      return mem.result;
+    }
+  }
+
+  if (!auth?.currentUser) {
+    const cachedList = (
+      localStore.get<Product[]>(options.archived ? 'products_archived' : 'products_active') || []
+    ).filter((p) => {
+      if (options.deletionStatus) return p.deletionStatus === options.deletionStatus;
+      if (options.archived !== undefined && Boolean(p.archived) !== options.archived) return false;
+      if (options.stockStatus && p.stockStatus !== options.stockStatus) return false;
+      if (options.status && p.status !== options.status) return false;
+      return true;
+    });
+    return {
+      items: cachedList.slice(0, safePageSize),
+      lastDoc: null,
+      hasMore: cachedList.length > safePageSize,
+    };
+  }
+
+  const runFetch = async (): Promise<CursorPageResult<Product>> => {
+    try {
+      const colRef = collection(db, 'products');
+      const constraints: any[] = [];
+
+      // Keep query shapes strictly aligned with deployed indexes in firestore.indexes.json
+      if (options.deletionStatus) {
+        constraints.push(where('deletionStatus', '==', options.deletionStatus));
+      } else if (options.archived !== undefined && options.stockStatus) {
+        constraints.push(where('archived', '==', options.archived));
+        constraints.push(where('stockStatus', '==', options.stockStatus));
+      } else if (options.archived !== undefined && options.status) {
+        constraints.push(where('archived', '==', options.archived));
+        constraints.push(where('status', '==', options.status));
+      } else if (options.archived !== undefined) {
+        constraints.push(where('archived', '==', options.archived));
+      } else if (options.status) {
+        constraints.push(where('status', '==', options.status));
+      }
+
+      constraints.push(orderBy(documentId()));
+
+      if (options.cursor) {
+        const cursorId = typeof options.cursor === 'string'
+          ? options.cursor
+          : typeof (options.cursor as any)?.id === 'string'
+            ? (options.cursor as any).id
+            : null;
+        if (cursorId) {
+          constraints.push(startAfter(cursorId));
+        } else {
+          constraints.push(startAfter(options.cursor));
+        }
+      }
+      constraints.push(limit(safePageSize + 1));
+
+      const q = query(colRef, ...constraints);
+      const snap = await getDocs(q);
+      if (!snap?.metadata?.fromCache) {
+        perfTrackRead('products/getPage', snap.size || 1);
+      }
+
+      const docs = snap.docs || [];
+      const hasMore = docs.length > safePageSize;
+      const sliceDocs = hasMore ? docs.slice(0, safePageSize) : docs;
+      const items = sliceDocs.map((d: any) => normalizeProduct(d.id, d.data()));
+      const result: CursorPageResult<Product> = {
+        items,
+        lastDoc: sliceDocs.length > 0 ? sliceDocs[sliceDocs.length - 1] : null,
+        hasMore,
+      };
+      if (isFirstPage) {
+        productsPageMemoryCache.set(cacheKey, { result, ts: Date.now() });
+      }
+      return result;
+    } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
+      console.warn('getProductsPage notice:', error);
+      return { items: [], lastDoc: null, hasMore: false };
+    }
+  };
+
+  if (isFirstPage) {
+    return dedupeDbRead(`getProductsPage:${cacheKey}`, runFetch, Boolean(options.forceRefresh));
+  }
+  return runFetch();
+}
+
+export async function getLowStockProductsBounded(
+  limitCount: number = 30,
+  forceRefresh: boolean = false
+): Promise<Product[]> {
+  const safeLimit = Math.max(1, Math.min(limitCount, 50));
+  if (!forceRefresh) {
+    const fresh = localStore.getFresh<Product[]>('products_low_stock_bounded', DIRECTORY_TTL_MS);
+    if (fresh) return fresh.slice(0, safeLimit);
+  }
+  if (!auth?.currentUser) {
+    return (localStore.get<Product[]>('products_low_stock_bounded') || []).slice(0, safeLimit);
+  }
+  return dedupeDbRead(`getLowStockProductsBounded:${safeLimit}`, async () => {
+    try {
+      const q = query(
+        collection(db, 'products'),
+        where('archived', '==', false),
+        where('stockStatus', '==', 'low_stock'),
+        limit(safeLimit)
+      );
+      const snap = await getDocsCacheFirstWhenSynced(
+        q,
+        'products_low_stock_bounded',
+        DIRECTORY_TTL_MS,
+        forceRefresh
+      );
+      if (!snap?.metadata?.fromCache) {
+        perfTrackRead('products/lowStockBounded', snap.size || 1);
+      }
+      const items: Product[] = [];
+      snap.forEach((docSnap: any) => items.push(normalizeProduct(docSnap.id, docSnap.data())));
+      localStore.set('products_low_stock_bounded', items);
+      return items;
+    } catch (error) {
+      if (isBreakerOrQuotaStopError(error)) throw error;
+      return localStore.get<Product[]>('products_low_stock_bounded') || [];
+    }
+  }, forceRefresh);
+}
+
+export async function searchProductsBounded(
+  searchTerm: string,
+  limitCount: number = 30
+): Promise<Product[]> {
+  const safeLimit = Math.max(1, Math.min(limitCount, 50));
+  const clean = String(searchTerm || '').trim();
+  if (!clean) {
+    const page = await getProductsPage({ pageSize: safeLimit, archived: false });
+    return page.items;
+  }
+
+  const lower = clean.toLowerCase();
+  const cachedPool = new Map<string, Product>();
+  (dbCache.products || localStore.get<Product[]>('products_active') || []).forEach((p) => {
+    cachedPool.set(p.id, p);
+  });
+  productsPageMemoryCache.forEach((entry) => {
+    entry.result.items.forEach((p) => cachedPool.set(p.id, p));
+  });
+
+  const cachedMatches = Array.from(cachedPool.values()).filter((p) => {
+    if (p.archived) return false;
+    return (
+      (p.name || '').toLowerCase().includes(lower) ||
+      (p.sku || '').toLowerCase().includes(lower) ||
+      (p.barcodeValue || '').toLowerCase().includes(lower) ||
+      (p.brand || '').toLowerCase().includes(lower)
+    );
+  });
+
+  if (!auth?.currentUser || cachedMatches.length >= safeLimit) {
+    return cachedMatches.slice(0, safeLimit);
+  }
+
+  try {
+    const upperPrefix = clean.toUpperCase();
+    const colRef = collection(db, 'products');
+    const [skuSnap, nameSnap] = await Promise.all([
+      getDocs(
+        query(
+          colRef,
+          where('sku', '>=', upperPrefix),
+          where('sku', '<=', `${upperPrefix}\uf8ff`),
+          limit(safeLimit)
+        )
+      ),
+      getDocs(
+        query(
+          colRef,
+          where('name', '>=', clean),
+          where('name', '<=', `${clean}\uf8ff`),
+          limit(safeLimit)
+        )
+      ),
+    ]);
+    const reads = (skuSnap?.metadata?.fromCache ? 0 : skuSnap.size || 1) +
+      (nameSnap?.metadata?.fromCache ? 0 : nameSnap.size || 1);
+    if (reads > 0) perfTrackRead('products/searchBounded', reads);
+
+    const byId = new Map<string, Product>();
+    cachedMatches.forEach((p) => byId.set(p.id, p));
+    skuSnap.forEach((d: any) => {
+      const p = normalizeProduct(d.id, d.data());
+      if (!p.archived) byId.set(p.id, p);
+    });
+    nameSnap.forEach((d: any) => {
+      const p = normalizeProduct(d.id, d.data());
+      if (!p.archived) byId.set(p.id, p);
+    });
+    return Array.from(byId.values()).slice(0, safeLimit);
+  } catch (error) {
+    if (isBreakerOrQuotaStopError(error)) throw error;
+    return cachedMatches.slice(0, safeLimit);
+  }
 }
 
 export async function getProductBadgeCounts(forceRefresh: boolean = false): Promise<ProductBadgeCounts> {
@@ -1663,7 +2070,7 @@ export async function clearSampleData(): Promise<void> {
   for (const colName of collections) {
     try {
       const colRef = collection(db, colName);
-      const snapshot = await getDocs(colRef);
+      const snapshot = await getDocs(query(colRef, limit(400)));
       let batch = writeBatch(db);
       let count = 0;
       for (const docSnap of snapshot.docs) {
@@ -1703,7 +2110,8 @@ export async function checkInUser(userId: string, userName: string, role: string
   const qOpen = query(
     colRef, 
     where('userId', '==', userId), 
-    where('checkOutTime', '==', null)
+    where('checkOutTime', '==', null),
+    limit(20)
   );
   
   const openSnap = await getDocs(qOpen);
@@ -1819,7 +2227,8 @@ export async function checkInOnBehalf(
     const qOpen = query(
       colRef,
       where('userId', '==', targetUserId),
-      where('checkOutTime', '==', null)
+      where('checkOutTime', '==', null),
+      limit(20)
     );
     const openSnap = await getDocs(qOpen);
     if (!openSnap.empty) {
@@ -1906,7 +2315,8 @@ export async function checkOutOnBehalf(
     const qOpen = query(
       colRef,
       where('userId', '==', targetUserId),
-      where('checkOutTime', '==', null)
+      where('checkOutTime', '==', null),
+      limit(20)
     );
     const openSnap = await getDocs(qOpen);
 
@@ -2020,7 +2430,8 @@ export async function checkOutUser(userId: string, sessionId: string | null): Pr
   const qOpen = query(
     colRef, 
     where('userId', '==', userId), 
-    where('checkOutTime', '==', null)
+    where('checkOutTime', '==', null),
+    limit(20)
   );
   const openSnap = await getDocs(qOpen);
   
@@ -2143,7 +2554,7 @@ export async function deleteAttendanceRecord(id: string): Promise<void> {
 export async function cleanupDuplicateSessions(): Promise<number> {
   const colRef = collection(db, 'attendance');
   // Simple query to avoid composite index errors
-  const q = query(colRef, where('checkOutTime', '==', null));
+  const q = query(colRef, where('checkOutTime', '==', null), limit(200));
   const snap = await getDocs(q);
   
   const userOpenSessions: Record<string, any[]> = {};
@@ -3251,7 +3662,7 @@ export async function recalculateCustomerStats(
     }
 
     const ordersCol = collection(db, 'orders');
-    const q = query(ordersCol, where('customerId', '==', customerId));
+    const q = query(ordersCol, where('customerId', '==', customerId), limit(500));
     const snapshot = await getDocs(q);
     perfTrackRead('customers/recalculateStats', snapshot.size || 1);
     
@@ -5524,7 +5935,7 @@ export async function getBranches(): Promise<Branch[]> {
   }
   try {
     const colRef = collection(db, 'branches');
-    const snapshot = await getDocs(colRef);
+    const snapshot = await getDocs(query(colRef, limit(100)));
     const list: Branch[] = [];
     snapshot.forEach(docSnap => {
       list.push({ id: docSnap.id, ...docSnap.data() } as Branch);

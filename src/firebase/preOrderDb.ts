@@ -2369,7 +2369,7 @@ async function loadAndLockOrderLedgerInTxn(
   txn: Transaction,
   preOrderId: string
 ): Promise<PreOrderPayment[]> {
-  const ledgerSnap = await getDocs(collection(db, 'preOrders', preOrderId, 'payments'));
+  const ledgerSnap = await getDocs(query(collection(db, 'preOrders', preOrderId, 'payments'), limit(100)));
   if (ledgerSnap.empty) return [];
   const docSnaps = await Promise.all(ledgerSnap.docs.map((d) => txn.get(d.ref)));
   return docSnaps

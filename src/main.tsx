@@ -14,15 +14,23 @@ initPreloadErrorRecovery();
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   if (import.meta.env.PROD) {
     try {
-      const updateSW = registerSW({
+      let applySwUpdate: ((reloadPage?: boolean) => Promise<void>) | null = null;
+      applySwUpdate = registerSW({
         immediate: true,
         onNeedRefresh() {
-          updateSW(true);
+          window.dispatchEvent(new CustomEvent('sat-sw-update-available'));
         },
         onOfflineReady() {
           // Ready for offline app-shell load
         },
       });
+      (window as any).__SAT_APPLY_SW_UPDATE__ = async () => {
+        if (applySwUpdate) {
+          await applySwUpdate(true);
+        } else {
+          window.location.reload();
+        }
+      };
     } catch (e) {
       console.debug('[PWA notice]:', e);
     }

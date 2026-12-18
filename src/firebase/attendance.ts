@@ -702,7 +702,8 @@ export async function strictCheckOut(params: {
     const q = query(
       collection(db, 'attendance'),
       where('userId', '==', user.id),
-      where('checkOutTime', '==', null)
+      where('checkOutTime', '==', null),
+      limit(20)
     );
     const snap = await getDocs(q);
     if (!snap.empty) {
@@ -940,7 +941,7 @@ export async function closeStaleAttendanceSessions(params: {
   let closedCount = 0;
 
   try {
-    const qPresence = query(collection(db, 'presence'), where('checkedIn', '==', true));
+    const qPresence = query(collection(db, 'presence'), where('checkedIn', '==', true), limit(100));
     const snap = await getDocs(qPresence);
     perfTrackRead('presence/stale_sweep', snap.size || 1);
 

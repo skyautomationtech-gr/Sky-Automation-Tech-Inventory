@@ -2045,7 +2045,7 @@ export async function getFinSummaryDailyRange(params: {
       if (toFetch.length > 0) {
         const targetIds = toFetch.map((d) => getFinSummaryDailyDocId(d));
         const snap = await getDocs(
-          query(collection(db, FIN_COLLECTIONS.SUMMARY), where(documentId(), 'in', targetIds))
+          query(collection(db, FIN_COLLECTIONS.SUMMARY), where(documentId(), 'in', targetIds), limit(7))
         );
         const byId = new Map<string, FinDailySummaryDoc>();
         snap.docs.forEach((docSnap) => {

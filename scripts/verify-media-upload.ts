@@ -316,7 +316,7 @@ async function runTests() {
   );
   console.log('   PASS: Overall deadline throws MediaUploadError(storage/timeout).');
 
-  console.log('6) Testing missing bucket (404) compact <=40KB fallback vs storage/unauthorized strict error...');
+  console.log('6) Testing missing bucket (404) & storage/unauthorized both reject cleanly (no base64 fallback)...');
   __setMediaUploadTestHooks({
     waitForAuthReady: async () => 'uid_superadmin_1',
     resumableUpload: async () => {
@@ -325,16 +325,15 @@ async function runTests() {
       throw e;
     },
   });
-  const bucketMissingRes = await uploadImageAsset(noisyPhoto, {
-    folderPath: 'products/SKU-MISSING',
-    generateThumb: true,
-    imageHostingOverride: { provider: 'firebase' },
-  });
-  assert.equal(bucketMissingRes.storageUploaded, false);
-  assert.equal(bucketMissingRes.fallbackUsed, true);
-  assert.equal(bucketMissingRes.errorCode, 'storage/bucket-not-found');
-  assert.ok(bucketMissingRes.sizeBytes <= COMPACT_FALLBACK_MAX_BYTES, `Fallback binary exceeded 30 KB: ${bucketMissingRes.sizeBytes}`);
-  assert.ok(bucketMissingRes.url.length <= 42 * 1024, `Fallback dataUrl exceeded ~42 KB: ${bucketMissingRes.url.length}`);
+  await assert.rejects(
+    () =>
+      uploadImageAsset(noisyPhoto, {
+        folderPath: 'products/SKU-MISSING',
+        generateThumb: true,
+        imageHostingOverride: { provider: 'firebase' },
+      }),
+    (err: any) => err instanceof MediaUploadError && err.code === 'storage/bucket-not-found'
+  );
 
   __setMediaUploadTestHooks({
     waitForAuthReady: async () => 'uid_superadmin_1',
@@ -353,7 +352,7 @@ async function runTests() {
       }),
     (err: any) => err instanceof MediaUploadError && err.code === 'storage/unauthorized'
   );
-  console.log(`   PASS: 404 uses compact ${Math.round(bucketMissingRes.sizeBytes / 1024)} KB fallback (${bucketMissingRes.url.length} chars); 403 rejects with storage/unauthorized.`);
+  console.log('   PASS: Missing bucket (404) and 403 both reject cleanly with zero base64 data: URLs.');
 
   console.log('7) Testing PDF document upload & mid-upload cancel + deleteMediaObject cleanup...');
   const pdfFile = new File([new Uint8Array(12_000)], 'AWB_9981.pdf', { type: 'application/pdf' });

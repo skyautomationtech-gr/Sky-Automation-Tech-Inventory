@@ -210,6 +210,28 @@ export interface ReadSpikeAlert {
   collection: string;
 }
 
+export const CANONICAL_ERP_MODULES = [
+  'Login',
+  'Dashboard',
+  'Products',
+  'Orders',
+  'Invoices',
+  'Inventory',
+  'Sales',
+  'Purchases',
+  'Finance',
+  'HR',
+] as const;
+
+export type CanonicalErpModule = typeof CANONICAL_ERP_MODULES[number];
+
+export interface ModuleReadStats {
+  reads: number;
+  writes: number;
+  cacheHits: number;
+  calls: number;
+}
+
 export interface FirestoreMeterSnapshot {
   enabled: boolean;
   startedAt: number;
@@ -219,7 +241,8 @@ export interface FirestoreMeterSnapshot {
   totalWrites: number;
   totalCacheHits: number;
   byCollection: Record<string, { reads: number; writes: number; calls: number; cacheHits: number }>;
-  byScreen: Record<string, { reads: number; writes: number; calls: number }>;
+  byScreen: Record<string, { reads: number; writes: number; calls: number; cacheHits: number }>;
+  byModule: Record<CanonicalErpModule, ModuleReadStats>;
   byListener: Record<string, { reads: number; updates: number; collection: string; screen: string }>;
   topOffenders: MeterOffenderEntry[];
   activeListeners: ActiveListenerInfo[];
@@ -268,7 +291,46 @@ const byCollection = new Map<
   string,
   { reads: number; writes: number; calls: number; cacheHits: number }
 >();
-const byScreen = new Map<string, { reads: number; writes: number; calls: number }>();
+const byScreen = new Map<string, { reads: number; writes: number; calls: number; cacheHits: number }>();
+const byModule = new Map<CanonicalErpModule, ModuleReadStats>(
+  CANONICAL_ERP_MODULES.map((m) => [m, { reads: 0, writes: 0, cacheHits: 0, calls: 0 }])
+);
+
+export function normalizeErpModule(screen: string): CanonicalErpModule {
+  const s = String(screen || '').trim().toLowerCase();
+  if (!s || s === 'startup' || s === 'login' || s === 'auth' || s === 'splash' || s.includes('login') || s.includes('otp')) {
+    return 'Login';
+  }
+  if (s === 'dashboard' || s === 'overview' || s === 'settings') {
+    return 'Dashboard';
+  }
+  if (s === 'products' || s.startsWith('product') || s === 'categories' || s === 'brands' || s === 'attributes') {
+    return 'Products';
+  }
+  if (s === 'orders' || s.startsWith('order') || s.startsWith('preorder')) {
+    return 'Orders';
+  }
+  if (s === 'invoices' || s.startsWith('invoice') || s === 'receivables' || s === 'due_payments') {
+    return 'Invoices';
+  }
+  if (s === 'stock' || s.startsWith('stock') || s === 'inventory') {
+    return 'Inventory';
+  }
+  if (s === 'fin_sales' || s === 'fin_courier' || s === 'fin_customer_due' || s === 'sales' || s === 'customers') {
+    return 'Sales';
+  }
+  if (s === 'suppliers' || s.startsWith('purchase') || s === 'procurement') {
+    return 'Purchases';
+  }
+  if (s.startsWith('fin_') || s === 'finance') {
+    return 'Finance';
+  }
+  if (s === 'attendance' || s === 'users' || s === 'hr' || s === 'staff' || s === 'audit' || s.includes('hr')) {
+    return 'HR';
+  }
+  return 'Dashboard';
+}
+
 const byListener = new Map<
   string,
   { reads: number; updates: number; collection: string; screen: string }
@@ -812,6 +874,14 @@ function recordOp(params: {
     perfTrackWrite(writes, `${params.op}:${params.collection}`);
   }
 
+  const canonicalMod = normalizeErpModule(screen);
+  const modBucket = byModule.get(canonicalMod) || { reads: 0, writes: 0, cacheHits: 0, calls: 0 };
+  modBucket.reads += reads;
+  modBucket.writes += writes;
+  modBucket.cacheHits += cacheHits;
+  modBucket.calls += 1;
+  byModule.set(canonicalMod, modBucket);
+
   const effectiveMeterActive = meterEnabled || meterUrlForced || isFinanceScreenName(screen);
   if (!effectiveMeterActive) return;
 
@@ -832,10 +902,11 @@ function recordOp(params: {
   colBucket.cacheHits += cacheHits;
   byCollection.set(params.collection, colBucket);
 
-  const scrBucket = byScreen.get(screen) || { reads: 0, writes: 0, calls: 0 };
+  const scrBucket = byScreen.get(screen) || { reads: 0, writes: 0, calls: 0, cacheHits: 0 };
   scrBucket.reads += reads;
   scrBucket.writes += writes;
   scrBucket.calls += 1;
+  scrBucket.cacheHits += cacheHits;
   byScreen.set(screen, scrBucket);
 
   if (params.listenerName) {
@@ -933,6 +1004,9 @@ export function resetFirestoreMeter(): void {
   totalCacheHits = 0;
   byCollection.clear();
   byScreen.clear();
+  CANONICAL_ERP_MODULES.forEach((m) => {
+    byModule.set(m, { reads: 0, writes: 0, cacheHits: 0, calls: 0 });
+  });
   byListener.clear();
   offenders.clear();
   spikeAlerts = [];
@@ -954,6 +1028,7 @@ export interface MeteredFirestoreMockHandlers {
   getDocsFromCache?: (q: any) => Promise<any>;
   getDoc?: (ref: any) => Promise<any>;
   getDocFromCache?: (ref: any) => Promise<any>;
+  getCountFromServer?: (q: any) => Promise<any>;
   addDoc?: (ref: any, data: any) => Promise<any>;
   setDoc?: (ref: any, data: any, options?: any) => Promise<any>;
   updateDoc?: (ref: any, ...rest: any[]) => Promise<any>;
@@ -999,6 +1074,17 @@ export function subscribeFirestoreMeter(cb: () => void): () => void {
   };
 }
 
+export function getModuleReadReport(): Record<CanonicalErpModule, ModuleReadStats> {
+  const report = {} as Record<CanonicalErpModule, ModuleReadStats>;
+  CANONICAL_ERP_MODULES.forEach((m) => {
+    const entry = byModule.get(m);
+    report[m] = entry
+      ? { ...entry }
+      : { reads: 0, writes: 0, cacheHits: 0, calls: 0 };
+  });
+  return report;
+}
+
 export function getFirestoreMeterSnapshot(): FirestoreMeterSnapshot {
   const topOffenders = Array.from(offenders.values())
     .sort((a, b) => b.reads + b.writes * 2 + b.calls - (a.reads + a.writes * 2 + a.calls))
@@ -1014,6 +1100,7 @@ export function getFirestoreMeterSnapshot(): FirestoreMeterSnapshot {
     totalCacheHits,
     byCollection: Object.fromEntries(byCollection.entries()),
     byScreen: Object.fromEntries(byScreen.entries()),
+    byModule: getModuleReadReport(),
     byListener: Object.fromEntries(byListener.entries()),
     topOffenders,
     activeListeners: Array.from(activeListeners.values()),
@@ -1138,7 +1225,9 @@ export const getCountFromServer = (async (q: any) => {
   const screenAtCall = currentScreen;
   checkCircuitBreaker(site, 'getCountFromServer', col, screenAtCall);
   checkFinanceQuotaCap(screenAtCall, col);
-  const res = await fbGetCountFromServer(q);
+  const res = mockHandlers?.getCountFromServer
+    ? await mockHandlers.getCountFromServer(q)
+    : await fbGetCountFromServer(q);
   recordOp({
     op: 'getCountFromServer',
     collection: col,
@@ -1166,10 +1255,54 @@ export const getAggregateFromServer = (async (q: any, aggregateSpec: any) => {
   return res;
 }) as unknown as typeof fbGetAggregateFromServer;
 
+const DATA_URL_WRITE_PATTERN = /^\s*data:(?:image\/|[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,)/i;
+
+export function findDataUrlFieldPath(
+  value: unknown,
+  path: string = 'root',
+  depth: number = 0
+): string | null {
+  if (depth > 20 || value === null || value === undefined) return null;
+  if (typeof value === 'string') {
+    if (DATA_URL_WRITE_PATTERN.test(value)) {
+      return path;
+    }
+    return null;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      const match = findDataUrlFieldPath(value[i], `${path}[${i}]`, depth + 1);
+      if (match) return match;
+    }
+    return null;
+  }
+  if (typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      return null;
+    }
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      const match = findDataUrlFieldPath(v, path === 'root' ? k : `${path}.${k}`, depth + 1);
+      if (match) return match;
+    }
+  }
+  return null;
+}
+
+export function assertNoDataUrlsInFirestorePayload(value: unknown, colName: string): void {
+  const matchPath = findDataUrlFieldPath(value);
+  if (matchPath) {
+    throw new Error(
+      `Blocked base64/data URL write to Firestore "${colName}" at "${matchPath}". Upload media to Cloudinary or Firebase Storage and save the HTTPS URL only.`
+    );
+  }
+}
+
 export const setDoc = (async (reference: any, data: any, options?: any) => {
   const site = captureCallSite();
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
+  assertNoDataUrlsInFirestorePayload(data, col);
   checkCircuitBreaker(site, 'setDoc', col, screenAtCall);
   const res = mockHandlers?.setDoc
     ? options !== undefined
@@ -1192,6 +1325,7 @@ export const updateDoc = (async (reference: any, ...rest: any[]) => {
   const site = captureCallSite();
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
+  assertNoDataUrlsInFirestorePayload(rest, col);
   checkCircuitBreaker(site, 'updateDoc', col, screenAtCall);
   const res = mockHandlers?.updateDoc
     ? await mockHandlers.updateDoc(reference, ...rest)
@@ -1210,6 +1344,7 @@ export const addDoc = (async (reference: any, data: any) => {
   const site = captureCallSite();
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
+  assertNoDataUrlsInFirestorePayload(data, col);
   checkCircuitBreaker(site, 'addDoc', col, screenAtCall);
   const res = mockHandlers?.addDoc
     ? await mockHandlers.addDoc(reference, data)
@@ -1248,7 +1383,9 @@ export const writeBatch = ((firestore: any) => {
 
   const wrapped: WriteBatch = {
     set(ref: any, data: any, options?: any) {
-      queuedOps.push({ op: 'batch.set', collection: extractFirestoreCollection(ref) });
+      const col = extractFirestoreCollection(ref);
+      assertNoDataUrlsInFirestorePayload(data, col);
+      queuedOps.push({ op: 'batch.set', collection: col });
       if (options !== undefined) {
         (batch.set as any)(ref, data, options);
       } else {
@@ -1257,7 +1394,10 @@ export const writeBatch = ((firestore: any) => {
       return wrapped;
     },
     update(ref: any, data: any, ...more: any[]) {
-      queuedOps.push({ op: 'batch.update', collection: extractFirestoreCollection(ref) });
+      const col = extractFirestoreCollection(ref);
+      assertNoDataUrlsInFirestorePayload(data, col);
+      assertNoDataUrlsInFirestorePayload(more, col);
+      queuedOps.push({ op: 'batch.update', collection: col });
       (batch.update as any)(ref, data, ...more);
       return wrapped;
     },
@@ -1319,7 +1459,9 @@ export const runTransaction = (async (
           return snap;
         }) as Transaction['get'],
         set(ref: any, data: any, opts?: any) {
-          txWrites.push({ op: 'tx.set', collection: extractFirestoreCollection(ref) });
+          const col = extractFirestoreCollection(ref);
+          assertNoDataUrlsInFirestorePayload(data, col);
+          txWrites.push({ op: 'tx.set', collection: col });
           if (opts !== undefined) {
             (tx.set as any)(ref, data, opts);
           } else {
@@ -1328,7 +1470,10 @@ export const runTransaction = (async (
           return wrappedTx;
         },
         update(ref: any, data: any, ...more: any[]) {
-          txWrites.push({ op: 'tx.update', collection: extractFirestoreCollection(ref) });
+          const col = extractFirestoreCollection(ref);
+          assertNoDataUrlsInFirestorePayload(data, col);
+          assertNoDataUrlsInFirestorePayload(more, col);
+          txWrites.push({ op: 'tx.update', collection: col });
           (tx.update as any)(ref, data, ...more);
           return wrappedTx;
         },
@@ -1537,6 +1682,7 @@ export const onSnapshot = ((...args: any[]) => {
 if (typeof window !== 'undefined') {
   (window as any).__SAT_FS_METER__ = {
     getSnapshot: getFirestoreMeterSnapshot,
+    getModuleReport: getModuleReadReport,
     reset: resetFirestoreMeter,
     enable: () => setFirestoreMeterEnabled(true),
     disable: () => setFirestoreMeterEnabled(false),

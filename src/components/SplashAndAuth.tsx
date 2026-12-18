@@ -1450,6 +1450,11 @@ export default function SplashAndAuth({
                                 setError('Please fill in all required fields in Personal Information.');
                                 return;
                               }
+                              const trimmedPhoto = photoUrl.trim().toLowerCase();
+                              if (!trimmedPhoto.startsWith('https://') && !trimmedPhoto.startsWith('http://')) {
+                                setError('Profile Photo URL must be a valid cloud https:// image URL (base64 data URLs are not permitted).');
+                                return;
+                              }
                               setError('');
                               setSignupStep(2);
                             }}

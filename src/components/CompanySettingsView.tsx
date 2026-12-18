@@ -113,6 +113,16 @@ import {
   toggleSubBrandActive,
   updateSubBrand,
 } from '../firebase/subBrandsRegistry';
+import {
+  Base64CleanResult,
+  LargeBlobScanReport,
+  MAX_LARGE_DOC_SCAN_LIMIT,
+  SCANNABLE_COLLECTIONS,
+  ScannableCollection,
+  cleanFoundDataUrlsManual,
+  estimateDataUrlScanPlan,
+  scanFirestoreForLargeBlobs,
+} from '../firebase/dataUrlScanner';
 
 interface CompanySettingsViewProps {
   user: UserProfile | null;
@@ -364,6 +374,25 @@ export default function CompanySettingsView({
   const [saving, setSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Super Admin Bounded Large Document / Base64 Scanner (Section 5D)
+  const [scanCollectionChoice, setScanCollectionChoice] = useState<ScannableCollection | 'ALL_PRIMARY'>('ALL_PRIMARY');
+  const [scanMaxDocs, setScanMaxDocs] = useState<number>(MAX_LARGE_DOC_SCAN_LIMIT);
+  const [scanConfirmed, setScanConfirmed] = useState(false);
+  const [runningLargeDocScan, setRunningLargeDocScan] = useState(false);
+  const [largeDocReport, setLargeDocReport] = useState<LargeBlobScanReport | null>(null);
+  const [cleanConfirmed, setCleanConfirmed] = useState(false);
+  const [cleaningBase64, setCleaningBase64] = useState(false);
+  const [cleanBase64Result, setCleanBase64Result] = useState<Base64CleanResult | null>(null);
+
+  const largeDocScanPlan = useMemo(
+    () =>
+      estimateDataUrlScanPlan({
+        selectedCollection: scanCollectionChoice,
+        requestedMaxDocs: scanMaxDocs,
+      }),
+    [scanCollectionChoice, scanMaxDocs]
+  );
 
   const sellingBrands = useMemo(
     () => getSellingSubBrands(subBrandsList, { includeInactive: true, companySettings }),
@@ -1066,6 +1095,42 @@ export default function CompanySettingsView({
       return null;
     } finally {
       setScanningMigration(false);
+    }
+  };
+
+  const handleRunLargeDocDryRunScan = async () => {
+    if (!isSuperAdmin || !scanConfirmed || runningLargeDocScan) return;
+    setRunningLargeDocScan(true);
+    setErrorMsg('');
+    setCleanBase64Result(null);
+    setCleanConfirmed(false);
+    try {
+      const report = await scanFirestoreForLargeBlobs(largeDocScanPlan, user);
+      setLargeDocReport(report);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Large document dry-run scan failed.');
+    } finally {
+      setRunningLargeDocScan(false);
+    }
+  };
+
+  const handleCleanScannedBase64 = async () => {
+    if (!isSuperAdmin || !largeDocReport || !cleanConfirmed || cleaningBase64) return;
+    const targets = largeDocReport.findings.filter((f) => f.dataUrlFields.length > 0);
+    if (targets.length === 0) return;
+    setCleaningBase64(true);
+    setErrorMsg('');
+    try {
+      const res = await cleanFoundDataUrlsManual(targets, user);
+      setCleanBase64Result(res);
+      setSuccessMsg(
+        `Stripped inline base64 data URLs from ${res.cleanedFields} field(s) across ${res.cleanedDocs} document(s). No documents were deleted.`
+      );
+      setCleanConfirmed(false);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to clean base64 fields.');
+    } finally {
+      setCleaningBase64(false);
     }
   };
 
@@ -2783,6 +2848,187 @@ export default function CompanySettingsView({
                     </div>
                   </div>
                 </div>
+
+                {/* 5D. SUPER ADMIN BOUNDED DRY-RUN LARGE DOC / BASE64 SCANNER (<= 50 DOCS/RUN) */}
+                {isSuperAdmin && (
+                  <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
+                    <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
+                      <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
+                        SECTION 5D • SUPER ADMIN STORAGE DIAGNOSTICS
+                      </span>
+                      <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
+                        <ShieldCheck size={16} className="text-amber-500" />
+                        Bounded Large Document &amp; Base64 Scanner (Dry-Run First)
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Inspect up to {MAX_LARGE_DOC_SCAN_LIMIT} Firestore documents per manual run for legacy <code className="font-mono">data:image/</code> blobs or oversized payloads without auto-migrating or deleting documents.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          Target Collection Scope
+                        </label>
+                        <select
+                          value={scanCollectionChoice}
+                          onChange={(e) => {
+                            setScanCollectionChoice(e.target.value as ScannableCollection | 'ALL_PRIMARY');
+                            setScanConfirmed(false);
+                          }}
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-semibold"
+                        >
+                          <option value="ALL_PRIMARY">All Primary Collections (Distributed &lt;= 50 reads)</option>
+                          {SCANNABLE_COLLECTIONS.map((colName) => (
+                            <option key={colName} value={colName}>
+                              {colName}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          Max Documents Per Run (Hard Cap: {MAX_LARGE_DOC_SCAN_LIMIT})
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={MAX_LARGE_DOC_SCAN_LIMIT}
+                          value={scanMaxDocs}
+                          onChange={(e) => {
+                            const val = Math.min(MAX_LARGE_DOC_SCAN_LIMIT, Math.max(1, Number(e.target.value) || 1));
+                            setScanMaxDocs(val);
+                            setScanConfirmed(false);
+                          }}
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono font-bold"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 text-xs space-y-2">
+                      <div className="font-bold text-amber-900 dark:text-amber-200">
+                        {largeDocScanPlan.confirmationText}
+                      </div>
+                      <label className="flex items-start gap-2 cursor-pointer text-[11px] text-amber-900/90 dark:text-amber-200/90">
+                        <input
+                          type="checkbox"
+                          checked={scanConfirmed}
+                          onChange={(e) => setScanConfirmed(e.target.checked)}
+                          className="mt-0.5 rounded border-amber-400 text-amber-500"
+                        />
+                        <span>
+                          Confirm manual dry-run read of up to {largeDocScanPlan.estimatedReads} documents across {largeDocScanPlan.collections.join(', ')}.
+                        </span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void handleRunLargeDocDryRunScan()}
+                        disabled={!scanConfirmed || runningLargeDocScan}
+                        className="px-3.5 py-2 bg-slate-950 hover:bg-slate-900 text-amber-400 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {runningLargeDocScan ? (
+                          <Loader2 size={13} className="animate-spin" />
+                        ) : (
+                          <RefreshCw size={13} />
+                        )}
+                        <span>{runningLargeDocScan ? 'Scanning...' : 'Run Dry-Run Scan'}</span>
+                      </button>
+                    </div>
+
+                    {largeDocReport && (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+                            <span className="text-[10px] text-slate-500 uppercase block">Docs Scanned</span>
+                            <span className="font-mono font-black text-base">{largeDocReport.scannedDocs}</span>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+                            <span className="text-[10px] text-slate-500 uppercase block">Flagged Docs</span>
+                            <span className="font-mono font-black text-base">{largeDocReport.flaggedDocs}</span>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-800/60">
+                            <span className="text-[10px] text-rose-700 dark:text-rose-300 uppercase block">With Base64/Data URL</span>
+                            <span className="font-mono font-black text-base text-rose-800 dark:text-rose-200">
+                              {largeDocReport.dataUrlDocCount}
+                            </span>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60">
+                            <span className="text-[10px] text-amber-700 dark:text-amber-300 uppercase block">Over 50 KB</span>
+                            <span className="font-mono font-black text-base text-amber-900 dark:text-amber-200">
+                              {largeDocReport.oversizedDocCount}
+                            </span>
+                          </div>
+                        </div>
+
+                        {largeDocReport.findings.length > 0 ? (
+                          <div className="max-h-52 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                            {largeDocReport.findings.map((f) => (
+                              <div key={`${f.collection}_${f.docId}`} className="p-2.5 flex flex-wrap items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="font-mono font-bold text-slate-900 dark:text-white truncate">
+                                    {f.collection}/{f.docId} ({f.docLabel})
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">
+                                    {f.dataUrlFields.length > 0 && (
+                                      <span className="text-rose-600 font-semibold mr-2">
+                                        Base64 fields: {f.dataUrlFields.map((d) => d.path).join(', ')}
+                                      </span>
+                                    )}
+                                    {f.largeStringFields.length > 0 && (
+                                      <span className="mr-2">
+                                        Large fields: {f.largeStringFields.map((s) => `${s.path} (${Math.round(s.bytes / 1024)} KB)`).join(', ')}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <span className="font-mono text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                                  {(f.estimatedBytes / 1024).toFixed(1)} KB
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200 font-semibold">
+                            No base64/data URLs or oversized (&gt; 16 KB string / &gt; 50 KB doc) payloads found in these {largeDocReport.scannedDocs} scanned documents.
+                          </div>
+                        )}
+
+                        {largeDocReport.dataUrlDocCount > 0 && (
+                          <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-800/60 space-y-2 text-xs">
+                            <label className="flex items-start gap-2 cursor-pointer text-[11px] text-rose-900 dark:text-rose-200">
+                              <input
+                                type="checkbox"
+                                checked={cleanConfirmed}
+                                onChange={(e) => setCleanConfirmed(e.target.checked)}
+                                className="mt-0.5 rounded border-rose-400 text-rose-600"
+                              />
+                              <span>
+                                Manually strip found <code className="font-mono">data:</code> strings from these {largeDocReport.dataUrlDocCount} document(s) (keeps all documents; re-upload photos to Cloudinary afterwards).
+                              </span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => void handleCleanScannedBase64()}
+                              disabled={!cleanConfirmed || cleaningBase64}
+                              className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              {cleaningBase64 && <Loader2 size={13} className="animate-spin" />}
+                              <span>{cleaningBase64 ? 'Cleaning...' : 'Clean Found Base64 Fields'}</span>
+                            </button>
+                          </div>
+                        )}
+
+                        {cleanBase64Result && cleanBase64Result.errors.length > 0 && (
+                          <div className="text-[11px] font-mono text-rose-600 space-y-0.5">
+                            {cleanBase64Result.errors.map((err, i) => (
+                              <div key={i}>{err}</div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

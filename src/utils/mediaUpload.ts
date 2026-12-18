@@ -1481,21 +1481,13 @@ export async function uploadImage(
 
     const storage = await getFirebaseStorage();
     if (!storage) {
-      const compact = compactFallback || main;
-      options.onProgress?.(100);
-      perfEndTimer(perfKey, 'fallback-no-storage');
-      return {
-        url: compact.dataUrl,
-        thumbUrl: thumb?.dataUrl || compact.dataUrl,
-        provider: 'firebase',
-        storageUploaded: false,
-        fallbackUsed: true,
-        sizeBytes: compact.sizeBytes,
-        originalSizeBytes: file.size,
-        thumbSizeBytes: thumb?.sizeBytes,
-        errorCode: 'storage/bucket-not-found',
-        errorMessage: 'Firebase Storage is not initialized. Saved compact ~40KB thumbnail fallback.',
-      };
+      options.onProgress?.(0);
+      perfEndTimer(perfKey, 'error-no-storage');
+      throw new MediaUploadError(
+        'storage/bucket-not-found',
+        'Firebase Storage is not initialized and base64/data URLs cannot be saved to Firestore. Please select Cloudinary or configure a Firebase Storage bucket.',
+        true
+      );
     }
 
     const uid = await waitForAuthReady();
@@ -1563,25 +1555,6 @@ export async function uploadImage(
               isBucketUnavailable: err.isTerminalStorageUnavailable,
             }
           : extractStorageErrorCode(err);
-
-      // ONLY fall back to <=40KB compact thumbnail when Storage bucket itself is unavailable/not provisioned
-      if (classified.isBucketUnavailable && !options.signal?.aborted) {
-        const compact = compactFallback || main;
-        options.onProgress?.(100);
-        perfEndTimer(perfKey, `fallback-${classified.code}`);
-        return {
-          url: compact.dataUrl,
-          thumbUrl: thumb?.dataUrl || compact.dataUrl,
-          provider: 'firebase',
-          storageUploaded: false,
-          fallbackUsed: true,
-          sizeBytes: compact.sizeBytes,
-          originalSizeBytes: file.size,
-          thumbSizeBytes: thumb?.sizeBytes,
-          errorCode: classified.code,
-          errorMessage: `${classified.code}: Firebase Storage bucket unavailable; stored compact ${formatBytesCompact(compact.sizeBytes)} thumbnail fallback (no full-size image, 1MB doc limit applies).`,
-        };
-      }
 
       throw new MediaUploadError(classified.code, classified.message, classified.isBucketUnavailable);
     }
