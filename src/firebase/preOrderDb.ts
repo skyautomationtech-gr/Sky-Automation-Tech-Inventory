@@ -54,6 +54,14 @@ import {
   sanitizeData,
 } from './db';
 import {
+  isOrderConfirmedForDashboard,
+  readDashboardInventoryInTxn,
+  readDashboardSalesDailyInTxn,
+  writeDashboardInventoryDeltaInTxn,
+  writeDashboardSalesDailyDeltaInTxn,
+  type ProductChangePair,
+} from './dashboardSummary';
+import {
   AccountingPosting,
   CancelCustomerResolution,
   CancelStockResolution,
@@ -7279,11 +7287,12 @@ export async function receivePreOrderStock(
       )
     );
 
-    const [receiptSnap, costSnap, statsSnap, finSettingsSnap, ...productSnaps] = await Promise.all([
+    const [receiptSnap, costSnap, statsSnap, finSettingsSnap, dashInvSummary, ...productSnaps] = await Promise.all([
       txn.get(receiptRef),
       txn.get(costRef),
       txn.get(doc(db, 'preOrderStats', 'summary')),
       txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
+      readDashboardInventoryInTxn(txn),
       ...uniqueProductIds.map((pid) => txn.get(doc(db, 'products', pid))),
     ]);
     const finSettings = normalizeFinSettingsDoc(
@@ -7394,6 +7403,7 @@ export async function receivePreOrderStock(
     let firstDamagedLossId = '';
 
     const itemsBreakdown: PreOrderReceiptItemBreakdown[] = [];
+    const dashInvChanges: ProductChangePair[] = [];
 
     for (let idx = 0; idx < requestedLines.length; idx++) {
       const line = requestedLines[idx];
@@ -7627,6 +7637,11 @@ export async function receivePreOrderStock(
         };
 
         txn.set(newProdRef, sanitizeData(newProductPayload));
+        dashInvChanges.push({
+          productId: resolvedProductId,
+          oldProduct: null,
+          newProduct: { id: resolvedProductId, ...newProductPayload },
+        });
 
         if (lineGoodQty > 0) {
           const stockLogRef = doc(collection(db, 'stockLogs'));
@@ -7735,6 +7750,14 @@ export async function receivePreOrderStock(
           : {}),
       };
       txn.update(doc(db, 'products', pid), sanitizeData(productPatch));
+      dashInvChanges.push({
+        productId: pid,
+        oldProduct: { ...state.prodData, id: pid },
+        newProduct: { ...state.prodData, id: pid, ...productPatch },
+      });
+    }
+    if (dashInvChanges.length > 0) {
+      writeDashboardInventoryDeltaInTxn(txn, dashInvSummary, dashInvChanges, actor.id, now);
     }
 
     const totalGoodUnits = multiCost.totalGoodQty;
@@ -8050,6 +8073,7 @@ export async function convertPreOrderToSale(
     const prelimCourierName = input.courier?.trim() || po.courier || 'Hand to Hand';
     const prelimCourier = resolveFinCourierFromOrder({ courier: prelimCourierName });
 
+    const convertOrderDateIso = getDhakaIsoDate(new Date(now));
     // ALL REMAINING READS FIRST
     const [
       costSnap,
@@ -8063,6 +8087,8 @@ export async function convertPreOrderToSale(
       finCourierSnap,
       finSaleLedgerSnap,
       finSummaryState,
+      dashInvSummary,
+      dashSalesDaily,
       ...productSnaps
     ] = await Promise.all([
       txn.get(costRef),
@@ -8075,7 +8101,9 @@ export async function convertPreOrderToSale(
       txn.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
       txn.get(doc(db, FIN_COLLECTIONS.COURIERS, prelimCourier.courierId)),
       txn.get(doc(db, FIN_COLLECTIONS.LEDGER, getOrderSaleLedgerId(allocatedOrderId))),
-      readFinSummaryRefsInTransaction(txn, [getDhakaIsoDate(new Date(now))], now),
+      readFinSummaryRefsInTransaction(txn, [convertOrderDateIso], now),
+      readDashboardInventoryInTxn(txn),
+      readDashboardSalesDailyInTxn(txn, convertOrderDateIso),
       ...uniqueProductIds.map((pid) => txn.get(doc(db, 'products', pid))),
     ]);
     const finSettings = normalizeFinSettingsDoc(
@@ -8384,6 +8412,7 @@ export async function convertPreOrderToSale(
     // ALL WRITES START HERE
     txn.set(countersRef, counterPatch, { merge: true });
 
+    const convDashInvChanges: ProductChangePair[] = [];
     for (const [pid, prodState] of productStateMap.entries()) {
       const nextTotalStock = prodState.variants.reduce((s, v) => s + (Number(v.stock) || 0), 0);
       const nextReservedTotal = prodState.variants.reduce((s, v) => s + Math.max(0, Number(v.reservedQty) || 0), 0);
@@ -8393,16 +8422,22 @@ export async function convertPreOrderToSale(
         nextReservedTotal,
         prodState.prodData.reorderThreshold
       );
-      txn.update(
-        doc(db, 'products', pid),
-        sanitizeData({
-          variants: prodState.variants,
-          totalStock: nextTotalStock,
-          reservedQty: nextReservedTotal,
-          reservedForPreOrders: nextProdReservations,
-          stockStatus: nextStockStatus,
-        })
-      );
+      const prodPatch: Partial<Product> = {
+        variants: prodState.variants,
+        totalStock: nextTotalStock,
+        reservedQty: nextReservedTotal,
+        reservedForPreOrders: nextProdReservations,
+        stockStatus: nextStockStatus,
+      };
+      txn.update(doc(db, 'products', pid), sanitizeData(prodPatch));
+      convDashInvChanges.push({
+        productId: pid,
+        oldProduct: { ...prodState.prodData, id: pid },
+        newProduct: { ...prodState.prodData, id: pid, ...prodPatch },
+      });
+    }
+    if (convDashInvChanges.length > 0) {
+      writeDashboardInventoryDeltaInTxn(txn, dashInvSummary, convDashInvChanges, actor.id, now);
     }
 
     for (const logItem of pendingSaleLogs) {
@@ -8420,6 +8455,16 @@ export async function convertPreOrderToSale(
     const ordPayload = sanitizeData({ ...newOrderDoc, subBrand: sub, subBrandId: sub });
     delete ordPayload.id;
     txn.set(orderRef, ordPayload);
+    if (isOrderConfirmedForDashboard(newOrderDoc.status)) {
+      writeDashboardSalesDailyDeltaInTxn(
+        txn,
+        dashSalesDaily,
+        convertOrderDateIso,
+        null,
+        { ...newOrderDoc, subBrand: sub },
+        now
+      );
+    }
     txn.set(invoiceRef, sanitizeData({ ...newInvoiceDoc, subBrand: sub, subBrandId: sub }));
 
     if (customerRef && custSnap && custSnap.exists()) {
@@ -8744,6 +8789,7 @@ export async function cancelAndReconcilePreOrder(
       finCancelAccSnap,
       finCancelRefSnap,
       finSummaryState,
+      cancelDashInvSummary,
       ...cancelProdSnaps
     ] = await Promise.all([
       txn.get(costRef),
@@ -8759,6 +8805,7 @@ export async function cancelAndReconcilePreOrder(
       finCancelRefundAccId
         ? readFinSummaryRefsInTransaction(txn, [cancelFinDate], now)
         : Promise.resolve(null),
+      cancelProductIds.length > 0 ? readDashboardInventoryInTxn(txn) : Promise.resolve(null),
       ...cancelProductIds.map((pid) => txn.get(doc(db, 'products', pid))),
     ]);
     const finSettings = normalizeFinSettingsDoc(
@@ -9140,6 +9187,7 @@ export async function cancelAndReconcilePreOrder(
         }
       }
 
+      const cancelDashInvChanges: ProductChangePair[] = [];
       for (const [pid, state] of cancelProductMap.entries()) {
         const nextTotalStock = state.variants.reduce((s, v) => s + (Number(v.stock) || 0), 0);
         const nextTotalReserved = state.variants.reduce((s, v) => s + Math.max(0, Number(v.reservedQty) || 0), 0);
@@ -9149,17 +9197,23 @@ export async function cancelAndReconcilePreOrder(
           nextTotalReserved,
           state.prodData.reorderThreshold
         );
+        const cancelProdPatch: Partial<Product> = {
+          variants: state.variants,
+          totalStock: nextTotalStock,
+          reservedQty: nextTotalReserved,
+          reservedForPreOrders: nextProdRes,
+          stockStatus: nextStockStatus,
+        };
 
-        txn.update(
-          doc(db, 'products', pid),
-          sanitizeData({
-            variants: state.variants,
-            totalStock: nextTotalStock,
-            reservedQty: nextTotalReserved,
-            reservedForPreOrders: nextProdRes,
-            stockStatus: nextStockStatus,
-          })
-        );
+        txn.update(doc(db, 'products', pid), sanitizeData(cancelProdPatch));
+        cancelDashInvChanges.push({
+          productId: pid,
+          oldProduct: { ...state.prodData, id: pid },
+          newProduct: { ...state.prodData, id: pid, ...cancelProdPatch },
+        });
+      }
+      if (cancelDashInvSummary && cancelDashInvChanges.length > 0) {
+        writeDashboardInventoryDeltaInTxn(txn, cancelDashInvSummary, cancelDashInvChanges, actor.id, now);
       }
 
       if (resolvedStockRes === 'release_normal' && goodValue > 0 && finSettings.legacyAccountingPostingsEnabled !== false) {

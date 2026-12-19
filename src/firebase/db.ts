@@ -69,6 +69,15 @@ import {
 } from '../finance/salesPosting';
 import { buildPaymentTxnLockId, normalizePaymentTxnRef } from '../preOrders/constants';
 import {
+  isOrderConfirmedForDashboard,
+  isOrderReturnedForDashboard,
+  readDashboardInventoryInTxn,
+  readDashboardSalesDailyInTxn,
+  writeDashboardInventoryDeltaInTxn,
+  writeDashboardSalesDailyDeltaInTxn,
+  type ProductChangePair,
+} from './dashboardSummary';
+import {
   sanitizeData,
   OperationType,
   localStore,
@@ -1766,6 +1775,7 @@ export async function addProduct(product: Omit<Product, 'id'>, userId: string, u
   invalidateProductsCache();
   try {
     const colRef = collection(db, 'products');
+    const newProdRef = doc(colRef);
     const preparedVariants = prepareVariantsForWrite(
       product.variants,
       product.sellingPrice,
@@ -1798,30 +1808,50 @@ export async function addProduct(product: Omit<Product, 'id'>, userId: string, u
       stockStatus,
       createdAt: product.createdAt || nowTs
     });
-    const docRef = await addDoc(colRef, sanitizedProduct);
+
+    await runTransaction(db, async (txn) => {
+      const prevInvSummary = await readDashboardInventoryInTxn(txn);
+      txn.set(newProdRef, sanitizedProduct);
+      if (totalQty > 0) {
+        const logRef = doc(collection(db, 'stockLogs'));
+        txn.set(
+          logRef,
+          sanitizeData({
+            productId: newProdRef.id,
+            productName: product.name,
+            type: 'in',
+            qty: totalQty,
+            reason: 'Opening Stock',
+            userId,
+            userName,
+            beforeQty: 0,
+            afterQty: totalQty,
+            refNo: 'OPEN-STOCK',
+            timestamp: nowTs,
+          })
+        );
+      }
+      writeDashboardInventoryDeltaInTxn(
+        txn,
+        prevInvSummary,
+        [
+          {
+            productId: newProdRef.id,
+            oldProduct: null,
+            newProduct: { id: newProdRef.id, ...sanitizedProduct } as Product,
+          },
+        ],
+        userId || auth?.currentUser?.uid,
+        nowTs
+      );
+    });
     perfTrackWrite('products/addProduct', 1);
 
-    // Create an initial stock log / opening stock entry if opening stock > 0
-    if (totalQty > 0) {
-      await addStockLog({
-        productId: docRef.id,
-        productName: product.name,
-        type: 'in',
-        qty: totalQty,
-        reason: 'Opening Stock',
-        userId,
-        userName,
-        beforeQty: 0,
-        afterQty: totalQty,
-        refNo: 'OPEN-STOCK'
-      });
-    }
-
     // Auto Push Product-Only to Sky Reseller App if Enabled
-    const newProductObj = { id: docRef.id, ...sanitizedProduct } as Product;
+    const newProductObj = { id: newProdRef.id, ...sanitizedProduct } as Product;
     pushProductToReseller(newProductObj, 'add').catch(e => console.warn('Auto reseller sync failed:', e));
 
-    return docRef.id;
+    return newProdRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'products');
   }
@@ -1856,7 +1886,39 @@ export async function updateProduct(id: string, updatedFields: Partial<Product>)
     }
     const docRef = doc(db, 'products', id);
     const sanitizedData = sanitizeData(payload);
-    await updateDoc(docRef, sanitizedData);
+    const affectsInventorySummary =
+      payload.variants !== undefined ||
+      payload.costPrice !== undefined ||
+      payload.reorderThreshold !== undefined ||
+      payload.archived !== undefined ||
+      payload.status !== undefined ||
+      payload.category !== undefined ||
+      payload.mainCategory !== undefined ||
+      payload.name !== undefined ||
+      payload.reservedQty !== undefined;
+
+    if (affectsInventorySummary) {
+      await runTransaction(db, async (txn) => {
+        const [oldSnap, prevInvSummary] = await Promise.all([
+          txn.get(docRef),
+          readDashboardInventoryInTxn(txn),
+        ]);
+        const oldProd = oldSnap.exists() ? ({ id, ...(oldSnap.data() as Product) } as Product) : null;
+        txn.update(docRef, sanitizedData);
+        if (oldProd) {
+          const mergedNew = { ...oldProd, ...sanitizedData, id } as Product;
+          writeDashboardInventoryDeltaInTxn(
+            txn,
+            prevInvSummary,
+            [{ productId: id, oldProduct: oldProd, newProduct: mergedNew }],
+            auth?.currentUser?.uid,
+            Date.now()
+          );
+        }
+      });
+    } else {
+      await updateDoc(docRef, sanitizedData);
+    }
     perfTrackWrite('products/updateProduct', 1);
 
     // Auto Push Product-Only update to Sky Reseller App if Enabled
@@ -1871,7 +1933,23 @@ export async function archiveProduct(id: string): Promise<void> {
   invalidateProductsCache();
   const docRef = doc(db, 'products', id);
   try {
-    await updateDoc(docRef, { archived: true });
+    await runTransaction(db, async (txn) => {
+      const [oldSnap, prevInvSummary] = await Promise.all([
+        txn.get(docRef),
+        readDashboardInventoryInTxn(txn),
+      ]);
+      const oldProd = oldSnap.exists() ? ({ id, ...(oldSnap.data() as Product) } as Product) : null;
+      txn.update(docRef, { archived: true });
+      if (oldProd) {
+        writeDashboardInventoryDeltaInTxn(
+          txn,
+          prevInvSummary,
+          [{ productId: id, oldProduct: oldProd, newProduct: { ...oldProd, archived: true } }],
+          auth?.currentUser?.uid,
+          Date.now()
+        );
+      }
+    });
     perfTrackWrite('products/archiveProduct', 1);
   } catch (error) {
     console.error(`[db.ts] archiveProduct failed for id: ${id}:`, error);
@@ -1883,7 +1961,23 @@ export async function deleteProduct(id: string): Promise<void> {
   invalidateProductsCache();
   const docRef = doc(db, 'products', id);
   try {
-    await deleteDoc(docRef);
+    await runTransaction(db, async (txn) => {
+      const [oldSnap, prevInvSummary] = await Promise.all([
+        txn.get(docRef),
+        readDashboardInventoryInTxn(txn),
+      ]);
+      const oldProd = oldSnap.exists() ? ({ id, ...(oldSnap.data() as Product) } as Product) : null;
+      txn.delete(docRef);
+      if (oldProd) {
+        writeDashboardInventoryDeltaInTxn(
+          txn,
+          prevInvSummary,
+          [{ productId: id, oldProduct: oldProd, newProduct: null }],
+          auth?.currentUser?.uid,
+          Date.now()
+        );
+      }
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, 'products/' + id);
   }
@@ -3450,10 +3544,11 @@ export async function addOrder(orderData: Omit<Order, 'id'>): Promise<string> {
       const saleLedgerId = getOrderSaleLedgerId(orderId);
       const saleLedgerRef = doc(db, FIN_COLLECTIONS.LEDGER, saleLedgerId);
 
-      const [settingsSnap, saleLedgerSnap, summaryState, ...otherSnaps] = await Promise.all([
+      const [settingsSnap, saleLedgerSnap, summaryState, dashSalesDaily, ...otherSnaps] = await Promise.all([
         txn.get(settingsRef),
         txn.get(saleLedgerRef),
         readFinSummaryRefsInTransaction(txn, [orderDate], now),
+        readDashboardSalesDailyInTxn(txn, orderDate),
         ...neededAccountIds.map((accId) => txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId))),
         ...nonPrePayments.map((h) =>
           txn.get(doc(db, FIN_COLLECTIONS.LEDGER, getOrderPaymentLedgerId(orderId, h.id || 'init')))
@@ -3600,6 +3695,9 @@ export async function addOrder(orderData: Omit<Order, 'id'>): Promise<string> {
       }
 
       txn.set(orderRef, sanitized);
+      if (isOrderConfirmedForDashboard(orderData.status) || isOrderReturnedForDashboard(orderData.status)) {
+        writeDashboardSalesDailyDeltaInTxn(txn, dashSalesDaily, orderDate, null, sanitized as Order, now);
+      }
     });
 
     perfTrackWrite('orders/addOrder', 1);
@@ -3746,13 +3844,16 @@ export async function updateOrderAndHandleStock(
       const resolvedCourierPrelim = resolveFinCourierFromOrder(updatedOrder);
       const saleLedgerId = getOrderSaleLedgerId(orderId);
       const revSaleLedgerId = getOrderSaleReversalLedgerId(orderId);
-      const [finSettingsSnap, finCourierSnap, saleLedgerSnap, revSaleLedgerSnap, summaryState] =
+      const [finSettingsSnap, finCourierSnap, saleLedgerSnap, revSaleLedgerSnap, summaryState, existingOrderSnap, dashInvSummary, dashSalesDaily] =
         await Promise.all([
           transaction.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
           transaction.get(doc(db, FIN_COLLECTIONS.COURIERS, resolvedCourierPrelim.courierId)),
           transaction.get(doc(db, FIN_COLLECTIONS.LEDGER, saleLedgerId)),
           transaction.get(doc(db, FIN_COLLECTIONS.LEDGER, revSaleLedgerId)),
           readFinSummaryRefsInTransaction(transaction, [finOrderDate], nowFin),
+          transaction.get(orderDocRef),
+          (shouldDeduct || shouldRestore) ? readDashboardInventoryInTxn(transaction) : Promise.resolve(null),
+          readDashboardSalesDailyInTxn(transaction, finOrderDate),
         ]);
       if (newStatus === 'Returned/Cancelled' && saleLedgerSnap.exists() && !revSaleLedgerSnap.exists()) {
         const origSaleForDate = saleLedgerSnap.data() as FinLedgerEntry;
@@ -3783,11 +3884,13 @@ export async function updateOrderAndHandleStock(
       
       // --- ALL WRITES MUST GO HERE ---
       // 1. Handle stock updates and stock logs
+      const dashInvChanges: ProductChangePair[] = [];
       if (shouldDeduct) {
+        const updatedProductDocs = new Map<string, Product>();
         for (const item of updatedOrder.items) {
           const productSnap = productSnaps.get(item.productId);
           if (productSnap && productSnap.exists()) {
-            const productData = productSnap.data() as Product;
+            const productData = (updatedProductDocs.get(item.productId) || productSnap.data()) as Product;
             const updatedVariants = productData.variants.map((v: Variant) => {
               if (v.id === item.variantId) {
                 const beforeQty = v.stock;
@@ -3825,6 +3928,15 @@ export async function updateOrderAndHandleStock(
             const deductTotalStock = updatedVariants.reduce((sum: number, v: Variant) => sum + (v.stock || 0), 0);
             const reservedTotal = updatedVariants.reduce((sum: number, v: Variant) => sum + (v.reservedQty || 0), 0);
             const deductStockStatus = computeAvailableStockStatus(deductTotalStock, reservedTotal);
+            const nextProdState: Product = {
+              ...productData,
+              id: item.productId,
+              variants: updatedVariants,
+              totalStock: deductTotalStock,
+              reservedQty: reservedTotal,
+              stockStatus: deductStockStatus,
+            };
+            updatedProductDocs.set(item.productId, nextProdState);
             transaction.update(productRef, {
               variants: updatedVariants,
               totalStock: deductTotalStock,
@@ -3833,11 +3945,22 @@ export async function updateOrderAndHandleStock(
             });
           }
         }
+        updatedProductDocs.forEach((nextProd, pid) => {
+          const origSnap = productSnaps.get(pid);
+          if (origSnap && origSnap.exists()) {
+            dashInvChanges.push({
+              productId: pid,
+              oldProduct: { id: pid, ...(origSnap.data() as Product) },
+              newProduct: nextProd,
+            });
+          }
+        });
       } else if (shouldRestore) {
+        const updatedProductDocs = new Map<string, Product>();
         for (const item of updatedOrder.items) {
           const productSnap = productSnaps.get(item.productId);
           if (productSnap && productSnap.exists()) {
-            const productData = productSnap.data() as Product;
+            const productData = (updatedProductDocs.get(item.productId) || productSnap.data()) as Product;
             const updatedVariants = productData.variants.map((v: Variant) => {
               if (v.id === item.variantId) {
                 const beforeQty = v.stock;
@@ -3872,6 +3995,15 @@ export async function updateOrderAndHandleStock(
             const restoreTotalStock = updatedVariants.reduce((sum: number, v: Variant) => sum + (v.stock || 0), 0);
             const reservedTotal = updatedVariants.reduce((sum: number, v: Variant) => sum + (v.reservedQty || 0), 0);
             const restoreStockStatus = computeAvailableStockStatus(restoreTotalStock, reservedTotal);
+            const nextProdState: Product = {
+              ...productData,
+              id: item.productId,
+              variants: updatedVariants,
+              totalStock: restoreTotalStock,
+              reservedQty: reservedTotal,
+              stockStatus: restoreStockStatus,
+            };
+            updatedProductDocs.set(item.productId, nextProdState);
             transaction.update(productRef, {
               variants: updatedVariants,
               totalStock: restoreTotalStock,
@@ -3880,6 +4012,19 @@ export async function updateOrderAndHandleStock(
             });
           }
         }
+        updatedProductDocs.forEach((nextProd, pid) => {
+          const origSnap = productSnaps.get(pid);
+          if (origSnap && origSnap.exists()) {
+            dashInvChanges.push({
+              productId: pid,
+              oldProduct: { id: pid, ...(origSnap.data() as Product) },
+              newProduct: nextProd,
+            });
+          }
+        });
+      }
+      if (dashInvSummary && dashInvChanges.length > 0) {
+        writeDashboardInventoryDeltaInTxn(transaction, dashInvSummary, dashInvChanges, userId, nowFin);
       }
       
       // 2. Handle auto-invoice writes
@@ -4062,10 +4207,21 @@ export async function updateOrderAndHandleStock(
 
       writeFinSummaryStateInTransaction(transaction, summaryState);
       
-      // 4. Update the order itself
+      // 4. Update the order itself & daily dashboard sales summary
       const sanitizedOrder = sanitizeData(updatedOrder);
       delete sanitizedOrder.id;
       transaction.update(orderDocRef, sanitizedOrder);
+      const prevOrderForDash = existingOrderSnap && existingOrderSnap.exists()
+        ? ({ id: orderId, ...(existingOrderSnap.data() as Order) } as Order)
+        : null;
+      writeDashboardSalesDailyDeltaInTxn(
+        transaction,
+        dashSalesDaily,
+        finOrderDate,
+        prevOrderForDash,
+        { ...(prevOrderForDash || {}), ...sanitizedOrder, id: orderId } as Order,
+        nowFin
+      );
     });
     invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     dbCache.orders = null;
@@ -4133,13 +4289,16 @@ export async function updateOrderFullDetails(
         }
       }
 
-      let invoiceSnap = null;
-      if (existingOrder.invoiceId) {
-        const invoiceRef = doc(db, 'invoices', existingOrder.invoiceId);
-        invoiceSnap = await transaction.get(invoiceRef);
-      }
+      const dashOrderDate = getDhakaIsoDate(new Date(existingOrder.createdAt || Date.now()));
+      const [invoiceSnap, dashInvSummary, dashSalesDaily] = await Promise.all([
+        existingOrder.invoiceId ? transaction.get(doc(db, 'invoices', existingOrder.invoiceId)) : Promise.resolve(null),
+        isStockDeducted ? readDashboardInventoryInTxn(transaction) : Promise.resolve(null),
+        readDashboardSalesDailyInTxn(transaction, dashOrderDate),
+      ]);
 
       // --- ALL WRITES ---
+      const dashInvChanges: ProductChangePair[] = [];
+      const updatedProdStateMap = new Map<string, Product>();
       // 1. Handle stock adjustments (delta)
       if (isStockDeducted) {
         for (const key of Array.from(allVariantKeys)) {
@@ -4187,6 +4346,14 @@ export async function updateOrderFullDetails(
               const totalStock = updatedVariants.reduce((sum: number, v: Variant) => sum + (v.stock || 0), 0);
               const reservedTotal = updatedVariants.reduce((sum: number, v: Variant) => sum + (v.reservedQty || 0), 0);
               const stockStatus = computeAvailableStockStatus(totalStock, reservedTotal);
+              updatedProdStateMap.set(productId, {
+                ...productData,
+                id: productId,
+                variants: updatedVariants,
+                totalStock,
+                reservedQty: reservedTotal,
+                stockStatus,
+              });
               transaction.update(productRef, {
                 variants: updatedVariants,
                 totalStock,
@@ -4195,6 +4362,21 @@ export async function updateOrderFullDetails(
               });
             }
           }
+        }
+      }
+      if (dashInvSummary && updatedProdStateMap.size > 0) {
+        updatedProdStateMap.forEach((nextProd, pid) => {
+          const origSnap = productSnaps.get(pid);
+          if (origSnap && origSnap.exists()) {
+            dashInvChanges.push({
+              productId: pid,
+              oldProduct: { id: pid, ...(origSnap.data() as Product) },
+              newProduct: nextProd,
+            });
+          }
+        });
+        if (dashInvChanges.length > 0) {
+          writeDashboardInventoryDeltaInTxn(transaction, dashInvSummary, dashInvChanges, userId, Date.now());
         }
       }
 
@@ -4208,6 +4390,14 @@ export async function updateOrderFullDetails(
       delete sanitizedOrderPayload.id;
 
       transaction.update(orderDocRef, sanitizedOrderPayload);
+      writeDashboardSalesDailyDeltaInTxn(
+        transaction,
+        dashSalesDaily,
+        dashOrderDate,
+        existingOrder,
+        { ...sanitizedOrderPayload, id: orderId } as Order,
+        Date.now()
+      );
 
       resultOrder = {
         ...existingOrder,
@@ -4889,6 +5079,7 @@ export async function recordOrderPayment(
       const payLedgerRef = doc(db, FIN_COLLECTIONS.LEDGER, payLedgerId);
 
       const payDate = getDhakaIsoDate(new Date(now));
+      const orderDashDate = getDhakaIsoDate(new Date(order.createdAt || now));
       const [
         invoiceSnap,
         preOrderSnap,
@@ -4898,6 +5089,7 @@ export async function recordOrderPayment(
         payLedgerSnap,
         lockSnap,
         summaryState,
+        dashSalesDaily,
       ] = await Promise.all([
         invoiceRef ? transaction.get(invoiceRef) : Promise.resolve(null),
         preOrderRef ? transaction.get(preOrderRef) : Promise.resolve(null),
@@ -4907,6 +5099,7 @@ export async function recordOrderPayment(
         transaction.get(payLedgerRef),
         lockRef ? transaction.get(lockRef) : Promise.resolve(null),
         readFinSummaryRefsInTransaction(transaction, [payDate], now),
+        readDashboardSalesDailyInTxn(transaction, orderDashDate),
       ]);
 
       if (lockRef && lockSnap?.exists()) {
@@ -5053,6 +5246,20 @@ export async function recordOrderPayment(
         amountDue: newAmountDue,
         paymentStatus: newPaymentStatus
       });
+      writeDashboardSalesDailyDeltaInTxn(
+        transaction,
+        dashSalesDaily,
+        orderDashDate,
+        order,
+        {
+          ...order,
+          paymentHistory: updatedHistory,
+          amountPaid: newAmountPaid,
+          amountDue: newAmountDue,
+          paymentStatus: newPaymentStatus,
+        },
+        now
+      );
       
       // Update active invoice if exists
       if (invoiceSnap && invoiceSnap.exists() && !invoiceSnap.data().voided && invoiceRef) {
@@ -5130,7 +5337,8 @@ export async function deleteOrderPayment(
           ? doc(db, 'preOrders', prelimOrder.preOrderId)
           : null;
 
-      const [orderSnap, invoiceSnap, preOrderSnap, origLedgerSnap, revLedgerSnap, fallbackAccSnap] =
+      const prelimDashDate = getDhakaIsoDate(new Date(prelimOrder.createdAt || now));
+      const [orderSnap, invoiceSnap, preOrderSnap, origLedgerSnap, revLedgerSnap, fallbackAccSnap, dashSalesDaily] =
         await Promise.all([
           transaction.get(orderRef),
           invoiceRef ? transaction.get(invoiceRef) : Promise.resolve(null),
@@ -5138,6 +5346,7 @@ export async function deleteOrderPayment(
           transaction.get(doc(db, FIN_COLLECTIONS.LEDGER, origLedgerId)),
           transaction.get(doc(db, FIN_COLLECTIONS.LEDGER, revLedgerId)),
           transaction.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, fallbackAccId)),
+          readDashboardSalesDailyInTxn(transaction, prelimDashDate),
         ]);
 
       if (!orderSnap.exists()) {
@@ -5245,6 +5454,14 @@ export async function deleteOrderPayment(
       };
 
       transaction.update(orderRef, orderUpdates);
+      writeDashboardSalesDailyDeltaInTxn(
+        transaction,
+        dashSalesDaily,
+        prelimDashDate,
+        order,
+        { ...order, ...orderUpdates },
+        now
+      );
 
       if (invoiceSnap && invoiceSnap.exists() && !invoiceSnap.data().voided && invoiceRef) {
         transaction.update(invoiceRef, {

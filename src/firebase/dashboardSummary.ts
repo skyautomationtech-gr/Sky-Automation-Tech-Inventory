@@ -1,0 +1,1253 @@
+import {
+  collection as fbCollection,
+  doc as fbDoc,
+  documentId as fbDocumentId,
+  getCountFromServer as fbGetCountFromServer,
+  getDoc as fbGetDoc,
+  getDocs as fbGetDocs,
+  isBreakerOrQuotaStopError,
+  limit as fbLimit,
+  onSnapshot as fbOnSnapshot,
+  orderBy as fbOrderBy,
+  query as fbQuery,
+  where as fbWhere,
+  writeBatch as fbWriteBatch,
+  type Transaction,
+} from './meteredFirestore';
+import { auth, db } from './config';
+import type { Order, Product, Variant } from '../types';
+import {
+  DHAKA_TIMEZONE,
+  getDhakaDateNDaysAgoIso,
+  getDhakaDayStartMs,
+  getDhakaIsoDate,
+} from '../utils/dhakaDate';
+import {
+  isLegacySatCode,
+  normalizeSubBrandCode,
+} from '../utils/subBrands';
+import {
+  getProductAvailableStock,
+  getVariantAvailableStock,
+  resolveVariantCostPrice,
+  resolveVariantReorderThreshold,
+} from '../utils/productVariants';
+import { perfTrackListener, perfTrackRead, perfTrackWrite } from '../utils/perfLogger';
+
+export const DASHBOARD_SUMMARY_COLLECTION = 'dashboard_summary';
+export const DASHBOARD_INVENTORY_DOC_ID = 'inventory';
+export const DASHBOARD_SALES_DAILY_PREFIX = 'sales_daily_';
+export const DASHBOARD_LOW_STOCK_LIST_MAX = 20;
+export const DASHBOARD_SALES_WINDOW_DAYS = 7;
+export const DASHBOARD_REBUILD_PRODUCTS_LIMIT = 500;
+export const DASHBOARD_REBUILD_ORDERS_LIMIT = 500;
+export const DASHBOARD_SUMMARY_CACHE_TTL_MS = 5 * 60 * 1000;
+
+const SALES_CONFIRMED_STATUSES = new Set(['Confirmed', 'Packed', 'Shipped', 'Delivered']);
+
+export interface DashboardInventoryLowStockItem {
+  id: string;
+  name: string;
+  qty: number;
+  reorderLevel: number;
+}
+
+export interface DashboardInventorySummaryDoc {
+  id: 'inventory';
+  totalValuation: number;
+  totalUnits: number;
+  skuCount: number;
+  lowStockCount: number;
+  lowStockList: DashboardInventoryLowStockItem[]; // max 20
+  categoryCounts: Record<string, number>;
+  updatedAt: number;
+  updatedBy?: string;
+}
+
+export interface DashboardDailyBrandSales {
+  salesTotal: number;
+  orderCount: number;
+  collectedAmount: number;
+  dueAmount: number;
+  returnedTotal: number;
+  returnedCount: number;
+}
+
+export interface DashboardSalesDailyDoc {
+  id: string; // sales_daily_YYYY-MM-DD
+  date: string; // YYYY-MM-DD (Asia/Dhaka)
+  brands: {
+    sat: DashboardDailyBrandSales;
+    [brandKey: string]: DashboardDailyBrandSales; // e.g. gz, rtx
+  };
+  updatedAt: number;
+}
+
+export interface DashboardSummaryAdapter {
+  getDb: () => any;
+  getCurrentUid: () => string | null;
+  doc: (firestore: any, col: string, id: string) => any;
+  collection: (firestore: any, col: string) => any;
+  query: (target: any, ...constraints: any[]) => any;
+  where: (field: any, op: string, value: any) => any;
+  documentId: () => any;
+  orderBy: (field: string, dir?: 'asc' | 'desc') => any;
+  limit: (n: number) => any;
+  getDoc: (ref: any) => Promise<any>;
+  getDocs: (q: any) => Promise<any>;
+  getCountFromServer: (q: any) => Promise<any>;
+  writeBatch: (firestore: any) => any;
+  onSnapshot: (ref: any, onNext: (snap: any) => void, onError?: (err: any) => void) => () => void;
+}
+
+const defaultAdapter: DashboardSummaryAdapter = {
+  getDb: () => db,
+  getCurrentUid: () => auth?.currentUser?.uid || null,
+  doc: (firestore, col, id) => fbDoc(firestore, col, id),
+  collection: (firestore, col) => fbCollection(firestore, col),
+  query: (target, ...constraints) => fbQuery(target, ...constraints),
+  where: (field, op, value) => fbWhere(field, op as any, value),
+  documentId: () => fbDocumentId(),
+  orderBy: (field, dir) => fbOrderBy(field, dir),
+  limit: (n) => fbLimit(n),
+  getDoc: (ref) => fbGetDoc(ref),
+  getDocs: (q) => fbGetDocs(q),
+  getCountFromServer: (q) => fbGetCountFromServer(q),
+  writeBatch: (firestore) => fbWriteBatch(firestore),
+  onSnapshot: (ref, onNext, onError) => fbOnSnapshot(ref, onNext, onError),
+};
+
+let activeAdapter: DashboardSummaryAdapter = defaultAdapter;
+
+export function setDashboardSummaryAdapter(adapter: Partial<DashboardSummaryAdapter> | null): void {
+  activeAdapter = adapter ? { ...defaultAdapter, ...adapter } : defaultAdapter;
+}
+
+// ==========================================
+// IN-MEMORY SESSION CACHE & IN-FLIGHT DEDUP
+// ==========================================
+let cachedInventorySummary: { data: DashboardInventorySummaryDoc; ts: number } | null = null;
+const cachedSalesDaily = new Map<string, { data: DashboardSalesDailyDoc; ts: number }>();
+let inventoryInFlight: Promise<DashboardInventorySummaryDoc | null> | null = null;
+const salesDailyInFlight = new Map<string, Promise<DashboardSalesDailyDoc[]>>();
+
+export function resetDashboardSummaryCache(): void {
+  cachedInventorySummary = null;
+  cachedSalesDaily.clear();
+  inventoryInFlight = null;
+  salesDailyInFlight.clear();
+}
+
+export function getCachedDashboardInventorySummary(): DashboardInventorySummaryDoc | null {
+  return cachedInventorySummary?.data || null;
+}
+
+// ==========================================
+// DOCUMENT ID & REF HELPERS
+// ==========================================
+export function getDashboardSalesDailyDocId(dateIso: string): string {
+  return `${DASHBOARD_SALES_DAILY_PREFIX}${dateIso}`;
+}
+
+export function getDashboardInventoryDocRef() {
+  return activeAdapter.doc(
+    activeAdapter.getDb(),
+    DASHBOARD_SUMMARY_COLLECTION,
+    DASHBOARD_INVENTORY_DOC_ID
+  );
+}
+
+export function getDashboardSalesDailyDocRef(dateIso: string) {
+  return activeAdapter.doc(
+    activeAdapter.getDb(),
+    DASHBOARD_SUMMARY_COLLECTION,
+    getDashboardSalesDailyDocId(dateIso)
+  );
+}
+
+export function getLast7DhakaDateIsos(nowMs: number = Date.now()): string[] {
+  const dates: string[] = [];
+  for (let i = DASHBOARD_SALES_WINDOW_DAYS - 1; i >= 0; i -= 1) {
+    dates.push(getDhakaDateNDaysAgoIso(i, nowMs));
+  }
+  return dates;
+}
+
+export function createEmptyBrandSales(): DashboardDailyBrandSales {
+  return {
+    salesTotal: 0,
+    orderCount: 0,
+    collectedAmount: 0,
+    dueAmount: 0,
+    returnedTotal: 0,
+    returnedCount: 0,
+  };
+}
+
+export function createEmptyInventorySummary(nowMs: number = Date.now()): DashboardInventorySummaryDoc {
+  return {
+    id: DASHBOARD_INVENTORY_DOC_ID,
+    totalValuation: 0,
+    totalUnits: 0,
+    skuCount: 0,
+    lowStockCount: 0,
+    lowStockList: [],
+    categoryCounts: {},
+    updatedAt: nowMs,
+  };
+}
+
+export function createEmptySalesDailyDoc(dateIso: string, nowMs: number = Date.now()): DashboardSalesDailyDoc {
+  return {
+    id: getDashboardSalesDailyDocId(dateIso),
+    date: dateIso,
+    brands: {
+      sat: createEmptyBrandSales(),
+    },
+    updatedAt: nowMs,
+  };
+}
+
+function roundMoney2(n: number): number {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+export function normalizeBrandKeyForSummary(rawBrand?: string | null): string {
+  const norm = normalizeSubBrandCode(rawBrand);
+  if (!norm || isLegacySatCode(norm)) return 'sat';
+  return norm.toLowerCase();
+}
+
+function normalizeLowStockItem(item: Partial<DashboardInventoryLowStockItem>): DashboardInventoryLowStockItem {
+  return {
+    id: String(item.id || ''),
+    name: String(item.name || 'Unnamed Product').slice(0, 120),
+    qty: Math.max(0, Math.round(Number(item.qty) || 0)),
+    reorderLevel: Math.max(0, Math.round(Number(item.reorderLevel) || 0)),
+  };
+}
+
+function sortAndTrimLowStockList(
+  list: DashboardInventoryLowStockItem[]
+): DashboardInventoryLowStockItem[] {
+  return [...list]
+    .filter((item) => Boolean(item.id))
+    .sort((a, b) => {
+      const gapA = a.qty - a.reorderLevel;
+      const gapB = b.qty - b.reorderLevel;
+      if (gapA !== gapB) return gapA - gapB;
+      return a.qty - b.qty || a.name.localeCompare(b.name);
+    })
+    .slice(0, DASHBOARD_LOW_STOCK_LIST_MAX);
+}
+
+// ==========================================
+// PURE INVENTORY CONTRIBUTION & DELTA HELPERS
+// ==========================================
+export interface ProductInventoryContribution {
+  included: boolean;
+  skuCount: number;
+  units: number;
+  valuation: number;
+  isLowStock: boolean;
+  category: string;
+  lowStockItem: DashboardInventoryLowStockItem | null;
+}
+
+export function computeProductInventoryContribution(
+  product?: (Partial<Product> & { id?: string }) | null
+): ProductInventoryContribution {
+  if (!product || product.archived || product.status !== 'approved') {
+    return {
+      included: false,
+      skuCount: 0,
+      units: 0,
+      valuation: 0,
+      isLowStock: false,
+      category: 'Uncategorized',
+      lowStockItem: null,
+    };
+  }
+
+  const allVars: Variant[] = Array.isArray(product.variants) ? product.variants : [];
+  const activeVars = allVars.filter((v) => !v.inactive);
+  const listVars = activeVars.length > 0 ? activeVars : allVars;
+
+  const units = listVars.reduce((acc, v) => acc + Math.max(0, Number(v.stock) || 0), 0);
+  const valuation = roundMoney2(
+    listVars.reduce((acc, v) => {
+      const qty = Math.max(0, Number(v.stock) || 0);
+      const cost = resolveVariantCostPrice(Number(product.costPrice) || 0, v);
+      return acc + qty * cost;
+    }, 0)
+  );
+
+  const avail = getProductAvailableStock(product as Product);
+  const reorderLevel = Math.max(0, Number(product.reorderThreshold) || 0);
+  const isLowStock =
+    avail <= reorderLevel ||
+    listVars.some(
+      (v) => getVariantAvailableStock(v) <= resolveVariantReorderThreshold(reorderLevel, v)
+    );
+
+  const category = String(product.mainCategory || product.category || 'Uncategorized').trim() || 'Uncategorized';
+  const lowStockItem =
+    isLowStock && product.id
+      ? normalizeLowStockItem({
+          id: product.id,
+          name: product.name || 'Unnamed Product',
+          qty: Math.max(0, avail),
+          reorderLevel,
+        })
+      : null;
+
+  return {
+    included: true,
+    skuCount: 1,
+    units,
+    valuation,
+    isLowStock,
+    category,
+    lowStockItem,
+  };
+}
+
+export function computeDashboardInventorySummaryFromProducts(
+  products: Array<Product & { id: string }>,
+  updatedBy?: string,
+  nowMs: number = Date.now()
+): DashboardInventorySummaryDoc {
+  const categoryCounts: Record<string, number> = {};
+  const lowStockItems: DashboardInventoryLowStockItem[] = [];
+  let totalValuation = 0;
+  let totalUnits = 0;
+  let skuCount = 0;
+  let lowStockCount = 0;
+
+  for (const prod of products) {
+    const contrib = computeProductInventoryContribution(prod);
+    if (!contrib.included) continue;
+    skuCount += contrib.skuCount;
+    totalUnits += contrib.units;
+    totalValuation += contrib.valuation;
+    if (contrib.isLowStock) {
+      lowStockCount += 1;
+      if (contrib.lowStockItem) {
+        lowStockItems.push(contrib.lowStockItem);
+      }
+    }
+    if (contrib.units > 0 || categoryCounts[contrib.category] !== undefined) {
+      categoryCounts[contrib.category] = (categoryCounts[contrib.category] || 0) + contrib.units;
+    } else {
+      categoryCounts[contrib.category] = (categoryCounts[contrib.category] || 0) + 0;
+    }
+  }
+
+  return {
+    id: DASHBOARD_INVENTORY_DOC_ID,
+    totalValuation: roundMoney2(totalValuation),
+    totalUnits: Math.max(0, Math.round(totalUnits)),
+    skuCount: Math.max(0, Math.round(skuCount)),
+    lowStockCount: Math.max(0, Math.round(lowStockCount)),
+    lowStockList: sortAndTrimLowStockList(lowStockItems),
+    categoryCounts,
+    updatedAt: nowMs,
+    ...(updatedBy ? { updatedBy } : {}),
+  };
+}
+
+export function normalizeDashboardInventoryDoc(
+  raw: any,
+  nowMs: number = Date.now()
+): DashboardInventorySummaryDoc {
+  if (!raw || typeof raw !== 'object') {
+    return createEmptyInventorySummary(nowMs);
+  }
+  const categoryCounts: Record<string, number> = {};
+  if (raw.categoryCounts && typeof raw.categoryCounts === 'object') {
+    for (const [k, v] of Object.entries(raw.categoryCounts)) {
+      const val = Math.max(0, Math.round(Number(v) || 0));
+      if (k && val >= 0) categoryCounts[k] = val;
+    }
+  }
+  const rawList = Array.isArray(raw.lowStockList) ? raw.lowStockList : [];
+  const lowStockList = sortAndTrimLowStockList(rawList.map(normalizeLowStockItem));
+  return {
+    id: DASHBOARD_INVENTORY_DOC_ID,
+    totalValuation: roundMoney2(Math.max(0, Number(raw.totalValuation) || 0)),
+    totalUnits: Math.max(0, Math.round(Number(raw.totalUnits) || 0)),
+    skuCount: Math.max(0, Math.round(Number(raw.skuCount) || 0)),
+    lowStockCount: Math.max(0, Math.round(Number(raw.lowStockCount) || 0)),
+    lowStockList,
+    categoryCounts,
+    updatedAt: Number(raw.updatedAt) || nowMs,
+    ...(raw.updatedBy ? { updatedBy: String(raw.updatedBy) } : {}),
+  };
+}
+
+export interface ProductChangePair {
+  productId: string;
+  oldProduct: (Partial<Product> & { id?: string }) | null;
+  newProduct: (Partial<Product> & { id?: string }) | null;
+}
+
+/**
+ * Applies one or more product before/after changes to the parent-owned dashboard_summary/inventory doc.
+ */
+export function applyProductInventoryDeltas(
+  prevDoc: DashboardInventorySummaryDoc | null | undefined,
+  changes: ProductChangePair[],
+  updatedBy?: string,
+  nowMs: number = Date.now()
+): DashboardInventorySummaryDoc {
+  const next = normalizeDashboardInventoryDoc(prevDoc, nowMs);
+  const lowStockMap = new Map<string, DashboardInventoryLowStockItem>();
+  for (const item of next.lowStockList) {
+    lowStockMap.set(item.id, item);
+  }
+  const categoryCounts: Record<string, number> = { ...next.categoryCounts };
+
+  let totalValuation = next.totalValuation;
+  let totalUnits = next.totalUnits;
+  let skuCount = next.skuCount;
+  let lowStockCount = next.lowStockCount;
+
+  for (const change of changes) {
+    const oldP = change.oldProduct ? { ...change.oldProduct, id: change.oldProduct.id || change.productId } : null;
+    const newP = change.newProduct ? { ...change.newProduct, id: change.newProduct.id || change.productId } : null;
+
+    const oldC = computeProductInventoryContribution(oldP);
+    const newC = computeProductInventoryContribution(newP);
+
+    skuCount = Math.max(0, skuCount - oldC.skuCount + newC.skuCount);
+    totalUnits = Math.max(0, totalUnits - oldC.units + newC.units);
+    totalValuation = Math.max(0, roundMoney2(totalValuation - oldC.valuation + newC.valuation));
+    lowStockCount = Math.max(0, lowStockCount - (oldC.isLowStock ? 1 : 0) + (newC.isLowStock ? 1 : 0));
+
+    if (oldC.included) {
+      const prevCat = Math.max(0, (categoryCounts[oldC.category] || 0) - oldC.units);
+      if (prevCat <= 0) {
+        delete categoryCounts[oldC.category];
+      } else {
+        categoryCounts[oldC.category] = prevCat;
+      }
+    }
+    if (newC.included) {
+      const nextCat = Math.max(0, (categoryCounts[newC.category] || 0) + newC.units);
+      if (nextCat > 0 || newC.skuCount > 0) {
+        categoryCounts[newC.category] = nextCat;
+      }
+    }
+
+    lowStockMap.delete(change.productId);
+    if (newC.included && newC.isLowStock && newC.lowStockItem) {
+      lowStockMap.set(change.productId, newC.lowStockItem);
+    }
+  }
+
+  return {
+    id: DASHBOARD_INVENTORY_DOC_ID,
+    totalValuation,
+    totalUnits,
+    skuCount,
+    lowStockCount,
+    lowStockList: sortAndTrimLowStockList(Array.from(lowStockMap.values())),
+    categoryCounts,
+    updatedAt: nowMs,
+    ...(updatedBy ? { updatedBy } : next.updatedBy ? { updatedBy: next.updatedBy } : {}),
+  };
+}
+
+/**
+ * Strips undefined keys and prepares inventory summary doc for Firestore write rules.
+ */
+export function serializeDashboardInventoryDoc(
+  docData: DashboardInventorySummaryDoc
+): Record<string, any> {
+  const out: Record<string, any> = {
+    id: DASHBOARD_INVENTORY_DOC_ID,
+    totalValuation: roundMoney2(Math.max(0, Number(docData.totalValuation) || 0)),
+    totalUnits: Math.max(0, Math.round(Number(docData.totalUnits) || 0)),
+    skuCount: Math.max(0, Math.round(Number(docData.skuCount) || 0)),
+    lowStockCount: Math.max(0, Math.round(Number(docData.lowStockCount) || 0)),
+    lowStockList: sortAndTrimLowStockList(docData.lowStockList || []).map((i) => ({
+      id: i.id,
+      name: i.name,
+      qty: i.qty,
+      reorderLevel: i.reorderLevel,
+    })),
+    categoryCounts: { ...(docData.categoryCounts || {}) },
+    updatedAt: Number(docData.updatedAt) || Date.now(),
+  };
+  if (docData.updatedBy) {
+    out.updatedBy = String(docData.updatedBy).slice(0, 128);
+  }
+  return out;
+}
+
+// ==========================================
+// PURE DAILY SALES CONTRIBUTION & DELTA HELPERS
+// ==========================================
+export function isOrderConfirmedForDashboard(status?: string | null): boolean {
+  return Boolean(status && SALES_CONFIRMED_STATUSES.has(status));
+}
+
+export function isOrderReturnedForDashboard(status?: string | null): boolean {
+  return status === 'Returned/Cancelled';
+}
+
+export function computeOrderSalesBucket(order?: Partial<Order> | null): DashboardDailyBrandSales {
+  if (!order) return createEmptyBrandSales();
+  if (isOrderReturnedForDashboard(order.status)) {
+    return {
+      salesTotal: 0,
+      orderCount: 0,
+      collectedAmount: 0,
+      dueAmount: 0,
+      returnedTotal: roundMoney2(Math.max(0, Number(order.totalAmount) || 0)),
+      returnedCount: 1,
+    };
+  }
+  if (!isOrderConfirmedForDashboard(order.status)) {
+    return createEmptyBrandSales();
+  }
+  const total = roundMoney2(Math.max(0, Number(order.totalAmount) || 0));
+  const paid = roundMoney2(Math.max(0, Number(order.amountPaid) || 0));
+  const due = roundMoney2(
+    order.amountDue !== undefined
+      ? Math.max(0, Number(order.amountDue) || 0)
+      : Math.max(0, total - paid)
+  );
+  return {
+    salesTotal: total,
+    orderCount: 1,
+    collectedAmount: paid,
+    dueAmount: due,
+    returnedTotal: 0,
+    returnedCount: 0,
+  };
+}
+
+function addBuckets(a: DashboardDailyBrandSales, b: DashboardDailyBrandSales, sign: 1 | -1 = 1): DashboardDailyBrandSales {
+  return {
+    salesTotal: roundMoney2(Math.max(0, a.salesTotal + sign * b.salesTotal)),
+    orderCount: Math.max(0, Math.round(a.orderCount + sign * b.orderCount)),
+    collectedAmount: roundMoney2(Math.max(0, a.collectedAmount + sign * b.collectedAmount)),
+    dueAmount: roundMoney2(Math.max(0, a.dueAmount + sign * b.dueAmount)),
+    returnedTotal: roundMoney2(Math.max(0, a.returnedTotal + sign * b.returnedTotal)),
+    returnedCount: Math.max(0, Math.round(a.returnedCount + sign * b.returnedCount)),
+  };
+}
+
+export function normalizeBrandSalesBucket(raw: any): DashboardDailyBrandSales {
+  if (!raw || typeof raw !== 'object') return createEmptyBrandSales();
+  return {
+    salesTotal: roundMoney2(Math.max(0, Number(raw.salesTotal) || 0)),
+    orderCount: Math.max(0, Math.round(Number(raw.orderCount) || 0)),
+    collectedAmount: roundMoney2(Math.max(0, Number(raw.collectedAmount) || 0)),
+    dueAmount: roundMoney2(Math.max(0, Number(raw.dueAmount) || 0)),
+    returnedTotal: roundMoney2(Math.max(0, Number(raw.returnedTotal) || 0)),
+    returnedCount: Math.max(0, Math.round(Number(raw.returnedCount) || 0)),
+  };
+}
+
+export function normalizeDashboardSalesDailyDoc(
+  raw: any,
+  dateIso: string,
+  nowMs: number = Date.now()
+): DashboardSalesDailyDoc {
+  const brands: Record<string, DashboardDailyBrandSales> = {
+    sat: createEmptyBrandSales(),
+  };
+  if (raw?.brands && typeof raw.brands === 'object') {
+    for (const [key, bucket] of Object.entries(raw.brands)) {
+      const cleanKey = String(key || '').trim().toLowerCase();
+      if (!cleanKey) continue;
+      brands[cleanKey] = normalizeBrandSalesBucket(bucket);
+    }
+  }
+  return {
+    id: getDashboardSalesDailyDocId(dateIso),
+    date: dateIso,
+    brands: brands as DashboardSalesDailyDoc['brands'],
+    updatedAt: Number(raw?.updatedAt) || nowMs,
+  };
+}
+
+export function recomputeSatTotalInSalesDoc(docData: DashboardSalesDailyDoc): DashboardSalesDailyDoc {
+  const sat = createEmptyBrandSales();
+  for (const [k, bucket] of Object.entries(docData.brands)) {
+    if (k === 'sat') continue;
+    sat.salesTotal = roundMoney2(sat.salesTotal + (bucket.salesTotal || 0));
+    sat.orderCount += bucket.orderCount || 0;
+    sat.collectedAmount = roundMoney2(sat.collectedAmount + (bucket.collectedAmount || 0));
+    sat.dueAmount = roundMoney2(sat.dueAmount + (bucket.dueAmount || 0));
+    sat.returnedTotal = roundMoney2(sat.returnedTotal + (bucket.returnedTotal || 0));
+    sat.returnedCount += bucket.returnedCount || 0;
+  }
+  return {
+    ...docData,
+    brands: {
+      ...docData.brands,
+      sat,
+    },
+  };
+}
+
+/**
+ * Applies an order before/after transition to dashboard_summary/sales_daily_{YYYY-MM-DD}.
+ * Updates both the specific selling brand key (e.g. 'gz', 'rtx') and 'sat' total.
+ */
+export function applyOrderSalesDelta(
+  prevDoc: DashboardSalesDailyDoc | null | undefined,
+  dateIso: string,
+  oldOrder: Partial<Order> | null,
+  newOrder: Partial<Order> | null,
+  nowMs: number = Date.now()
+): DashboardSalesDailyDoc {
+  const next = normalizeDashboardSalesDailyDoc(prevDoc, dateIso, nowMs);
+  const brands: Record<string, DashboardDailyBrandSales> = { ...next.brands };
+
+  if (oldOrder) {
+    const oldBrand = normalizeBrandKeyForSummary(oldOrder.subBrand);
+    const oldBucket = computeOrderSalesBucket(oldOrder);
+    if (
+      oldBucket.salesTotal ||
+      oldBucket.orderCount ||
+      oldBucket.collectedAmount ||
+      oldBucket.dueAmount ||
+      oldBucket.returnedTotal ||
+      oldBucket.returnedCount
+    ) {
+      if (oldBrand !== 'sat') {
+        brands[oldBrand] = addBuckets(brands[oldBrand] || createEmptyBrandSales(), oldBucket, -1);
+      }
+      brands.sat = addBuckets(brands.sat || createEmptyBrandSales(), oldBucket, -1);
+    }
+  }
+
+  if (newOrder) {
+    const newBrand = normalizeBrandKeyForSummary(newOrder.subBrand);
+    const newBucket = computeOrderSalesBucket(newOrder);
+    if (
+      newBucket.salesTotal ||
+      newBucket.orderCount ||
+      newBucket.collectedAmount ||
+      newBucket.dueAmount ||
+      newBucket.returnedTotal ||
+      newBucket.returnedCount
+    ) {
+      if (newBrand !== 'sat') {
+        brands[newBrand] = addBuckets(brands[newBrand] || createEmptyBrandSales(), newBucket, 1);
+      }
+      brands.sat = addBuckets(brands.sat || createEmptyBrandSales(), newBucket, 1);
+    }
+  }
+
+  return {
+    id: getDashboardSalesDailyDocId(dateIso),
+    date: dateIso,
+    brands: brands as DashboardSalesDailyDoc['brands'],
+    updatedAt: nowMs,
+  };
+}
+
+export function computeDashboardSalesDailyDocsFromOrders(
+  orders: Order[],
+  dateIsos: string[],
+  nowMs: number = Date.now()
+): DashboardSalesDailyDoc[] {
+  const byDate = new Map<string, DashboardSalesDailyDoc>();
+  for (const iso of dateIsos) {
+    byDate.set(iso, createEmptySalesDailyDoc(iso, nowMs));
+  }
+
+  for (const order of orders) {
+    if (!order) continue;
+    const orderIso = getDhakaIsoDate(order.createdAt || nowMs);
+    const existing = byDate.get(orderIso);
+    if (!existing) continue;
+    const updated = applyOrderSalesDelta(existing, orderIso, null, order, nowMs);
+    byDate.set(orderIso, updated);
+  }
+
+  return dateIsos.map((iso) => recomputeSatTotalInSalesDoc(byDate.get(iso)!));
+}
+
+// ==========================================
+// SCOPE-AWARE SALES AGGREGATION FOR DASHBOARD
+// ==========================================
+export interface AggregatedDashboardSales {
+  todaySales: number;
+  todayOrdersCount: number;
+  yesterdaySales: number;
+  vsYesterdayPercent: number;
+  totalDue: number;
+  totalCollected: number;
+  collectionRate: number;
+  windowSalesTotal: number;
+  todayBrandSplit: Record<string, number>;
+  dueBrandSplit: Record<string, number>;
+  brandSummaryRows: Array<{
+    key: string;
+    code: string;
+    salesTotal: number;
+    orderCount: number;
+    dueAmount: number;
+  }>;
+  weeklySalesTrend: Array<{
+    dateIso: string;
+    day: string;
+    amount: number;
+    count: number;
+  }>;
+  latestUpdatedAt: number;
+}
+
+export function pickScopedBucketFromSalesDoc(
+  salesDoc: DashboardSalesDailyDoc | null | undefined,
+  options: {
+    brandScope: string;
+    isSuperAdmin: boolean;
+    allowedBrandKeys: string[]; // lowercase e.g. ['gz'] or ['gz', 'rtx']
+  }
+): DashboardDailyBrandSales {
+  if (!salesDoc?.brands) return createEmptyBrandSales();
+
+  const normalizedScope = String(options.brandScope || 'ALL').trim().toUpperCase();
+  const isAllScope = !normalizedScope || normalizedScope === 'ALL';
+
+  // Single specific brand requested
+  if (!isAllScope) {
+    const scopeKey =
+      normalizedScope === 'LEGACY_SAT' || normalizedScope === 'SAT'
+        ? 'sat'
+        : normalizedScope.toLowerCase();
+    if (!options.isSuperAdmin && (scopeKey === 'sat' || !options.allowedBrandKeys.includes(scopeKey))) {
+      return createEmptyBrandSales();
+    }
+    return normalizeBrandSalesBucket(salesDoc.brands[scopeKey]);
+  }
+
+  // "All Selling Brands" scope:
+  // - Super Admin: strictly sum all non-'sat' selling brand maps (e.g. gz + rtx)
+  // - Brand Admin / Staff: strictly sum ONLY their allowed brand key(s)
+  const total = createEmptyBrandSales();
+  for (const [k, rawBucket] of Object.entries(salesDoc.brands)) {
+    const key = k.toLowerCase();
+    if (key === 'sat') continue;
+    if (!options.isSuperAdmin && !options.allowedBrandKeys.includes(key)) {
+      continue;
+    }
+    const b = normalizeBrandSalesBucket(rawBucket);
+    total.salesTotal = roundMoney2(total.salesTotal + b.salesTotal);
+    total.orderCount += b.orderCount;
+    total.collectedAmount = roundMoney2(total.collectedAmount + b.collectedAmount);
+    total.dueAmount = roundMoney2(total.dueAmount + b.dueAmount);
+    total.returnedTotal = roundMoney2(total.returnedTotal + b.returnedTotal);
+    total.returnedCount += b.returnedCount;
+  }
+  return total;
+}
+
+export function aggregateSalesFromDailyDocs(
+  dailyDocs: DashboardSalesDailyDoc[],
+  options: {
+    brandScope: string;
+    isSuperAdmin: boolean;
+    allowedBrandIds: string[]; // e.g. ['GZ'] or ['GZ', 'RTX']
+    sellingBrandCodes?: string[]; // e.g. ['GZ', 'RTX']
+    nowMs?: number;
+  }
+): AggregatedDashboardSales {
+  const nowMs = options.nowMs ?? Date.now();
+  const dateIsos = getLast7DhakaDateIsos(nowMs);
+  const todayIso = dateIsos[dateIsos.length - 1];
+  const yesterdayIso = dateIsos[dateIsos.length - 2];
+
+  const allowedBrandKeys = Array.from(
+    new Set(
+      (options.allowedBrandIds || [])
+        .map((c) => normalizeBrandKeyForSummary(c))
+        .filter((k) => Boolean(k) && k !== 'sat')
+    )
+  );
+  const sellingKeys = Array.from(
+    new Set(
+      (options.sellingBrandCodes || [])
+        .map((c) => normalizeBrandKeyForSummary(c))
+        .filter((k) => Boolean(k) && k !== 'sat')
+    )
+  );
+
+  const byDate = new Map<string, DashboardSalesDailyDoc>();
+  let latestUpdatedAt = 0;
+  for (const d of dailyDocs) {
+    if (!d?.date) continue;
+    byDate.set(d.date, d);
+    if ((d.updatedAt || 0) > latestUpdatedAt) latestUpdatedAt = d.updatedAt;
+  }
+
+  const pickOpts = {
+    brandScope: options.brandScope,
+    isSuperAdmin: options.isSuperAdmin,
+    allowedBrandKeys,
+  };
+
+  const todayDoc = byDate.get(todayIso);
+  const yesterdayDoc = byDate.get(yesterdayIso);
+
+  const todayBucket = pickScopedBucketFromSalesDoc(todayDoc, pickOpts);
+  const yesterdayBucket = pickScopedBucketFromSalesDoc(yesterdayDoc, pickOpts);
+
+  let vsYesterdayPercent = 0;
+  if (yesterdayBucket.salesTotal > 0) {
+    vsYesterdayPercent = Math.round(
+      ((todayBucket.salesTotal - yesterdayBucket.salesTotal) / yesterdayBucket.salesTotal) * 100
+    );
+  } else if (todayBucket.salesTotal > 0) {
+    vsYesterdayPercent = 100;
+  }
+
+  const todayBrandSplit: Record<string, number> = {};
+  const dueBrandSplit: Record<string, number> = {};
+  const brandTotalsMap = new Map<
+    string,
+    { key: string; code: string; salesTotal: number; orderCount: number; dueAmount: number }
+  >();
+
+  for (const k of sellingKeys) {
+    if (!options.isSuperAdmin && !allowedBrandKeys.includes(k)) continue;
+    const code = k.toUpperCase();
+    todayBrandSplit[code] = normalizeBrandSalesBucket(todayDoc?.brands?.[k]).salesTotal;
+    dueBrandSplit[code] = 0;
+    brandTotalsMap.set(k, { key: k, code, salesTotal: 0, orderCount: 0, dueAmount: 0 });
+  }
+
+  let totalDue = 0;
+  let totalCollected = 0;
+  let windowSalesTotal = 0;
+  const weeklySalesTrend: AggregatedDashboardSales['weeklySalesTrend'] = [];
+
+  for (const iso of dateIsos) {
+    const docData = byDate.get(iso);
+    const dayBucket = pickScopedBucketFromSalesDoc(docData, pickOpts);
+    const dayStartMs = getDhakaDayStartMs(iso);
+    const dayName = new Date(dayStartMs + 12 * 60 * 60 * 1000).toLocaleDateString('en-US', {
+      weekday: 'short',
+      timeZone: DHAKA_TIMEZONE,
+    });
+
+    weeklySalesTrend.push({
+      dateIso: iso,
+      day: dayName,
+      amount: dayBucket.salesTotal,
+      count: dayBucket.orderCount,
+    });
+
+    windowSalesTotal = roundMoney2(windowSalesTotal + dayBucket.salesTotal);
+    totalDue = roundMoney2(totalDue + dayBucket.dueAmount);
+    totalCollected = roundMoney2(totalCollected + dayBucket.collectedAmount);
+
+    if (docData?.brands) {
+      for (const [rawKey, rawBucket] of Object.entries(docData.brands)) {
+        const key = rawKey.toLowerCase();
+        if (key === 'sat') continue;
+        if (!options.isSuperAdmin && !allowedBrandKeys.includes(key)) continue;
+        const b = normalizeBrandSalesBucket(rawBucket);
+        const code = key.toUpperCase();
+        dueBrandSplit[code] = roundMoney2((dueBrandSplit[code] || 0) + b.dueAmount);
+        if (!brandTotalsMap.has(key)) {
+          brandTotalsMap.set(key, { key, code, salesTotal: 0, orderCount: 0, dueAmount: 0 });
+        }
+        const entry = brandTotalsMap.get(key)!;
+        entry.salesTotal = roundMoney2(entry.salesTotal + b.salesTotal);
+        entry.orderCount += b.orderCount;
+        entry.dueAmount = roundMoney2(entry.dueAmount + b.dueAmount);
+      }
+    }
+  }
+
+  const paidPlusDue = totalCollected + totalDue;
+  const collectionRate = paidPlusDue > 0 ? Math.round((totalCollected / paidPlusDue) * 100) : 100;
+
+  return {
+    todaySales: todayBucket.salesTotal,
+    todayOrdersCount: todayBucket.orderCount,
+    yesterdaySales: yesterdayBucket.salesTotal,
+    vsYesterdayPercent,
+    totalDue,
+    totalCollected,
+    collectionRate,
+    windowSalesTotal,
+    todayBrandSplit,
+    dueBrandSplit,
+    brandSummaryRows: Array.from(brandTotalsMap.values()),
+    weeklySalesTrend,
+    latestUpdatedAt,
+  };
+}
+
+// ==========================================
+// TRANSACTIONAL UPDATE HELPERS (USED BY DB.TS & PREORDERDB.TS)
+// ==========================================
+export async function readDashboardInventoryInTxn(
+  txn: Transaction
+): Promise<DashboardInventorySummaryDoc> {
+  const snap = await txn.get(getDashboardInventoryDocRef());
+  if (!snap || !snap.exists()) {
+    return createEmptyInventorySummary();
+  }
+  return normalizeDashboardInventoryDoc(snap.data());
+}
+
+export function writeDashboardInventoryDeltaInTxn(
+  txn: Transaction,
+  prevSummary: DashboardInventorySummaryDoc,
+  changes: ProductChangePair[],
+  updatedBy?: string,
+  nowMs: number = Date.now()
+): DashboardInventorySummaryDoc {
+  const next = applyProductInventoryDeltas(prevSummary, changes, updatedBy, nowMs);
+  txn.set(getDashboardInventoryDocRef(), serializeDashboardInventoryDoc(next));
+  cachedInventorySummary = { data: next, ts: nowMs };
+  return next;
+}
+
+export async function readDashboardSalesDailyInTxn(
+  txn: Transaction,
+  dateIso: string
+): Promise<DashboardSalesDailyDoc> {
+  const snap = await txn.get(getDashboardSalesDailyDocRef(dateIso));
+  if (!snap || !snap.exists()) {
+    return createEmptySalesDailyDoc(dateIso);
+  }
+  return normalizeDashboardSalesDailyDoc(snap.data(), dateIso);
+}
+
+export function writeDashboardSalesDailyDeltaInTxn(
+  txn: Transaction,
+  prevDoc: DashboardSalesDailyDoc,
+  dateIso: string,
+  oldOrder: Partial<Order> | null,
+  newOrder: Partial<Order> | null,
+  nowMs: number = Date.now()
+): DashboardSalesDailyDoc {
+  const next = applyOrderSalesDelta(prevDoc, dateIso, oldOrder, newOrder, nowMs);
+  txn.set(getDashboardSalesDailyDocRef(dateIso), next);
+  cachedSalesDaily.set(dateIso, { data: next, ts: nowMs });
+  return next;
+}
+
+// ==========================================
+// DASHBOARD READ / SINGLE-DOC LISTENER (BUDGET <= 10 READS)
+// ==========================================
+export function subscribeDashboardInventorySummary(
+  onData: (summary: DashboardInventorySummaryDoc | null) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  if (!activeAdapter.getCurrentUid()) {
+    onData(cachedInventorySummary?.data || null);
+    return () => {};
+  }
+  const ref = getDashboardInventoryDocRef();
+  const stopPerf = perfTrackListener('dashboard_summary/inventory');
+  const unsub = activeAdapter.onSnapshot(
+    ref,
+    (snap: any) => {
+      if (!snap || !snap.exists()) {
+        onData(null);
+        return;
+      }
+      const normalized = normalizeDashboardInventoryDoc(snap.data());
+      cachedInventorySummary = { data: normalized, ts: Date.now() };
+      if (!snap?.metadata?.fromCache) {
+        perfTrackRead('dashboard_summary/inventory', 1);
+      }
+      onData(normalized);
+    },
+    (err: any) => {
+      if (onError) onError(err);
+    }
+  );
+  return () => {
+    stopPerf();
+    unsub();
+  };
+}
+
+export async function loadDashboardInventorySummaryOnce(
+  forceRefresh: boolean = false
+): Promise<DashboardInventorySummaryDoc | null> {
+  if (
+    !forceRefresh &&
+    cachedInventorySummary &&
+    Date.now() - cachedInventorySummary.ts < DASHBOARD_SUMMARY_CACHE_TTL_MS
+  ) {
+    return cachedInventorySummary.data;
+  }
+  if (!activeAdapter.getCurrentUid()) {
+    return cachedInventorySummary?.data || null;
+  }
+  if (inventoryInFlight && !forceRefresh) {
+    return inventoryInFlight;
+  }
+  const run = (async () => {
+    try {
+      const snap = await activeAdapter.getDoc(getDashboardInventoryDocRef());
+      if (!snap || !snap.exists()) {
+        return null;
+      }
+      const normalized = normalizeDashboardInventoryDoc(snap.data());
+      cachedInventorySummary = { data: normalized, ts: Date.now() };
+      if (!snap?.metadata?.fromCache) {
+        perfTrackRead('dashboard_summary/inventory', 1);
+      }
+      return normalized;
+    } catch (err) {
+      if (isBreakerOrQuotaStopError(err)) throw err;
+      return cachedInventorySummary?.data || null;
+    }
+  })().finally(() => {
+    if (inventoryInFlight === run) {
+      inventoryInFlight = null;
+    }
+  });
+  inventoryInFlight = run;
+  return run;
+}
+
+/**
+ * Loads the last 7 Asia/Dhaka daily sales summary docs via ONE batched getDocs query
+ * (where documentId() in [...7 ids], limit(7)) with session caching and in-flight dedup.
+ * Avoids firing 7 separate getDoc calls from the same callsite (which trips the 4-call circuit breaker).
+ */
+export async function loadDashboardSalesLast7Days(options?: {
+  forceRefresh?: boolean;
+  nowMs?: number;
+}): Promise<DashboardSalesDailyDoc[]> {
+  const nowMs = options?.nowMs ?? Date.now();
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const dateIsos = getLast7DhakaDateIsos(nowMs);
+
+  if (!activeAdapter.getCurrentUid()) {
+    return dateIsos.map((iso) => cachedSalesDaily.get(iso)?.data || createEmptySalesDailyDoc(iso, 0));
+  }
+
+  const missingIsos = forceRefresh
+    ? dateIsos
+    : dateIsos.filter((iso) => {
+        const hit = cachedSalesDaily.get(iso);
+        return !hit || nowMs - hit.ts >= DASHBOARD_SUMMARY_CACHE_TTL_MS;
+      });
+
+  if (missingIsos.length === 0) {
+    return dateIsos.map((iso) => cachedSalesDaily.get(iso)?.data || createEmptySalesDailyDoc(iso, 0));
+  }
+
+  const flightKey = `${forceRefresh ? 'force' : 'cache'}:${missingIsos.join(',')}`;
+  const existingFlight = salesDailyInFlight.get(flightKey);
+  if (existingFlight) {
+    return existingFlight;
+  }
+
+  const run = (async () => {
+    const docIds = missingIsos.map((iso) => getDashboardSalesDailyDocId(iso));
+    try {
+      const q = activeAdapter.query(
+        activeAdapter.collection(activeAdapter.getDb(), DASHBOARD_SUMMARY_COLLECTION),
+        activeAdapter.where(activeAdapter.documentId(), 'in', docIds),
+        activeAdapter.limit(docIds.length)
+      );
+      const snap = await activeAdapter.getDocs(q);
+
+      const foundByIso = new Map<string, any>();
+      let docCount = 0;
+      const collect = (d: any) => {
+        docCount += 1;
+        const data = typeof d.data === 'function' ? d.data() : d.data || {};
+        const docId = String(d.id || '');
+        const iso =
+          typeof data?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.date)
+            ? data.date
+            : docId.startsWith(DASHBOARD_SALES_DAILY_PREFIX)
+            ? docId.slice(DASHBOARD_SALES_DAILY_PREFIX.length)
+            : '';
+        if (iso) {
+          foundByIso.set(iso, data);
+        }
+      };
+
+      if (snap?.docs && Array.isArray(snap.docs)) {
+        for (const d of snap.docs) collect(d);
+      } else if (typeof snap?.forEach === 'function') {
+        snap.forEach(collect);
+      }
+
+      if (!snap?.metadata?.fromCache) {
+        perfTrackRead('dashboard_summary/sales_daily', Math.max(1, docCount));
+      }
+
+      for (const iso of missingIsos) {
+        const raw = foundByIso.get(iso);
+        const normalized = raw
+          ? normalizeDashboardSalesDailyDoc(raw, iso, nowMs)
+          : createEmptySalesDailyDoc(iso, 0);
+        cachedSalesDaily.set(iso, { data: normalized, ts: nowMs });
+      }
+    } catch (err) {
+      if (isBreakerOrQuotaStopError(err)) throw err;
+      console.warn('Could not load dashboard_summary daily sales batch:', err);
+      // Fallback to cached entries or zeros without firing repeated per-day getDoc loops
+      return dateIsos.map((iso) => cachedSalesDaily.get(iso)?.data || createEmptySalesDailyDoc(iso, 0));
+    }
+
+    return dateIsos.map((iso) => cachedSalesDaily.get(iso)?.data || createEmptySalesDailyDoc(iso, 0));
+  })().finally(() => {
+    salesDailyInFlight.delete(flightKey);
+  });
+
+  salesDailyInFlight.set(flightKey, run);
+  return run;
+}
+
+// ==========================================
+// SUPER ADMIN MANUAL REBUILD SUMMARY (BOUNDED, NEVER AUTOMATIC)
+// ==========================================
+export interface RebuildSummaryEstimate {
+  estimatedProducts: number;
+  estimatedOrders: number;
+  estimatedTotalReads: number;
+  productsLimit: number;
+  ordersLimit: number;
+  dateIsos: string[];
+}
+
+export async function estimateRebuildSummaryReads(
+  nowMs: number = Date.now()
+): Promise<RebuildSummaryEstimate> {
+  const dateIsos = getLast7DhakaDateIsos(nowMs);
+  const rangeStartMs = getDhakaDayStartMs(dateIsos[0]);
+  let estimatedProducts = DASHBOARD_REBUILD_PRODUCTS_LIMIT;
+  let estimatedOrders = DASHBOARD_REBUILD_ORDERS_LIMIT;
+
+  try {
+    const prodQ = activeAdapter.query(
+      activeAdapter.collection(activeAdapter.getDb(), 'products'),
+      activeAdapter.where('archived', '==', false)
+    );
+    const ordQ = activeAdapter.query(
+      activeAdapter.collection(activeAdapter.getDb(), 'orders'),
+      activeAdapter.where('createdAt', '>=', rangeStartMs)
+    );
+    const [prodCnt, ordCnt] = await Promise.all([
+      activeAdapter.getCountFromServer(prodQ),
+      activeAdapter.getCountFromServer(ordQ),
+    ]);
+    estimatedProducts = Math.min(
+      DASHBOARD_REBUILD_PRODUCTS_LIMIT,
+      Math.max(0, Number(prodCnt?.data?.()?.count) || 0)
+    );
+    estimatedOrders = Math.min(
+      DASHBOARD_REBUILD_ORDERS_LIMIT,
+      Math.max(0, Number(ordCnt?.data?.()?.count) || 0)
+    );
+  } catch {
+    // Fallback to upper-bound limit labels if count query fails
+  }
+
+  return {
+    estimatedProducts,
+    estimatedOrders,
+    estimatedTotalReads: estimatedProducts + estimatedOrders,
+    productsLimit: DASHBOARD_REBUILD_PRODUCTS_LIMIT,
+    ordersLimit: DASHBOARD_REBUILD_ORDERS_LIMIT,
+    dateIsos,
+  };
+}
+
+export interface RebuildSummaryResult {
+  inventory: DashboardInventorySummaryDoc;
+  salesDailyDocs: DashboardSalesDailyDoc[];
+  productsRead: number;
+  ordersRead: number;
+}
+
+export async function rebuildDashboardSummariesManual(
+  actorUid: string,
+  options?: { nowMs?: number }
+): Promise<RebuildSummaryResult> {
+  const nowMs = options?.nowMs ?? Date.now();
+  const dateIsos = getLast7DhakaDateIsos(nowMs);
+  const rangeStartMs = getDhakaDayStartMs(dateIsos[0]);
+  const firestore = activeAdapter.getDb();
+
+  const prodQ = activeAdapter.query(
+    activeAdapter.collection(firestore, 'products'),
+    activeAdapter.where('archived', '==', false),
+    activeAdapter.limit(DASHBOARD_REBUILD_PRODUCTS_LIMIT)
+  );
+  const ordQ = activeAdapter.query(
+    activeAdapter.collection(firestore, 'orders'),
+    activeAdapter.where('createdAt', '>=', rangeStartMs),
+    activeAdapter.orderBy('createdAt', 'desc'),
+    activeAdapter.limit(DASHBOARD_REBUILD_ORDERS_LIMIT)
+  );
+
+  const [prodSnap, ordSnap] = await Promise.all([
+    activeAdapter.getDocs(prodQ),
+    activeAdapter.getDocs(ordQ),
+  ]);
+
+  const products: Array<Product & { id: string }> = [];
+  if (prodSnap?.docs) {
+    for (const d of prodSnap.docs) {
+      const data = typeof d.data === 'function' ? d.data() : d.data || {};
+      products.push({ id: d.id, ...data } as Product & { id: string });
+    }
+  } else if (typeof prodSnap?.forEach === 'function') {
+    prodSnap.forEach((d: any) => {
+      const data = typeof d.data === 'function' ? d.data() : d.data || {};
+      products.push({ id: d.id, ...data } as Product & { id: string });
+    });
+  }
+
+  const orders: Order[] = [];
+  if (ordSnap?.docs) {
+    for (const d of ordSnap.docs) {
+      const data = typeof d.data === 'function' ? d.data() : d.data || {};
+      orders.push({ id: d.id, ...data } as Order);
+    }
+  } else if (typeof ordSnap?.forEach === 'function') {
+    ordSnap.forEach((d: any) => {
+      const data = typeof d.data === 'function' ? d.data() : d.data || {};
+      orders.push({ id: d.id, ...data } as Order);
+    });
+  }
+
+  perfTrackRead('dashboard_summary/rebuild_products', products.length || 1);
+  perfTrackRead('dashboard_summary/rebuild_orders', orders.length || 1);
+
+  const inventory = computeDashboardInventorySummaryFromProducts(products, actorUid, nowMs);
+  const salesDailyDocs = computeDashboardSalesDailyDocsFromOrders(orders, dateIsos, nowMs);
+
+  const batch = activeAdapter.writeBatch(firestore);
+  batch.set(getDashboardInventoryDocRef(), serializeDashboardInventoryDoc(inventory));
+  for (const daily of salesDailyDocs) {
+    batch.set(getDashboardSalesDailyDocRef(daily.date), daily);
+  }
+  await batch.commit();
+  perfTrackWrite('dashboard_summary/rebuild', 1 + salesDailyDocs.length);
+
+  cachedInventorySummary = { data: inventory, ts: nowMs };
+  for (const daily of salesDailyDocs) {
+    cachedSalesDaily.set(daily.date, { data: daily, ts: nowMs });
+  }
+
+  return {
+    inventory,
+    salesDailyDocs,
+    productsRead: products.length,
+    ordersRead: orders.length,
+  };
+}

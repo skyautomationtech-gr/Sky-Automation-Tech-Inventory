@@ -1231,23 +1231,19 @@ function AppContent() {
       import('./firebase/db')
         .then((dbMod) => {
           if (cancelled) return;
-          // Load static lookup tables + compact 1-doc inventory summary + count badges (0 product collection scans on login)
+          // Load static lookup tables + count badges (0 product collection scans and 0 redundant legacy inventory summary reads on login)
           Promise.all([
             getRolePermissions(),
             dbMod.getCategories(),
             dbMod.getBrands(),
             dbMod.getProductColors(),
             dbMod.getProductModels(),
-            dbMod.getInventoryDashboardSummary().catch((err) => {
-              if (isBreakerOrQuotaStopError(err)) throw err;
-              return null;
-            }),
             dbMod.getProductBadgeCounts().catch((err) => {
               if (isBreakerOrQuotaStopError(err)) throw err;
               return null;
             }),
           ])
-            .then(([perms, cats, brs, cols, mods, summaryRes, badgeCountsRes]) => {
+            .then(([perms, cats, brs, cols, mods, badgeCountsRes]) => {
               if (cancelled) return;
               setRolePermissions(perms);
               setRolePermissionsLoaded(true);
@@ -1255,7 +1251,6 @@ function AppContent() {
               if (brs?.length) setBrands(brs);
               if (cols?.length) setProductColors(cols);
               if (mods?.length) setProductModels(mods);
-              if (summaryRes) setInventorySummary(summaryRes);
               if (badgeCountsRes) setProductBadgeCounts(badgeCountsRes);
             })
             .catch((err) => {
