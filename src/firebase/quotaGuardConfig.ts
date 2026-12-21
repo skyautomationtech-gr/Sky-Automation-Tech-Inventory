@@ -4,11 +4,9 @@ import { getLowDataMode, useLowDataMode } from './lowDataMode';
 export { useLowDataMode };
 
 export type BackgroundKillSwitchKey =
-  | 'heartbeat'
   | 'notifications'
   | 'catalogListener'
   | 'globalSearchIndex'
-  | 'attendanceReports'
   | 'preOrderStats'
   | 'financeIntegrityCheck'
   | 'financeBackfillScan'
@@ -24,11 +22,6 @@ export interface KillSwitchDescriptor {
 
 export const KILL_SWITCH_DESCRIPTORS: KillSwitchDescriptor[] = [
   {
-    key: 'heartbeat',
-    label: 'Attendance Heartbeat & Clock Probe',
-    description: 'Background presence heartbeats and server clock probe writes (disabled permanently).',
-  },
-  {
     key: 'notifications',
     label: 'Notifications Live Listeners',
     description: 'Real-time notification listeners (disabled permanently; loads on demand).',
@@ -42,11 +35,6 @@ export const KILL_SWITCH_DESCRIPTORS: KillSwitchDescriptor[] = [
     key: 'globalSearchIndex',
     label: 'Global Search Cloud Index',
     description: 'Multi-collection Firestore preloading on search open (disabled; searches local cache).',
-  },
-  {
-    key: 'attendanceReports',
-    label: 'Attendance Live Presence & Auto Cleanup',
-    description: 'Live presence listener and startup stale sweeps (disabled; uses on-demand refresh).',
   },
   {
     key: 'preOrderStats',
@@ -77,11 +65,9 @@ export interface QuotaGuardConfig {
 }
 
 const DEFAULT_KILL_SWITCHES: KillSwitchesMap = {
-  heartbeat: false,
   notifications: false,
   catalogListener: false,
   globalSearchIndex: false,
-  attendanceReports: false,
   preOrderStats: false,
   financeIntegrityCheck: true,
   financeBackfillScan: true,

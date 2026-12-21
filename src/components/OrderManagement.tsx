@@ -90,7 +90,6 @@ import { useToast } from '../design-system';
 
 interface OrderManagementProps {
   user: UserProfile | null;
-  requireCheckIn?: () => boolean;
   initialOrderId?: string | null;
   clearInitialOrderId?: () => void;
   initialCreateMode?: boolean;
@@ -103,7 +102,6 @@ interface OrderManagementProps {
 
 export default function OrderManagement({ 
   user, 
-  requireCheckIn,
   initialOrderId,
   clearInitialOrderId,
   initialCreateMode = false,
@@ -529,7 +527,6 @@ export default function OrderManagement({
   }, [orderPaymentStatus, orderTotal]);
 
   const handlePlaceOrderSubmit = async () => {
-    if (requireCheckIn && !requireCheckIn()) return;
     if (!hasManageOrders) {
       setError('You do not have permission to place orders.');
       return;
@@ -664,7 +661,6 @@ export default function OrderManagement({
   };
 
   const handleAdvanceStatus = async (targetStatus: OrderStatus) => {
-    if (requireCheckIn && !requireCheckIn()) return;
     if (!selectedOrder) return;
     if (!hasManageOrders) {
       setError('You do not have permission to modify order status.');
@@ -810,7 +806,6 @@ export default function OrderManagement({
   };
 
   const handleManualGenerateInvoice = async () => {
-    if (requireCheckIn && !requireCheckIn()) return;
     if (!selectedOrder) return;
     setInvoiceGenerating(true);
     setError('');
@@ -833,7 +828,6 @@ export default function OrderManagement({
 
   const handleRecordPaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (requireCheckIn && !requireCheckIn()) return;
     if (!selectedOrder) return;
     
     const amt = parseFloat(paymentAmount);
@@ -1088,7 +1082,6 @@ export default function OrderManagement({
 
   // Open Full Order Edit Modal
   const handleOpenEditModal = (order: Order) => {
-    if (requireCheckIn && !requireCheckIn()) return;
     setEditingOrder(order);
     setEditCustomerName(order.customerName || '');
     setEditCustomerPhone(order.customerPhone || '');
@@ -1214,8 +1207,6 @@ export default function OrderManagement({
   const handleSaveEditedOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingOrder) return;
-    if (requireCheckIn && !requireCheckIn()) return;
-
     if (editItems.length === 0) {
       setError('The order must contain at least 1 item.');
       return;

@@ -373,6 +373,7 @@ function applyOrderSnapshotContribution(stats: PreOrderStats, po: PreOrder, dir:
   stats.totalCustomerDue = fromPaisa(Math.max(0, toPaisa(stats.totalCustomerDue) + dir * dueP));
   stats.totalRefunded = fromPaisa(Math.max(0, toPaisa(stats.totalRefunded) + dir * refP));
 
+  const isDueOrder = !isVoid && dueP > 0;
   const sb = normalizeSubBrandCode(po.subBrand) || 'SAT';
   if (!stats.subBrandStats[sb]) {
     stats.subBrandStats[sb] = { count: 0, totalAmount: 0, advancePaid: 0, dueAmount: 0 };
@@ -386,6 +387,32 @@ function applyOrderSnapshotContribution(stats: PreOrderStats, po: PreOrder, dir:
   );
   stats.subBrandStats[sb].dueAmount = fromPaisa(
     Math.max(0, toPaisa(stats.subBrandStats[sb].dueAmount) + dir * dueP)
+  );
+
+  stats.dueOrdersCount = Math.max(0, (stats.dueOrdersCount || 0) + (isDueOrder ? dir : 0));
+  if (!stats.byBrand) stats.byBrand = {};
+  if (!stats.byBrand[sb]) {
+    stats.byBrand[sb] = {
+      totalDue: 0,
+      dueOrdersCount: 0,
+      pendingPaymentsCount: 0,
+      pendingPaymentsAmount: 0,
+      totalCollected: 0,
+      totalRefunded: 0,
+    };
+  }
+  stats.byBrand[sb].totalDue = fromPaisa(
+    Math.max(0, toPaisa(stats.byBrand[sb].totalDue) + dir * dueP)
+  );
+  stats.byBrand[sb].dueOrdersCount = Math.max(
+    0,
+    stats.byBrand[sb].dueOrdersCount + (isDueOrder ? dir : 0)
+  );
+  stats.byBrand[sb].totalCollected = fromPaisa(
+    Math.max(0, toPaisa(stats.byBrand[sb].totalCollected) + dir * advP)
+  );
+  stats.byBrand[sb].totalRefunded = fromPaisa(
+    Math.max(0, toPaisa(stats.byBrand[sb].totalRefunded) + dir * refP)
   );
 }
 
@@ -416,12 +443,28 @@ function writeStatsDeltaInTxn(
       dueAmount: Number(bucket.dueAmount || 0),
     };
   });
+  const mergedByBrand: NonNullable<PreOrderStats['byBrand']> = {
+    ...(base.byBrand || {}),
+  };
+  Object.entries(raw.byBrand || {}).forEach(([brandKey, bucket]) => {
+    if (!bucket) return;
+    mergedByBrand[brandKey] = {
+      totalDue: Number(bucket.totalDue || 0),
+      dueOrdersCount: Number(bucket.dueOrdersCount || 0),
+      pendingPaymentsCount: Number(bucket.pendingPaymentsCount || 0),
+      pendingPaymentsAmount: Number(bucket.pendingPaymentsAmount || 0),
+      totalCollected: Number(bucket.totalCollected || 0),
+      totalRefunded: Number(bucket.totalRefunded || 0),
+    };
+  });
   const next: PreOrderStats = {
     ...base,
     ...raw,
+    dueOrdersCount: Number(raw.dueOrdersCount || 0),
     id: 'summary',
     statusCounts: { ...base.statusCounts, ...(raw.statusCounts || {}) },
     subBrandStats: mergedSubBrandStats,
+    byBrand: mergedByBrand,
     lastUpdatedAt: params.now,
   };
 
@@ -431,12 +474,32 @@ function writeStatsDeltaInTxn(
   if (params.afterOrder) {
     applyOrderSnapshotContribution(next, params.afterOrder, 1);
   }
+  const deltaBrand =
+    normalizeSubBrandCode(params.afterOrder?.subBrand || params.beforeOrder?.subBrand) || 'SAT';
+  if (!next.byBrand) next.byBrand = {};
+  if (!next.byBrand[deltaBrand]) {
+    next.byBrand[deltaBrand] = {
+      totalDue: 0,
+      dueOrdersCount: 0,
+      pendingPaymentsCount: 0,
+      pendingPaymentsAmount: 0,
+      totalCollected: 0,
+      totalRefunded: 0,
+    };
+  }
   if (params.pendingCountDelta) {
     next.pendingPaymentCount = Math.max(0, next.pendingPaymentCount + params.pendingCountDelta);
+    next.byBrand[deltaBrand].pendingPaymentsCount = Math.max(
+      0,
+      next.byBrand[deltaBrand].pendingPaymentsCount + params.pendingCountDelta
+    );
   }
   if (params.pendingAmountDelta) {
     next.pendingPaymentAmount = fromPaisa(
       Math.max(0, toPaisa(next.pendingPaymentAmount) + toPaisa(params.pendingAmountDelta))
+    );
+    next.byBrand[deltaBrand].pendingPaymentsAmount = fromPaisa(
+      Math.max(0, toPaisa(next.byBrand[deltaBrand].pendingPaymentsAmount) + toPaisa(params.pendingAmountDelta))
     );
   }
   if (params.customerAdvanceLiabilityDelta) {
@@ -1560,25 +1623,11 @@ export async function queryPreOrdersPage(
 
     if (!isIndexError) throw err;
 
-    // Graceful fallback using single-field createdAt cursor (no composite index required)
-    const fallbackConstraints: any[] = [orderBy('createdAt', 'desc')];
-    if (options.cursor) {
-      fallbackConstraints.push(startAfter(options.cursor));
-    }
-    fallbackConstraints.push(limit(pageSize + 1));
-    const fallbackSnap = await getDocs(query(collection(db, 'preOrders'), ...fallbackConstraints));
-    const hasMore = fallbackSnap.docs.length > pageSize;
-    const slicedDocs = hasMore ? fallbackSnap.docs.slice(0, pageSize) : fallbackSnap.docs;
-    const rawItems = slicedDocs.map((d) => withNormalizedPreOrderItems({ ...(d.data() as PreOrder), id: d.id }));
-    const filtered = rawItems.filter((o) => matchesClientSideFilters(o, options));
-    const lastDoc = slicedDocs.length > 0 ? slicedDocs[slicedDocs.length - 1] : null;
-
     return {
-      items: filtered,
-      lastDoc,
-      hasMore,
-      indexNotice:
-        'Using base cursor ordering because a composite index for the active filter + sort combination has not been created in Firebase Console yet.',
+      items: [],
+      lastDoc: null,
+      hasMore: false,
+      indexNotice: 'Filter combination needs an index',
     };
   }
 }
@@ -1643,22 +1692,126 @@ export async function getPreOrdersList(maxCount: number = 500): Promise<PreOrder
   return all;
 }
 
-export async function getPreOrderById(preOrderId: string): Promise<PreOrder | null> {
-  if (!auth?.currentUser) return null;
-  const snap = await getDoc(doc(db, 'preOrders', preOrderId));
-  if (!snap.exists()) return null;
-  return withNormalizedPreOrderItems({ ...(snap.data() as PreOrder), id: snap.id });
+export const PRE_ORDER_DETAIL_CACHE_TTL_MS = 2 * 60_000; // 2 minutes
+
+export interface PreOrderDetailCachePart<T> {
+  data: T;
+  ts: number;
+  limit?: number;
 }
 
+export interface PreOrderDetailCacheEntry {
+  order?: PreOrderDetailCachePart<PreOrder>;
+  payments?: PreOrderDetailCachePart<PreOrderPayment[]>;
+  statusHistory?: PreOrderDetailCachePart<PreOrderStatusHistory[]>;
+  privateCost?: PreOrderDetailCachePart<PreOrderPrivateCost | null>;
+  auditLogs?: PreOrderDetailCachePart<PreOrderAuditEntry[]>;
+  receipts?: PreOrderDetailCachePart<PreOrderReceipt[]>;
+  accountingPostings?: PreOrderDetailCachePart<AccountingPosting[]>;
+  supplierPayments?: PreOrderDetailCachePart<PreOrderSupplierPayment[]>;
+  shipment?: PreOrderDetailCachePart<PreOrderShipment | null>;
+  shipmentDocs?: PreOrderDetailCachePart<PreOrderShipmentDoc[]>;
+  shipmentEvents?: PreOrderDetailCachePart<PreOrderShipmentEvent[]>;
+}
+
+export type PreOrderDetailCacheKey = keyof PreOrderDetailCacheEntry;
+
+const preOrderDetailCache = new Map<string, PreOrderDetailCacheEntry>();
+const legacySupplierPaymentFallbackChecked = new Set<string>();
 const privateCostCache = new Map<string, { data: PreOrderPrivateCost | null; ts: number }>();
-const PRIVATE_COST_CACHE_TTL_MS = 5 * 60_000;
+const PRIVATE_COST_CACHE_TTL_MS = PRE_ORDER_DETAIL_CACHE_TTL_MS;
+
+function getFreshDetailPart<K extends PreOrderDetailCacheKey>(
+  preOrderId: string,
+  part: K,
+  minLimit?: number,
+  forceRefresh?: boolean
+): PreOrderDetailCacheEntry[K] | undefined {
+  if (!preOrderId || forceRefresh) return undefined;
+  const entry = preOrderDetailCache.get(preOrderId);
+  const slot = entry?.[part];
+  if (!slot) return undefined;
+  if (Date.now() - slot.ts >= PRE_ORDER_DETAIL_CACHE_TTL_MS) {
+    if (entry) {
+      delete entry[part];
+      if (Object.keys(entry).length === 0) preOrderDetailCache.delete(preOrderId);
+    }
+    return undefined;
+  }
+  if (minLimit !== undefined && slot.limit !== undefined && slot.limit < minLimit) {
+    return undefined;
+  }
+  return slot;
+}
+
+function setDetailPart<K extends PreOrderDetailCacheKey>(
+  preOrderId: string,
+  part: K,
+  data: NonNullable<PreOrderDetailCacheEntry[K]>['data'],
+  limitValue?: number
+): void {
+  if (!preOrderId) return;
+  let entry = preOrderDetailCache.get(preOrderId);
+  if (!entry) {
+    entry = {};
+    preOrderDetailCache.set(preOrderId, entry);
+  }
+  entry[part] = {
+    data,
+    ts: Date.now(),
+    ...(limitValue !== undefined ? { limit: limitValue } : {}),
+  } as PreOrderDetailCacheEntry[K];
+}
+
+export function invalidatePreOrderDetailCache(
+  preOrderId?: string,
+  parts?: PreOrderDetailCacheKey[]
+): void {
+  if (!preOrderId) {
+    preOrderDetailCache.clear();
+    privateCostCache.clear();
+    legacySupplierPaymentFallbackChecked.clear();
+    return;
+  }
+  if (!parts || parts.length === 0) {
+    preOrderDetailCache.delete(preOrderId);
+    privateCostCache.delete(preOrderId);
+    legacySupplierPaymentFallbackChecked.delete(preOrderId);
+    return;
+  }
+  const entry = preOrderDetailCache.get(preOrderId);
+  if (entry) {
+    for (const part of parts) {
+      delete entry[part];
+    }
+    if (Object.keys(entry).length === 0) {
+      preOrderDetailCache.delete(preOrderId);
+    }
+  }
+  if (parts.includes('privateCost')) {
+    privateCostCache.delete(preOrderId);
+  }
+  if (parts.includes('supplierPayments')) {
+    legacySupplierPaymentFallbackChecked.delete(preOrderId);
+  }
+}
 
 export function invalidatePreOrderPrivateCostCache(preOrderId?: string): void {
-  if (preOrderId) {
-    privateCostCache.delete(preOrderId);
-  } else {
-    privateCostCache.clear();
-  }
+  invalidatePreOrderDetailCache(preOrderId, ['privateCost']);
+}
+
+export async function getPreOrderById(
+  preOrderId: string,
+  options?: { forceRefresh?: boolean }
+): Promise<PreOrder | null> {
+  if (!auth?.currentUser || !preOrderId) return null;
+  const cached = getFreshDetailPart(preOrderId, 'order', undefined, options?.forceRefresh);
+  if (cached) return cached.data;
+  const snap = await getDoc(doc(db, 'preOrders', preOrderId));
+  if (!snap.exists()) return null;
+  const normalized = withNormalizedPreOrderItems({ ...(snap.data() as PreOrder), id: snap.id });
+  setDetailPart(preOrderId, 'order', normalized);
+  return normalized;
 }
 
 export async function getPreOrderPrivateCost(
@@ -1666,8 +1819,11 @@ export async function getPreOrderPrivateCost(
   options?: { forceRefresh?: boolean }
 ): Promise<PreOrderPrivateCost | null> {
   if (!auth?.currentUser || !preOrderId) return null;
+  const detailCached = getFreshDetailPart(preOrderId, 'privateCost', undefined, options?.forceRefresh);
+  if (detailCached) return detailCached.data;
   const cached = privateCostCache.get(preOrderId);
   if (!options?.forceRefresh && cached && Date.now() - cached.ts < PRIVATE_COST_CACHE_TTL_MS) {
+    setDetailPart(preOrderId, 'privateCost', cached.data);
     return cached.data;
   }
   const ref = doc(db, 'preOrders', preOrderId, 'private', 'cost');
@@ -1677,6 +1833,7 @@ export async function getPreOrderPrivateCost(
       if (localSnap.exists()) {
         const val = localSnap.data() as PreOrderPrivateCost;
         privateCostCache.set(preOrderId, { data: val, ts: Date.now() });
+        setDetailPart(preOrderId, 'privateCost', val);
         return val;
       }
     } catch {
@@ -1688,6 +1845,7 @@ export async function getPreOrderPrivateCost(
     perfTrackRead('preOrders/privateCost', 1);
     const val = snap.exists() ? (snap.data() as PreOrderPrivateCost) : null;
     privateCostCache.set(preOrderId, { data: val, ts: Date.now() });
+    setDetailPart(preOrderId, 'privateCost', val);
     return val;
   } catch (err: any) {
     if (err?.code === 'permission-denied') return null;
@@ -1705,19 +1863,28 @@ export interface PreOrderFullDetail {
 
 export async function getPreOrderFullDetail(
   preOrderId: string,
-  options: { canViewProfit: boolean; canViewSupplier?: boolean; canViewAudit: boolean }
+  options: {
+    canViewProfit: boolean;
+    canViewSupplier?: boolean;
+    canViewAudit?: boolean;
+    includeAudit?: boolean;
+    forceRefresh?: boolean;
+  }
 ): Promise<PreOrderFullDetail | null> {
-  const order = await getPreOrderById(preOrderId);
+  const forceRefresh = Boolean(options.forceRefresh);
+  const order = await getPreOrderById(preOrderId, { forceRefresh });
   if (!order) return null;
 
   const canReadPrivateCost = Boolean(options.canViewProfit || options.canViewSupplier);
 
   const [payments, statusHistory, privateCost, auditLogs] = await Promise.all([
-    getPreOrderPayments(preOrderId, 100),
-    getPreOrderStatusHistory(preOrderId, 100),
-    canReadPrivateCost ? getPreOrderPrivateCost(preOrderId) : Promise.resolve(null),
-    options.canViewAudit
-      ? getPreOrderAuditLogs(preOrderId, 100).catch(() => [] as PreOrderAuditEntry[])
+    getPreOrderPayments(preOrderId, 100, { forceRefresh }),
+    getPreOrderStatusHistory(preOrderId, 50, { forceRefresh }),
+    canReadPrivateCost
+      ? getPreOrderPrivateCost(preOrderId, { forceRefresh })
+      : Promise.resolve(null),
+    options.includeAudit && options.canViewAudit
+      ? getPreOrderAuditLogs(preOrderId, 50, { forceRefresh }).catch(() => [] as PreOrderAuditEntry[])
       : Promise.resolve([] as PreOrderAuditEntry[]),
   ]);
 
@@ -2102,7 +2269,7 @@ export async function updatePreOrder(
     });
   });
 
-  invalidatePreOrderPrivateCostCache(preOrderId);
+  invalidatePreOrderDetailCache(preOrderId, ['order', 'privateCost', 'auditLogs']);
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
   return { trackingSyncWarning: undefined };
@@ -2271,6 +2438,7 @@ export async function updatePreOrderPrivateCost(
       })
     );
   });
+  invalidatePreOrderDetailCache(preOrderId, ['privateCost', 'auditLogs']);
 }
 
 export interface MigrateLegacyPreOrdersResult {
@@ -2850,6 +3018,7 @@ export async function collectPreOrderPayment(
   if (postedFinanceOnCollect) {
     invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
+  invalidatePreOrderDetailCache(preOrderId, ['order', 'payments', 'statusHistory', 'auditLogs', 'accountingPostings']);
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
   return {
@@ -3326,6 +3495,7 @@ export async function verifyPreOrderPayment(
   if (postedFinanceOnVerify) {
     invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
+  invalidatePreOrderDetailCache(preOrderId, ['order', 'payments', 'statusHistory', 'auditLogs', 'accountingPostings']);
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
   return updatedOrder;
@@ -3902,6 +4072,7 @@ export async function reversePreOrderPayment(
   if (postedFinanceOnReverse) {
     invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
+  invalidatePreOrderDetailCache(preOrderId, ['order', 'payments', 'statusHistory', 'auditLogs', 'accountingPostings']);
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
   return {
@@ -4179,6 +4350,7 @@ export async function refundPreOrderPayment(
   if (postedFinanceOnRefund) {
     invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
+  invalidatePreOrderDetailCache(preOrderId, ['order', 'payments', 'statusHistory', 'auditLogs', 'accountingPostings']);
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
   return {
@@ -4287,6 +4459,7 @@ export async function recalculatePreOrderFromLedger(
   });
 
   if (result.changed) {
+    invalidatePreOrderDetailCache(preOrderId, ['order', 'payments', 'auditLogs']);
     invalidatePreOrderStatsSummaryCache();
     queueBackgroundTrackingSync(preOrderId);
   }
@@ -4295,16 +4468,21 @@ export async function recalculatePreOrderFromLedger(
 
 export async function getPreOrderPayments(
   preOrderId: string,
-  limitCount: number = 100
+  limitCount: number = 100,
+  options?: { forceRefresh?: boolean }
 ): Promise<PreOrderPayment[]> {
-  if (!auth?.currentUser) return [];
+  if (!auth?.currentUser || !preOrderId) return [];
+  const cached = getFreshDetailPart(preOrderId, 'payments', limitCount, options?.forceRefresh);
+  if (cached) return cached.data.slice(0, limitCount);
   const q = query(
     collection(db, 'preOrders', preOrderId, 'payments'),
     orderBy('createdAt', 'desc'),
     limit(limitCount)
   );
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ ...(d.data() as PreOrderPayment), id: d.id }));
+  const rows = snap.docs.map((d) => ({ ...(d.data() as PreOrderPayment), id: d.id }));
+  setDetailPart(preOrderId, 'payments', rows, limitCount);
+  return rows;
 }
 
 // ==========================================
@@ -4451,18 +4629,12 @@ export async function queryPreOrderPaymentsGroup(
       String(err?.message || '').toLowerCase().includes('index');
     if (!isIndexError) throw err;
 
-    const fallbackConstraints: any[] = [orderBy('createdAt', 'desc')];
-    if (options.cursor) {
-      fallbackConstraints.push(startAfter(options.cursor));
-    }
-    fallbackConstraints.push(limit(pageSize + 1));
-    const fallbackSnap = await getDocs(
-      query(collectionGroup(db, 'payments'), ...fallbackConstraints)
-    );
-    hasMore = fallbackSnap.docs.length > pageSize;
-    slicedDocs = hasMore ? fallbackSnap.docs.slice(0, pageSize) : fallbackSnap.docs;
-    indexNotice =
-      'Using base collectionGroup ordering because the composite index for this filter combination has not finished building in Firebase Console yet.';
+    return {
+      items: [],
+      lastDoc: null,
+      hasMore: false,
+      indexNotice: 'Filter combination needs an index',
+    };
   }
 
   const rawPayments = slicedDocs.map((d) => ({
@@ -4587,23 +4759,11 @@ export async function queryPreOrderDueList(
       String(err?.message || '').toLowerCase().includes('index');
     if (!isIndexError) throw err;
 
-    // Fallback: single-field createdAt ASC cursor
-    const fallbackConstraints: any[] = [orderBy('createdAt', 'asc')];
-    if (options.cursor) fallbackConstraints.push(startAfter(options.cursor));
-    fallbackConstraints.push(limit(pageSize + 1));
-    const snap = await getDocs(query(collection(db, 'preOrders'), ...fallbackConstraints));
-    const hasMore = snap.docs.length > pageSize;
-    const sliced = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
-    const items = sliced
-      .map((d) => withNormalizedPreOrderItems({ ...(d.data() as PreOrder), id: d.id }))
-      .filter(filterDueRow);
-
     return {
-      items,
-      lastDoc: sliced.length > 0 ? sliced[sliced.length - 1] : null,
-      hasMore,
-      indexNotice:
-        'Using base oldest-first ordering because the composite dueAmount index has not been created yet.',
+      items: [],
+      lastDoc: null,
+      hasMore: false,
+      indexNotice: 'Filter combination needs an index',
     };
   }
 }
@@ -4617,100 +4777,90 @@ export interface PreOrderPaymentsSummaryKPIs {
   dueOrdersCount: number;
 }
 
-const paymentsSummaryCache = new Map<string, { ts: number; data: PreOrderPaymentsSummaryKPIs }>();
-
 export async function getPreOrderPaymentsSummary(
   allowedSubBrands?: string[],
-  subBrandFilter?: string
+  subBrandFilter?: string,
+  options?: { forceRefresh?: boolean }
 ): Promise<PreOrderPaymentsSummaryKPIs> {
-  if (!auth?.currentUser) {
+  const empty: PreOrderPaymentsSummaryKPIs = {
+    totalVerifiedAdvance: 0,
+    totalPendingVerification: 0,
+    totalCustomerDue: 0,
+    totalRefunded: 0,
+    pendingCountApprox: 0,
+    dueOrdersCount: 0,
+  };
+  if (!auth?.currentUser) return empty;
+
+  // Read ONLY the single preOrderStats/summary document for every role and brand filter.
+  const summary = await getPreOrderStatsSummary(options).catch(() => null);
+  if (!summary) return empty;
+
+  const hasAllowedFilter = Array.isArray(allowedSubBrands) && allowedSubBrands.length > 0;
+  const hasBrandFilter = Boolean(subBrandFilter && subBrandFilter !== 'ALL');
+
+  const byBrand = summary.byBrand || {};
+  const byBrandKeys = Object.keys(byBrand);
+
+  if (!hasAllowedFilter && !hasBrandFilter) {
+    const dueOrdersFromBrands = byBrandKeys.reduce(
+      (sum, k) => sum + Number(byBrand[k]?.dueOrdersCount || 0),
+      0
+    );
     return {
-      totalVerifiedAdvance: 0,
-      totalPendingVerification: 0,
-      totalCustomerDue: 0,
-      totalRefunded: 0,
-      pendingCountApprox: 0,
-      dueOrdersCount: 0,
+      totalVerifiedAdvance: Number(summary.totalAdvanceCollected || 0),
+      totalPendingVerification: Number(summary.pendingPaymentAmount || 0),
+      totalCustomerDue: Number(summary.totalCustomerDue || 0),
+      totalRefunded: Number(summary.totalRefunded || 0),
+      pendingCountApprox: Number(summary.pendingPaymentCount || 0),
+      dueOrdersCount:
+        summary.dueOrdersCount !== undefined
+          ? Number(summary.dueOrdersCount || 0)
+          : dueOrdersFromBrands,
     };
   }
-  const cacheKey = `${(allowedSubBrands || []).join(',')}|${subBrandFilter || 'ALL'}`;
-  const cached = paymentsSummaryCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < PRE_ORDER_AUX_CACHE_TTL_MS) {
-    return cached.data;
-  }
 
-  // Fast path: when unfiltered across all brands, use the cached single summary doc (0-1 reads)
-  const isUnfiltered =
-    (!allowedSubBrands || allowedSubBrands.length === 0) &&
-    (!subBrandFilter || subBrandFilter === 'ALL');
-  if (isUnfiltered) {
-    const summary = await getPreOrderStatsSummary().catch(() => null);
-    if (summary) {
-      let dueOrdersCount = 0;
-      if ((summary.totalCustomerDue || 0) > 0) {
-        const dueSnap = await getDocs(
-          query(collection(db, 'preOrders'), where('dueAmount', '>', 0), limit(50))
-        ).catch(() => null);
-        dueOrdersCount = dueSnap ? dueSnap.size : 0;
-      }
-      const fastResult: PreOrderPaymentsSummaryKPIs = {
-        totalVerifiedAdvance: Number(summary.totalAdvanceCollected || 0),
-        totalPendingVerification: Number(summary.pendingPaymentAmount || 0),
-        totalCustomerDue: Number(summary.totalCustomerDue || 0),
-        totalRefunded: Number(summary.totalRefunded || 0),
-        pendingCountApprox: Number(summary.pendingPaymentCount || 0),
-        dueOrdersCount,
-      };
-      paymentsSummaryCache.set(cacheKey, { ts: Date.now(), data: fastResult });
-      return fastResult;
-    }
-  }
+  const normalizedAllowed = hasAllowedFilter
+    ? new Set(allowedSubBrands!.map((b) => normalizeSubBrandCode(b) || b.trim().toUpperCase()))
+    : null;
 
-  const [ordersSnap, pendingSnap] = await Promise.all([
-    getDocs(query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), limit(120))),
-    getDocs(
-      query(collectionGroup(db, 'payments'), where('status', '==', 'pending'), limit(50))
-    ).catch(() => null),
-  ]);
+  const matchesBrand = (brandKey: string) => {
+    const norm = normalizeSubBrandCode(brandKey) || brandKey.trim().toUpperCase();
+    if (normalizedAllowed && !normalizedAllowed.has(norm)) return false;
+    if (hasBrandFilter && !matchesGlobalBrandFilter(norm, subBrandFilter!)) return false;
+    return true;
+  };
 
   let verifiedPaisa = 0;
   let pendingPaisa = 0;
   let duePaisa = 0;
   let refundedPaisa = 0;
+  let pendingCountApprox = 0;
   let dueOrdersCount = 0;
 
-  ordersSnap.forEach((d) => {
-    const o = d.data() as PreOrder;
-    if (allowedSubBrands && allowedSubBrands.length > 0 && !allowedSubBrands.includes(o.subBrand)) {
-      return;
+  if (byBrandKeys.length > 0) {
+    for (const brandKey of byBrandKeys) {
+      if (!matchesBrand(brandKey)) continue;
+      const bucket = byBrand[brandKey];
+      if (!bucket) continue;
+      verifiedPaisa += Math.max(0, toPaisa(bucket.totalCollected || 0));
+      pendingPaisa += Math.max(0, toPaisa(bucket.pendingPaymentsAmount || 0));
+      duePaisa += Math.max(0, toPaisa(bucket.totalDue || 0));
+      refundedPaisa += Math.max(0, toPaisa(bucket.totalRefunded || 0));
+      pendingCountApprox += Math.max(0, Number(bucket.pendingPaymentsCount || 0));
+      dueOrdersCount += Math.max(0, Number(bucket.dueOrdersCount || 0));
     }
-    if (subBrandFilter && subBrandFilter !== 'ALL' && !matchesGlobalBrandFilter(o.subBrand, subBrandFilter)) {
-      return;
+  } else {
+    // Legacy doc before Rebuild Stats fills byBrand: derive safely from subBrandStats with 0 extra reads.
+    for (const [brandKey, rawBucket] of Object.entries(summary.subBrandStats || {})) {
+      const bucket = rawBucket as { advancePaid?: number; dueAmount?: number } | undefined;
+      if (!bucket || !matchesBrand(brandKey)) continue;
+      verifiedPaisa += Math.max(0, toPaisa(bucket.advancePaid || 0));
+      duePaisa += Math.max(0, toPaisa(bucket.dueAmount || 0));
     }
-    verifiedPaisa += Math.max(0, toPaisa(o.advancePaid || 0));
-    pendingPaisa += Math.max(0, toPaisa(o.pendingAmount || 0));
-    refundedPaisa += Math.max(0, toPaisa(o.refundedAmount || 0));
-    if (o.status !== 'Cancelled' && o.status !== 'Refunded' && toPaisa(o.dueAmount) > 0) {
-      duePaisa += toPaisa(o.dueAmount);
-      dueOrdersCount += 1;
-    }
-  });
-
-  let pendingCountApprox = 0;
-  if (pendingSnap) {
-    pendingSnap.forEach((d) => {
-      const p = d.data() as PreOrderPayment;
-      if (allowedSubBrands && allowedSubBrands.length > 0 && p.subBrand && !allowedSubBrands.includes(p.subBrand)) {
-        return;
-      }
-      if (subBrandFilter && subBrandFilter !== 'ALL' && p.subBrand && !matchesGlobalBrandFilter(p.subBrand, subBrandFilter)) {
-        return;
-      }
-      pendingCountApprox += 1;
-    });
   }
 
-  const result: PreOrderPaymentsSummaryKPIs = {
+  return {
     totalVerifiedAdvance: fromPaisa(verifiedPaisa),
     totalPendingVerification: fromPaisa(pendingPaisa),
     totalCustomerDue: fromPaisa(duePaisa),
@@ -4718,8 +4868,6 @@ export async function getPreOrderPaymentsSummary(
     pendingCountApprox,
     dueOrdersCount,
   };
-  paymentsSummaryCache.set(cacheKey, { ts: Date.now(), data: result });
-  return result;
 }
 
 // ==========================================
@@ -4971,6 +5119,7 @@ export async function transitionPreOrderStatus(
     );
   });
 
+  invalidatePreOrderDetailCache(preOrderId, ['order', 'statusHistory', 'auditLogs', 'accountingPostings']);
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
   return updatedOrder;
@@ -4978,16 +5127,21 @@ export async function transitionPreOrderStatus(
 
 export async function getPreOrderStatusHistory(
   preOrderId: string,
-  limitCount: number = 50
+  limitCount: number = 50,
+  options?: { forceRefresh?: boolean }
 ): Promise<PreOrderStatusHistory[]> {
-  if (!auth?.currentUser) return [];
+  if (!auth?.currentUser || !preOrderId) return [];
+  const cached = getFreshDetailPart(preOrderId, 'statusHistory', limitCount, options?.forceRefresh);
+  if (cached) return cached.data.slice(0, limitCount);
   const q = query(
     collection(db, 'preOrders', preOrderId, 'statusHistory'),
     orderBy('timestamp', 'asc'),
     limit(limitCount)
   );
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ ...(d.data() as PreOrderStatusHistory), id: d.id }));
+  const rows = snap.docs.map((d) => ({ ...(d.data() as PreOrderStatusHistory), id: d.id }));
+  setDetailPart(preOrderId, 'statusHistory', rows, limitCount);
+  return rows;
 }
 
 // ==========================================
@@ -5235,17 +5389,22 @@ export async function upsertPreOrderShipment(
     };
   });
 
+  invalidatePreOrderDetailCache(preOrderId, ['order', 'shipment', 'shipmentEvents', 'auditLogs']);
   queueBackgroundTrackingSync(preOrderId);
   return result;
 }
 
 export async function getPreOrderShipment(
-  preOrderId: string
+  preOrderId: string,
+  options?: { forceRefresh?: boolean }
 ): Promise<PreOrderShipment | null> {
-  if (!auth?.currentUser) return null;
+  if (!auth?.currentUser || !preOrderId) return null;
+  const cached = getFreshDetailPart(preOrderId, 'shipment', undefined, options?.forceRefresh);
+  if (cached) return cached.data;
   const snap = await getDoc(doc(db, 'preOrders', preOrderId, 'shipment', 'details'));
-  if (!snap.exists()) return null;
-  return snap.data() as PreOrderShipment;
+  const val = snap.exists() ? (snap.data() as PreOrderShipment) : null;
+  setDetailPart(preOrderId, 'shipment', val);
+  return val;
 }
 
 /**
@@ -5356,14 +5515,20 @@ export async function updatePreOrderShippingExpenses(
     );
   });
 
+  invalidatePreOrderDetailCache(preOrderId, ['privateCost', 'auditLogs', 'accountingPostings']);
   return { actualShippingCost, shippingExpenses: sanitizedBreakdown };
 }
 
 export async function getPreOrderShipmentDocs(
   preOrderId: string,
-  includeDeleted: boolean = false
+  includeDeleted: boolean = false,
+  options?: { forceRefresh?: boolean }
 ): Promise<PreOrderShipmentDoc[]> {
-  if (!auth?.currentUser) return [];
+  if (!auth?.currentUser || !preOrderId) return [];
+  const cached = getFreshDetailPart(preOrderId, 'shipmentDocs', undefined, options?.forceRefresh);
+  if (cached) {
+    return includeDeleted ? cached.data : cached.data.filter((d) => !d.isDeleted);
+  }
   const q = query(
     collection(db, 'preOrders', preOrderId, 'shipmentDocs'),
     orderBy('uploadedAt', 'desc'),
@@ -5371,6 +5536,7 @@ export async function getPreOrderShipmentDocs(
   );
   const snap = await getDocs(q);
   const docs = snap.docs.map((d) => ({ ...(d.data() as PreOrderShipmentDoc), id: d.id }));
+  setDetailPart(preOrderId, 'shipmentDocs', docs);
   return includeDeleted ? docs : docs.filter((d) => !d.isDeleted);
 }
 
@@ -5430,6 +5596,7 @@ export async function addPreOrderShipmentDoc(
     );
   });
 
+  invalidatePreOrderDetailCache(preOrderId, ['shipmentDocs', 'auditLogs']);
   return createdDoc;
 }
 
@@ -5480,20 +5647,26 @@ export async function softDeletePreOrderShipmentDoc(
       })
     );
   });
+  invalidatePreOrderDetailCache(preOrderId, ['shipmentDocs', 'auditLogs']);
 }
 
 export async function getPreOrderShipmentEvents(
   preOrderId: string,
-  limitCount: number = 100
+  limitCount: number = 100,
+  options?: { forceRefresh?: boolean }
 ): Promise<PreOrderShipmentEvent[]> {
-  if (!auth?.currentUser) return [];
+  if (!auth?.currentUser || !preOrderId) return [];
+  const cached = getFreshDetailPart(preOrderId, 'shipmentEvents', limitCount, options?.forceRefresh);
+  if (cached) return cached.data.slice(0, limitCount);
   const q = query(
     collection(db, 'preOrders', preOrderId, 'shipmentEvents'),
     orderBy('timestamp', 'desc'),
     limit(limitCount)
   );
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ ...(d.data() as PreOrderShipmentEvent), id: d.id }));
+  const rows = snap.docs.map((d) => ({ ...(d.data() as PreOrderShipmentEvent), id: d.id }));
+  setDetailPart(preOrderId, 'shipmentEvents', rows, limitCount);
+  return rows;
 }
 
 export async function addPreOrderShipmentEvent(
@@ -5558,6 +5731,7 @@ export async function addPreOrderShipmentEvent(
     );
   });
 
+  invalidatePreOrderDetailCache(preOrderId, ['shipmentEvents', 'auditLogs']);
   if (createdEvent.showToCustomer) {
     queueBackgroundTrackingSync(preOrderId);
   }
@@ -6004,6 +6178,7 @@ export async function regeneratePublicTrackingToken(
     updatedOrder = nextOrderObj;
   });
 
+  invalidatePreOrderDetailCache(preOrderId, ['order', 'auditLogs']);
   return { token: newToken, order: updatedOrder };
 }
 
@@ -6123,6 +6298,7 @@ export async function togglePublicTrackingEnabled(
     updatedOrder = nextOrderObj;
   });
 
+  invalidatePreOrderDetailCache(preOrderId, ['order', 'auditLogs']);
   return updatedOrder;
 }
 
@@ -6141,6 +6317,7 @@ export async function updatePreOrderCourierVisibility(
       updatedBy: actor.id,
     })
   );
+  invalidatePreOrderDetailCache(preOrderId, ['order']);
   return syncPublicTracking(preOrderId, { companySettings });
 }
 
@@ -6442,7 +6619,13 @@ export async function addPreOrderSupplierPayment(
     });
   }
 
-  const preOrderIds = cleanAllocations.map((a) => a.preOrderId);
+  const preOrderIds = Array.from(
+    new Set(
+      cleanAllocations
+        .map((a) => a.preOrderId)
+        .filter((id) => Boolean(id) && id !== 'MULTI' && id !== 'UNALLOCATED')
+    )
+  );
   const primaryPreOrderId =
     cleanAllocations.length === 1
       ? cleanAllocations[0].preOrderId
@@ -6647,6 +6830,9 @@ export async function addPreOrderSupplierPayment(
   if (postedFinanceOnSupPay) {
     invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
+  for (const pid of preOrderIds) {
+    invalidatePreOrderDetailCache(pid, ['supplierPayments', 'auditLogs', 'accountingPostings']);
+  }
 
   return paymentId;
 }
@@ -6743,7 +6929,15 @@ export async function reversePreOrderSupplierPayment(
       type: 'reversal',
       preOrderId: orig.preOrderId,
       preOrderNumber: orig.preOrderNumber,
-      preOrderIds: orig.preOrderIds || (orig.preOrderId && orig.preOrderId !== 'MULTI' && orig.preOrderId !== 'UNALLOCATED' ? [orig.preOrderId] : []),
+      preOrderIds: Array.from(
+        new Set([
+          ...(Array.isArray(orig.preOrderIds) ? orig.preOrderIds : []),
+          ...(Array.isArray(orig.allocations) ? orig.allocations.map((a) => a.preOrderId) : []),
+          ...(orig.preOrderId && orig.preOrderId !== 'MULTI' && orig.preOrderId !== 'UNALLOCATED'
+            ? [orig.preOrderId]
+            : []),
+        ].filter(Boolean))
+      ),
       allocations: orig.allocations || [],
       supplierId: orig.supplierId,
       supplierName: orig.supplierName,
@@ -6866,44 +7060,105 @@ export async function reversePreOrderSupplierPayment(
   if (postedFinanceOnSupRev) {
     invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
+  const revPreOrderIds = Array.from(
+    new Set([
+      ...(Array.isArray(preOrig?.preOrderIds) ? preOrig.preOrderIds : []),
+      ...(Array.isArray(preOrig?.allocations) ? preOrig.allocations.map((a) => a.preOrderId) : []),
+      ...(preOrig?.preOrderId && preOrig.preOrderId !== 'MULTI' && preOrig.preOrderId !== 'UNALLOCATED'
+        ? [preOrig.preOrderId]
+        : []),
+    ].filter(Boolean))
+  );
+  for (const pid of revPreOrderIds) {
+    invalidatePreOrderDetailCache(pid, ['supplierPayments', 'auditLogs', 'accountingPostings']);
+  }
 
   return revId;
 }
 
 export async function getPreOrderSupplierPayments(
   preOrderId?: string,
-  limitCount: number = 100
+  limitCount: number = 100,
+  options?: { forceRefresh?: boolean }
 ): Promise<PreOrderSupplierPayment[]> {
   if (!auth?.currentUser) return [];
   if (preOrderId) {
-    // Support both legacy single preOrderId and new multi-order preOrderIds array-contains
-    const [byArraySnap, bySingleSnap] = await Promise.all([
-      getDocs(
+    const cached = getFreshDetailPart(preOrderId, 'supplierPayments', limitCount, options?.forceRefresh);
+    if (cached) return cached.data.slice(0, limitCount);
+
+    // Primary single query: preOrderIds array-contains (indexed in firestore.indexes.json)
+    let results: PreOrderSupplierPayment[] = [];
+    let primaryFailedIndex = false;
+    let primaryErrored = false;
+    try {
+      const byArraySnap = await getDocs(
         query(
           collection(db, 'preOrderSupplierPayments'),
           where('preOrderIds', 'array-contains', preOrderId),
           orderBy('createdAt', 'desc'),
           limit(limitCount)
         )
-      ).catch(() => null),
-      getDocs(
-        query(
-          collection(db, 'preOrderSupplierPayments'),
-          where('preOrderId', '==', preOrderId),
-          orderBy('createdAt', 'desc'),
-          limit(limitCount)
-        )
-      ).catch(() => null),
-    ]);
+      );
+      results = byArraySnap.docs.map((d) => ({
+        ...(d.data() as PreOrderSupplierPayment),
+        id: d.id,
+      }));
+    } catch (err: any) {
+      primaryErrored = true;
+      if (err?.code === 'permission-denied') return [];
+      if (err?.code === 'failed-precondition') {
+        primaryFailedIndex = true;
+      }
+    }
 
-    const map = new Map<string, PreOrderSupplierPayment>();
-    byArraySnap?.docs.forEach((d) =>
-      map.set(d.id, { ...(d.data() as PreOrderSupplierPayment), id: d.id })
-    );
-    bySingleSnap?.docs.forEach((d) =>
-      map.set(d.id, { ...(d.data() as PreOrderSupplierPayment), id: d.id })
-    );
-    return Array.from(map.values()).sort((a, b) => b.createdAt - a.createdAt);
+    // One-time safe fallback ONLY for legacy single-order records missing preOrderIds.
+    // Once checked for this preOrderId in this session, never re-runs on empty orders.
+    const shouldRunLegacyFallback =
+      (primaryFailedIndex || primaryErrored || results.length === 0) &&
+      !legacySupplierPaymentFallbackChecked.has(preOrderId);
+
+    if (shouldRunLegacyFallback) {
+      legacySupplierPaymentFallbackChecked.add(preOrderId);
+      try {
+        const bySingleSnap = await getDocs(
+          query(
+            collection(db, 'preOrderSupplierPayments'),
+            where('preOrderId', '==', preOrderId),
+            orderBy('createdAt', 'desc'),
+            limit(limitCount)
+          )
+        );
+        const map = new Map<string, PreOrderSupplierPayment>();
+        results.forEach((r) => map.set(r.id, r));
+        bySingleSnap.docs.forEach((d) =>
+          map.set(d.id, { ...(d.data() as PreOrderSupplierPayment), id: d.id })
+        );
+        results = Array.from(map.values()).sort((a, b) => b.createdAt - a.createdAt);
+      } catch (err: any) {
+        if (err?.code === 'failed-precondition') {
+          try {
+            const unordSnap = await getDocs(
+              query(
+                collection(db, 'preOrderSupplierPayments'),
+                where('preOrderId', '==', preOrderId),
+                limit(limitCount)
+              )
+            );
+            const map = new Map<string, PreOrderSupplierPayment>();
+            results.forEach((r) => map.set(r.id, r));
+            unordSnap.docs.forEach((d) =>
+              map.set(d.id, { ...(d.data() as PreOrderSupplierPayment), id: d.id })
+            );
+            results = Array.from(map.values()).sort((a, b) => b.createdAt - a.createdAt);
+          } catch {
+            // Keep results from primary query
+          }
+        }
+      }
+    }
+
+    setDetailPart(preOrderId, 'supplierPayments', results, limitCount);
+    return results;
   }
 
   try {
@@ -7024,9 +7279,14 @@ export async function getPreOrderPrivateCostsMap(
 
 export async function getPreOrderAuditLogs(
   preOrderId?: string,
-  limitCount: number = 50
+  limitCount: number = 50,
+  options?: { forceRefresh?: boolean }
 ): Promise<PreOrderAuditEntry[]> {
   if (!auth?.currentUser) return [];
+  if (preOrderId) {
+    const cached = getFreshDetailPart(preOrderId, 'auditLogs', limitCount, options?.forceRefresh);
+    if (cached) return cached.data.slice(0, limitCount);
+  }
   const constraints: any[] = [];
   if (preOrderId) {
     constraints.push(where('preOrderId', '==', preOrderId));
@@ -7036,7 +7296,11 @@ export async function getPreOrderAuditLogs(
   try {
     const q = query(collection(db, 'preOrderAudit'), ...constraints);
     const snap = await getDocs(q);
-    return snap.docs.map((d) => ({ ...(d.data() as PreOrderAuditEntry), id: d.id }));
+    const rows = snap.docs.map((d) => ({ ...(d.data() as PreOrderAuditEntry), id: d.id }));
+    if (preOrderId) {
+      setDetailPart(preOrderId, 'auditLogs', rows, limitCount);
+    }
+    return rows;
   } catch (err: any) {
     if (err?.code === 'permission-denied') return [];
     throw err;
@@ -7071,23 +7335,33 @@ export async function markPreOrderNotificationRead(
 
 export async function getPreOrderReceipts(
   preOrderId: string,
-  limitCount: number = 50
+  limitCount: number = 50,
+  options?: { forceRefresh?: boolean }
 ): Promise<PreOrderReceipt[]> {
-  if (!auth?.currentUser) return [];
+  if (!auth?.currentUser || !preOrderId) return [];
+  const cached = getFreshDetailPart(preOrderId, 'receipts', limitCount, options?.forceRefresh);
+  if (cached) return cached.data.slice(0, limitCount);
   const q = query(
     collection(db, 'preOrders', preOrderId, 'receipts'),
     orderBy('receivedAt', 'desc'),
     limit(limitCount)
   );
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ ...(d.data() as PreOrderReceipt), id: d.id }));
+  const rows = snap.docs.map((d) => ({ ...(d.data() as PreOrderReceipt), id: d.id }));
+  setDetailPart(preOrderId, 'receipts', rows, limitCount);
+  return rows;
 }
 
 export async function getPreOrderAccountingPostings(
   preOrderId?: string,
-  limitCount: number = 250
+  limitCount: number = 250,
+  options?: { forceRefresh?: boolean }
 ): Promise<AccountingPosting[]> {
   if (!auth?.currentUser) return [];
+  if (preOrderId) {
+    const cached = getFreshDetailPart(preOrderId, 'accountingPostings', limitCount, options?.forceRefresh);
+    if (cached) return cached.data.slice(0, limitCount);
+  }
   const constraints: any[] = [];
   if (preOrderId) {
     constraints.push(where('preOrderId', '==', preOrderId));
@@ -7096,15 +7370,21 @@ export async function getPreOrderAccountingPostings(
   constraints.push(limit(limitCount));
   try {
     const snap = await getDocs(query(collection(db, 'accountingPostings'), ...constraints));
-    return snap.docs.map((d) => ({ ...(d.data() as AccountingPosting), id: d.id }));
+    const rows = snap.docs.map((d) => ({ ...(d.data() as AccountingPosting), id: d.id }));
+    if (preOrderId) {
+      setDetailPart(preOrderId, 'accountingPostings', rows, limitCount);
+    }
+    return rows;
   } catch (err: any) {
     if (err?.code === 'failed-precondition' && preOrderId) {
       const fallbackSnap = await getDocs(
         query(collection(db, 'accountingPostings'), where('preOrderId', '==', preOrderId), limit(limitCount))
       );
-      return fallbackSnap.docs
+      const rows = fallbackSnap.docs
         .map((d) => ({ ...(d.data() as AccountingPosting), id: d.id }))
         .sort((a, b) => b.timestamp - a.timestamp);
+      setDetailPart(preOrderId, 'accountingPostings', rows, limitCount);
+      return rows;
     }
     if (err?.code === 'permission-denied') return [];
     throw err;
@@ -7948,6 +8228,7 @@ export async function receivePreOrderStock(
   dbCache.products = null;
   dbCache.productsArchived = null;
 
+  invalidatePreOrderDetailCache(preOrderId, ['order', 'receipts', 'statusHistory', 'auditLogs', 'accountingPostings']);
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
   return result;
@@ -8688,6 +8969,7 @@ export async function convertPreOrderToSale(
   invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   dbCache.customers = null;
 
+  invalidatePreOrderDetailCache(preOrderId, ['order', 'statusHistory', 'auditLogs', 'accountingPostings']);
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
   return result;
@@ -9403,6 +9685,7 @@ export async function cancelAndReconcilePreOrder(
   if (postedFinanceOnCancel) {
     invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   }
+  invalidatePreOrderDetailCache(preOrderId, ['order', 'payments', 'statusHistory', 'auditLogs', 'accountingPostings', 'supplierPayments']);
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
   return result;
@@ -9429,12 +9712,68 @@ export async function runPreOrderIntegrityCheck(): Promise<PreOrderIntegrityRepo
     })
   );
 
+  const orders: Order[] = ordersSnap
+    ? ordersSnap.docs.map((d) => ({ ...(d.data() as Order), id: d.id }))
+    : [];
+  const invoices: Invoice[] = invoicesSnap
+    ? invoicesSnap.docs.map((d) => ({ ...(d.data() as Invoice), id: d.id }))
+    : [];
+  const ordersById = new Map(orders.map((o) => [o.id, o]));
+  const invoicesById = new Map(invoices.map((inv) => [inv.id, inv]));
+  const postingsByOrder = new Map<string, AccountingPosting[]>();
+  for (const pst of postings || []) {
+    if (!pst?.preOrderId) continue;
+    const arr = postingsByOrder.get(pst.preOrderId) || [];
+    arr.push(pst);
+    postingsByOrder.set(pst.preOrderId, arr);
+  }
+
+  // Only fetch subcollections (payments, private/cost, receipts) for orders whose
+  // parent summary fields or already-loaded postings/links do NOT reconcile cleanly.
+  const needsSubcollectionFetch = (po: PreOrder): boolean => {
+    const items = normalizePreOrderItems(po);
+    const qtySum = items.reduce((s, it) => s + Math.max(0, Math.round(Number(it.qty) || 0)), 0);
+    const expectedQty = Number(po.totalQty ?? po.qty ?? 0);
+    if (qtySum !== expectedQty) return true;
+
+    const isVoid = po.status === 'Cancelled' || po.status === 'Refunded';
+    const totalP = toPaisa(po.totalAmount);
+    const advP = toPaisa(po.advancePaid);
+    const refP = toPaisa(po.refundedAmount);
+    const dueP = toPaisa(po.dueAmount);
+    if (!isVoid) {
+      const expectedDueP = Math.max(0, totalP - Math.max(0, advP - refP));
+      if (Math.abs(dueP - expectedDueP) > 1) return true;
+    }
+
+    if (toPaisa(po.pendingAmount) > 0) return true;
+
+    const saleId = po.convertedSaleId || po.convertedOrderId;
+    if (saleId) {
+      if (!ordersById.has(saleId)) return true;
+      if (po.convertedInvoiceId && !invoicesById.has(po.convertedInvoiceId)) return true;
+      const poPostings = postingsByOrder.get(po.id) || [];
+      const liabilityP = poPostings.reduce((s, p) => s + toPaisa(p.customerAdvanceDelta), 0);
+      if (Math.abs(liabilityP) > 1) return true;
+    } else if (advP > 0 || refP > 0) {
+      const poPostings = postingsByOrder.get(po.id) || [];
+      const expectedLiabilityP = Math.max(0, advP - refP);
+      const postedLiabilityP = poPostings.reduce((s, p) => s + toPaisa(p.customerAdvanceDelta), 0);
+      if (Math.abs(postedLiabilityP - expectedLiabilityP) > 1) return true;
+    }
+
+    if (po.stockReceived && Number(po.stockReceivedQty || 0) <= 0) return true;
+    return false;
+  };
+
   const paymentsByPreOrder: Record<string, PreOrderPayment[]> = {};
   const privateCostsByPreOrder: Record<string, PreOrderPrivateCost | null> = {};
   const receiptsByPreOrder: Record<string, PreOrderReceipt[]> = {};
 
+  const suspectOrders = preOrders.filter(needsSubcollectionFetch);
+
   await Promise.all(
-    preOrders.map(async (po) => {
+    suspectOrders.map(async (po) => {
       const [pays, priv, rcpts] = await Promise.all([
         getPreOrderPayments(po.id, 100).catch(() => [] as PreOrderPayment[]),
         getPreOrderPrivateCost(po.id).catch(() => null),
@@ -9446,15 +9785,10 @@ export async function runPreOrderIntegrityCheck(): Promise<PreOrderIntegrityRepo
     })
   );
 
-  const orders: Order[] = ordersSnap
-    ? ordersSnap.docs.map((d) => ({ ...(d.data() as Order), id: d.id }))
-    : [];
-  const invoices: Invoice[] = invoicesSnap
-    ? invoicesSnap.docs.map((d) => ({ ...(d.data() as Invoice), id: d.id }))
-    : [];
-
+  // For reconciled orders that skipped subcollection reads, only analyze suspect orders
+  // with full subcollection data so we don't emit false ADVANCE_MISMATCH warnings for empty payments[].
   return analyzePreOrderIntegrity({
-    preOrders,
+    preOrders: suspectOrders,
     paymentsByPreOrder,
     privateCostsByPreOrder,
     receiptsByPreOrder,
@@ -10100,31 +10434,32 @@ export async function getPreOrdersByCustomer(
   const results = new Map<string, PreOrder>();
   const normPhone = rawPhone ? normalizeBdPhone(rawPhone) : '';
 
-  const tasks: Promise<void>[] = [];
   if (customerId) {
-    tasks.push(
-      getDocs(query(collection(db, 'preOrders'), where('customerId', '==', customerId), limit(50)))
-        .then((snap) => {
-          snap.forEach((d) =>
-            results.set(d.id, withNormalizedPreOrderItems({ ...(d.data() as PreOrder), id: d.id }))
-          );
-        })
-        .catch(() => {})
-    );
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'preOrders'), where('customerId', '==', customerId), limit(50))
+      );
+      snap.forEach((d) =>
+        results.set(d.id, withNormalizedPreOrderItems({ ...(d.data() as PreOrder), id: d.id }))
+      );
+    } catch {
+      // ignore
+    }
   }
-  if (isValidBdPhone(normPhone)) {
-    tasks.push(
-      getDocs(query(collection(db, 'preOrders'), where('customerPhone', '==', normPhone), limit(50)))
-        .then((snap) => {
-          snap.forEach((d) =>
-            results.set(d.id, withNormalizedPreOrderItems({ ...(d.data() as PreOrder), id: d.id }))
-          );
-        })
-        .catch(() => {})
-    );
+  // Skip the customerPhone query when customerId already returned results.
+  if (results.size === 0 && isValidBdPhone(normPhone)) {
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'preOrders'), where('customerPhone', '==', normPhone), limit(50))
+      );
+      snap.forEach((d) =>
+        results.set(d.id, withNormalizedPreOrderItems({ ...(d.data() as PreOrder), id: d.id }))
+      );
+    } catch {
+      // ignore
+    }
   }
 
-  await Promise.all(tasks);
   return Array.from(results.values()).sort((a, b) => b.createdAt - a.createdAt);
 }
 

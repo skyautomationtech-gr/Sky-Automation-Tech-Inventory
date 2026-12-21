@@ -60,6 +60,10 @@ export interface DashboardInventorySummaryDoc {
   lowStockCount: number;
   lowStockList: DashboardInventoryLowStockItem[]; // max 20
   categoryCounts: Record<string, number>;
+  outOfStockCount?: number;
+  archiveCount?: number;
+  pendingProductsCount?: number;
+  deletionRequestsCount?: number;
   updatedAt: number;
   updatedBy?: string;
 }
@@ -130,9 +134,33 @@ let cachedInventorySummary: { data: DashboardInventorySummaryDoc; ts: number } |
 const cachedSalesDaily = new Map<string, { data: DashboardSalesDailyDoc; ts: number }>();
 let inventoryInFlight: Promise<DashboardInventorySummaryDoc | null> | null = null;
 const salesDailyInFlight = new Map<string, Promise<DashboardSalesDailyDoc[]>>();
+const inventorySummaryWatchers = new Set<(summary: DashboardInventorySummaryDoc | null) => void>();
+
+function setCachedInventorySummary(data: DashboardInventorySummaryDoc | null, ts: number = Date.now()): void {
+  cachedInventorySummary = data ? { data, ts } : null;
+  inventorySummaryWatchers.forEach((cb) => {
+    try {
+      cb(data);
+    } catch {}
+  });
+}
+
+export function onDashboardInventorySummaryChange(
+  listener: (summary: DashboardInventorySummaryDoc | null) => void
+): () => void {
+  inventorySummaryWatchers.add(listener);
+  if (cachedInventorySummary?.data) {
+    try {
+      listener(cachedInventorySummary.data);
+    } catch {}
+  }
+  return () => {
+    inventorySummaryWatchers.delete(listener);
+  };
+}
 
 export function resetDashboardSummaryCache(): void {
-  cachedInventorySummary = null;
+  setCachedInventorySummary(null);
   cachedSalesDaily.clear();
   inventoryInFlight = null;
   salesDailyInFlight.clear();
@@ -193,6 +221,10 @@ export function createEmptyInventorySummary(nowMs: number = Date.now()): Dashboa
     lowStockCount: 0,
     lowStockList: [],
     categoryCounts: {},
+    outOfStockCount: 0,
+    archiveCount: 0,
+    pendingProductsCount: 0,
+    deletionRequestsCount: 0,
     updatedAt: nowMs,
   };
 }
@@ -252,12 +284,16 @@ export interface ProductInventoryContribution {
   isLowStock: boolean;
   category: string;
   lowStockItem: DashboardInventoryLowStockItem | null;
+  isOutOfStock: boolean;
+  isArchived: boolean;
+  isPendingReview: boolean;
+  isDeletionPending: boolean;
 }
 
 export function computeProductInventoryContribution(
   product?: (Partial<Product> & { id?: string }) | null
 ): ProductInventoryContribution {
-  if (!product || product.archived || product.status !== 'approved') {
+  if (!product) {
     return {
       included: false,
       skuCount: 0,
@@ -266,6 +302,33 @@ export function computeProductInventoryContribution(
       isLowStock: false,
       category: 'Uncategorized',
       lowStockItem: null,
+      isOutOfStock: false,
+      isArchived: false,
+      isPendingReview: false,
+      isDeletionPending: false,
+    };
+  }
+
+  const avail = getProductAvailableStock(product as Product);
+  const isArchived = Boolean(product.archived);
+  const isPendingReview = !isArchived && product.status === 'pending_review';
+  const isDeletionPending = product.deletionStatus === 'pending_approval';
+  const isOutOfStock =
+    !isArchived && (product.stockStatus === 'out_of_stock' || avail <= 0);
+
+  if (isArchived || product.status !== 'approved') {
+    return {
+      included: false,
+      skuCount: 0,
+      units: 0,
+      valuation: 0,
+      isLowStock: false,
+      category: 'Uncategorized',
+      lowStockItem: null,
+      isOutOfStock,
+      isArchived,
+      isPendingReview,
+      isDeletionPending,
     };
   }
 
@@ -282,7 +345,6 @@ export function computeProductInventoryContribution(
     }, 0)
   );
 
-  const avail = getProductAvailableStock(product as Product);
   const reorderLevel = Math.max(0, Number(product.reorderThreshold) || 0);
   const isLowStock =
     avail <= reorderLevel ||
@@ -309,6 +371,10 @@ export function computeProductInventoryContribution(
     isLowStock,
     category,
     lowStockItem,
+    isOutOfStock,
+    isArchived,
+    isPendingReview,
+    isDeletionPending,
   };
 }
 
@@ -323,9 +389,17 @@ export function computeDashboardInventorySummaryFromProducts(
   let totalUnits = 0;
   let skuCount = 0;
   let lowStockCount = 0;
+  let outOfStockCount = 0;
+  let archiveCount = 0;
+  let pendingProductsCount = 0;
+  let deletionRequestsCount = 0;
 
   for (const prod of products) {
     const contrib = computeProductInventoryContribution(prod);
+    if (contrib.isOutOfStock) outOfStockCount += 1;
+    if (contrib.isArchived) archiveCount += 1;
+    if (contrib.isPendingReview) pendingProductsCount += 1;
+    if (contrib.isDeletionPending) deletionRequestsCount += 1;
     if (!contrib.included) continue;
     skuCount += contrib.skuCount;
     totalUnits += contrib.units;
@@ -351,6 +425,10 @@ export function computeDashboardInventorySummaryFromProducts(
     lowStockCount: Math.max(0, Math.round(lowStockCount)),
     lowStockList: sortAndTrimLowStockList(lowStockItems),
     categoryCounts,
+    outOfStockCount: Math.max(0, Math.round(outOfStockCount)),
+    archiveCount: Math.max(0, Math.round(archiveCount)),
+    pendingProductsCount: Math.max(0, Math.round(pendingProductsCount)),
+    deletionRequestsCount: Math.max(0, Math.round(deletionRequestsCount)),
     updatedAt: nowMs,
     ...(updatedBy ? { updatedBy } : {}),
   };
@@ -380,6 +458,10 @@ export function normalizeDashboardInventoryDoc(
     lowStockCount: Math.max(0, Math.round(Number(raw.lowStockCount) || 0)),
     lowStockList,
     categoryCounts,
+    outOfStockCount: Math.max(0, Math.round(Number(raw.outOfStockCount) || 0)),
+    archiveCount: Math.max(0, Math.round(Number(raw.archiveCount) || 0)),
+    pendingProductsCount: Math.max(0, Math.round(Number(raw.pendingProductsCount) || 0)),
+    deletionRequestsCount: Math.max(0, Math.round(Number(raw.deletionRequestsCount) || 0)),
     updatedAt: Number(raw.updatedAt) || nowMs,
     ...(raw.updatedBy ? { updatedBy: String(raw.updatedBy) } : {}),
   };
@@ -411,6 +493,10 @@ export function applyProductInventoryDeltas(
   let totalUnits = next.totalUnits;
   let skuCount = next.skuCount;
   let lowStockCount = next.lowStockCount;
+  let outOfStockCount = next.outOfStockCount ?? 0;
+  let archiveCount = next.archiveCount ?? 0;
+  let pendingProductsCount = next.pendingProductsCount ?? 0;
+  let deletionRequestsCount = next.deletionRequestsCount ?? 0;
 
   for (const change of changes) {
     const oldP = change.oldProduct ? { ...change.oldProduct, id: change.oldProduct.id || change.productId } : null;
@@ -423,6 +509,16 @@ export function applyProductInventoryDeltas(
     totalUnits = Math.max(0, totalUnits - oldC.units + newC.units);
     totalValuation = Math.max(0, roundMoney2(totalValuation - oldC.valuation + newC.valuation));
     lowStockCount = Math.max(0, lowStockCount - (oldC.isLowStock ? 1 : 0) + (newC.isLowStock ? 1 : 0));
+    outOfStockCount = Math.max(0, outOfStockCount - (oldC.isOutOfStock ? 1 : 0) + (newC.isOutOfStock ? 1 : 0));
+    archiveCount = Math.max(0, archiveCount - (oldC.isArchived ? 1 : 0) + (newC.isArchived ? 1 : 0));
+    pendingProductsCount = Math.max(
+      0,
+      pendingProductsCount - (oldC.isPendingReview ? 1 : 0) + (newC.isPendingReview ? 1 : 0)
+    );
+    deletionRequestsCount = Math.max(
+      0,
+      deletionRequestsCount - (oldC.isDeletionPending ? 1 : 0) + (newC.isDeletionPending ? 1 : 0)
+    );
 
     if (oldC.included) {
       const prevCat = Math.max(0, (categoryCounts[oldC.category] || 0) - oldC.units);
@@ -453,6 +549,10 @@ export function applyProductInventoryDeltas(
     lowStockCount,
     lowStockList: sortAndTrimLowStockList(Array.from(lowStockMap.values())),
     categoryCounts,
+    outOfStockCount,
+    archiveCount,
+    pendingProductsCount,
+    deletionRequestsCount,
     updatedAt: nowMs,
     ...(updatedBy ? { updatedBy } : next.updatedBy ? { updatedBy: next.updatedBy } : {}),
   };
@@ -477,6 +577,10 @@ export function serializeDashboardInventoryDoc(
       reorderLevel: i.reorderLevel,
     })),
     categoryCounts: { ...(docData.categoryCounts || {}) },
+    outOfStockCount: Math.max(0, Math.round(Number(docData.outOfStockCount) || 0)),
+    archiveCount: Math.max(0, Math.round(Number(docData.archiveCount) || 0)),
+    pendingProductsCount: Math.max(0, Math.round(Number(docData.pendingProductsCount) || 0)),
+    deletionRequestsCount: Math.max(0, Math.round(Number(docData.deletionRequestsCount) || 0)),
     updatedAt: Number(docData.updatedAt) || Date.now(),
   };
   if (docData.updatedBy) {
@@ -910,7 +1014,7 @@ export function writeDashboardInventoryDeltaInTxn(
 ): DashboardInventorySummaryDoc {
   const next = applyProductInventoryDeltas(prevSummary, changes, updatedBy, nowMs);
   txn.set(getDashboardInventoryDocRef(), serializeDashboardInventoryDoc(next));
-  cachedInventorySummary = { data: next, ts: nowMs };
+  setCachedInventorySummary(next, nowMs);
   return next;
 }
 
@@ -960,7 +1064,7 @@ export function subscribeDashboardInventorySummary(
         return;
       }
       const normalized = normalizeDashboardInventoryDoc(snap.data());
-      cachedInventorySummary = { data: normalized, ts: Date.now() };
+      setCachedInventorySummary(normalized, Date.now());
       if (!snap?.metadata?.fromCache) {
         perfTrackRead('dashboard_summary/inventory', 1);
       }
@@ -999,7 +1103,7 @@ export async function loadDashboardInventorySummaryOnce(
         return null;
       }
       const normalized = normalizeDashboardInventoryDoc(snap.data());
-      cachedInventorySummary = { data: normalized, ts: Date.now() };
+      setCachedInventorySummary(normalized, Date.now());
       if (!snap?.metadata?.fromCache) {
         perfTrackRead('dashboard_summary/inventory', 1);
       }
@@ -1239,7 +1343,7 @@ export async function rebuildDashboardSummariesManual(
   await batch.commit();
   perfTrackWrite('dashboard_summary/rebuild', 1 + salesDailyDocs.length);
 
-  cachedInventorySummary = { data: inventory, ts: nowMs };
+  setCachedInventorySummary(inventory, nowMs);
   for (const daily of salesDailyDocs) {
     cachedSalesDaily.set(daily.date, { data: daily, ts: nowMs });
   }

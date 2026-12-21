@@ -907,7 +907,7 @@ export default function SplashAndAuth({
           </div>
           <div className="flex items-center gap-3 text-xs text-slate-300">
             <CheckCircle2 size={16} className="text-[#D4AF37] shrink-0" />
-            <span>Role-based staff permissions & shift action-locking HUD</span>
+            <span>Role-based staff permissions & full action audit trail</span>
           </div>
           <div className="flex items-center gap-3 text-xs text-slate-300">
             <CheckCircle2 size={16} className="text-[#D4AF37] shrink-0" />

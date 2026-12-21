@@ -14,9 +14,8 @@ Every developer and future change to Sky Automation Tech must strictly adhere to
 8. **Cursor Pagination & Virtualization**: Lists must use cursor pagination (`limit` + `startAfter`, 20–50 items per page) and virtualization above 200 rows.
 9. **No N+1 Queries in Loops**: Never call `getDoc` inside `map`, `forEach`, or `for` loops. Batch related reads or denormalize reference data into parent summary documents.
 10. **Multi-Tier Caching**: Use in-memory TTL caches (60–120s) plus Firestore persistent local cache. Use `getDocsFromCache` first where absolute real-time freshness is not critical.
-11. **Throttled Heartbeats**: Presence and heartbeat writes must use one small shared document, limited to at most **1 write every 5 minutes** while truly active, and **0 writes** when the browser tab is hidden.
-12. **External Media Storage**: Photos, PDFs, and binary attachments must be uploaded to Cloudinary, never to Firestore documents or Firebase Storage as base64 strings.
-13. **Cost Estimate Documentation**: Every new feature specification must explicitly document its expected reads and writes per use.
+11. **External Media Storage**: Photos, PDFs, and binary attachments must be uploaded to Cloudinary, never to Firestore documents or Firebase Storage as base64 strings.
+12. **Cost Estimate Documentation**: Every new feature specification must explicitly document its expected reads and writes per use.
 
 ## Module Read/Write Budgets
 

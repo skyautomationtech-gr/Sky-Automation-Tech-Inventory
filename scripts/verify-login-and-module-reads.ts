@@ -167,8 +167,13 @@ function verifyStaticCodeCutoffGuards() {
     'App.tsx must not eagerly call dbMod.getProducts at startup or tab change'
   );
   assert.ok(
-    appSrc.includes('getInventoryDashboardSummary'),
-    'App.tsx startup must load compact settings/inventorySummary'
+    appSrc.includes('loadDashboardInventorySummaryOnce') &&
+      appSrc.includes('onDashboardInventorySummaryChange'),
+    'App.tsx must source inventory & sidebar badge counts from dashboard_summary/inventory'
+  );
+  assert.ok(
+    !appSrc.includes('getProductBadgeCounts'),
+    'App.tsx must not call getProductBadgeCounts() at startup or after saves'
   );
 
   for (const relPath of [
@@ -406,8 +411,8 @@ async function verifyLoginDashboardAndPaginationMocked() {
     await runWithMeterScreen('fin_accounts', async () => {
       await getDocs(query(collection(db, 'fin_accounts'), limit(50)));
     });
-    await runWithMeterScreen('attendance', async () => {
-      await getDocs(query(collection(db, 'attendance'), limit(60)));
+    await runWithMeterScreen('users', async () => {
+      await getDocs(query(collection(db, 'users'), limit(60)));
     });
 
     const moduleReport = getModuleReadReport();
@@ -418,8 +423,18 @@ async function verifyLoginDashboardAndPaginationMocked() {
 
     const snap = getFirestoreMeterSnapshot();
     assert.ok(snap.byModule.Login.reads <= 5, `Login reads must be minimal, got ${snap.byModule.Login.reads}`);
+    assert.equal(
+      snap.byCollection.attendance?.reads ?? 0,
+      0,
+      'App must perform 0 reads on attendance collection'
+    );
+    assert.equal(
+      snap.byCollection.presence?.reads ?? 0,
+      0,
+      'App must perform 0 reads on presence collection'
+    );
 
-    console.log('✓ Mocked per-module Firestore read accounting verified across all 10 modules:');
+    console.log('✓ Mocked per-module Firestore read accounting verified across all 10 modules (0 attendance/presence reads):');
     console.table(moduleReport);
   } finally {
     setMeteredFirestoreMockHandlers(null);

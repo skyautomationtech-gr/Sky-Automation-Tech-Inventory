@@ -197,10 +197,15 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
 
   // Cursor pagination (ledger / pending)
   const [pageSize, setPageSize] = useState<25 | 50 | 100>(25);
-  const [cursorHistory, setCursorHistory] = useState<
-    Array<QueryDocumentSnapshot<DocumentData> | null>
-  >([null]);
-  const [pageIndex, setPageIndex] = useState(0);
+  const [cursorState, setCursorState] = useState<{
+    key: string;
+    history: Array<QueryDocumentSnapshot<DocumentData> | null>;
+    index: number;
+  }>({
+    key: '',
+    history: [null],
+    index: 0,
+  });
   const [nextCursor, setNextCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [hasMore, setHasMore] = useState(false);
 
@@ -226,6 +231,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
   const [duplicateTarget, setDuplicateTarget] = useState<PreOrderPayment | null>(null);
   const [markingDuplicate, setMarkingDuplicate] = useState(false);
   const [backfillingLocks, setBackfillingLocks] = useState(false);
+  const [showBackfillConfirm, setShowBackfillConfirm] = useState(false);
   const [backfillReport, setBackfillReport] = useState<BackfillPaymentTxnLocksResult | null>(null);
   const [collectOrder, setCollectOrder] = useState<PreOrder | null>(null);
   const [receiptData, setReceiptData] = useState<{
@@ -250,25 +256,26 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
     return () => clearTimeout(t);
   }, [searchInput]);
 
-  useEffect(() => {
-    setCursorHistory([null]);
-    setPageIndex(0);
-  }, [
+  const allowedSubBrandsKey = allowedSubBrands ? allowedSubBrands.join(',') : '';
+  const allowedSubBrandsRef = useRef(allowedSubBrands);
+  allowedSubBrandsRef.current = allowedSubBrands;
+
+  const filterKey = [
     activeTab,
     debouncedSearch,
     statusFilter,
     typeFilter,
     methodFilter,
     subBrandFilter,
+    allowedSubBrandsKey,
     dateFrom,
     dateTo,
-    pageSize,
-  ]);
+    String(pageSize),
+  ].join('|');
 
-  const currentCursor = cursorHistory[pageIndex] ?? null;
-  const allowedSubBrandsKey = allowedSubBrands ? allowedSubBrands.join(',') : '';
-  const allowedSubBrandsRef = useRef(allowedSubBrands);
-  allowedSubBrandsRef.current = allowedSubBrands;
+  const isSameFilterKey = cursorState.key === filterKey;
+  const pageIndex = isSameFilterKey ? cursorState.index : 0;
+  const currentCursor = isSameFilterKey ? (cursorState.history[cursorState.index] ?? null) : null;
 
   const loadSummary = useCallback(async () => {
     if (!canView) return;
@@ -329,6 +336,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
     activeTab,
     pageSize,
     currentCursor,
+    filterKey,
     statusFilter,
     typeFilter,
     methodFilter,
@@ -489,7 +497,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
               size="sm"
               isLoading={backfillingLocks}
               disabled={backfillingLocks}
-              onClick={handleRunBackfillLocks}
+              onClick={() => setShowBackfillConfirm(true)}
               leftIcon={<Database className="w-3.5 h-3.5 text-[#D4AF37]" />}
             >
               Backfill Txn Locks
@@ -947,7 +955,17 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                 variant="secondary"
                 size="xs"
                 disabled={pageIndex === 0 || loading}
-                onClick={() => setPageIndex((i) => Math.max(0, i - 1))}
+                onClick={() =>
+                  setCursorState((prev) => {
+                    const baseHistory = prev.key === filterKey ? prev.history : [null];
+                    const baseIndex = prev.key === filterKey ? prev.index : 0;
+                    return {
+                      key: filterKey,
+                      history: baseHistory,
+                      index: Math.max(0, baseIndex - 1),
+                    };
+                  })
+                }
                 leftIcon={<ChevronLeft className="w-3.5 h-3.5" />}
               >
                 Previous
@@ -959,8 +977,15 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                 disabled={!hasMore || loading}
                 onClick={() => {
                   if (!hasMore || !nextCursor) return;
-                  setCursorHistory((prev) => [...prev.slice(0, pageIndex + 1), nextCursor]);
-                  setPageIndex((i) => i + 1);
+                  setCursorState((prev) => {
+                    const baseHistory = prev.key === filterKey ? prev.history : [null];
+                    const baseIndex = prev.key === filterKey ? prev.index : 0;
+                    return {
+                      key: filterKey,
+                      history: [...baseHistory.slice(0, baseIndex + 1), nextCursor],
+                      index: baseIndex + 1,
+                    };
+                  });
                 }}
                 rightIcon={<ChevronRight className="w-3.5 h-3.5" />}
               >
@@ -1170,6 +1195,20 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
         initialDecision={selfVerifyTarget?.decision || 'verified'}
         user={user}
         onSuccess={refreshAll}
+      />
+
+      <ConfirmDialog
+        isOpen={showBackfillConfirm}
+        onClose={() => !backfillingLocks && setShowBackfillConfirm(false)}
+        onConfirm={() => {
+          setShowBackfillConfirm(false);
+          void handleRunBackfillLocks();
+        }}
+        title="Backfill Transaction ID Locks?"
+        message="This maintenance scan will read about 500–1,000 documents across pre-order payment records to backfill unique transaction ID locks. Continue?"
+        confirmLabel="Confirm & Backfill"
+        cancelLabel="Cancel"
+        isLoading={backfillingLocks}
       />
 
       <ConfirmDialog

@@ -170,7 +170,6 @@ import {
   SupplierPayment,
   AppNotification,
   Branch,
-  AuditLog,
 } from '../types';
 
 // (Core session/profile helpers extracted to ./sessionProfile and re-exported above)
@@ -381,31 +380,50 @@ export function subscribeToCategories(callback: (categories: Category[]) => void
   }
 }
 
+function upsertCategoryInCache(cat: Category): void {
+  const existing = dbCache.categories || localStore.get<Category[]>('categories');
+  if (!Array.isArray(existing)) return;
+  const idx = existing.findIndex((c) => c.id === cat.id);
+  const next = idx !== -1 ? existing.map((c, i) => (i === idx ? cat : c)) : [...existing, cat];
+  dbCache.categories = next;
+  localStore.set('categories', next);
+  localStore.markSynced('categories');
+}
+
+function removeCategoriesFromCache(idsToDelete: Set<string>): void {
+  const existing = dbCache.categories || localStore.get<Category[]>('categories');
+  if (!Array.isArray(existing)) return;
+  const next = existing.filter((c) => !idsToDelete.has(c.id));
+  dbCache.categories = next;
+  localStore.set('categories', next);
+  localStore.markSynced('categories');
+}
+
 export async function addCategory(name: string, level: 'main' | 'sub' | 'child' = 'main', parentId: string | null = null): Promise<Category> {
-  dbCache.categories = null;
   try {
     const colRef = collection(db, 'categories');
     const data = sanitizeData({ name, level, parentId });
     const docRef = await addDoc(colRef, data);
-    return { id: docRef.id, name, level, parentId };
+    const created: Category = { id: docRef.id, name, level, parentId };
+    upsertCategoryInCache(created);
+    return created;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'categories');
   }
 }
 
 export async function updateCategory(id: string, name: string, level: 'main' | 'sub' | 'child' = 'main', parentId: string | null = null): Promise<void> {
-  dbCache.categories = null;
   try {
     const docRef = doc(db, 'categories', id);
     const data = sanitizeData({ name, level, parentId });
     await updateDoc(docRef, data);
+    upsertCategoryInCache({ id, name, level, parentId });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, 'categories/' + id);
   }
 }
 
-export async function deleteCategory(id: string): Promise<void> {
-  dbCache.categories = null;
+export async function deleteCategory(id: string): Promise<string[]> {
   try {
     const categories = await getCategories();
     const idsToDelete = new Set<string>([id]);
@@ -421,10 +439,16 @@ export async function deleteCategory(id: string): Promise<void> {
       }
     }
 
-    for (const deleteId of idsToDelete) {
-      const docRef = doc(db, 'categories', deleteId);
-      await deleteDoc(docRef);
+    const deleteIdList = Array.from(idsToDelete);
+    for (let i = 0; i < deleteIdList.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const deleteId of deleteIdList.slice(i, i + 400)) {
+        batch.delete(doc(db, 'categories', deleteId));
+      }
+      await batch.commit();
     }
+    removeCategoriesFromCache(idsToDelete);
+    return deleteIdList;
   } catch (error) {
     console.error('deleteCategory failed:', error);
     throw error;
@@ -502,13 +526,34 @@ export function subscribeToBrands(callback: (brands: Brand[]) => void): () => vo
   }
 }
 
+function upsertBrandInCache(brand: Brand): void {
+  const existing = dbCache.brands || localStore.get<Brand[]>('brands');
+  if (!Array.isArray(existing)) return;
+  const idx = existing.findIndex((b) => b.id === brand.id);
+  const next =
+    idx !== -1
+      ? existing.map((b, i) => (i === idx ? { ...b, ...brand } : b))
+      : [...existing, brand];
+  dbCache.brands = next;
+  localStore.set('brands', next);
+  localStore.markSynced('brands');
+}
+
+function removeBrandFromCache(id: string): void {
+  const existing = dbCache.brands || localStore.get<Brand[]>('brands');
+  if (!Array.isArray(existing)) return;
+  const next = existing.filter((b) => b.id !== id);
+  dbCache.brands = next;
+  localStore.set('brands', next);
+  localStore.markSynced('brands');
+}
+
 export async function addBrand(
   name: string,
   logoUrl?: string,
   associatedSubBrands?: string[],
   associatedCategories?: string[]
 ): Promise<Brand> {
-  dbCache.brands = null;
   try {
     const colRef = collection(db, 'brands');
     const brandData: any = { name: name.trim() };
@@ -517,7 +562,9 @@ export async function addBrand(
     if (associatedCategories !== undefined) brandData.associatedCategories = associatedCategories;
     brandData.createdAt = Date.now();
     const docRef = await addDoc(colRef, brandData);
-    return { id: docRef.id, ...brandData };
+    const created: Brand = { id: docRef.id, ...brandData };
+    upsertBrandInCache(created);
+    return created;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'brands');
   }
@@ -530,7 +577,6 @@ export async function updateBrand(
   associatedSubBrands?: string[],
   associatedCategories?: string[]
 ): Promise<void> {
-  dbCache.brands = null;
   try {
     const docRef = doc(db, 'brands', id);
     const updatePayload: any = { name: name.trim() };
@@ -538,16 +584,17 @@ export async function updateBrand(
     if (associatedSubBrands !== undefined) updatePayload.associatedSubBrands = associatedSubBrands;
     if (associatedCategories !== undefined) updatePayload.associatedCategories = associatedCategories;
     await updateDoc(docRef, updatePayload);
+    upsertBrandInCache({ id, ...updatePayload } as Brand);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, 'brands/' + id);
   }
 }
 
 export async function deleteBrand(id: string): Promise<void> {
-  dbCache.brands = null;
   const docRef = doc(db, 'brands', id);
   try {
     await deleteDoc(docRef);
+    removeBrandFromCache(id);
   } catch (error) {
     console.error('deleteBrand failed:', error);
     throw error;
@@ -624,6 +671,28 @@ export function subscribeToProductColors(callback: (colors: ProductColor[]) => v
   }
 }
 
+function upsertColorInCache(color: ProductColor): void {
+  const existing = dbCache.colors || localStore.get<ProductColor[]>('product_colors');
+  if (!Array.isArray(existing)) return;
+  const idx = existing.findIndex((c) => c.id === color.id);
+  const next =
+    idx !== -1
+      ? existing.map((c, i) => (i === idx ? { ...c, ...color } : c))
+      : [...existing, color];
+  dbCache.colors = next;
+  localStore.set('product_colors', next);
+  localStore.markSynced('product_colors');
+}
+
+function removeColorFromCache(id: string): void {
+  const existing = dbCache.colors || localStore.get<ProductColor[]>('product_colors');
+  if (!Array.isArray(existing)) return;
+  const next = existing.filter((c) => c.id !== id);
+  dbCache.colors = next;
+  localStore.set('product_colors', next);
+  localStore.markSynced('product_colors');
+}
+
 export async function addProductColor(name: string, hexCode?: string): Promise<ProductColor> {
   const cleanName = normalizeAttributeName(name);
   if (!cleanName) {
@@ -638,8 +707,6 @@ export async function addProductColor(name: string, hexCode?: string): Promise<P
     return existingMatch;
   }
 
-  dbCache.colors = null;
-  invalidateProductsCache();
   try {
     const colRef = collection(db, 'productColors');
     // Targeted 1-doc lookup to avoid race duplicates without scanning the whole collection
@@ -648,37 +715,39 @@ export async function addProductColor(name: string, hexCode?: string): Promise<P
     if (!snap.empty) {
       const d = snap.docs[0];
       const data = d.data() as any;
-      return { id: d.id, name: data.name, hexCode: data.hexCode };
+      const found: ProductColor = { id: d.id, name: data.name, hexCode: data.hexCode };
+      upsertColorInCache(found);
+      return found;
     }
 
     const data: any = { name: cleanName };
     if (hexCode) data.hexCode = hexCode;
     const docRef = await addDoc(colRef, data);
-    return { id: docRef.id, name: cleanName, hexCode };
+    const created: ProductColor = { id: docRef.id, name: cleanName, hexCode };
+    upsertColorInCache(created);
+    return created;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'productColors');
   }
 }
 
 export async function updateProductColor(id: string, name: string, hexCode?: string): Promise<void> {
-  dbCache.colors = null;
-  invalidateProductsCache();
   try {
     const docRef = doc(db, 'productColors', id);
     const data: any = { name };
     if (hexCode !== undefined) data.hexCode = hexCode;
     await updateDoc(docRef, data);
+    upsertColorInCache({ id, name, ...(hexCode !== undefined ? { hexCode } : {}) });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, 'productColors/' + id);
   }
 }
 
 export async function deleteProductColor(id: string): Promise<void> {
-  dbCache.colors = null;
-  invalidateProductsCache();
   const docRef = doc(db, 'productColors', id);
   try {
     await deleteDoc(docRef);
+    removeColorFromCache(id);
   } catch (error) {
     console.error('deleteProductColor failed:', error);
     throw error;
@@ -752,6 +821,28 @@ export function subscribeToProductModels(callback: (models: ProductModel[]) => v
   }
 }
 
+function upsertModelInCache(model: ProductModel): void {
+  const existing = dbCache.models || localStore.get<ProductModel[]>('product_models');
+  if (!Array.isArray(existing)) return;
+  const idx = existing.findIndex((m) => m.id === model.id);
+  const next =
+    idx !== -1
+      ? existing.map((m, i) => (i === idx ? { ...m, ...model } : m))
+      : [...existing, model];
+  dbCache.models = next;
+  localStore.set('product_models', next);
+  localStore.markSynced('product_models');
+}
+
+function removeModelFromCache(id: string): void {
+  const existing = dbCache.models || localStore.get<ProductModel[]>('product_models');
+  if (!Array.isArray(existing)) return;
+  const next = existing.filter((m) => m.id !== id);
+  dbCache.models = next;
+  localStore.set('product_models', next);
+  localStore.markSynced('product_models');
+}
+
 export async function addProductModel(name: string): Promise<ProductModel> {
   const cleanName = normalizeAttributeName(name);
   if (!cleanName) {
@@ -766,8 +857,6 @@ export async function addProductModel(name: string): Promise<ProductModel> {
     return existingMatch;
   }
 
-  dbCache.models = null;
-  invalidateProductsCache();
   try {
     const colRef = collection(db, 'productModels');
     const snap = await getDocs(query(colRef, where('name', '==', cleanName), limit(1)));
@@ -775,33 +864,35 @@ export async function addProductModel(name: string): Promise<ProductModel> {
     if (!snap.empty) {
       const d = snap.docs[0];
       const data = d.data() as any;
-      return { id: d.id, name: data.name };
+      const found: ProductModel = { id: d.id, name: data.name };
+      upsertModelInCache(found);
+      return found;
     }
 
     const docRef = await addDoc(colRef, { name: cleanName });
-    return { id: docRef.id, name: cleanName };
+    const created: ProductModel = { id: docRef.id, name: cleanName };
+    upsertModelInCache(created);
+    return created;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'productModels');
   }
 }
 
 export async function updateProductModel(id: string, name: string): Promise<void> {
-  dbCache.models = null;
-  invalidateProductsCache();
   try {
     const docRef = doc(db, 'productModels', id);
     await updateDoc(docRef, { name });
+    upsertModelInCache({ id, name });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, 'productModels/' + id);
   }
 }
 
 export async function deleteProductModel(id: string): Promise<void> {
-  dbCache.models = null;
-  invalidateProductsCache();
   const docRef = doc(db, 'productModels', id);
   try {
     await deleteDoc(docRef);
+    removeModelFromCache(id);
   } catch (error) {
     console.error('deleteProductModel failed:', error);
     throw error;
@@ -1034,6 +1125,186 @@ export interface ProductsPageQueryOptions {
 const productsPageMemoryCache = new Map<string, { result: CursorPageResult<Product>; ts: number }>();
 let inventorySummaryMemoryCache: { data: InventoryDashboardSummary; ts: number } | null = null;
 
+function matchesPageCacheKey(cacheKey: string, p: Product): boolean {
+  const [archivedStr, stockStatusStr, statusStr, deletionStatusStr] = cacheKey.split(':');
+  if (deletionStatusStr && deletionStatusStr !== 'any') {
+    return p.deletionStatus === deletionStatusStr;
+  }
+  if (archivedStr !== 'any' && stockStatusStr !== 'any') {
+    return Boolean(p.archived) === (archivedStr === 'true') && p.stockStatus === stockStatusStr;
+  }
+  if (archivedStr !== 'any' && statusStr !== 'any') {
+    return Boolean(p.archived) === (archivedStr === 'true') && p.status === statusStr;
+  }
+  if (archivedStr !== 'any') {
+    return Boolean(p.archived) === (archivedStr === 'true');
+  }
+  if (statusStr !== 'any') {
+    return p.status === statusStr;
+  }
+  return true;
+}
+
+export function findProductInLocalCaches(id: string): Product | null {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) return null;
+  const inMem =
+    dbCache.products?.find((p) => p.id === cleanId) ||
+    dbCache.productsArchived?.find((p) => p.id === cleanId);
+  if (inMem) return inMem;
+  for (const entry of productsPageMemoryCache.values()) {
+    const hit = entry.result.items.find((p) => p.id === cleanId);
+    if (hit) return hit;
+  }
+  const localActive = localStore.get<Product[]>('products_active');
+  const inActive = localActive?.find((p) => p.id === cleanId);
+  if (inActive) return inActive;
+  const localArchived = localStore.get<Product[]>('products_archived');
+  const inArchived = localArchived?.find((p) => p.id === cleanId);
+  if (inArchived) return inArchived;
+  const localLow = localStore.get<Product[]>('products_low_stock_bounded');
+  return localLow?.find((p) => p.id === cleanId) || null;
+}
+
+export function upsertProductInCaches(product: Product): void {
+  if (!product?.id) return;
+  const nowTs = Date.now();
+
+  productsPageMemoryCache.forEach((entry, cacheKey) => {
+    const items = entry.result.items;
+    const idx = items.findIndex((p) => p.id === product.id);
+    const matches = matchesPageCacheKey(cacheKey, product);
+    if (matches) {
+      if (idx !== -1) {
+        const nextItems = [...items];
+        nextItems[idx] = product;
+        entry.result = { ...entry.result, items: nextItems };
+      } else {
+        const pageSizeToken = Number(cacheKey.split(':')[4]) || 30;
+        const nextItems = [product, ...items].slice(0, pageSizeToken);
+        entry.result = {
+          ...entry.result,
+          items: nextItems,
+          hasMore: entry.result.hasMore || items.length + 1 > pageSizeToken,
+        };
+      }
+      entry.ts = nowTs;
+    } else if (idx !== -1) {
+      const nextItems = items.filter((p) => p.id !== product.id);
+      entry.result = { ...entry.result, items: nextItems };
+      entry.ts = nowTs;
+    }
+  });
+
+  const existingLocalActive = localStore.get<Product[]>('products_active');
+  const activePool = dbCache.products || existingLocalActive;
+  if (Array.isArray(activePool)) {
+    const nextActive = product.archived
+      ? activePool.filter((p) => p.id !== product.id)
+      : activePool.some((p) => p.id === product.id)
+      ? activePool.map((p) => (p.id === product.id ? product : p))
+      : [product, ...activePool];
+    if (dbCache.products) dbCache.products = nextActive;
+    if (existingLocalActive) {
+      localStore.set('products_active', nextActive);
+      localStore.markSynced('products_active');
+    }
+  }
+
+  const existingLocalArchived = localStore.get<Product[]>('products_archived');
+  const allPool = dbCache.productsArchived || existingLocalArchived;
+  if (Array.isArray(allPool)) {
+    const nextAll = allPool.some((p) => p.id === product.id)
+      ? allPool.map((p) => (p.id === product.id ? product : p))
+      : [product, ...allPool];
+    if (dbCache.productsArchived) dbCache.productsArchived = nextAll;
+    if (existingLocalArchived) {
+      localStore.set('products_archived', nextAll);
+      localStore.markSynced('products_archived');
+    }
+  }
+
+  const lowPool = localStore.get<Product[]>('products_low_stock_bounded');
+  if (Array.isArray(lowPool)) {
+    const isLow = !product.archived && product.stockStatus === 'low_stock';
+    const nextLow = isLow
+      ? lowPool.some((p) => p.id === product.id)
+        ? lowPool.map((p) => (p.id === product.id ? product : p))
+        : [product, ...lowPool].slice(0, 50)
+      : lowPool.filter((p) => p.id !== product.id);
+    localStore.set('products_low_stock_bounded', nextLow);
+    localStore.markSynced('products_low_stock_bounded');
+  }
+}
+
+export function removeProductFromCaches(productId: string): void {
+  const cleanId = String(productId || '').trim();
+  if (!cleanId) return;
+
+  productsPageMemoryCache.forEach((entry) => {
+    if (entry.result.items.some((p) => p.id === cleanId)) {
+      entry.result = {
+        ...entry.result,
+        items: entry.result.items.filter((p) => p.id !== cleanId),
+      };
+    }
+  });
+
+  if (Array.isArray(dbCache.products)) {
+    dbCache.products = dbCache.products.filter((p) => p.id !== cleanId);
+  }
+  const localActive = localStore.get<Product[]>('products_active');
+  if (Array.isArray(localActive)) {
+    localStore.set('products_active', localActive.filter((p) => p.id !== cleanId));
+  }
+
+  if (Array.isArray(dbCache.productsArchived)) {
+    dbCache.productsArchived = dbCache.productsArchived.filter((p) => p.id !== cleanId);
+  }
+  const localAll = localStore.get<Product[]>('products_archived');
+  if (Array.isArray(localAll)) {
+    localStore.set('products_archived', localAll.filter((p) => p.id !== cleanId));
+  }
+
+  const localLow = localStore.get<Product[]>('products_low_stock_bounded');
+  if (Array.isArray(localLow)) {
+    localStore.set('products_low_stock_bounded', localLow.filter((p) => p.id !== cleanId));
+  }
+}
+
+export function patchProductsInCaches(productIds: string[], patch: Partial<Product>): void {
+  const idSet = new Set(productIds.filter(Boolean));
+  if (idSet.size === 0) return;
+
+  const patchList = (list: Product[]): Product[] =>
+    list.map((p) => (idSet.has(p.id) ? ({ ...p, ...patch, id: p.id } as Product) : p));
+
+  productsPageMemoryCache.forEach((entry) => {
+    if (entry.result.items.some((p) => idSet.has(p.id))) {
+      entry.result = { ...entry.result, items: patchList(entry.result.items) };
+    }
+  });
+
+  if (Array.isArray(dbCache.products)) {
+    dbCache.products = patchList(dbCache.products);
+  }
+  const localActive = localStore.get<Product[]>('products_active');
+  if (Array.isArray(localActive)) {
+    localStore.set('products_active', patchList(localActive));
+  }
+  if (Array.isArray(dbCache.productsArchived)) {
+    dbCache.productsArchived = patchList(dbCache.productsArchived);
+  }
+  const localAll = localStore.get<Product[]>('products_archived');
+  if (Array.isArray(localAll)) {
+    localStore.set('products_archived', patchList(localAll));
+  }
+  const localLow = localStore.get<Product[]>('products_low_stock_bounded');
+  if (Array.isArray(localLow)) {
+    localStore.set('products_low_stock_bounded', patchList(localLow));
+  }
+}
+
 export function invalidateProductsCache(): void {
   dbCache.products = null;
   dbCache.productsArchived = null;
@@ -1180,13 +1451,8 @@ export async function getProductById(
   if (!cleanId) return null;
 
   if (!forceRefresh) {
-    const inMem =
-      dbCache.products?.find((p) => p.id === cleanId) ||
-      dbCache.productsArchived?.find((p) => p.id === cleanId);
-    if (inMem) return inMem;
-    const localActive = localStore.get<Product[]>('products_active');
-    const inLocal = localActive?.find((p) => p.id === cleanId);
-    if (inLocal) return inLocal;
+    const inAnyCache = findProductInLocalCaches(cleanId);
+    if (inAnyCache) return inAnyCache;
   }
 
   if (!auth?.currentUser) return null;
@@ -1772,7 +2038,6 @@ export async function checkProductVariantHasHistory(
 }
 
 export async function addProduct(product: Omit<Product, 'id'>, userId: string, userName: string): Promise<string> {
-  invalidateProductsCache();
   try {
     const colRef = collection(db, 'products');
     const newProdRef = doc(colRef);
@@ -1809,27 +2074,27 @@ export async function addProduct(product: Omit<Product, 'id'>, userId: string, u
       createdAt: product.createdAt || nowTs
     });
 
+    let createdStockLog: StockLog | null = null;
     await runTransaction(db, async (txn) => {
       const prevInvSummary = await readDashboardInventoryInTxn(txn);
       txn.set(newProdRef, sanitizedProduct);
       if (totalQty > 0) {
         const logRef = doc(collection(db, 'stockLogs'));
-        txn.set(
-          logRef,
-          sanitizeData({
-            productId: newProdRef.id,
-            productName: product.name,
-            type: 'in',
-            qty: totalQty,
-            reason: 'Opening Stock',
-            userId,
-            userName,
-            beforeQty: 0,
-            afterQty: totalQty,
-            refNo: 'OPEN-STOCK',
-            timestamp: nowTs,
-          })
-        );
+        const logPayload = sanitizeData({
+          productId: newProdRef.id,
+          productName: product.name,
+          type: 'in',
+          qty: totalQty,
+          reason: 'Opening Stock',
+          userId,
+          userName,
+          beforeQty: 0,
+          afterQty: totalQty,
+          refNo: 'OPEN-STOCK',
+          timestamp: nowTs,
+        });
+        txn.set(logRef, logPayload);
+        createdStockLog = { id: logRef.id, ...(logPayload as any) } as StockLog;
       }
       writeDashboardInventoryDeltaInTxn(
         txn,
@@ -1847,8 +2112,13 @@ export async function addProduct(product: Omit<Product, 'id'>, userId: string, u
     });
     perfTrackWrite('products/addProduct', 1);
 
+    const newProductObj = normalizeProduct(newProdRef.id, sanitizedProduct);
+    upsertProductInCaches(newProductObj);
+    if (createdStockLog) {
+      prependStockLogToCaches(createdStockLog);
+    }
+
     // Auto Push Product-Only to Sky Reseller App if Enabled
-    const newProductObj = { id: newProdRef.id, ...sanitizedProduct } as Product;
     pushProductToReseller(newProductObj, 'add').catch(e => console.warn('Auto reseller sync failed:', e));
 
     return newProdRef.id;
@@ -1858,7 +2128,6 @@ export async function addProduct(product: Omit<Product, 'id'>, userId: string, u
 }
 
 export async function updateProduct(id: string, updatedFields: Partial<Product>): Promise<void> {
-  invalidateProductsCache();
   try {
     const payload = { ...updatedFields };
     if (payload.images !== undefined || payload.imageUrls !== undefined) {
@@ -1892,11 +2161,14 @@ export async function updateProduct(id: string, updatedFields: Partial<Product>)
       payload.reorderThreshold !== undefined ||
       payload.archived !== undefined ||
       payload.status !== undefined ||
+      payload.stockStatus !== undefined ||
+      payload.deletionStatus !== undefined ||
       payload.category !== undefined ||
       payload.mainCategory !== undefined ||
       payload.name !== undefined ||
       payload.reservedQty !== undefined;
 
+    let capturedOldProd: Product | null = null;
     if (affectsInventorySummary) {
       await runTransaction(db, async (txn) => {
         const [oldSnap, prevInvSummary] = await Promise.all([
@@ -1904,6 +2176,7 @@ export async function updateProduct(id: string, updatedFields: Partial<Product>)
           readDashboardInventoryInTxn(txn),
         ]);
         const oldProd = oldSnap.exists() ? ({ id, ...(oldSnap.data() as Product) } as Product) : null;
+        capturedOldProd = oldProd;
         txn.update(docRef, sanitizedData);
         if (oldProd) {
           const mergedNew = { ...oldProd, ...sanitizedData, id } as Product;
@@ -1921,6 +2194,11 @@ export async function updateProduct(id: string, updatedFields: Partial<Product>)
     }
     perfTrackWrite('products/updateProduct', 1);
 
+    const basePrev = capturedOldProd || findProductInLocalCaches(id);
+    if (basePrev) {
+      upsertProductInCaches(normalizeProduct(id, { ...basePrev, ...sanitizedData }));
+    }
+
     // Auto Push Product-Only update to Sky Reseller App if Enabled
     const updatedObj = { id, ...payload } as Product;
     pushProductToReseller(updatedObj, 'update').catch(e => console.warn('Auto reseller sync failed:', e));
@@ -1930,15 +2208,16 @@ export async function updateProduct(id: string, updatedFields: Partial<Product>)
 }
 
 export async function archiveProduct(id: string): Promise<void> {
-  invalidateProductsCache();
   const docRef = doc(db, 'products', id);
   try {
+    let capturedOldProd: Product | null = null;
     await runTransaction(db, async (txn) => {
       const [oldSnap, prevInvSummary] = await Promise.all([
         txn.get(docRef),
         readDashboardInventoryInTxn(txn),
       ]);
       const oldProd = oldSnap.exists() ? ({ id, ...(oldSnap.data() as Product) } as Product) : null;
+      capturedOldProd = oldProd;
       txn.update(docRef, { archived: true });
       if (oldProd) {
         writeDashboardInventoryDeltaInTxn(
@@ -1951,6 +2230,11 @@ export async function archiveProduct(id: string): Promise<void> {
       }
     });
     perfTrackWrite('products/archiveProduct', 1);
+
+    const basePrev = capturedOldProd || findProductInLocalCaches(id);
+    if (basePrev) {
+      upsertProductInCaches(normalizeProduct(id, { ...basePrev, archived: true }));
+    }
   } catch (error) {
     console.error(`[db.ts] archiveProduct failed for id: ${id}:`, error);
     throw error;
@@ -1958,7 +2242,6 @@ export async function archiveProduct(id: string): Promise<void> {
 }
 
 export async function deleteProduct(id: string): Promise<void> {
-  invalidateProductsCache();
   const docRef = doc(db, 'products', id);
   try {
     await runTransaction(db, async (txn) => {
@@ -1978,6 +2261,7 @@ export async function deleteProduct(id: string): Promise<void> {
         );
       }
     });
+    removeProductFromCaches(id);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, 'products/' + id);
   }
@@ -2022,7 +2306,7 @@ export async function migrateProductBarcodes(): Promise<{ updated: number, total
       return false;
     };
 
-    let updatedCount = 0;
+    const pendingUpdates: Array<{ id: string; barcodeValue?: string; variants: Product['variants'] }> = [];
     for (const p of products) {
       let productChanged = false;
       let newProductBarcode = p.barcodeValue;
@@ -2053,19 +2337,99 @@ export async function migrateProductBarcodes(): Promise<{ updated: number, total
       });
 
       if (productChanged) {
-        await updateProduct(p.id, {
+        pendingUpdates.push({
+          id: p.id,
           barcodeValue: newProductBarcode,
-          variants: updatedVariants
+          variants: updatedVariants,
         });
-        updatedCount++;
       }
     }
 
-    return { updated: updatedCount, total: products.length };
+    const updatedAt = Date.now();
+    for (let i = 0; i < pendingUpdates.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const upd of pendingUpdates.slice(i, i + 400)) {
+        const payload = sanitizeData({
+          barcodeValue: upd.barcodeValue,
+          variants: upd.variants,
+          updatedAt,
+        });
+        batch.update(doc(db, 'products', upd.id), payload);
+      }
+      await batch.commit();
+    }
+
+    if (pendingUpdates.length > 0) {
+      const updMap = new Map(pendingUpdates.map((u) => [u.id, u]));
+      const nextProducts = products.map((p) => {
+        const upd = updMap.get(p.id);
+        return upd ? { ...p, barcodeValue: upd.barcodeValue, variants: upd.variants, updatedAt } : p;
+      });
+      localStore.set('products', nextProducts);
+      dbCache.products = nextProducts;
+    }
+
+    return { updated: pendingUpdates.length, total: products.length };
   } catch (error) {
     console.error('migrateProductBarcodes: Migration failed:', error);
     return { updated: 0, total: 0 };
   }
+}
+
+/**
+ * Lightweight limit(1) existence check for permanent product deletion.
+ * Checks product.referenceCount if present, fresh local caches for orders/invoices (0 reads),
+ * and otherwise executes bounded limit(1) queries by productId.
+ */
+export async function checkProductReferencesQuick(
+  productId: string,
+  productMeta?: { referenceCount?: number } | null
+): Promise<{ ordersCount: number; invoicesCount: number; logsCount: number }> {
+  if (!productId) return { ordersCount: 0, invoicesCount: 0, logsCount: 0 };
+  if (typeof productMeta?.referenceCount === 'number' && productMeta.referenceCount === 0) {
+    return { ordersCount: 0, invoicesCount: 0, logsCount: 0 };
+  }
+  if (!auth?.currentUser) return { ordersCount: 0, invoicesCount: 0, logsCount: 0 };
+
+  const cachedOrders = localStore.getFresh<any[]>('orders', 5 * 60_000);
+  const cachedInvoices = localStore.getFresh<any[]>('invoices', 5 * 60_000);
+
+  const checkOrders = async (): Promise<number> => {
+    if (cachedOrders) {
+      return cachedOrders.some((o) => o?.items?.some((it: any) => it?.productId === productId)) ? 1 : 0;
+    }
+    const snap = await getDocs(
+      query(collection(db, 'orders'), where('productIds', 'array-contains', productId), limit(1))
+    ).catch(() => null);
+    perfTrackRead('orders/existsByProduct', snap ? Math.max(snap.size, 0) : 0);
+    return snap && !snap.empty ? 1 : 0;
+  };
+
+  const checkInvoices = async (): Promise<number> => {
+    if (cachedInvoices) {
+      return cachedInvoices.some((i) => i?.items?.some((it: any) => it?.productId === productId)) ? 1 : 0;
+    }
+    const snap = await getDocs(
+      query(collection(db, 'invoices'), where('productIds', 'array-contains', productId), limit(1))
+    ).catch(() => null);
+    perfTrackRead('invoices/existsByProduct', snap ? Math.max(snap.size, 0) : 0);
+    return snap && !snap.empty ? 1 : 0;
+  };
+
+  const checkLogs = async (): Promise<number> => {
+    const snap = await getDocs(
+      query(collection(db, 'stockLogs'), where('productId', '==', productId), limit(1))
+    ).catch(() => null);
+    perfTrackRead('stockLogs/existsByProduct', snap ? Math.max(snap.size, 0) : 0);
+    return snap && !snap.empty ? 1 : 0;
+  };
+
+  const [ordersCount, invoicesCount, logsCount] = await Promise.all([
+    checkOrders(),
+    checkInvoices(),
+    checkLogs(),
+  ]);
+  return { ordersCount, invoicesCount, logsCount };
 }
 
 // ==========================================
@@ -2077,6 +2441,19 @@ const STOCK_LOGS_CACHE_TTL_MS = 3 * 60 * 1000;
 
 export function invalidateStockLogsCache(): void {
   stockLogsMemoryCache.clear();
+}
+
+function prependStockLogToCaches(createdLog: StockLog): void {
+  const nowTs = Date.now();
+  stockLogsMemoryCache.forEach((entry, key) => {
+    const [scopeKey, limitStr] = key.split('_');
+    if (scopeKey === 'ALL' || scopeKey === createdLog.productId) {
+      const safeLimit = Number(limitStr) || 80;
+      const deduped = entry.logs.filter((l) => l.id !== createdLog.id);
+      entry.logs = [createdLog, ...deduped].slice(0, safeLimit);
+      entry.ts = nowTs;
+    }
+  });
 }
 
 export async function getStockLogs(
@@ -2140,17 +2517,59 @@ export async function getStockLogs(
 }
 
 /**
- * Adds a stock log and updates the corresponding product's variants stock counts in Firestore.
+ * Targeted supplier stock log query using stored `supplierName` field
+ * (avoids reading 50 global stock logs and filtering in the browser).
  */
-export async function addStockLog(log: Omit<StockLog, 'id' | 'timestamp'>): Promise<void> {
-  invalidateStockLogsCache();
+export async function getStockLogsBySupplier(
+  supplierName: string,
+  maxRows: number = 50,
+  forceRefresh: boolean = false
+): Promise<StockLog[]> {
+  const cleanName = String(supplierName || '').trim();
+  if (!cleanName || !auth?.currentUser) return [];
+  const safeLimit = Math.max(1, Math.min(maxRows, 100));
+  const cacheKey = `SUPPLIER_${cleanName.toLowerCase()}_${safeLimit}`;
+  if (!forceRefresh) {
+    const mem = stockLogsMemoryCache.get(cacheKey);
+    if (mem && Date.now() - mem.ts < STOCK_LOGS_CACHE_TTL_MS) {
+      return mem.logs;
+    }
+  }
+  try {
+    const q = query(
+      collection(db, 'stockLogs'),
+      where('supplierName', '==', cleanName),
+      limit(safeLimit)
+    );
+    const snap = await getDocs(q);
+    perfTrackRead('stockLogs/get(bySupplier)', snap.size || 0);
+    const logs: StockLog[] = [];
+    snap.forEach((d) => {
+      logs.push({ id: d.id, ...(d.data() as any) } as StockLog);
+    });
+    const sorted = logs.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    stockLogsMemoryCache.set(cacheKey, { logs: sorted, ts: Date.now() });
+    return sorted;
+  } catch (err) {
+    console.warn('getStockLogsBySupplier failed:', err);
+    return [];
+  }
+}
+
+/**
+ * Adds a stock log and updates only the stock logs cache cleanly without invalidating product caches.
+ */
+export async function addStockLog(log: Omit<StockLog, 'id' | 'timestamp'>): Promise<StockLog> {
   try {
     const logColRef = collection(db, 'stockLogs');
     const sanitizedData = sanitizeData({
       ...log,
       timestamp: Date.now()
     });
-    await addDoc(logColRef, sanitizedData);
+    const docRef = await addDoc(logColRef, sanitizedData);
+    const createdLog: StockLog = { id: docRef.id, ...(sanitizedData as any) };
+    prependStockLogToCaches(createdLog);
+    return createdLog;
   } catch (error) {
     console.error('Error logging stock transaction:', error);
     handleFirestoreError(error, OperationType.CREATE, 'stockLogs');
@@ -2188,598 +2607,6 @@ export async function clearSampleData(): Promise<void> {
   localStore.remove('products');
   localStore.remove('categories');
   localStore.remove('brands');
-}
-
-// ==========================================
-// ATTENDANCE LOGIC
-// ==========================================
-
-export async function checkInUser(userId: string, userName: string, role: string, subBrand: string): Promise<string> {
-  const colRef = collection(db, 'attendance');
-  const now = Date.now();
-  const dateStr = getDhakaIsoDate(now);
-
-  // 1. Safety Check: Check if user already has an open session
-  // We query for ALL open sessions for this user to be sure
-  const qOpen = query(
-    colRef, 
-    where('userId', '==', userId), 
-    where('checkOutTime', '==', null),
-    limit(20)
-  );
-  
-  const openSnap = await getDocs(qOpen);
-  
-  // If multiple open sessions exist, we need to handle them
-  if (!openSnap.empty) {
-    console.warn('User already has open session(s), cleaning up and re-using latest.');
-    
-    // Sort in memory just in case
-    const sessions = openSnap.docs.map(d => ({ id: d.id, ...d.data() as any }));
-    sessions.sort((a, b) => b.checkInTime - a.checkInTime);
-    
-    const latestSessionId = sessions[0].id;
-    const latestDate = sessions[0].date;
-
-    // Close other "orphan" sessions if there are more than 1
-    if (sessions.length > 1) {
-      for (let i = 1; i < sessions.length; i++) {
-        await updateDoc(doc(db, 'attendance', sessions[i].id), {
-          checkOutTime: sessions[i].checkInTime + 60000, // +1 min dummy
-          durationMinutes: 1,
-          cleanupFlag: 'auto-closed-on-checkin'
-        });
-      }
-    }
-    
-    // Ensure user profile + presence are synced
-    const userDocRef = doc(db, 'users', userId);
-    await updateDoc(userDocRef, {
-      currentSessionStatus: 'checked_in',
-      currentSessionId: latestSessionId,
-      currentSessionDate: latestDate
-    });
-    await setDoc(
-      doc(db, 'presence', userId),
-      sanitizeData({
-        userId,
-        userName: userName || 'Operator',
-        role: role || 'staff',
-        checkedIn: true,
-        status: 'active',
-        sessionId: latestSessionId,
-        sessionDate: latestDate,
-        checkedInAt: sessions[0].checkInTime || now,
-        lastSeenAt: serverTimestamp(),
-        lastSeenAtMs: now,
-        updatedAt: serverTimestamp(),
-      }),
-      { merge: true }
-    ).catch(() => {});
-    
-    return latestSessionId;
-  }
-
-  const docRef = await addDoc(colRef, {
-    userId,
-    userName: userName || 'Operator',
-    role,
-    subBrand,
-    checkInTime: now,
-    checkOutTime: null,
-    date: dateStr,
-    durationMinutes: null,
-    activeMinutes: 0,
-    idleMinutes: 0,
-    status: 'active',
-    lastSeenAtMs: now,
-    serverCheckInAt: serverTimestamp(),
-  });
-
-  const userDocRef = doc(db, 'users', userId);
-  await updateDoc(userDocRef, {
-    currentSessionStatus: 'checked_in',
-    currentSessionId: docRef.id,
-    currentSessionDate: dateStr
-  });
-  await setDoc(
-    doc(db, 'presence', userId),
-    sanitizeData({
-      userId,
-      userName: userName || 'Operator',
-      role: role || 'staff',
-      checkedIn: true,
-      status: 'active',
-      sessionId: docRef.id,
-      sessionDate: dateStr,
-      checkedInAt: now,
-      lastSeenAt: serverTimestamp(),
-      lastSeenAtMs: now,
-      activeMinutes: 0,
-      idleMinutes: 0,
-      updatedAt: serverTimestamp(),
-    }),
-    { merge: true }
-  ).catch(() => {});
-
-  return docRef.id;
-}
-
-export async function checkInOnBehalf(
-  targetUserId: string,
-  targetUser: UserProfile,
-  adminUserId: string,
-  adminName: string,
-  customTime?: number
-): Promise<string> {
-  const colRef = collection(db, 'attendance');
-  const checkInTime = customTime || Date.now();
-  const dateStr = getDhakaIsoDate(checkInTime);
-
-  try {
-    // 1. Check for existing open session
-    const qOpen = query(
-      colRef,
-      where('userId', '==', targetUserId),
-      where('checkOutTime', '==', null),
-      limit(20)
-    );
-    const openSnap = await getDocs(qOpen);
-    if (!openSnap.empty) {
-      throw new Error('User already has an open session. Please check out first.');
-    }
-
-    // 2. Create attendance record
-    const subBrand =
-      (targetUser.subBrandAccess || []).find((b) => !isLegacySatCode(b)) || 'GZ';
-    const docRef = await addDoc(colRef, {
-      userId: targetUserId,
-      userName: targetUser.name,
-      role: targetUser.role,
-      subBrand,
-      checkInTime,
-      checkOutTime: null,
-      date: dateStr,
-      durationMinutes: null,
-      activeMinutes: 0,
-      idleMinutes: 0,
-      status: 'active',
-      lastSeenAtMs: checkInTime,
-      serverCheckInAt: serverTimestamp(),
-      isManualEntry: true,
-      checkedInBy: adminName
-    });
-
-    // 3. Sync user profile + presence doc
-    const userDocRef = doc(db, 'users', targetUserId);
-    await updateDoc(userDocRef, {
-      currentSessionStatus: 'checked_in',
-      currentSessionId: docRef.id,
-      currentSessionDate: dateStr
-    });
-
-    await setDoc(
-      doc(db, 'presence', targetUserId),
-      sanitizeData({
-        userId: targetUserId,
-        userName: targetUser.name,
-        role: targetUser.role,
-        checkedIn: true,
-        status: 'active',
-        sessionId: docRef.id,
-        sessionDate: dateStr,
-        checkedInAt: checkInTime,
-        lastSeenAt: serverTimestamp(),
-        lastSeenAtMs: checkInTime,
-        deviceLabel: `Manual by ${adminName}`,
-        activeMinutes: 0,
-        idleMinutes: 0,
-        updatedAt: serverTimestamp(),
-      }),
-      { merge: true }
-    );
-
-    void logAuditAction(
-      'ATTENDANCE_CHECK_IN',
-      'Attendance',
-      docRef.id,
-      targetUser.name,
-      `Manual Check-In on behalf of ${targetUser.name} by ${adminName} (${dateStr})`,
-      { id: adminUserId, name: adminName, role: 'superadmin' } as UserProfile
-    );
-
-    return docRef.id;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `attendance/behalf_checkin/${targetUserId}`);
-  }
-}
-
-export async function checkOutOnBehalf(
-  targetUserId: string,
-  targetUser: UserProfile,
-  adminUserId: string,
-  adminName: string,
-  customTime?: number
-): Promise<void> {
-  const checkOutTime = customTime || Date.now();
-  const colRef = collection(db, 'attendance');
-
-  try {
-    // 1. Try to find open session
-    const qOpen = query(
-      colRef,
-      where('userId', '==', targetUserId),
-      where('checkOutTime', '==', null),
-      limit(20)
-    );
-    const openSnap = await getDocs(qOpen);
-
-    if (openSnap.empty) {
-      // If no open session found, just reset the status + presence to be safe
-      const userDocRef = doc(db, 'users', targetUserId);
-      await updateDoc(userDocRef, {
-        currentSessionStatus: 'checked_out',
-        currentSessionId: null,
-        currentSessionDate: null
-      });
-      await setDoc(
-        doc(db, 'presence', targetUserId),
-        {
-          userId: targetUserId,
-          checkedIn: false,
-          status: 'checked_out',
-          sessionId: null,
-          sessionDate: null,
-          checkedInAt: null,
-          lastSeenAt: serverTimestamp(),
-          lastSeenAtMs: checkOutTime,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-      return;
-    }
-
-    // Close all open sessions (usually there's only 1)
-    let lastClosedId = '';
-    for (const d of openSnap.docs) {
-      lastClosedId = d.id;
-      const checkInTime = d.data().checkInTime;
-      const durationMinutes = Math.max(1, Math.round((checkOutTime - checkInTime) / (1000 * 60)));
-      await updateDoc(doc(db, 'attendance', d.id), {
-        checkOutTime,
-        durationMinutes,
-        status: 'checked_out',
-        serverCheckOutAt: serverTimestamp(),
-        isManualEntry: true,
-        checkedOutBy: adminName
-      });
-    }
-
-    // Reset user profile status + presence
-    const userDocRef = doc(db, 'users', targetUserId);
-    await updateDoc(userDocRef, {
-      currentSessionStatus: 'checked_out',
-      currentSessionId: null,
-      currentSessionDate: null
-    });
-    await setDoc(
-      doc(db, 'presence', targetUserId),
-      {
-        userId: targetUserId,
-        userName: targetUser.name,
-        role: targetUser.role,
-        checkedIn: false,
-        status: 'checked_out',
-        sessionId: null,
-        sessionDate: null,
-        checkedInAt: null,
-        lastSeenAt: serverTimestamp(),
-        lastSeenAtMs: checkOutTime,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-
-    void logAuditAction(
-      'ATTENDANCE_CHECK_OUT',
-      'Attendance',
-      lastClosedId || targetUserId,
-      targetUser.name,
-      `Manual Check-Out on behalf of ${targetUser.name} by ${adminName}`,
-      { id: adminUserId, name: adminName, role: 'superadmin' } as UserProfile
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `attendance/behalf_checkout/${targetUserId}`);
-  }
-}
-
-export async function checkOutUser(userId: string, sessionId: string | null): Promise<void> {
-  const now = Date.now();
-  const colRef = collection(db, 'attendance');
-
-  // If sessionId is provided, try to close it specifically first
-  if (sessionId) {
-    try {
-      const docRef = doc(db, 'attendance', sessionId);
-      const docSnap = await getDoc(docRef);
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        const checkInTime = data.checkInTime;
-        const durationMinutes = Math.round((now - checkInTime) / (1000 * 60));
-
-        await updateDoc(docRef, {
-          checkOutTime: now,
-          durationMinutes: durationMinutes > 0 ? durationMinutes : 1,
-          status: 'checked_out',
-          serverCheckOutAt: serverTimestamp(),
-        });
-      }
-    } catch (e) {
-      console.error('Failed to close specific session:', sessionId, e);
-    }
-  }
-
-  // Safety: Find and close ANY other open sessions for this user
-  const qOpen = query(
-    colRef, 
-    where('userId', '==', userId), 
-    where('checkOutTime', '==', null),
-    limit(20)
-  );
-  const openSnap = await getDocs(qOpen);
-  
-  if (!openSnap.empty) {
-    for (const d of openSnap.docs) {
-      const checkInTime = d.data().checkInTime;
-      const durationMinutes = Math.round((now - checkInTime) / (1000 * 60));
-      await updateDoc(doc(db, 'attendance', d.id), {
-        checkOutTime: now,
-        durationMinutes: durationMinutes > 0 ? durationMinutes : 1,
-        status: 'checked_out',
-        serverCheckOutAt: serverTimestamp(),
-      });
-    }
-  }
-
-  // Always reset user profile status + presence
-  const userDocRef = doc(db, 'users', userId);
-  await updateDoc(userDocRef, {
-    currentSessionStatus: 'checked_out',
-    currentSessionId: null,
-    currentSessionDate: null
-  });
-  await setDoc(
-    doc(db, 'presence', userId),
-    {
-      userId,
-      checkedIn: false,
-      status: 'checked_out',
-      sessionId: null,
-      sessionDate: null,
-      checkedInAt: null,
-      lastSeenAt: serverTimestamp(),
-      lastSeenAtMs: now,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true }
-  ).catch(() => {});
-}
-
-export async function getTodayAttendance(userId: string, forceRefresh: boolean = false): Promise<any[]> {
-  if (!userId || !auth?.currentUser) return [];
-  const dateStr = getDhakaIsoDate();
-  const cacheKey = `attendance_today_${userId}_${dateStr}`;
-  if (!forceRefresh) {
-    const fresh = localStore.getFresh<any[]>(cacheKey, TXN_PAGE_TTL_MS);
-    if (fresh) return fresh;
-  }
-  return dedupeDbRead(`getTodayAttendance:${userId}:${dateStr}`, async () => {
-    try {
-      const colRef = collection(db, 'attendance');
-      const q = query(
-        colRef,
-        where('userId', '==', userId),
-        where('date', '==', dateStr),
-        orderBy('checkInTime', 'desc'),
-        limit(20)
-      );
-      const querySnapshot = await getDocs(q);
-      if (!querySnapshot?.metadata?.fromCache) {
-        perfTrackRead('attendance/getTodayAttendance', querySnapshot.size || 1);
-      }
-      const records: any[] = [];
-      querySnapshot.forEach((docSnap) => {
-        records.push({ id: docSnap.id, ...docSnap.data() });
-      });
-      localStore.set(cacheKey, records);
-      return records;
-    } catch (error) {
-      if (isBreakerOrQuotaStopError(error)) throw error;
-      throw error;
-    }
-  }, forceRefresh);
-}
-
-export async function deleteAttendanceRecord(id: string): Promise<void> {
-  const docRef = doc(db, 'attendance', id);
-  const docSnap = await getDoc(docRef);
-  
-  if (docSnap.exists()) {
-    const data = docSnap.data();
-    const userId = data.userId;
-    
-    // Delete the record
-    await deleteDoc(docRef);
-    
-    // If this was the user's active session, reset their profile status + presence
-    const userDocRef = doc(db, 'users', userId);
-    const userSnap = await getDoc(userDocRef);
-    if (userSnap.exists()) {
-      const userData = userSnap.data();
-      if (userData.currentSessionId === id) {
-        await updateDoc(userDocRef, {
-          currentSessionStatus: 'checked_out',
-          currentSessionId: null,
-          currentSessionDate: null
-        });
-        await setDoc(
-          doc(db, 'presence', userId),
-          {
-            userId,
-            checkedIn: false,
-            status: 'checked_out',
-            sessionId: null,
-            sessionDate: null,
-            checkedInAt: null,
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        ).catch(() => {});
-      }
-    }
-  }
-}
-
-/**
- * One-time cleanup for duplicate open sessions.
- * Closes sessions that were left open when a newer one was started.
- */
-export async function cleanupDuplicateSessions(): Promise<number> {
-  const colRef = collection(db, 'attendance');
-  // Simple query to avoid composite index errors
-  const q = query(colRef, where('checkOutTime', '==', null), limit(200));
-  const snap = await getDocs(q);
-  
-  const userOpenSessions: Record<string, any[]> = {};
-  snap.docs.forEach(doc => {
-    const data = doc.data();
-    if (!userOpenSessions[data.userId]) userOpenSessions[data.userId] = [];
-    userOpenSessions[data.userId].push({ id: doc.id, ...data });
-  });
-
-  let closedCount = 0;
-  for (const userId in userOpenSessions) {
-    const sessions = userOpenSessions[userId];
-    if (sessions.length > 1) {
-      // Sort in memory by checkInTime
-      sessions.sort((a, b) => a.checkInTime - b.checkInTime);
-      
-      const userDoc = await getDoc(doc(db, 'users', userId));
-      const activeId = userDoc.exists() ? userDoc.data().currentSessionId : null;
-      
-      for (const session of sessions) {
-        // Close sessions that are NOT the one currently active in the user profile
-        // OR if none is active, close everything except the very latest one
-        if (session.id !== activeId) {
-          const checkOutTime = session.checkInTime + (5 * 60 * 1000); // Default 5 mins
-          await updateDoc(doc(db, 'attendance', session.id), {
-            checkOutTime,
-            durationMinutes: 5,
-            status: 'checked_out',
-            autoClosed: true,
-            estimated: true,
-            reviewStatus: 'pending_review',
-            cleanupFlag: 'auto-closed-duplicate'
-          });
-          closedCount++;
-        }
-      }
-    }
-  }
-  
-  return closedCount;
-}
-
-export async function getAllAttendanceRecords(
-  dateFilter?: string,
-  userIdFilter?: string,
-  options?: { startMs?: number; endMs?: number; limitCount?: number }
-): Promise<any[]> {
-  if (!auth?.currentUser) return [];
-  const colRef = collection(db, 'attendance');
-  const cap = Math.max(1, Math.min(options?.limitCount ?? 250, 1000));
-  const constraints: any[] = [];
-
-  if (dateFilter) {
-    constraints.push(where('date', '==', dateFilter));
-  }
-  if (userIdFilter) {
-    constraints.push(where('userId', '==', userIdFilter));
-  }
-  if (!dateFilter) {
-    if (typeof options?.startMs === 'number' && Number.isFinite(options.startMs)) {
-      constraints.push(where('checkInTime', '>=', options.startMs));
-    }
-    if (typeof options?.endMs === 'number' && Number.isFinite(options.endMs)) {
-      constraints.push(where('checkInTime', '<=', options.endMs));
-    }
-  }
-  constraints.push(orderBy('checkInTime', 'desc'));
-  constraints.push(limit(cap));
-
-  const q = query(colRef, ...constraints);
-
-  try {
-    const querySnapshot = await getDocs(q);
-    const records: any[] = [];
-    querySnapshot.forEach((doc) => {
-      records.push({ id: doc.id, ...doc.data() });
-    });
-    return records;
-  } catch (error) {
-    if (isBreakerOrQuotaStopError(error)) throw error;
-    console.warn('Error fetching attendance logs with index, falling back to bounded query:', error);
-    // Bounded fallback if composite index is missing — never scan entire history unboundedly
-    const fallbackQuery = query(colRef, orderBy('checkInTime', 'desc'), limit(cap));
-    const querySnapshot = await getDocs(fallbackQuery);
-    let records: any[] = [];
-    querySnapshot.forEach((doc) => {
-      records.push({ id: doc.id, ...doc.data() });
-    });
-    if (dateFilter) records = records.filter(r => r.date === dateFilter);
-    if (userIdFilter) records = records.filter(r => r.userId === userIdFilter);
-    if (!dateFilter && typeof options?.startMs === 'number') {
-      records = records.filter(r => (r.checkInTime || 0) >= options.startMs!);
-    }
-    if (!dateFilter && typeof options?.endMs === 'number') {
-      records = records.filter(r => (r.checkInTime || 0) <= options.endMs!);
-    }
-    return records;
-  }
-}
-
-export async function cleanupOldAttendanceRecords(retentionDays: number = 30): Promise<{ deletedCount: number }> {
-  const cutoffTimestamp = Date.now() - (retentionDays * 24 * 60 * 60 * 1000);
-  let deletedCount = 0;
-
-  try {
-    const colRef = collection(db, 'attendance');
-    // Server-filtered & bounded query so recent attendance docs are never scanned
-    const oldQuery = query(
-      colRef,
-      where('checkInTime', '<', cutoffTimestamp),
-      limit(250)
-    );
-    const snapshot = await getDocs(oldQuery);
-    if (snapshot.empty) {
-      return { deletedCount: 0 };
-    }
-
-    const batch = writeBatch(db);
-    for (const docSnap of snapshot.docs) {
-      batch.delete(docSnap.ref);
-      deletedCount++;
-    }
-
-    if (deletedCount > 0) {
-      await batch.commit();
-    }
-    return { deletedCount };
-  } catch (err) {
-    console.warn('cleanupOldAttendanceRecords error:', err);
-    return { deletedCount: 0 };
-  }
 }
 
 export interface ProductAttributes {
@@ -3795,6 +3622,7 @@ export async function updateOrderAndHandleStock(
 ): Promise<void> {
   try {
     const orderDocRef = doc(db, 'orders', orderId);
+    const updatedOrderProductsForCache: Product[] = [];
     
     await runTransaction(db, async (transaction) => {
       const newStatus = updatedOrder.status;
@@ -4026,6 +3854,11 @@ export async function updateOrderAndHandleStock(
       if (dashInvSummary && dashInvChanges.length > 0) {
         writeDashboardInventoryDeltaInTxn(transaction, dashInvSummary, dashInvChanges, userId, nowFin);
       }
+      dashInvChanges.forEach((chg) => {
+        if (chg.newProduct) {
+          updatedOrderProductsForCache.push(normalizeProduct(chg.productId, chg.newProduct));
+        }
+      });
       
       // 2. Handle auto-invoice writes
       if (isAutoInvoice) {
@@ -4226,7 +4059,7 @@ export async function updateOrderAndHandleStock(
     invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     dbCache.orders = null;
     dbCache.invoices = null;
-    invalidateProductsCache();
+    updatedOrderProductsForCache.forEach((p) => upsertProductInCaches(p));
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, 'orders/' + orderId);
   }
@@ -4242,6 +4075,7 @@ export async function updateOrderFullDetails(
   try {
     const orderDocRef = doc(db, 'orders', orderId);
     let resultOrder: Order | null = null;
+    const editedOrderProductsForCache: Product[] = [];
 
     await runTransaction(db, async (transaction) => {
       const orderSnap = await transaction.get(orderDocRef);
@@ -4366,6 +4200,7 @@ export async function updateOrderFullDetails(
       }
       if (dashInvSummary && updatedProdStateMap.size > 0) {
         updatedProdStateMap.forEach((nextProd, pid) => {
+          editedOrderProductsForCache.push(normalizeProduct(pid, nextProd));
           const origSnap = productSnaps.get(pid);
           if (origSnap && origSnap.exists()) {
             dashInvChanges.push({
@@ -4431,7 +4266,7 @@ export async function updateOrderFullDetails(
     // Invalidate caches
     dbCache.orders = null;
     dbCache.invoices = null;
-    invalidateProductsCache();
+    editedOrderProductsForCache.forEach((p) => upsertProductInCaches(p));
 
     return resultOrder!;
   } catch (error: any) {
@@ -6204,7 +6039,7 @@ export async function deleteBranch(id: string): Promise<void> {
 }
 
 export async function exportAllData(): Promise<any> {
-  const collections = ['products', 'orders', 'invoices', 'customers', 'suppliers', 'stockLogs', 'expenses', 'categories', 'brands', 'users', 'attendance'];
+  const collections = ['products', 'orders', 'invoices', 'customers', 'suppliers', 'stockLogs', 'expenses', 'categories', 'brands', 'users'];
   const exportData: Record<string, any[]> = {};
   
   for (const col of collections) {
@@ -6224,63 +6059,6 @@ export async function exportAllData(): Promise<any> {
   }
   
   return exportData;
-}
-
-export async function logAuditAction(
-  action: AuditLog['action'],
-  targetType: AuditLog['targetType'],
-  targetId: string,
-  targetName: string,
-  details: string,
-  user: UserProfile | null
-): Promise<void> {
-  localStore.invalidate('audit_logs_latest');
-  try {
-    const colRef = collection(db, 'auditLogs');
-    const logEntry: Omit<AuditLog, 'id'> = {
-      action,
-      targetType,
-      targetId,
-      targetName,
-      details,
-      userId: user?.id || 'system',
-      userName: user?.name || 'System / Guest',
-      userRole: user?.role || 'system',
-      timestamp: Date.now()
-    };
-    await addDoc(colRef, sanitizeData(logEntry));
-  } catch (error) {
-    console.error('Failed to log audit action:', error);
-  }
-}
-
-export async function getAuditLogs(forceRefresh: boolean = false): Promise<AuditLog[]> {
-  if (!forceRefresh) {
-    const fresh = localStore.getFresh<AuditLog[]>('audit_logs_latest', NOTIF_TTL_MS);
-    if (fresh) return fresh;
-  }
-  const stale = localStore.get<AuditLog[]>('audit_logs_latest');
-  if (!auth?.currentUser) return stale || [];
-  return dedupeDbRead('getAuditLogs', async () => {
-    try {
-      const colRef = collection(db, 'auditLogs');
-      const q = query(colRef, orderBy('timestamp', 'desc'), limit(100));
-      const snapshot = await getDocsCacheFirstWhenSynced(q, 'audit_logs_latest', NOTIF_TTL_MS, forceRefresh);
-      if (!snapshot?.metadata?.fromCache) {
-        perfTrackRead('auditLogs/getAuditLogs', snapshot.size || 1);
-      }
-      const logs: AuditLog[] = [];
-      snapshot.forEach((docSnap: any) => {
-        logs.push({ id: docSnap.id, ...docSnap.data() } as AuditLog);
-      });
-      localStore.set('audit_logs_latest', logs);
-      return logs;
-    } catch (error) {
-      if (isBreakerOrQuotaStopError(error)) throw error;
-      console.error('Failed to fetch audit logs:', error);
-      return stale || [];
-    }
-  }, forceRefresh);
 }
 
 // (Login history and session revocation helpers extracted to ./sessionProfile and re-exported above)

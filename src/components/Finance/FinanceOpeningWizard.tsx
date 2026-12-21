@@ -41,7 +41,7 @@ import {
   createDefaultOpeningPayload,
   DEFAULT_EXPENSE_COA_OPTIONS,
 } from '../../finance/openingDefaults';
-import { getProducts } from '../../firebase/db';
+import { getInventoryDashboardSummary } from '../../firebase/db';
 import { Badge, Button, Card, Modal, useToast } from '../../design-system';
 import { FinanceHeaderBar, FinanceTabId } from './FinanceHeaderBar';
 import { NumberInput } from './NumberInput';
@@ -61,7 +61,13 @@ export const FinanceOpeningWizard: React.FC<FinanceOpeningWizardProps> = ({
   const [settings, setSettings] = useState<FinSettings>(getDefaultFinSettings);
   const [payload, setPayload] = useState<FinOpeningWizardPayload>(createDefaultOpeningPayload);
   const [linkedPayment, setLinkedPayment] = useState<FinOpeningLinkedPaymentMatch | null>(null);
-  const [catalogProducts, setCatalogProducts] = useState<Product[]>(externalProducts || []);
+  const [paymentChecked, setPaymentChecked] = useState(false);
+  const [checkingPayment, setCheckingPayment] = useState(false);
+  const [summaryInventory, setSummaryInventory] = useState<{
+    totalValue: number;
+    productCount: number;
+    unitCount: number;
+  } | null>(null);
 
   // Post-confirmation locked view state
   const [confirmedAccounts, setConfirmedAccounts] = useState<FinAccount[]>([]);
@@ -93,25 +99,34 @@ export const FinanceOpeningWizard: React.FC<FinanceOpeningWizardProps> = ({
         setSettings(loadedSettings);
 
         if (loadedSettings.openingConfirmed) {
-          const [accs, couriers, recs] = await Promise.all([
+          const [accs, couriers, recs, invSummary] = await Promise.all([
             getFinAccounts({ forceRefresh }),
             getFinCouriers({ forceRefresh }),
             getFinReceivables({ forceRefresh }),
+            getInventoryDashboardSummary(forceRefresh).catch(() => null),
           ]);
           setConfirmedAccounts(accs);
           setConfirmedCouriers(couriers);
           setConfirmedReceivables(recs);
+          if (invSummary) {
+            setSummaryInventory({
+              totalValue: Number(invSummary.totalValuation || 0),
+              productCount: Number(invSummary.activeProductsCount || 0),
+              unitCount: Number(invSummary.totalStockUnits || 0),
+            });
+          }
           setLinkedPayment(null);
         } else {
-          const extProds = externalProductsRef.current;
-          const [advanceMatch, activeProducts] = await Promise.all([
-            findExistingPreOrderAdvanceMatch(600),
-            extProds && extProds.length > 0 && !forceRefresh
-              ? Promise.resolve(extProds)
-              : getProducts(false, forceRefresh),
-          ]);
-          setLinkedPayment(advanceMatch);
-          setCatalogProducts(activeProducts);
+          // Do NOT load the full product catalog or scan payments on mount.
+          // Read only dashboard_summary/inventory (1 doc) for stock valuation.
+          const invSummary = await getInventoryDashboardSummary(forceRefresh).catch(() => null);
+          if (invSummary) {
+            setSummaryInventory({
+              totalValue: Number(invSummary.totalValuation || 0),
+              productCount: Number(invSummary.activeProductsCount || 0),
+              unitCount: Number(invSummary.totalStockUnits || 0),
+            });
+          }
         }
       } catch (err: any) {
         const msg = err?.message || 'Failed to load opening balance preview.';
@@ -124,25 +139,43 @@ export const FinanceOpeningWizard: React.FC<FinanceOpeningWizardProps> = ({
     []
   );
 
+  const handleCheckExistingPayment = useCallback(async () => {
+    setCheckingPayment(true);
+    try {
+      const match = await findExistingPreOrderAdvanceMatch(600);
+      setLinkedPayment(match);
+      setPaymentChecked(true);
+      if (match) {
+        showToastRef.current(
+          `Found matching Pre-Order advance ${match.preOrderNumber || match.preOrderId}.`,
+          'success'
+        );
+      } else {
+        showToastRef.current('No matching ৳600 Pre-Order payment found.', 'info');
+      }
+    } catch (err: any) {
+      showToastRef.current(err?.message || 'Failed to check existing Pre-Order payments.', 'error');
+    } finally {
+      setCheckingPayment(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadWizardData(false);
   }, [loadWizardData]);
-
-  useEffect(() => {
-    if (externalProducts && externalProducts.length > 0) {
-      setCatalogProducts(externalProducts);
-    }
-  }, [externalProducts]);
 
   const fmt = useCallback(
     (amt: number) => formatBDTAmount(amt, settings.numberFormat),
     [settings.numberFormat]
   );
 
-  const inventoryStats = useMemo(
-    () => computeActiveCatalogInventoryAtCost(catalogProducts),
-    [catalogProducts]
-  );
+  const inventoryStats = useMemo(() => {
+    if (summaryInventory) return summaryInventory;
+    if (externalProducts && externalProducts.length > 0) {
+      return computeActiveCatalogInventoryAtCost(externalProducts);
+    }
+    return { totalValue: 0, productCount: 0, unitCount: 0 };
+  }, [summaryInventory, externalProducts]);
 
   const reconciliation = useMemo(
     () => computeOpeningReconciliation(payload, inventoryStats.totalValue),
@@ -476,13 +509,26 @@ export const FinanceOpeningWizard: React.FC<FinanceOpeningWizardProps> = ({
                             ? `Found ${linkedPayment.preOrderNumber || linkedPayment.preOrderId}${
                                 linkedPayment.customerName ? ` • ${linkedPayment.customerName}` : ''
                               } (${linkedPayment.method || 'deposit'}). Linked by reference without creating any duplicate Pre-Order record.`
-                            : 'Read-only lookup checked recent preOrders/*/payments. Will credit Customer Advances ৳600.00 inside City Bank opening entry without touching Pre-Orders.'}
+                            : paymentChecked
+                              ? 'Checked recent preOrders/*/payments — no matching ৳600 deposit found. Will credit Customer Advances ৳600.00 inside City Bank opening entry.'
+                              : 'Click "Check Existing Payment" to scan recent preOrders/*/payments on demand (0 payment reads until clicked). Will credit Customer Advances ৳600.00 inside City Bank opening entry.'}
                         </div>
                       </div>
                     </div>
-                    <Badge variant={linkedPayment ? 'success' : 'warning'} size="xs">
-                      {linkedPayment ? 'Auto-Linked' : 'Opening Liability'}
-                    </Badge>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="xs"
+                        isLoading={checkingPayment}
+                        onClick={() => void handleCheckExistingPayment()}
+                      >
+                        {linkedPayment ? 'Re-check Payment' : 'Check Existing Payment'}
+                      </Button>
+                      <Badge variant={linkedPayment ? 'success' : 'warning'} size="xs">
+                        {linkedPayment ? 'Auto-Linked' : 'Opening Liability'}
+                      </Badge>
+                    </div>
                   </div>
 
                   {/* Remaining 4 Zero-Opening Mobile Wallets (No Cash in Hand drawer) */}

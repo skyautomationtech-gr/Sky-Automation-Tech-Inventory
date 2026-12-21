@@ -18,14 +18,13 @@ import {
   Calendar,
   ChevronDown
 } from 'lucide-react';
-import { UserProfile, Product, CompanySettings, RolePermissionsMap, PresenceRecord } from '../types';
+import { UserProfile, Product, CompanySettings, RolePermissionsMap } from '../types';
 import NotificationCenter from './NotificationCenter';
 import { LiveClockWidget } from './LiveClockWidget';
 import { ThemeToggle } from '../design-system/ThemeToggle';
 import { TAB_DIRECTORY } from './Breadcrumbs';
 import { auth } from '../firebase/config';
 import { buildSidebarGroups, findActiveNavigationMatch } from '../navigation/sidebarConfig';
-import { formatDhakaTime12h } from '../utils/attendanceLogic';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 
 const GlobalSearchPalette = lazyWithRetry(
@@ -49,9 +48,6 @@ interface TopBarProps {
   onOpenMobileSidebar: () => void;
   dataLoading?: boolean;
   onToggleTheme?: () => void;
-  presence?: PresenceRecord | null;
-  attendanceRequired?: boolean;
-  onRequestCheckOut?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -69,8 +65,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenMobileSidebar,
   dataLoading = false,
   onToggleTheme,
-  presence = null,
-  onRequestCheckOut,
 }) => {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
@@ -192,26 +186,8 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         </div>
 
-        {/* Right Zone: Shift Chip, Date/Time widget, Notifications, Theme toggle */}
+        {/* Right Zone: Date/Time widget, Notifications, Theme toggle */}
         <div className="flex items-center gap-2 lg:gap-3 whitespace-nowrap shrink-0">
-
-          {presence?.checkedIn && presence?.checkedInAt && onRequestCheckOut && (
-            <button
-              type="button"
-              onClick={onRequestCheckOut}
-              title="View active shift or check out"
-              className="group inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-emerald-200 dark:border-emerald-800/70 hover:border-rose-200 dark:hover:border-rose-800/70 text-emerald-700 dark:text-emerald-300 hover:text-rose-700 dark:hover:text-rose-300 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-            >
-              <Clock size={14} className="shrink-0 group-hover:hidden" />
-              <LogOut size={14} className="shrink-0 hidden group-hover:inline-block" />
-              <span className="tabular-nums">
-                Checked In · {formatDhakaTime12h(presence.checkedInAt)}
-              </span>
-              <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/70 border border-emerald-200/80 dark:border-emerald-700/60 group-hover:border-rose-200 dark:group-hover:border-rose-700/60">
-                Check Out
-              </span>
-            </button>
-          )}
 
           {/* Date/Time Widget (isolated interval prevents TopBar/NotificationCenter re-renders) */}
           <LiveClockWidget variant="topbar" />

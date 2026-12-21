@@ -14,7 +14,7 @@ import {
   Coins,
 } from 'lucide-react';
 import { Product, Variant, StockLog, StockLogType, UserProfile, RolePermissionsMap } from '../types';
-import { addStockLog, updateProduct, getStockLogs, getVariantAvailableStock, getProductsPage, getProductById } from '../firebase/db';
+import { addStockLog, updateProduct, getStockLogs, getVariantAvailableStock, getProductsPage, getProductById, findProductInLocalCaches, normalizeProduct } from '../firebase/db';
 import { auth } from '../firebase/config';
 import { matchesGlobalBrandFilter } from '../utils/subBrands';
 import {
@@ -30,10 +30,10 @@ interface StockOperationsProps {
   products: Product[];
   user: UserProfile | null;
   rolePermissions?: RolePermissionsMap | null;
-  onRefreshData: () => Promise<void>;
+  onRefreshData?: () => Promise<void>;
+  onProductMutated?: (product: Product, action: 'upsert' | 'remove') => void;
   initialAction?: string; // e.g. "in", "out", "adjust", "ledger"
   onActionChange?: (action: 'in' | 'out' | 'adjust' | 'ledger') => void;
-  requireCheckIn?: () => boolean;
   initialProductId?: string;
   globalBrandFilter?: string;
 }
@@ -42,10 +42,10 @@ export default function StockOperations({
   products,
   user,
   rolePermissions,
-  onRefreshData,
+  onRefreshData: _onRefreshData,
+  onProductMutated,
   initialAction = 'in',
   onActionChange,
-  requireCheckIn,
   initialProductId = '',
   globalBrandFilter = 'ALL',
 }: StockOperationsProps) {
@@ -221,7 +221,6 @@ export default function StockOperations({
 
   const handleTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (requireCheckIn && !requireCheckIn()) return;
     setError('');
     setSuccess('');
 
@@ -318,7 +317,7 @@ export default function StockOperations({
       });
 
       // Log Stock Entry
-      await addStockLog({
+      const createdLog = await addStockLog({
         productId: selectedProduct.id,
         variantId: selectedVariant.id,
         productName: `${selectedProduct.name} (${formatVariantLabel(selectedVariant)})`,
@@ -334,10 +333,23 @@ export default function StockOperations({
         purchasePrice: activeAction === 'in' && canViewCost ? (parsedCost ?? resolveVariantCostPrice(selectedProduct, selectedVariant)) : undefined
       });
 
+      const updatedProduct =
+        findProductInLocalCaches(selectedProduct.id) ||
+        normalizeProduct(selectedProduct.id, {
+          ...selectedProduct,
+          variants: updatedVariants,
+        });
+      setLazyProducts((prev) => {
+        const exists = prev.some((p) => p.id === updatedProduct.id);
+        return exists
+          ? prev.map((p) => (p.id === updatedProduct.id ? updatedProduct : p))
+          : [updatedProduct, ...prev];
+      });
+      onProductMutated?.(updatedProduct, 'upsert');
+      setLedgerLogs((prev) => [createdLog, ...prev.filter((l) => l.id !== createdLog.id)].slice(0, 80));
+
       setSuccess(`Successfully executed inventory transaction! Stock updated.`);
       resetForm();
-      await onRefreshData();
-      await refreshLedger();
     } catch (err: any) {
       setError(err.message || 'Failed to complete transaction.');
     } finally {

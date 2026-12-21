@@ -40,6 +40,7 @@ import {
 } from '../utils/subBrands';
 import { perfTrackRead, perfTrackWrite } from '../utils/perfLogger';
 import { invalidatePreOrderStatsSummaryCache } from './preOrderBootstrap';
+import { patchProductsInCaches } from './db';
 
 const SUB_BRANDS_TTL_MS = 30 * 60 * 1000;
 const SUB_BRANDS_SYNCED_KEY = 'sat_cache_sub_brands_synced_at';
@@ -725,22 +726,11 @@ export async function applyBulkProductBrandAssignment(params: {
     await batch.commit();
   }
 
-  // Audit log entry
-  try {
-    await setDoc(doc(collection(db, 'auditLogs')), {
-      action: 'UPDATE',
-      targetType: 'Product',
-      targetId: uniqueIds.slice(0, 5).join(','),
-      targetName: `${uniqueIds.length} product(s) -> ${target}`,
-      details: `Bulk assigned selling sub-brand "${target}" to ${uniqueIds.length} product(s) without modifying SKU or barcode values.`,
-      userId: params.actor.id,
-      userName: params.actor.name,
-      userRole: params.actor.role,
-      timestamp: Date.now(),
-    });
-  } catch {}
-
   perfTrackWrite('products(bulkBrandAssign)', uniqueIds.length);
+  patchProductsInCaches(uniqueIds, {
+    subBrand: target,
+    subBrandId: target,
+  });
   return uniqueIds.length;
 }
 
@@ -814,20 +804,6 @@ export async function applyHistoricalBrandReassignment(params: {
   if (preOrders > 0) {
     invalidatePreOrderStatsSummaryCache();
   }
-
-  try {
-    await setDoc(doc(collection(db, 'auditLogs')), {
-      action: 'UPDATE',
-      targetType: 'Order',
-      targetId: `LEGACY_SAT_REASSIGN_${target}`,
-      targetName: `Historical Legacy (SAT) -> ${target}`,
-      details: `Reassigned reporting subBrand tags to "${target}" (Products: ${products}, Orders: ${orders}, Invoices: ${invoices}, Pre-Orders: ${preOrders}). Invoice/PO numbers, SKUs, barcodes, and satCounter left untouched.`,
-      userId: params.actor.id,
-      userName: params.actor.name,
-      userRole: params.actor.role,
-      timestamp: now,
-    });
-  } catch {}
 
   return { products, orders, invoices, preOrders };
 }

@@ -60,6 +60,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   FormField,
   Input,
   Modal,
@@ -437,8 +438,11 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
     }
   };
 
+  const [pendingBulkAction, setPendingBulkAction] = useState<'generate' | 'resync' | null>(null);
+
   const handleBulkGenerateMissing = async () => {
     if (!isAdmin || bulkGenerating) return;
+    setPendingBulkAction(null);
     setBulkGenerating(true);
     try {
       const res = await generateMissingTrackingLinks(actorFromUser(user), companySettings);
@@ -457,6 +461,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
 
   const handleBulkResyncAll = async () => {
     if (!isAdmin || bulkResyncing) return;
+    setPendingBulkAction(null);
     setBulkResyncing(true);
     try {
       const res = await resyncAllPublicTrackingLinks(actorFromUser(user), companySettings);
@@ -512,7 +517,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
                 size="sm"
                 isLoading={bulkGenerating}
                 leftIcon={<Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />}
-                onClick={handleBulkGenerateMissing}
+                onClick={() => setPendingBulkAction('generate')}
               >
                 Generate links for existing pre-orders
               </Button>
@@ -522,7 +527,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
                 size="sm"
                 isLoading={bulkResyncing}
                 leftIcon={<RefreshCw className="w-3.5 h-3.5 text-emerald-500" />}
-                onClick={handleBulkResyncAll}
+                onClick={() => setPendingBulkAction('resync')}
               >
                 Resync all tracking links
               </Button>
@@ -1002,6 +1007,28 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={pendingBulkAction !== null}
+        onClose={() => !bulkGenerating && !bulkResyncing && setPendingBulkAction(null)}
+        onConfirm={() => {
+          if (pendingBulkAction === 'generate') void handleBulkGenerateMissing();
+          else if (pendingBulkAction === 'resync') void handleBulkResyncAll();
+        }}
+        title={
+          pendingBulkAction === 'generate'
+            ? 'Generate Missing Tracking Links?'
+            : 'Resync All Tracking Links?'
+        }
+        message={
+          pendingBulkAction === 'generate'
+            ? 'This bulk action will read about 600–1,000 documents across pre-orders and tracking subcollections to generate missing public links. Continue?'
+            : 'This bulk action will read about 800–1,500 documents across pre-orders, payments, and shipment events to rebuild public tracking snapshots. Continue?'
+        }
+        confirmLabel="Confirm & Run"
+        cancelLabel="Cancel"
+        isLoading={bulkGenerating || bulkResyncing}
+      />
     </div>
   );
 };

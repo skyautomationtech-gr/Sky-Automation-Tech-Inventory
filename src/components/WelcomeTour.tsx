@@ -3,7 +3,6 @@ import {
   Sparkles, 
   PanelLeftClose, 
   Search, 
-  Clock, 
   Bell, 
   SunMoon, 
   CheckCircle2, 
@@ -28,7 +27,7 @@ interface TourStep {
 const TOUR_STEPS: TourStep[] = [
   {
     title: 'Grouped Navigation & Modules',
-    badge: 'Step 1 of 4 • Workspace',
+    badge: 'Step 1 of 3 • Workspace',
     description: 'The redesigned left sidebar organizes all system functions into clear operational domains: Inventory, Pre-Order Management, Sales, People & CRM, and Administration.',
     icon: PanelLeftClose,
     tips: [
@@ -39,7 +38,7 @@ const TOUR_STEPS: TourStep[] = [
   },
   {
     title: 'Global Search & Command Bar (⌘K)',
-    badge: 'Step 2 of 4 • Speed & Search',
+    badge: 'Step 2 of 3 • Speed & Search',
     description: 'Instantly jump to any module, product, invoice, or supplier from anywhere in the platform without clicking through menus.',
     icon: Search,
     tips: [
@@ -49,19 +48,8 @@ const TOUR_STEPS: TourStep[] = [
     ],
   },
   {
-    title: 'Attendance & Action Locking HUD',
-    badge: 'Step 3 of 4 • Daily Check-In',
-    description: 'To protect inventory accuracy, updating stock and issuing orders requires an active Check-In session for your work shift.',
-    icon: Clock,
-    tips: [
-      'Check In at the beginning of your workday on the Dashboard.',
-      'The tactile status chip in the top bar shows whether your shift is active.',
-      'Remember to Check Out at the end of the shift to log work hours.',
-    ],
-  },
-  {
     title: 'Real-time Alerts & Dark Mode',
-    badge: 'Step 4 of 4 • Comfort & Notifications',
+    badge: 'Step 3 of 3 • Comfort & Notifications',
     description: 'Stay on top of low stock thresholds, order approvals, and system events with instant alerts, and choose your preferred viewing theme.',
     icon: SunMoon,
     tips: [

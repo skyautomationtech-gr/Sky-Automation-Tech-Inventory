@@ -99,6 +99,7 @@ import {
   deleteBrand,
   updateBrand,
   getStockLogs,
+  checkProductReferencesQuick,
   getOrders,
   getInvoices,
   getProducts,
@@ -118,8 +119,9 @@ import {
   getProductAvailableStock,
   getVariantAvailableStock,
   addNotification,
-  logAuditAction,
-  localStore
+  localStore,
+  findProductInLocalCaches,
+  normalizeProduct,
 } from '../firebase/db';
 import type { QueryDocumentSnapshot, DocumentData } from '../firebase/meteredFirestore';
 
@@ -141,11 +143,15 @@ interface ProductManagementProps {
   productModels: ProductModel[];
   user: UserProfile | null;
   rolePermissions?: RolePermissionsMap | null;
-  onRefreshData: () => Promise<void>;
+  onRefreshData?: (forceRefresh?: boolean, scope?: { tab?: string; subTab?: string; skipProductsBump?: boolean }) => Promise<void>;
+  onProductMutated?: (product: Product, action: 'upsert' | 'remove') => void;
+  onCategoryMutated?: (category: Category, action: 'upsert' | 'remove', extraRemovedIds?: string[]) => void;
+  onBrandMutated?: (brand: Brand, action: 'upsert' | 'remove') => void;
+  onColorMutated?: (color: ProductColor, action: 'upsert' | 'remove') => void;
+  onModelMutated?: (model: ProductModel, action: 'upsert' | 'remove') => void;
   initialAddMode?: boolean; // opens drawer automatically if navigated from dashboard
   initialSubTab?: ProductSubTab;
   onSubTabChange?: (tab: ProductSubTab) => void;
-  requireCheckIn?: () => boolean;
   initialProductId?: string | null;
   clearInitialProductId?: () => void;
   onNavigateToStock?: (productId: string) => void;
@@ -242,10 +248,14 @@ export default function ProductManagement({
   user,
   rolePermissions,
   onRefreshData,
+  onProductMutated,
+  onCategoryMutated,
+  onBrandMutated,
+  onColorMutated,
+  onModelMutated,
   initialAddMode = false,
   initialSubTab,
   onSubTabChange,
-  requireCheckIn,
   initialProductId,
   clearInitialProductId,
   onNavigateToStock,
@@ -538,13 +548,78 @@ export default function ProductManagement({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Manual Refresh handler for Pending Queue / Catalog
+  const doesProductBelongInSubTab = (
+    product: Product,
+    subTab: ProductSubTab,
+    stockFilter: string
+  ): boolean => {
+    if (subTab === 'catalog') {
+      if (stockFilter === 'out') {
+        return !product.archived && product.stockStatus === 'out_of_stock';
+      }
+      return !product.archived && product.status === 'approved' && product.stockStatus !== 'out_of_stock';
+    }
+    if (subTab === 'out_of_stock') {
+      return !product.archived && (product.stockStatus === 'out_of_stock' || getProductAvailableStock(product) <= 0);
+    }
+    if (subTab === 'pending') {
+      return !product.archived && product.status === 'pending_review';
+    }
+    if (subTab === 'archive') {
+      return Boolean(product.archived);
+    }
+    if (subTab === 'deletion_requests') {
+      return product.deletionStatus === 'pending_approval';
+    }
+    return false;
+  };
+
+  const applyLocalProductMutation = (product: Product, action: 'upsert' | 'remove') => {
+    if (!product?.id) return;
+    if (action === 'remove') {
+      setPageProducts((prev) => prev.filter((p) => p.id !== product.id));
+      setRemoteFetchedProduct((prev) => (prev?.id === product.id ? null : prev));
+      setSelectedProduct((prev) => (prev?.id === product.id ? null : prev));
+      onProductMutated?.(product, 'remove');
+      return;
+    }
+
+    const belongsHere = doesProductBelongInSubTab(product, activeSubTab, filterStockStatus);
+    setPageProducts((prev) => {
+      const idx = prev.findIndex((p) => p.id === product.id);
+      if (belongsHere) {
+        if (idx !== -1) {
+          const next = [...prev];
+          next[idx] = product;
+          return next;
+        }
+        return [product, ...prev];
+      }
+      return idx !== -1 ? prev.filter((p) => p.id !== product.id) : prev;
+    });
+
+    setRemoteFetchedProduct((prev) => {
+      if (prev?.id === product.id) return product;
+      if (!isSuperAdmin && !product.archived && (product.status === 'pending_review' || product.status === 'rejected')) {
+        return product;
+      }
+      return prev;
+    });
+    setSelectedProduct((prev) => (prev?.id === product.id ? product : prev));
+    onProductMutated?.(product, 'upsert');
+  };
+
+  // Explicit user Refresh button for current queue (single screen reload, never full startup refresh)
   const refreshQueueWithState = async () => {
     setPendingLoading(true);
     setPendingError(null);
     try {
-      await onRefreshData?.();
-      setInternalRefreshTick((t) => t + 1);
+      await loadPagedTab(
+        pageIndexRef.current,
+        cursorHistoryRef.current[pageIndexRef.current] ?? null,
+        true
+      );
+      await onRefreshData?.(true, { tab: 'products', subTab: activeSubTab, skipProductsBump: true });
     } catch (err: any) {
       setPendingError(err?.message || 'Failed to load pending products queue.');
     } finally {
@@ -560,7 +635,6 @@ export default function ProductManagement({
   const handleOpenVariantPriceEditor = (product: Product, e?: React.MouseEvent) => {
     e?.stopPropagation();
     if (!isAdminOrOwner) return;
-    if (requireCheckIn && !requireCheckIn()) return;
     setPriceEditorError('');
     setPriceEditorProduct(product);
     setPriceEditorVariants(
@@ -626,20 +700,20 @@ export default function ProductManagement({
             }
           : null;
 
+      const nextEditHistory = historyEntry ? [...existingHistory, historyEntry] : existingHistory;
       await updateProduct(priceEditorProduct.id, {
         variants: normalizedVariants,
-        ...(historyEntry ? { editHistory: [...existingHistory, historyEntry] } : {}),
+        ...(historyEntry ? { editHistory: nextEditHistory } : {}),
       });
-      await logAuditAction(
-        'UPDATE',
-        'Product',
-        priceEditorProduct.id,
-        priceEditorProduct.name,
-        `Updated per-variant prices (${normalizedVariants.length} variants)`,
-        user
-      );
+      const updatedProd =
+        findProductInLocalCaches(priceEditorProduct.id) ||
+        normalizeProduct(priceEditorProduct.id, {
+          ...priceEditorProduct,
+          variants: normalizedVariants,
+          ...(historyEntry ? { editHistory: nextEditHistory } : {}),
+        });
+      applyLocalProductMutation(updatedProd, 'upsert');
       setPriceEditorProduct(null);
-      await onRefreshData();
       setFormSuccess(`Updated variant prices for "${priceEditorProduct.name}".`);
       setTimeout(() => setFormSuccess(''), 3000);
     } catch (err: any) {
@@ -651,7 +725,6 @@ export default function ProductManagement({
 
   const handleStartInlineEdit = (product: Product, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (requireCheckIn && !requireCheckIn()) return;
     if ((product.variants || []).length > 1 && isAdminOrOwner) {
       handleOpenVariantPriceEditor(product, e);
       return;
@@ -708,8 +781,15 @@ export default function ProductManagement({
         variants: newVariants
       });
 
+      const updatedProd =
+        findProductInLocalCaches(product.id) ||
+        normalizeProduct(product.id, {
+          ...product,
+          sellingPrice: nextSellingPrice,
+          variants: newVariants,
+        });
+      applyLocalProductMutation(updatedProd, 'upsert');
       setInlineEditProductId(null);
-      await onRefreshData();
       setFormSuccess(`Updated "${product.name}" price & stock successfully!`);
       setTimeout(() => setFormSuccess(''), 3000);
     } catch (err: any) {
@@ -741,9 +821,10 @@ export default function ProductManagement({
     setFormError('');
     setFormSuccess('');
     try {
-      await updateCategory(id, name.trim(), level, parentId);
+      const cleanName = name.trim();
+      await updateCategory(id, cleanName, level, parentId);
       setEditingCatId(null);
-      await onRefreshData();
+      onCategoryMutated?.({ id, name: cleanName, level, parentId }, 'upsert');
       setFormSuccess('Category renamed successfully!');
       setTimeout(() => setFormSuccess(''), 3500);
     } catch (err: any) {
@@ -763,9 +844,19 @@ export default function ProductManagement({
     setFormError('');
     setFormSuccess('');
     try {
-      await updateBrand(id, name.trim(), logoUrl, subBrands, categories);
+      const cleanName = name.trim();
+      await updateBrand(id, cleanName, logoUrl, subBrands, categories);
       setEditingBrandId(null);
-      await onRefreshData();
+      onBrandMutated?.(
+        {
+          id,
+          name: cleanName,
+          ...(logoUrl !== undefined ? { logoUrl } : {}),
+          ...(subBrands !== undefined ? { associatedSubBrands: subBrands } : {}),
+          ...(categories !== undefined ? { associatedCategories: categories } : {}),
+        },
+        'upsert'
+      );
       setFormSuccess('Brand updated successfully!');
       setTimeout(() => setFormSuccess(''), 3500);
     } catch (err: any) {
@@ -1059,15 +1150,6 @@ export default function ProductManagement({
         editHistory: [...existingHistory, approvedEntry],
       });
 
-      await logAuditAction(
-        'UPDATE',
-        'Product',
-        product.id,
-        product.name,
-        `Approved pending product (SKU: ${product.sku}, Selling: ৳${product.sellingPrice})`,
-        user
-      );
-
       const submitterUid = product.submittedBy?.uid || product.createdById;
       await addNotification({
         type: 'product_review',
@@ -1080,7 +1162,21 @@ export default function ProductManagement({
         forRoles: ['admin', 'manager', 'staff'],
       });
 
-      await onRefreshData();
+      const approvedProd =
+        findProductInLocalCaches(product.id) ||
+        normalizeProduct(product.id, {
+          ...product,
+          status: 'approved',
+          rejectionReason: '',
+          approvedBy: {
+            uid: user?.id || '',
+            name: user?.name || 'Super Admin',
+            role: user?.role || 'superadmin',
+          },
+          approvedAt: nowTs,
+          editHistory: [...existingHistory, approvedEntry],
+        });
+      applyLocalProductMutation(approvedProd, 'upsert');
       if (reviewProductId === product.id) {
         setReviewProductId(null);
       }
@@ -1143,15 +1239,6 @@ export default function ProductManagement({
         editHistory: [...existingHistory, rejectedEntry],
       });
 
-      await logAuditAction(
-        'UPDATE',
-        'Product',
-        product.id,
-        product.name,
-        `Rejected pending product (SKU: ${product.sku}). Reason: ${trimmedReason}`,
-        user
-      );
-
       const submitterUid = product.submittedBy?.uid || product.createdById;
       await addNotification({
         type: 'product_review',
@@ -1165,7 +1252,21 @@ export default function ProductManagement({
         forRoles: ['admin', 'manager', 'staff'],
       });
 
-      await onRefreshData();
+      const rejectedProd =
+        findProductInLocalCaches(product.id) ||
+        normalizeProduct(product.id, {
+          ...product,
+          status: 'rejected',
+          rejectionReason: trimmedReason,
+          rejectedBy: {
+            uid: user?.id || '',
+            name: user?.name || 'Super Admin',
+            role: user?.role || 'superadmin',
+          },
+          rejectedAt: nowTs,
+          editHistory: [...existingHistory, rejectedEntry],
+        });
+      applyLocalProductMutation(rejectedProd, 'upsert');
       if (reviewProductId === product.id) {
         setReviewProductId(null);
       }
@@ -1216,14 +1317,6 @@ export default function ProductManagement({
               approvedAt: nowTs,
               editHistory: [...existingHistory, approvedEntry],
             });
-            await logAuditAction(
-              'UPDATE',
-              'Product',
-              item.id,
-              item.name,
-              `Bulk approved pending product (SKU: ${item.sku})`,
-              user
-            );
             const submitterUid = item.submittedBy?.uid || item.createdById;
             await addNotification({
               type: 'product_review',
@@ -1235,8 +1328,17 @@ export default function ProductManagement({
               ...(submitterUid ? { targetUserId: submitterUid } : {}),
               forRoles: ['admin', 'manager', 'staff'],
             });
+            const updatedItem =
+              findProductInLocalCaches(item.id) ||
+              normalizeProduct(item.id, {
+                ...item,
+                status: 'approved',
+                rejectionReason: '',
+                approvedAt: nowTs,
+                editHistory: [...existingHistory, approvedEntry],
+              });
+            applyLocalProductMutation(updatedItem, 'upsert');
           }
-          await onRefreshData();
           setFormSuccess(`Successfully approved all ${itemsToApprove.length} pending products!`);
           setTimeout(() => setFormSuccess(''), 3500);
         } catch (err: any) {
@@ -1251,7 +1353,6 @@ export default function ProductManagement({
 
   // Archive / Soft Delete product
   const handleArchiveProduct = async (product: Product) => {
-    if (requireCheckIn && !requireCheckIn()) return;
     if (isStaff) return; // restricted
     showConfirm(
       "Confirm Product Archival",
@@ -1259,7 +1360,10 @@ export default function ProductManagement({
       async () => {
         try {
           await archiveProduct(product.id);
-          await onRefreshData();
+          const archivedProd =
+            findProductInLocalCaches(product.id) ||
+            normalizeProduct(product.id, { ...product, archived: true });
+          applyLocalProductMutation(archivedProd, 'upsert');
           if (selectedProduct?.id === product.id) {
             setSelectedProduct(null);
           }
@@ -1274,10 +1378,12 @@ export default function ProductManagement({
   };
 
   const handleUnarchiveProduct = async (product: Product) => {
-    if (requireCheckIn && !requireCheckIn()) return;
     try {
       await updateProduct(product.id, { archived: false });
-      await onRefreshData();
+      const restoredProd =
+        findProductInLocalCaches(product.id) ||
+        normalizeProduct(product.id, { ...product, archived: false });
+      applyLocalProductMutation(restoredProd, 'upsert');
       setFormSuccess(`Successfully restored "${product.name}" to catalog.`);
       setTimeout(() => setFormSuccess(''), 3000);
     } catch (err: any) {
@@ -1286,22 +1392,11 @@ export default function ProductManagement({
     }
   };
 
-  const checkProductReferences = async (productId: string): Promise<{ ordersCount: number, invoicesCount: number, logsCount: number }> => {
+  const checkProductReferences = async (
+    product: Product
+  ): Promise<{ ordersCount: number; invoicesCount: number; logsCount: number }> => {
     try {
-      const cachedOrders = localStore.getFresh<any[]>('orders', 5 * 60_000);
-      const cachedInvoices = localStore.getFresh<any[]>('invoices', 5 * 60_000);
-
-      const [allOrders, allInvoices, allLogs] = await Promise.all([
-        cachedOrders ? Promise.resolve(cachedOrders) : getOrders({ limitCount: 40 }),
-        cachedInvoices ? Promise.resolve(cachedInvoices) : getInvoices({ limitCount: 40 }),
-        getStockLogs(productId, 15)
-      ]);
-
-      const ordersCount = (allOrders || []).filter(o => o.items?.some((item: any) => item.productId === productId)).length;
-      const invoicesCount = (allInvoices || []).filter(i => i.items?.some((item: any) => item.productId === productId)).length;
-      const logsCount = (allLogs || []).length;
-
-      return { ordersCount, invoicesCount, logsCount };
+      return await checkProductReferencesQuick(product.id, product as Product & { referenceCount?: number });
     } catch (error) {
       console.error("[checkProductReferences] Error checking product references:", error);
       return { ordersCount: 0, invoicesCount: 0, logsCount: 0 };
@@ -1310,7 +1405,7 @@ export default function ProductManagement({
 
   const executePermanentDelete = async (product: Product, successCallback: () => void) => {
     try {
-      const { ordersCount, invoicesCount, logsCount } = await checkProductReferences(product.id);
+      const { ordersCount, invoicesCount, logsCount } = await checkProductReferences(product);
       
       const isReferenced = ordersCount > 0 || invoicesCount > 0 || logsCount > 0;
       
@@ -1347,16 +1442,13 @@ export default function ProductManagement({
   };
 
   const handleDeleteClick = (product: Product) => {
-    if (requireCheckIn && !requireCheckIn()) {
-      return;
-    }
     if (user?.role === 'superadmin') {
       showConfirm(
         "Permanently Delete Product?",
         `Are you sure you want to permanently delete "${product.name}"? This action cannot be undone.`,
         async () => {
           await executePermanentDelete(product, async () => {
-            await onRefreshData();
+            applyLocalProductMutation(product, 'remove');
             if (selectedProduct?.id === product.id) {
               setSelectedProduct(null);
             }
@@ -1371,12 +1463,22 @@ export default function ProductManagement({
         `Are you sure you want to submit a deletion request for "${product.name}"? This product will be marked as "Deletion Pending" until a Super Admin approves it.`,
         async () => {
           try {
+            const deletionReqAt = Date.now();
+            const deletionReqBy = user?.name || user?.email || 'Admin';
             await updateProduct(product.id, { 
               deletionStatus: 'pending_approval',
-              deletionRequestedBy: user?.name || user?.email || 'Admin',
-              deletionRequestedAt: Date.now()
+              deletionRequestedBy: deletionReqBy,
+              deletionRequestedAt: deletionReqAt
             });
-            await onRefreshData();
+            const updatedProd =
+              findProductInLocalCaches(product.id) ||
+              normalizeProduct(product.id, {
+                ...product,
+                deletionStatus: 'pending_approval',
+                deletionRequestedBy: deletionReqBy,
+                deletionRequestedAt: deletionReqAt,
+              });
+            applyLocalProductMutation(updatedProd, 'upsert');
             setFormSuccess(`Deletion request submitted for "${product.name}".`);
             setTimeout(() => setFormSuccess(''), 3000);
           } catch (err: any) {
@@ -1396,8 +1498,6 @@ export default function ProductManagement({
     e.preventDefault();
     setFormError('');
     setFormSuccess('');
-    
-    if (requireCheckIn && !requireCheckIn()) return;
     if (!newCatName.trim()) return;
     
     try {
@@ -1416,19 +1516,18 @@ export default function ProductManagement({
         parentId = newCatParentSubId;
       }
 
-      await addCategory(newCatName.trim(), newCatLevel, parentId);
+      const createdCat = await addCategory(newCatName.trim(), newCatLevel, parentId);
+      onCategoryMutated?.(createdCat, 'upsert');
       setFormSuccess(`Category "${newCatName}" created under ${newCatLevel} level!`);
       setNewCatName('');
       setNewCatParentMainId('');
       setNewCatParentSubId('');
-      await onRefreshData();
     } catch (err: any) {
       setFormError(err.message || 'Failed to create category.');
     }
   };
 
   const handleDeleteCategory = async (id: string, name: string) => {
-    if (requireCheckIn && !requireCheckIn()) return;
     if (isStaff) return;
     
     setFormError('');
@@ -1450,8 +1549,8 @@ export default function ProductManagement({
       async () => {
         setDeletingCatId(id);
         try {
-          await deleteCategory(id);
-          await onRefreshData();
+          const deletedIds = await deleteCategory(id);
+          onCategoryMutated?.({ id, name, level: 'main', parentId: null }, 'remove', deletedIds);
           setFormSuccess(`Successfully deleted category "${name}"`);
           setTimeout(() => setFormSuccess(''), 3500);
         } catch (err: any) {
@@ -1469,30 +1568,27 @@ export default function ProductManagement({
     e.preventDefault();
     setFormError('');
     setFormSuccess('');
-    
-    if (requireCheckIn && !requireCheckIn()) return;
     if (!newBrandName.trim()) return;
     
     try {
-      await addBrand(
+      const createdBrand = await addBrand(
         newBrandName.trim(),
         newBrandLogoUrl.trim() || undefined,
         newBrandSubBrands,
         newBrandCategories
       );
+      onBrandMutated?.(createdBrand, 'upsert');
       setFormSuccess(`Brand "${newBrandName}" created successfully!`);
       setNewBrandName('');
       setNewBrandLogoUrl('');
       setNewBrandSubBrands([defaultSellingSubBrand]);
       setNewBrandCategories([]);
-      await onRefreshData();
     } catch (err: any) {
       setFormError(err.message || 'Failed to create brand.');
     }
   };
 
   const handleDeleteBrand = async (id: string, name: string) => {
-    if (requireCheckIn && !requireCheckIn()) return;
     if (isStaff) return;
     
     setFormError('');
@@ -1512,7 +1608,7 @@ export default function ProductManagement({
         setDeletingBrandId(id);
         try {
           await deleteBrand(id);
-          await onRefreshData();
+          onBrandMutated?.({ id, name }, 'remove');
           setFormSuccess(`Successfully deleted brand "${name}"`);
           setTimeout(() => setFormSuccess(''), 3500);
         } catch (err: any) {
@@ -1529,8 +1625,6 @@ export default function ProductManagement({
     e.preventDefault();
     setFormError('');
     setFormSuccess('');
-    
-    if (requireCheckIn && !requireCheckIn()) return;
     const trimmed = newColorName.trim();
     if (!trimmed) return;
     const compareKey = normalizeAttributeCompareKey(trimmed);
@@ -1541,11 +1635,11 @@ export default function ProductManagement({
     }
     
     try {
-      await addProductColor(trimmed, newColorHex);
+      const createdColor = await addProductColor(trimmed, newColorHex);
+      onColorMutated?.(createdColor, 'upsert');
       setFormSuccess(`Color "${trimmed}" created!`);
       setNewColorName('');
       setNewColorHex('#000000');
-      await onRefreshData();
       setTimeout(() => setFormSuccess(''), 3000);
     } catch (err: any) {
       setFormError(`Failed to create color: ${err.message || 'Permission denied'}`);
@@ -1553,7 +1647,6 @@ export default function ProductManagement({
   };
 
   const handleDeleteColor = async (id: string, name: string) => {
-    if (requireCheckIn && !requireCheckIn()) return;
     if (isStaff) return;
     
     setFormError('');
@@ -1573,7 +1666,7 @@ export default function ProductManagement({
         setDeletingColorId(id);
         try {
           await deleteProductColor(id);
-          await onRefreshData();
+          onColorMutated?.({ id, name }, 'remove');
           setFormSuccess(`Successfully deleted color "${name}"`);
           setTimeout(() => setFormSuccess(''), 3500);
         } catch (err: any) {
@@ -1589,8 +1682,6 @@ export default function ProductManagement({
     e.preventDefault();
     setFormError('');
     setFormSuccess('');
-    
-    if (requireCheckIn && !requireCheckIn()) return;
     const trimmed = newModelName.trim();
     if (!trimmed) return;
     const compareKey = normalizeAttributeCompareKey(trimmed);
@@ -1601,10 +1692,10 @@ export default function ProductManagement({
     }
     
     try {
-      await addProductModel(trimmed);
+      const createdModel = await addProductModel(trimmed);
+      onModelMutated?.(createdModel, 'upsert');
       setFormSuccess(`Model/Size "${trimmed}" created!`);
       setNewModelName('');
-      await onRefreshData();
       setTimeout(() => setFormSuccess(''), 3000);
     } catch (err: any) {
       setFormError(`Failed to create model: ${err.message || 'Permission denied'}`);
@@ -1612,7 +1703,6 @@ export default function ProductManagement({
   };
 
   const handleDeleteModel = async (id: string, name: string) => {
-    if (requireCheckIn && !requireCheckIn()) return;
     if (isStaff) return;
     
     setFormError('');
@@ -1632,7 +1722,7 @@ export default function ProductManagement({
         setDeletingModelId(id);
         try {
           await deleteProductModel(id);
-          await onRefreshData();
+          onModelMutated?.({ id, name }, 'remove');
           setFormSuccess(`Successfully deleted model/size "${name}"`);
           setTimeout(() => setFormSuccess(''), 3500);
         } catch (err: any) {
@@ -1646,10 +1736,6 @@ export default function ProductManagement({
 
   // Bulk Import CSV Handler
   const handleCsvImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (requireCheckIn && !requireCheckIn()) {
-      e.target.value = '';
-      return;
-    }
     setCsvError('');
     setCsvSuccess('');
     const file = e.target.files?.[0];
@@ -1762,12 +1848,15 @@ export default function ProductManagement({
 
         let importCount = 0;
         for (const productPayload of groupedProducts.values()) {
-          await addProduct(productPayload, user?.id || 'csv-import', user?.name || 'CSV Bulk Agent');
+          const newProdId = await addProduct(productPayload, user?.id || 'csv-import', user?.name || 'CSV Bulk Agent');
+          const createdProd =
+            findProductInLocalCaches(newProdId) ||
+            normalizeProduct(newProdId, productPayload);
+          applyLocalProductMutation(createdProd, 'upsert');
           importCount++;
         }
 
         setCsvSuccess(`Successfully imported ${importCount} products!`);
-        await onRefreshData();
       } catch (err: any) {
         setCsvError(err?.message || 'Parsing failed. Ensure your CSV is formatted properly with commas.');
       }
@@ -2022,7 +2111,7 @@ export default function ProductManagement({
         <div className="space-y-4">
           {/* Submitter's Own Pending / Rejected Submissions (Non-SuperAdmin) */}
           {!isSuperAdmin && (() => {
-            const mySubmissions = products.filter(
+            const mySubmissions = effectiveProducts.filter(
               (p) =>
                 !p.archived &&
                 (p.status === 'pending_review' || p.status === 'rejected') &&
@@ -2894,8 +2983,9 @@ export default function ProductManagement({
                         setBulkAssigning(true);
                         setFormError('');
                         try {
+                          const targetIdsSnapshot = [...selectedProductIds];
                           const count = await applyBulkProductBrandAssignment({
-                            productIds: selectedProductIds,
+                            productIds: targetIdsSnapshot,
                             targetSubBrandId: bulkTargetBrand,
                             actor: {
                               id: user?.id || '',
@@ -2903,9 +2993,19 @@ export default function ProductManagement({
                               role: user?.role || 'admin',
                             },
                           });
+                          targetIdsSnapshot.forEach((pid) => {
+                            const updated =
+                              findProductInLocalCaches(pid) ||
+                              effectiveProducts.find((p) => p.id === pid);
+                            if (updated) {
+                              applyLocalProductMutation(
+                                { ...updated, subBrand: bulkTargetBrand, subBrandId: bulkTargetBrand },
+                                'upsert'
+                              );
+                            }
+                          });
                           setIsBulkBrandModalOpen(false);
                           setSelectedProductIds([]);
-                          await onRefreshData();
                           setFormSuccess(`Assigned ${count} product(s) to ${bulkTargetBrand} without modifying SKU or barcode.`);
                           setTimeout(() => setFormSuccess(''), 4000);
                         } catch (err: any) {
@@ -4771,7 +4871,7 @@ export default function ProductManagement({
                               `Are you sure you want to permanently delete "${product.name}"? This action cannot be undone.`,
                               async () => {
                                 await executePermanentDelete(product, async () => {
-                                  await onRefreshData();
+                                  applyLocalProductMutation(product, 'remove');
                                   setFormSuccess(`Permanently deleted "${product.name}".`);
                                   setTimeout(() => setFormSuccess(''), 3000);
                                 });
@@ -4790,7 +4890,10 @@ export default function ProductManagement({
                               async () => {
                                 try {
                                   await updateProduct(product.id, { deletionStatus: null });
-                                  await onRefreshData();
+                                  const updatedProd =
+                                    findProductInLocalCaches(product.id) ||
+                                    normalizeProduct(product.id, { ...product, deletionStatus: null });
+                                  applyLocalProductMutation(updatedProd, 'upsert');
                                   setFormSuccess(`Rejected deletion request for "${product.name}".`);
                                   setTimeout(() => setFormSuccess(''), 3000);
                                 } catch (err: any) {
@@ -4835,10 +4938,13 @@ export default function ProductManagement({
         subBrands={subBrands}
         globalBrandFilter={globalBrandFilter}
         companySettings={companySettings}
-        requireCheckIn={requireCheckIn}
-        onRefreshData={onRefreshData}
+        onColorAdded={(createdColor) => onColorMutated?.(createdColor, 'upsert')}
+        onModelAdded={(createdModel) => onModelMutated?.(createdModel, 'upsert')}
         onOpenAttributeManagement={!isStaff ? () => handleSelectSubTab('attributes') : undefined}
-        onSaved={({ message }) => {
+        onSaved={({ message, product }) => {
+          if (product) {
+            applyLocalProductMutation(product, 'upsert');
+          }
           setFormSuccess(message);
           setTimeout(() => setFormSuccess(''), 3500);
         }}

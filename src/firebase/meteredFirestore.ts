@@ -325,7 +325,7 @@ export function normalizeErpModule(screen: string): CanonicalErpModule {
   if (s.startsWith('fin_') || s === 'finance') {
     return 'Finance';
   }
-  if (s === 'attendance' || s === 'users' || s === 'hr' || s === 'staff' || s === 'audit' || s.includes('hr')) {
+  if (s === 'users' || s === 'hr' || s === 'staff' || s.includes('hr')) {
     return 'HR';
   }
   return 'Dashboard';
@@ -1032,6 +1032,13 @@ export interface MeteredFirestoreMockHandlers {
   addDoc?: (ref: any, data: any) => Promise<any>;
   setDoc?: (ref: any, data: any, options?: any) => Promise<any>;
   updateDoc?: (ref: any, ...rest: any[]) => Promise<any>;
+  deleteDoc?: (ref: any) => Promise<any>;
+  writeBatch?: (firestore: any) => any;
+  runTransaction?: (
+    firestore: any,
+    updateFunction: (tx: Transaction) => Promise<any>,
+    options?: TransactionOptions
+  ) => Promise<any>;
 }
 
 let mockHandlers: MeteredFirestoreMockHandlers | null = null;
@@ -1364,7 +1371,9 @@ export const deleteDoc = (async (reference: any) => {
   const col = extractFirestoreCollection(reference);
   const screenAtCall = currentScreen;
   checkCircuitBreaker(site, 'deleteDoc', col, screenAtCall);
-  const res = await fbDeleteDoc(reference);
+  const res = mockHandlers?.deleteDoc
+    ? await mockHandlers.deleteDoc(reference)
+    : await fbDeleteDoc(reference);
   recordOp({
     op: 'deleteDoc',
     collection: col,
@@ -1376,6 +1385,9 @@ export const deleteDoc = (async (reference: any) => {
 }) as unknown as typeof fbDeleteDoc;
 
 export const writeBatch = ((firestore: any) => {
+  if (mockHandlers?.writeBatch) {
+    return mockHandlers.writeBatch(firestore);
+  }
   const batch = fbWriteBatch(firestore);
   const queuedOps: Array<{ op: string; collection: string }> = [];
   const screenAtCreate = currentScreen;
@@ -1440,53 +1452,101 @@ export const runTransaction = (async (
   checkCircuitBreaker(site, 'runTransaction', 'transaction', screenAtStart);
   let txWrites: Array<{ op: string; collection: string }> = [];
 
-  const result = await fbRunTransaction(
-    firestore,
-    async (tx) => {
-      txWrites = [];
-      const wrappedTx: Transaction = {
-        get: (async (ref: any) => {
-          const col = extractFirestoreCollection(ref);
-          checkFinanceQuotaCap(screenAtStart, col);
-          const snap = await tx.get(ref);
-          recordOp({
-            op: 'tx.get',
-            collection: col,
-            callSite: site,
-            reads: 1,
-            screenOverride: screenAtStart,
-          });
-          return snap;
-        }) as Transaction['get'],
-        set(ref: any, data: any, opts?: any) {
-          const col = extractFirestoreCollection(ref);
-          assertNoDataUrlsInFirestorePayload(data, col);
-          txWrites.push({ op: 'tx.set', collection: col });
-          if (opts !== undefined) {
-            (tx.set as any)(ref, data, opts);
-          } else {
-            (tx.set as any)(ref, data);
-          }
-          return wrappedTx;
+  const result = mockHandlers?.runTransaction
+    ? await mockHandlers.runTransaction(
+        firestore,
+        async (tx) => {
+          txWrites = [];
+          const wrappedTx: Transaction = {
+            get: (async (ref: any) => {
+              const col = extractFirestoreCollection(ref);
+              checkFinanceQuotaCap(screenAtStart, col);
+              const snap = await tx.get(ref);
+              recordOp({
+                op: 'tx.get',
+                collection: col,
+                callSite: site,
+                reads: 1,
+                screenOverride: screenAtStart,
+              });
+              return snap;
+            }) as Transaction['get'],
+            set(ref: any, data: any, opts?: any) {
+              const col = extractFirestoreCollection(ref);
+              assertNoDataUrlsInFirestorePayload(data, col);
+              txWrites.push({ op: 'tx.set', collection: col });
+              if (opts !== undefined) {
+                (tx.set as any)(ref, data, opts);
+              } else {
+                (tx.set as any)(ref, data);
+              }
+              return wrappedTx;
+            },
+            update(ref: any, data: any, ...more: any[]) {
+              const col = extractFirestoreCollection(ref);
+              assertNoDataUrlsInFirestorePayload(data, col);
+              assertNoDataUrlsInFirestorePayload(more, col);
+              txWrites.push({ op: 'tx.update', collection: col });
+              (tx.update as any)(ref, data, ...more);
+              return wrappedTx;
+            },
+            delete(ref: any) {
+              txWrites.push({ op: 'tx.delete', collection: extractFirestoreCollection(ref) });
+              tx.delete(ref);
+              return wrappedTx;
+            },
+          };
+          return updateFunction(wrappedTx);
         },
-        update(ref: any, data: any, ...more: any[]) {
-          const col = extractFirestoreCollection(ref);
-          assertNoDataUrlsInFirestorePayload(data, col);
-          assertNoDataUrlsInFirestorePayload(more, col);
-          txWrites.push({ op: 'tx.update', collection: col });
-          (tx.update as any)(ref, data, ...more);
-          return wrappedTx;
+        options
+      )
+    : await fbRunTransaction(
+        firestore,
+        async (tx) => {
+          txWrites = [];
+          const wrappedTx: Transaction = {
+            get: (async (ref: any) => {
+              const col = extractFirestoreCollection(ref);
+              checkFinanceQuotaCap(screenAtStart, col);
+              const snap = await tx.get(ref);
+              recordOp({
+                op: 'tx.get',
+                collection: col,
+                callSite: site,
+                reads: 1,
+                screenOverride: screenAtStart,
+              });
+              return snap;
+            }) as Transaction['get'],
+            set(ref: any, data: any, opts?: any) {
+              const col = extractFirestoreCollection(ref);
+              assertNoDataUrlsInFirestorePayload(data, col);
+              txWrites.push({ op: 'tx.set', collection: col });
+              if (opts !== undefined) {
+                (tx.set as any)(ref, data, opts);
+              } else {
+                (tx.set as any)(ref, data);
+              }
+              return wrappedTx;
+            },
+            update(ref: any, data: any, ...more: any[]) {
+              const col = extractFirestoreCollection(ref);
+              assertNoDataUrlsInFirestorePayload(data, col);
+              assertNoDataUrlsInFirestorePayload(more, col);
+              txWrites.push({ op: 'tx.update', collection: col });
+              (tx.update as any)(ref, data, ...more);
+              return wrappedTx;
+            },
+            delete(ref: any) {
+              txWrites.push({ op: 'tx.delete', collection: extractFirestoreCollection(ref) });
+              tx.delete(ref);
+              return wrappedTx;
+            },
+          };
+          return updateFunction(wrappedTx);
         },
-        delete(ref: any) {
-          txWrites.push({ op: 'tx.delete', collection: extractFirestoreCollection(ref) });
-          tx.delete(ref);
-          return wrappedTx;
-        },
-      };
-      return updateFunction(wrappedTx);
-    },
-    options
-  );
+        options
+      );
 
   for (const item of txWrites) {
     recordOp({

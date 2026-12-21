@@ -26,8 +26,10 @@ export const PreOrderIntegrityModal: React.FC<PreOrderIntegrityModalProps> = ({
   const [filterSeverity, setFilterSeverity] = useState<
     'all' | 'error' | 'warning'
   >('all');
+  const [confirmOpen, setConfirmOpen] = useState(true);
 
   const runCheck = async () => {
+    setConfirmOpen(false);
     setLoading(true);
     setError('');
     try {
@@ -41,10 +43,10 @@ export const PreOrderIntegrityModal: React.FC<PreOrderIntegrityModalProps> = ({
   };
 
   useEffect(() => {
-    if (isOpen) {
-      runCheck();
+    if (isOpen && !report) {
+      setConfirmOpen(true);
     }
-  }, [isOpen]);
+  }, [isOpen, report]);
 
   const filteredIssues = (report?.issues || []).filter(
     (issue) => filterSeverity === 'all' || issue.severity === filterSeverity
@@ -82,13 +84,35 @@ export const PreOrderIntegrityModal: React.FC<PreOrderIntegrityModalProps> = ({
             size="xs"
             isLoading={loading}
             leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-            onClick={runCheck}
+            onClick={() => setConfirmOpen(true)}
           >
             Re-run Audit
           </Button>
         </div>
 
-        {loading && !report ? (
+        {confirmOpen && !loading ? (
+          <div className="p-5 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/25 space-y-3 text-xs">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-bold text-amber-900 dark:text-amber-200">
+                  Confirm Integrity Check
+                </div>
+                <p className="text-amber-800 dark:text-amber-300 leading-relaxed">
+                  This read-only audit <strong>will read about 1,400–1,600 documents</strong> (up to 200 pre-orders, 500 postings, 200 orders, 200 invoices, products, and 300 supplier payments). Payment/receipt/cost subcollections are read only for orders whose parent summary does not reconcile.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" size="sm" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button variant="primary" size="sm" onClick={runCheck}>
+                Confirm &amp; Run Audit
+              </Button>
+            </div>
+          </div>
+        ) : loading && !report ? (
           <div className="space-y-2">
             <Skeleton className="h-16 w-full rounded-xl" />
             <Skeleton className="h-32 w-full rounded-xl" />

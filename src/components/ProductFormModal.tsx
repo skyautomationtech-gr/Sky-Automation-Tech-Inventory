@@ -45,9 +45,10 @@ import {
   addProductColor,
   addProductModel,
   getUniqueBarcodeValue,
-  logAuditAction,
   addNotification,
   checkProductVariantHasHistory,
+  findProductInLocalCaches,
+  normalizeProduct,
 } from '../firebase/db';
 import {
   uploadProductImage,
@@ -103,10 +104,17 @@ interface ProductFormModalProps {
   subBrands?: SubBrand[];
   globalBrandFilter?: string;
   companySettings?: CompanySettings | null;
-  requireCheckIn?: () => boolean;
   onOpenAttributeManagement?: () => void;
-  onRefreshData: () => Promise<void>;
-  onSaved?: (info: { message: string; productId: string; status: 'pending_review' | 'approved' | 'rejected' }) => void;
+  onRefreshData?: () => Promise<void>;
+  onColorAdded?: (color: ProductColor) => void;
+  onModelAdded?: (model: ProductModel) => void;
+  onSaved?: (info: {
+    message: string;
+    productId: string;
+    status: 'pending_review' | 'approved' | 'rejected';
+    product?: Product;
+    isNew?: boolean;
+  }) => void;
 }
 
 export default function ProductFormModal({
@@ -126,9 +134,10 @@ export default function ProductFormModal({
   subBrands,
   globalBrandFilter,
   companySettings,
-  requireCheckIn,
   onOpenAttributeManagement,
-  onRefreshData,
+  onRefreshData: _onRefreshData,
+  onColorAdded,
+  onModelAdded,
   onSaved,
 }: ProductFormModalProps) {
   const canViewCost = canViewProductCost(user, rolePermissions) && (!isStaff || user?.permissionOverrides?.viewProductCost === true);
@@ -733,7 +742,7 @@ export default function ProductFormModal({
       return existing;
     }
     const created = await addProductColor(trimmed, '#000000');
-    await onRefreshData();
+    onColorAdded?.(created);
     return created;
   };
 
@@ -746,7 +755,7 @@ export default function ProductFormModal({
       return existing;
     }
     const created = await addProductModel(trimmed);
-    await onRefreshData();
+    onModelAdded?.(created);
     return created;
   };
 
@@ -1080,9 +1089,6 @@ export default function ProductFormModal({
       setWizardStep(3);
       return;
     }
-
-    if (requireCheckIn && !requireCheckIn()) return;
-
     const finalSku = formSku.trim().toUpperCase();
     const isDuplicateSku = products.some(
       (p) =>
@@ -1291,6 +1297,7 @@ export default function ProductFormModal({
     try {
       let targetProductId = editModeProduct?.id || '';
       let successMsg = '';
+      let nextEditHistory: ProductEditHistoryEntry[] = [];
 
       if (editModeProduct) {
         const changes = buildProductFieldDiff(editModeProduct, basePayload, canViewCost);
@@ -1309,28 +1316,12 @@ export default function ProductFormModal({
           action: isResubmission ? 'resubmitted' : 'edited',
           changes,
         };
+        nextEditHistory = [...existingHistory, historyEntry];
 
         await updateProduct(editModeProduct.id, {
           ...basePayload,
-          editHistory: [...existingHistory, historyEntry],
+          editHistory: nextEditHistory,
         });
-
-        const priceChanged =
-          (canViewCost && Number(editModeProduct.costPrice) !== effectiveCostPrice) ||
-          Number(editModeProduct.sellingPrice) !== effectiveSellingPrice;
-        const diffSummary =
-          changes.length > 0
-            ? changes.map((c) => `${c.label}: "${c.before}" → "${c.after}"`).join(' | ')
-            : 'Saved product details without field diffs';
-
-        await logAuditAction(
-          priceChanged ? 'PRICE_CHANGE' : 'UPDATE',
-          'Product',
-          editModeProduct.id,
-          basePayload.name,
-          `${isPendingEditContext ? '[Pending Queue Edit] ' : ''}${diffSummary}`,
-          user
-        );
 
         successMsg =
           finalStatus === 'pending_review'
@@ -1348,23 +1339,15 @@ export default function ProductFormModal({
           action: 'created',
           changes: [],
         };
+        nextEditHistory = [initialHistory];
 
         targetProductId = await addProduct(
           {
             ...basePayload,
-            editHistory: [initialHistory],
+            editHistory: nextEditHistory,
           },
           user?.id || '',
           user?.name || 'Operator'
-        );
-
-        await logAuditAction(
-          'CREATE',
-          'Product',
-          targetProductId,
-          basePayload.name,
-          `Created ${finalStatus === 'pending_review' ? 'pending review' : 'approved'} product (SKU: ${basePayload.sku}, Category: ${buildCategoryPathLabel(basePayload)}, Price: ৳${basePayload.sellingPrice})`,
-          user
         );
 
         if (finalStatus === 'pending_review') {
@@ -1392,8 +1375,20 @@ export default function ProductFormModal({
           URL.revokeObjectURL(p.previewUrl);
         }
       });
-      await onRefreshData();
-      onSaved?.({ message: successMsg, productId: targetProductId, status: finalStatus });
+      const savedProduct =
+        findProductInLocalCaches(targetProductId) ||
+        normalizeProduct(targetProductId, {
+          ...(editModeProduct || {}),
+          ...basePayload,
+          editHistory: nextEditHistory,
+        });
+      onSaved?.({
+        message: successMsg,
+        productId: targetProductId,
+        status: finalStatus,
+        product: savedProduct,
+        isNew: !editModeProduct,
+      });
       setSubmitting(false);
       onClose();
     } catch (err: any) {

@@ -17,6 +17,12 @@ import {
 import { getProductAvailableStock } from './utils/productVariants';
 import { formatDhakaDateTime, getDhakaIsoDate } from './utils/dhakaDate';
 import type { InventoryDashboardSummary, ProductBadgeCounts } from './firebase/db';
+import {
+  getCachedDashboardInventorySummary,
+  loadDashboardInventorySummaryOnce,
+  onDashboardInventorySummaryChange,
+  type DashboardInventorySummaryDoc,
+} from './firebase/dashboardSummary';
 import type {
   UserProfile,
   Product,
@@ -27,19 +33,7 @@ import type {
   ProductModel,
   RolePermissionsMap,
   SubBrand,
-  PresenceRecord,
-  AttendanceRecord,
-  AttendanceCheckOutSummary,
-  PresenceStatus,
 } from './types';
-import {
-  AlreadyCheckedInError,
-  findOpenUnclosedSessionForUser,
-  getOwnPresenceOnce,
-  resolveMissedCheckOut,
-  strictCheckIn,
-  strictCheckOut,
-} from './firebase/attendance';
 import {
   getCircuitBreakerTrips,
   isBreakerOrQuotaStopError,
@@ -48,12 +42,6 @@ import {
   type CircuitBreakerTrip,
 } from './firebase/meteredFirestore';
 import { resetDashboardLoaderCache } from './firebase/dashboardLoader';
-import {
-  isPresenceStale,
-  isUserAttendanceRequired,
-  normalizeAttendanceSettings,
-  toEpochMs,
-} from './utils/attendanceLogic';
 import {
   getCachedRolePermissionsSync,
   getPreOrderStatsSummary,
@@ -98,10 +86,6 @@ import { VersionUpdateToast } from './components/VersionUpdateToast';
 import { ThemeProvider } from './design-system/ThemeContext';
 import { ToastProvider, useToast } from './design-system/Toast';
 import { ConfirmDialog, DialogProvider } from './design-system/Modal';
-import { CheckInGate } from './components/Attendance/CheckInGate';
-import { CheckOutConfirmModal, CheckOutSummaryModal } from './components/Attendance/CheckOutModals';
-import { IdleMonitorModal } from './components/Attendance/IdleMonitorModal';
-import { ShiftEndBanner } from './components/Attendance/ShiftEndBanner';
 
 // Lazy-loaded chrome & standalone portals (keeps initial login shell ultra-small, with retry fallback)
 const SplashAndAuth = lazyWithRetry(
@@ -161,11 +145,6 @@ const UserManagement = lazyWithRetry(
   'src/components/UserManagement.tsx',
   { label: 'User Management' }
 );
-const AttendanceLog = lazyWithRetry(
-  () => import('./components/AttendanceLog'),
-  'src/components/AttendanceLog.tsx',
-  { label: 'Attendance Log' }
-);
 const CustomerManagement = lazyWithRetry(
   () => import('./components/CustomerManagement'),
   'src/components/CustomerManagement.tsx',
@@ -190,11 +169,6 @@ const SupplierManagement = lazyWithRetry(
   () => import('./components/SupplierManagement'),
   'src/components/SupplierManagement.tsx',
   { label: 'Supplier Directory' }
-);
-const AuditLogView = lazyWithRetry(
-  () => import('./components/AuditLogView'),
-  'src/components/AuditLogView.tsx',
-  { exportName: 'AuditLogView', label: 'Audit Logs' }
 );
 const CompanySettingsView = lazyWithRetry(
   () => import('./components/CompanySettingsView'),
@@ -407,6 +381,10 @@ function AppContent() {
   const [inventorySummary, setInventorySummary] = useState<InventoryDashboardSummary | null>(() =>
     localStore.get<InventoryDashboardSummary>('inventory_summary')
   );
+  const [dashboardInventorySummary, setDashboardInventorySummary] = useState<DashboardInventorySummaryDoc | null>(() =>
+    getCachedDashboardInventorySummary() ||
+    localStore.get<DashboardInventorySummaryDoc>('dashboard_inventory_summary')
+  );
   const [productsRefreshNonce, setProductsRefreshNonce] = useState(0);
   const [categories, setCategories] = useState<Category[]>(
     () => localStore.get<Category[]>('categories') || []
@@ -479,37 +457,7 @@ function AppContent() {
   const [pendingUsersCount, setPendingUsersCount] = useState<number>(0);
   const [pendingPreOrderVerificationsCount, setPendingPreOrderVerificationsCount] = useState<number>(0);
 
-  // Strict Attendance & Presence State
-  const [presence, setPresence] = useState<PresenceRecord | null>(null);
-  const [presenceLoaded, setPresenceLoaded] = useState(false);
-  const [serverOffsetMs, setServerOffsetMs] = useState(0);
-  const [missedCheckDone, setMissedCheckDone] = useState(false);
-  const [pendingMissedSession, setPendingMissedSession] = useState<AttendanceRecord | null>(null);
-  const [missedLastActiveMs, setMissedLastActiveMs] = useState<number | null>(null);
-  const [checkInError, setCheckInError] = useState<string | null>(null);
-  const [checkingIn, setCheckingIn] = useState(false);
-  const [resolvingMissed, setResolvingMissed] = useState(false);
-  const [showCheckOutConfirm, setShowCheckOutConfirm] = useState(false);
-  const [checkingOut, setCheckingOut] = useState(false);
-  const [lastCheckOutSummary, setLastCheckOutSummary] = useState<AttendanceCheckOutSummary | null>(null);
-  const [idleStatus, setIdleStatus] = useState<PresenceStatus>('active');
-  const [liveActiveMinutes, setLiveActiveMinutes] = useState(0);
-  const [liveIdleMinutes, setLiveIdleMinutes] = useState(0);
-  const [pendingAttendanceReviewCount, setPendingAttendanceReviewCount] = useState(0);
-
-  const presenceRef = useRef<PresenceRecord | null>(null);
-  presenceRef.current = presence;
-  const idleStatusRef = useRef<PresenceStatus>('active');
-  idleStatusRef.current = idleStatus;
-  const activeMinutesRef = useRef(0);
-  activeMinutesRef.current = liveActiveMinutes;
-  const idleMinutesRef = useRef(0);
-  idleMinutesRef.current = liveIdleMinutes;
-  const serverOffsetMsRef = useRef(0);
-  serverOffsetMsRef.current = serverOffsetMs;
-  const missedCheckUserIdRef = useRef<string | null>(null);
   const subBrandsSeededUidRef = useRef<string | null>(null);
-  const lastHeartbeatSentAtRef = useRef<number>(0);
 
   const [showClearDataModal, setShowClearDataModal] = useState(false);
   const [clearDataPassword, setClearDataPassword] = useState('');
@@ -543,7 +491,14 @@ function AppContent() {
   const [isMigratingCustomerIds, setIsMigratingCustomerIds] = useState(false);
   const [customerIdMigrationResult, setCustomerIdMigrationResult] = useState<string | null>(null);
 
-  const handleMigrateCustomerIds = async () => {
+  const [pendingManualTool, setPendingManualTool] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    run: () => Promise<void>;
+  } | null>(null);
+
+  const executeMigrateCustomerIds = async () => {
     setIsMigratingCustomerIds(true);
     setCustomerIdMigrationResult(null);
     try {
@@ -562,10 +517,19 @@ function AppContent() {
     }
   };
 
+  const handleMigrateCustomerIds = () => {
+    setPendingManualTool({
+      title: 'Migrate Customer IDs',
+      message: 'This migration will read about 100–500 documents (all customer records) and update any missing sequential IDs.',
+      confirmLabel: 'Confirm & Run',
+      run: executeMigrateCustomerIds,
+    });
+  };
+
   const [isMigratingInvoices, setIsMigratingInvoices] = useState(false);
   const [invoiceMigrationResult, setInvoiceMigrationResult] = useState<string | null>(null);
 
-  const handleMigrateInvoices = async () => {
+  const executeMigrateInvoices = async () => {
     setIsMigratingInvoices(true);
     setInvoiceMigrationResult(null);
     try {
@@ -582,6 +546,15 @@ function AppContent() {
     } finally {
       setIsMigratingInvoices(false);
     }
+  };
+
+  const handleMigrateInvoices = () => {
+    setPendingManualTool({
+      title: 'Migrate Legacy Invoices',
+      message: 'This migration will read about 100–500 documents (invoice records) and backfill missing fields.',
+      confirmLabel: 'Confirm & Run',
+      run: executeMigrateInvoices,
+    });
   };
 
   // Listen to Auth State, Global Quota Exceeded, and Firestore Circuit Breaker events
@@ -939,56 +912,158 @@ function AppContent() {
     };
   }, [publicTrackingRoute.isTrackingRoute]);
 
-  // Fetch application data (deduplicated across concurrent callers)
+  // Keep App-level inventory summary synced with transactional dashboard_summary/inventory updates (0 extra reads)
+  useEffect(() => {
+    return onDashboardInventorySummaryChange((summaryDoc) => {
+      setDashboardInventorySummary(summaryDoc);
+      if (summaryDoc) {
+        localStore.set('dashboard_inventory_summary', summaryDoc);
+      }
+    });
+  }, []);
+
+  // Surgical state mutators (used after saves instead of full-app re-fetches)
+  const handleProductMutated = (product: Product, action: 'upsert' | 'remove') => {
+    if (!product?.id) return;
+    setProducts((prev) => {
+      if (prev.length === 0 && !hasFullCatalog) return prev;
+      if (action === 'remove') {
+        return prev.filter((p) => p.id !== product.id);
+      }
+      const idx = prev.findIndex((p) => p.id === product.id);
+      if (idx !== -1) {
+        const next = [...prev];
+        next[idx] = product;
+        return next;
+      }
+      return [product, ...prev];
+    });
+  };
+
+  const handleCategoryMutated = (
+    category: Category,
+    action: 'upsert' | 'remove',
+    extraRemovedIds?: string[]
+  ) => {
+    if (!category?.id) return;
+    setCategories((prev) => {
+      if (action === 'remove') {
+        const removeSet = new Set<string>([category.id, ...(extraRemovedIds || [])]);
+        return prev.filter((c) => !removeSet.has(c.id));
+      }
+      const idx = prev.findIndex((c) => c.id === category.id);
+      if (idx !== -1) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], ...category };
+        return next;
+      }
+      return [...prev, category];
+    });
+  };
+
+  const handleBrandMutated = (brand: Brand, action: 'upsert' | 'remove') => {
+    if (!brand?.id) return;
+    setBrands((prev) => {
+      if (action === 'remove') {
+        return prev.filter((b) => b.id !== brand.id);
+      }
+      const idx = prev.findIndex((b) => b.id === brand.id);
+      if (idx !== -1) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], ...brand };
+        return next;
+      }
+      return [...prev, brand];
+    });
+  };
+
+  const handleColorMutated = (color: ProductColor, action: 'upsert' | 'remove') => {
+    if (!color?.id) return;
+    setProductColors((prev) => {
+      if (action === 'remove') {
+        return prev.filter((c) => c.id !== color.id);
+      }
+      const idx = prev.findIndex((c) => c.id === color.id);
+      if (idx !== -1) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], ...color };
+        return next;
+      }
+      return [...prev, color];
+    });
+  };
+
+  const handleModelMutated = (model: ProductModel, action: 'upsert' | 'remove') => {
+    if (!model?.id) return;
+    setProductModels((prev) => {
+      if (action === 'remove') {
+        return prev.filter((m) => m.id !== model.id);
+      }
+      const idx = prev.findIndex((m) => m.id === model.id);
+      if (idx !== -1) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], ...model };
+        return next;
+      }
+      return [...prev, model];
+    });
+  };
+
+  // Explicit user Refresh ONLY: reloads solely the current screen's data (never the full startup batch)
   const refreshAppDataInFlightRef = useRef<Promise<void> | null>(null);
-  const refreshApplicationData = (forceRefresh: boolean = true): Promise<void> => {
+  const refreshApplicationData = (
+    forceRefresh: boolean = true,
+    scope?: { tab?: string; subTab?: string; skipProductsBump?: boolean }
+  ): Promise<void> => {
     if (refreshAppDataInFlightRef.current) {
       return refreshAppDataInFlightRef.current;
     }
+    const targetTab = scope?.tab ?? currentTab;
+    const targetSubTab = scope?.subTab ?? productSubTab;
+
     const run = (async () => {
       setDataLoading(true);
       try {
-        const dbMod = await import('./firebase/db');
-        // Refresh compact summary doc, aggregate badge counts, and cached lookup tables (never eager-load 400+ products)
-        const [summaryRes, badgeCountsRes, catsList, brandsList, colorsList, modelsList] = await Promise.all([
-          dbMod.getInventoryDashboardSummary(forceRefresh).catch(() => null),
-          dbMod.getProductBadgeCounts(forceRefresh).catch(() => null),
-          dbMod.getCategories(forceRefresh),
-          dbMod.getBrands(forceRefresh),
-          dbMod.getProductColors(forceRefresh),
-          dbMod.getProductModels(forceRefresh)
-        ]);
-
-        if (summaryRes) setInventorySummary(summaryRes);
-        if (badgeCountsRes) setProductBadgeCounts(badgeCountsRes);
-        setProductsRefreshNonce((prev) => prev + 1);
-        if (catsList && catsList.length > 0) setCategories(catsList);
-        if (brandsList && brandsList.length > 0) setBrands(brandsList);
-        if (colorsList && colorsList.length > 0) setProductColors(colorsList);
-        if (modelsList && modelsList.length > 0) setProductModels(modelsList);
-
-        if (user?.role === 'superadmin') {
-          getPendingApprovalUsers(25, forceRefresh)
-            .then((pendingUsers) => {
-              setPendingUsersCount(pendingUsers.length);
-            })
-            .catch((err) => {
-              if (isBreakerOrQuotaStopError(err)) {
-                setCircuitBreakerTrips(getCircuitBreakerTrips());
-              }
-            });
-        }
-
-        if (hasPermission(user, rolePermissions, 'preOrderView')) {
-          getPreOrderStatsSummary({ forceRefresh })
-            .then((stats) => {
-              setPendingPreOrderVerificationsCount(stats?.pendingPaymentCount || 0);
-            })
-            .catch((err) => {
-              if (isBreakerOrQuotaStopError(err)) {
-                setCircuitBreakerTrips(getCircuitBreakerTrips());
-              }
-            });
+        if (targetTab === 'products') {
+          const dbMod = await import('./firebase/db');
+          if (targetSubTab === 'categories') {
+            const catsList = await dbMod.getCategories(forceRefresh);
+            if (catsList) setCategories(catsList);
+          } else if (targetSubTab === 'brands') {
+            const brandsList = await dbMod.getBrands(forceRefresh);
+            if (brandsList) setBrands(brandsList);
+          } else if (targetSubTab === 'attributes') {
+            const [colorsList, modelsList] = await Promise.all([
+              dbMod.getProductColors(forceRefresh),
+              dbMod.getProductModels(forceRefresh),
+            ]);
+            if (colorsList) setProductColors(colorsList);
+            if (modelsList) setProductModels(modelsList);
+          } else {
+            if (!scope?.skipProductsBump) {
+              setProductsRefreshNonce((prev) => prev + 1);
+            }
+            await loadDashboardInventorySummaryOnce(forceRefresh).catch(() => null);
+          }
+        } else if (targetTab === 'dashboard') {
+          await loadDashboardInventorySummaryOnce(forceRefresh).catch(() => null);
+        } else if (targetTab === 'users') {
+          if (user?.role === 'superadmin' && usersSubTab === 'pending') {
+            const pendingUsers = await getPendingApprovalUsers(25, forceRefresh);
+            setPendingUsersCount(pendingUsers.length);
+          }
+        } else if (
+          targetTab === 'preorder_overview' ||
+          targetTab === 'preorder_list' ||
+          targetTab === 'preorder_payments' ||
+          targetTab === 'preorder_reminders'
+        ) {
+          if (hasPermission(user, rolePermissions, 'preOrderView')) {
+            const stats = await getPreOrderStatsSummary({ forceRefresh });
+            setPendingPreOrderVerificationsCount(stats?.pendingPaymentCount || 0);
+          }
+        } else {
+          await loadDashboardInventorySummaryOnce(forceRefresh).catch(() => null);
         }
       } catch (error: any) {
         console.warn("Firestore access error in refreshApplicationData:", error);
@@ -1038,131 +1113,9 @@ function AppContent() {
       !isOnboarding
   );
 
-  const attendanceSettings = useMemo(
-    () => normalizeAttendanceSettings(companySettings?.attendance),
-    [companySettings?.attendance]
-  );
-
-  const attendanceRequired = useMemo(
-    () => isUserAttendanceRequired(user, companySettings),
-    [user, companySettings]
-  );
-
-  // Mandatory strict attendance gate: ZERO business listeners or fetches may run until cleared
-  const isAttendanceGateCleared = Boolean(
-    isWorkspaceReady &&
-      (!attendanceRequired ||
-        (presenceLoaded &&
-          missedCheckDone &&
-          presence?.checkedIn === true &&
-          !pendingMissedSession))
-  );
-
-  // 1. One-shot own presence check on workspace ready (ZERO permanent listeners, heartbeats, or clock probe writes)
-  useEffect(() => {
-    if (!isWorkspaceReady || !user?.id) {
-      setPresence(null);
-      setPresenceLoaded(false);
-      setMissedCheckDone(false);
-      setPendingMissedSession(null);
-      setMissedLastActiveMs(null);
-      missedCheckUserIdRef.current = null;
-      return;
-    }
-
-    let cancelled = false;
-    const applyPresence = (nextPresence: PresenceRecord | null) => {
-      if (cancelled) return;
-      setPresence(nextPresence);
-      setPresenceLoaded(true);
-      if (nextPresence?.checkedIn) {
-        setLiveActiveMinutes((prev) => Math.max(prev, Number(nextPresence.activeMinutes || 0)));
-        setLiveIdleMinutes((prev) => Math.max(prev, Number(nextPresence.idleMinutes || 0)));
-      } else {
-        setIdleStatus('active');
-        setLiveActiveMinutes(0);
-        setLiveIdleMinutes(0);
-      }
-    };
-
-    void getOwnPresenceOnce(user.id).then(applyPresence);
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isWorkspaceReady, user?.id]);
-
-  // 2. Once presence is loaded, inspect open session ONLY if presence or user doc indicates an active session
-  useEffect(() => {
-    if (!isWorkspaceReady || !user?.id || !presenceLoaded) return;
-    if (missedCheckUserIdRef.current === user.id) return;
-    missedCheckUserIdRef.current = user.id;
-
-    const curP = presenceRef.current;
-    const mightHaveOpenSession = curP?.checkedIn === true || Boolean(user.currentSessionId);
-    if (!mightHaveOpenSession) {
-      setPendingMissedSession(null);
-      setMissedLastActiveMs(null);
-      setMissedCheckDone(true);
-      return;
-    }
-
-    let cancelled = false;
-    const runChecks = async () => {
-      try {
-        const openSession = await findOpenUnclosedSessionForUser(user.id);
-        if (cancelled) return;
-
-        if (openSession) {
-          const effNow = Date.now() + serverOffsetMsRef.current;
-          const todayDhaka = getDhakaIsoDate(effNow);
-          const pLastSeen = curP ? (toEpochMs(curP.lastSeenAt) ?? curP.lastSeenAtMs) : null;
-          const lastActive = Math.max(
-            openSession.checkInTime + 60000,
-            pLastSeen || openSession.lastSeenAtMs || openSession.checkInTime
-          );
-          const staleOrPreviousDay =
-            openSession.date !== todayDhaka ||
-            isPresenceStale(lastActive, effNow) ||
-            curP?.checkedIn !== true;
-
-          if (staleOrPreviousDay) {
-            setPendingMissedSession(openSession);
-            setMissedLastActiveMs(lastActive);
-          } else {
-            setPendingMissedSession(null);
-            setMissedLastActiveMs(null);
-          }
-        } else {
-          setPendingMissedSession(null);
-          setMissedLastActiveMs(null);
-        }
-      } finally {
-        if (!cancelled) setMissedCheckDone(true);
-      }
-    };
-
-    void runChecks();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isWorkspaceReady, user?.id, user?.currentSessionId, presenceLoaded]);
-
-  // 3. Warn user before closing tab/browser while checked in
-  useEffect(() => {
-    if (!isWorkspaceReady || !presence?.checkedIn) return;
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [isWorkspaceReady, presence?.checkedIn]);
-
   // Load dynamic subBrands registry once from localStorage/TTL cache (no live listener or seed scan)
   useEffect(() => {
-    if (!isAttendanceGateCleared || !user?.id) {
+    if (!isWorkspaceReady || !user?.id) {
       return;
     }
     let mounted = true;
@@ -1177,7 +1130,7 @@ function AppContent() {
     return () => {
       mounted = false;
     };
-  }, [isAttendanceGateCleared, user?.id]);
+  }, [isWorkspaceReady, user?.id]);
 
   // Keep globalBrandFilter synchronized with user permissions and localStorage
   useEffect(() => {
@@ -1223,7 +1176,7 @@ function AppContent() {
   };
 
   useEffect(() => {
-    if (isAttendanceGateCleared && user) {
+    if (isWorkspaceReady && user) {
       perfMarkDashboardVisible();
       let cancelled = false;
 
@@ -1231,19 +1184,21 @@ function AppContent() {
       import('./firebase/db')
         .then((dbMod) => {
           if (cancelled) return;
-          // Load static lookup tables + count badges (0 product collection scans and 0 redundant legacy inventory summary reads on login)
+          // Load static lookup tables (badges read directly from dashboard_summary/inventory — 0 getCountFromServer calls)
           Promise.all([
             getRolePermissions(),
             dbMod.getCategories(),
             dbMod.getBrands(),
             dbMod.getProductColors(),
             dbMod.getProductModels(),
-            dbMod.getProductBadgeCounts().catch((err) => {
-              if (isBreakerOrQuotaStopError(err)) throw err;
-              return null;
-            }),
+            currentTab !== 'dashboard'
+              ? loadDashboardInventorySummaryOnce(false).catch((err) => {
+                  if (isBreakerOrQuotaStopError(err)) throw err;
+                  return null;
+                })
+              : Promise.resolve(getCachedDashboardInventorySummary()),
           ])
-            .then(([perms, cats, brs, cols, mods, badgeCountsRes]) => {
+            .then(([perms, cats, brs, cols, mods, invSummaryDoc]) => {
               if (cancelled) return;
               setRolePermissions(perms);
               setRolePermissionsLoaded(true);
@@ -1251,7 +1206,7 @@ function AppContent() {
               if (brs?.length) setBrands(brs);
               if (cols?.length) setProductColors(cols);
               if (mods?.length) setProductModels(mods);
-              if (badgeCountsRes) setProductBadgeCounts(badgeCountsRes);
+              if (invSummaryDoc) setDashboardInventorySummary(invSummaryDoc);
             })
             .catch((err) => {
               if (isBreakerOrQuotaStopError(err)) {
@@ -1268,7 +1223,7 @@ function AppContent() {
         cancelled = true;
       };
     }
-  }, [isAttendanceGateCleared, user?.id]);
+  }, [isWorkspaceReady, user?.id]);
 
   // Handle Auth success from Login Screen
   const handleAuthSuccess = async (profile: UserProfile) => {
@@ -1385,18 +1340,6 @@ function AppContent() {
     setCurrentSubAction(undefined);
     setPendingUsersCount(0);
     setPendingPreOrderVerificationsCount(0);
-    setPresence(null);
-    setPresenceLoaded(false);
-    setMissedCheckDone(false);
-    setPendingMissedSession(null);
-    setMissedLastActiveMs(null);
-    setLastCheckOutSummary(null);
-    setShowCheckOutConfirm(false);
-    setCheckInError(null);
-    setIdleStatus('active');
-    setLiveActiveMinutes(0);
-    setLiveIdleMinutes(0);
-    missedCheckUserIdRef.current = null;
   };
 
   const REMOVED_FINANCE_TABS = new Set([
@@ -1407,7 +1350,6 @@ function AppContent() {
     'monthly_reports',
   ]);
   const SUPERADMIN_ONLY_TABS = new Set([
-    'audit_logs',
     'settings',
     'finance',
     'fin_accounts',
@@ -1458,24 +1400,27 @@ function AppContent() {
       ? products.filter(
           (p) => !p.archived && (p.stockStatus === 'out_of_stock' || getProductAvailableStock(p) <= 0)
         ).length
-      : (productBadgeCounts?.outOfStockCount ??
+      : (dashboardInventorySummary?.outOfStockCount ??
+        productBadgeCounts?.outOfStockCount ??
         inventorySummary?.outOfStockCount ??
         products.filter(
           (p) => !p.archived && (p.stockStatus === 'out_of_stock' || getProductAvailableStock(p) <= 0)
         ).length);
     const archiveCount = hasFullCatalog
       ? products.filter((p) => p.archived).length
-      : (productBadgeCounts?.archiveCount ?? products.filter((p) => p.archived).length);
+      : (dashboardInventorySummary?.archiveCount ??
+        productBadgeCounts?.archiveCount ??
+        products.filter((p) => p.archived).length);
     const pendingProductsCount = hasFullCatalog
       ? products.filter((p) => !p.archived && p.status === 'pending_review').length
-      : (productBadgeCounts?.pendingProductsCount ??
+      : (dashboardInventorySummary?.pendingProductsCount ??
+        productBadgeCounts?.pendingProductsCount ??
         products.filter((p) => !p.archived && p.status === 'pending_review').length);
     const deletionRequestsCount = hasFullCatalog
       ? products.filter((p) => p.deletionStatus === 'pending_approval').length
-      : Math.max(
-          productBadgeCounts?.deletionRequestsCount ?? 0,
-          products.filter((p) => p.deletionStatus === 'pending_approval').length
-        );
+      : (dashboardInventorySummary?.deletionRequestsCount ??
+        productBadgeCounts?.deletionRequestsCount ??
+        products.filter((p) => p.deletionStatus === 'pending_approval').length);
     return {
       outOfStockCount,
       archiveCount,
@@ -1484,7 +1429,15 @@ function AppContent() {
       pendingPreOrderVerificationsCount,
       pendingUsersCount,
     };
-  }, [products, hasFullCatalog, productBadgeCounts, inventorySummary, pendingPreOrderVerificationsCount, pendingUsersCount]);
+  }, [
+    products,
+    hasFullCatalog,
+    dashboardInventorySummary,
+    productBadgeCounts,
+    inventorySummary,
+    pendingPreOrderVerificationsCount,
+    pendingUsersCount,
+  ]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !user) return;
@@ -1662,7 +1615,7 @@ function AppContent() {
     performNavigate(tab, subAction, initialId);
   };
 
-  const handleMigrateBarcodes = async () => {
+  const executeMigrateBarcodes = async () => {
     if (user?.role !== 'superadmin' && user?.role !== 'super_admin') return;
     setIsMigratingBarcodes(true);
     setMigrationResult(null);
@@ -1670,7 +1623,7 @@ function AppContent() {
       const { migrateProductBarcodes } = await import('./firebase/db');
       const result = await migrateProductBarcodes();
       setMigrationResult(`${result.updated} products updated, ${result.total - result.updated} products already had valid barcodes.`);
-      await refreshApplicationData();
+      setProductsRefreshNonce((prev) => prev + 1);
     } catch (err) {
       setMigrationResult("Migration failed. Please check logs.");
     } finally {
@@ -1678,11 +1631,36 @@ function AppContent() {
     }
   };
 
+  const handleMigrateBarcodes = () => {
+    if (user?.role !== 'superadmin' && user?.role !== 'super_admin') return;
+    const estProducts = inventorySummary?.activeProductsCount || 120;
+    setPendingManualTool({
+      title: 'Migrate Legacy Barcodes',
+      message: `This migration will read about ${estProducts} documents (product catalog) and batch-update any legacy barcodes.`,
+      confirmLabel: 'Confirm & Run',
+      run: executeMigrateBarcodes,
+    });
+  };
+
   const [lastExportTime, setLastExportTime] = useState<string>(() => localStorage.getItem('last_backup_time') || 'Never');
   const [exportingType, setExportingType] = useState<string | null>(null);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
 
-  const handleRunExcelExport = async (typeName: string, loaderFn: () => Promise<any>) => {
+  const estimateExportReads = (typeName: string): string => {
+    const productCount = inventorySummary?.activeProductsCount || 120;
+    if (typeName === 'All Collections (Multi-Sheet)') {
+      return `${productCount + 600}–${productCount + 1200}`;
+    }
+    if (typeName === 'Products' || typeName === 'Products (CSV)') {
+      return String(productCount);
+    }
+    if (typeName === 'Brands (CSV)' || typeName === 'Categories & Brands' || typeName === 'Users & Staff') {
+      return '20–100';
+    }
+    return '100–500';
+  };
+
+  const executeExcelExport = async (typeName: string, loaderFn: () => Promise<any>) => {
     setExportingType(typeName);
     setExportMessage(null);
     try {
@@ -1697,6 +1675,16 @@ function AppContent() {
     } finally {
       setExportingType(null);
     }
+  };
+
+  const handleRunExcelExport = (typeName: string, loaderFn: () => Promise<any>) => {
+    const estReads = estimateExportReads(typeName);
+    setPendingManualTool({
+      title: `Export ${typeName}`,
+      message: `This export will read about ${estReads} documents from Firestore (reusing fresh caches where available). Continue?`,
+      confirmLabel: 'Confirm & Export',
+      run: () => executeExcelExport(typeName, loaderFn),
+    });
   };
 
   const generateAndSendClearDataOtp = async () => {
@@ -1818,7 +1806,16 @@ function AppContent() {
       setDataLoading(true);
       const { clearSampleData } = await import('./firebase/db');
       await clearSampleData();
-      await refreshApplicationData();
+      setProducts([]);
+      setHasFullCatalog(false);
+      setCategories([]);
+      setBrands([]);
+      setProductColors([]);
+      setProductModels([]);
+      setProductBadgeCounts(null);
+      setInventorySummary(null);
+      setDashboardInventorySummary(null);
+      setProductsRefreshNonce((prev) => prev + 1);
       
       setShowClearDataModal(false);
       setClearDataPassword('');
@@ -1839,114 +1836,6 @@ function AppContent() {
       setIsClearingData(false);
       setDataLoading(false);
     }
-  };
-
-  const handleStrictCheckIn = async () => {
-    if (!user || checkingIn) return;
-    setCheckingIn(true);
-    setCheckInError(null);
-    try {
-      const allowedBrand =
-        getUserAllowedSubBrandIds(user, subBrands, { companySettings })[0] || 'GZ';
-      const res = await strictCheckIn({
-        user,
-        attendanceSettings,
-        subBrand: allowedBrand,
-        serverOffsetMs: serverOffsetMsRef.current,
-      });
-      setLastCheckOutSummary(null);
-      setLiveActiveMinutes(0);
-      setLiveIdleMinutes(0);
-      setIdleStatus('active');
-      const refreshed = await getOwnPresenceOnce(user.id);
-      setPresence(refreshed);
-      setPresenceLoaded(true);
-      showToast(
-        res.isLate
-          ? `Checked in (${res.lateMinutes}m late) — have a productive shift!`
-          : 'Checked in on time — workspace unlocked!',
-        res.isLate ? 'warning' : 'success'
-      );
-    } catch (err: any) {
-      if (err instanceof AlreadyCheckedInError || err?.name === 'AlreadyCheckedInError') {
-        setCheckInError(err.message);
-      } else {
-        setCheckInError(err?.message || 'Unable to check in. Please try again.');
-      }
-    } finally {
-      setCheckingIn(false);
-    }
-  };
-
-  const handleResolveMissedSession = async (params: {
-    mode: 'last_active' | 'manual';
-    manualCheckOutMs?: number;
-    reason?: string;
-  }) => {
-    if (!user || !pendingMissedSession || resolvingMissed) return;
-    setResolvingMissed(true);
-    setCheckInError(null);
-    try {
-      await resolveMissedCheckOut({
-        user,
-        attendanceRecord: pendingMissedSession,
-        mode: params.mode,
-        manualCheckOutMs: params.manualCheckOutMs,
-        reason: params.reason,
-        serverOffsetMs: serverOffsetMsRef.current,
-      });
-      setPendingMissedSession(null);
-      setMissedLastActiveMs(null);
-      showToast('Previous shift closed and sent for Super Admin review. Please check in to start today.', 'info');
-    } finally {
-      setResolvingMissed(false);
-    }
-  };
-
-  const handleConfirmCheckOut = async (options?: { isAutoIdle?: boolean; reason?: string; activeMins?: number; idleMins?: number }) => {
-    if (!user || checkingOut) return;
-    setCheckingOut(true);
-    try {
-      const summary = await strictCheckOut({
-        user,
-        sessionId: presenceRef.current?.sessionId || user.currentSessionId || null,
-        activeMinutes: options?.activeMins ?? activeMinutesRef.current,
-        idleMinutes: options?.idleMins ?? idleMinutesRef.current,
-        serverOffsetMs: serverOffsetMsRef.current,
-        isAutoIdle: options?.isAutoIdle,
-        reason: options?.reason,
-      });
-      setShowCheckOutConfirm(false);
-      setLastCheckOutSummary(summary);
-      setIdleStatus('active');
-      setLiveActiveMinutes(0);
-      setLiveIdleMinutes(0);
-      const refreshed = await getOwnPresenceOnce(user.id);
-      setPresence(refreshed);
-      showToast(
-        options?.isAutoIdle ? 'Auto checked out due to extended idle time.' : 'Checked out successfully.',
-        'info'
-      );
-    } catch (err: any) {
-      showToast(err?.message || 'Failed to check out. Please try again.', 'error');
-    } finally {
-      setCheckingOut(false);
-    }
-  };
-
-  const handleIdleStatusChange = (status: PresenceStatus, activeMins: number, idleMins: number) => {
-    setIdleStatus(status);
-    setLiveActiveMinutes(activeMins);
-    setLiveIdleMinutes(idleMins);
-  };
-
-  // Real runtime check-in guard for mutation components (backed by Firestore rules)
-  const requireCheckIn = () => {
-    if (attendanceRequired && !presenceRef.current?.checkedIn) {
-      showToast('You must check in before performing business operations.', 'warning');
-      return false;
-    }
-    return true;
   };
 
   // Standalone zero-auth Customer Public Tracking Portal (/track/:token)
@@ -2070,34 +1959,6 @@ function AppContent() {
     );
   }
 
-  // Strict Attendance Gate (zero sidebar, zero topbar, zero business queries until checked in)
-  if (attendanceRequired) {
-    if (!presenceLoaded || !missedCheckDone) {
-      return <FullScreenLoader label="Verifying Shift Status..." />;
-    }
-    if (!presence?.checkedIn || Boolean(pendingMissedSession)) {
-      return (
-        <ThemeProvider userId={user.id} initialUserPreference={user.themePreference}>
-          <CheckInGate
-            user={user}
-            companySettings={companySettings}
-            serverOffsetMs={serverOffsetMs}
-            pendingMissedSession={pendingMissedSession}
-            missedLastActiveMs={missedLastActiveMs}
-            checkInError={checkInError}
-            checkingIn={checkingIn}
-            resolvingMissed={resolvingMissed}
-            lastCheckOutSummary={lastCheckOutSummary}
-            onDismissSummary={() => setLastCheckOutSummary(null)}
-            onCheckIn={handleStrictCheckIn}
-            onResolveMissed={handleResolveMissedSession}
-            onLogout={handleLogout}
-          />
-        </ThemeProvider>
-      );
-    }
-  }
-
   return (
     <ThemeProvider userId={user.id} initialUserPreference={user.themePreference}>
       <TrackingSyncWarningBridge />
@@ -2157,21 +2018,9 @@ function AppContent() {
                 }}
                 onOpenMobileSidebar={() => setIsSidebarOpen(true)}
                 dataLoading={dataLoading}
-                presence={presence}
-                attendanceRequired={attendanceRequired}
-                onRequestCheckOut={() => setShowCheckOutConfirm(true)}
               />
               </Suspense>
             </ErrorBoundary>
-
-            {/* Shift-End Reminder Banner (Asia/Dhaka) */}
-            <ShiftEndBanner
-              checkedIn={Boolean(presence?.checkedIn)}
-              userRole={user.role}
-              attendanceSettings={attendanceSettings}
-              serverOffsetMs={serverOffsetMs}
-              onRequestCheckOut={() => setShowCheckOutConfirm(true)}
-            />
 
             {/* Scrollable Main Workspace */}
             <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6 lg:p-8 bg-slate-50 dark:bg-slate-950 w-full max-w-full min-w-0">
@@ -2239,11 +2088,6 @@ function AppContent() {
               onUserUpdate={refreshUserProfile}
               subBrands={subBrands}
               globalBrandFilter={globalBrandFilter}
-              presence={presence}
-              liveActiveMinutes={liveActiveMinutes}
-              pendingAttendanceReviewCount={pendingAttendanceReviewCount}
-              onRequestCheckIn={handleStrictCheckIn}
-              onRequestCheckOut={() => setShowCheckOutConfirm(true)}
               inventorySummary={inventorySummary}
               onInventorySummaryUpdated={setInventorySummary}
               pendingProductsBadgeCount={sidebarBadges.pendingProductsCount}
@@ -2263,13 +2107,17 @@ function AppContent() {
               user={user} 
               rolePermissions={rolePermissions}
               onRefreshData={refreshApplicationData}
+              onProductMutated={handleProductMutated}
+              onCategoryMutated={handleCategoryMutated}
+              onBrandMutated={handleBrandMutated}
+              onColorMutated={handleColorMutated}
+              onModelMutated={handleModelMutated}
               initialAddMode={initialProductAddMode}
               initialSubTab={productSubTab}
               onSubTabChange={(subTab) => {
                 setProductSubTab(subTab);
                 setCurrentSubAction(subTab);
               }}
-              requireCheckIn={requireCheckIn}
               initialProductId={initialProductId}
               clearInitialProductId={() => setInitialProductId(null)}
               onNavigateToStock={(productId) => {
@@ -2296,12 +2144,12 @@ function AppContent() {
               user={user} 
               rolePermissions={rolePermissions}
               onRefreshData={refreshApplicationData}
+              onProductMutated={handleProductMutated}
               initialAction={initialStockAction}
               onActionChange={(act) => {
                 setInitialStockAction(act);
                 setCurrentSubAction(act);
               }}
-              requireCheckIn={requireCheckIn}
               initialProductId={initialStockProductId}
               globalBrandFilter={globalBrandFilter}
             />
@@ -2482,7 +2330,6 @@ function AppContent() {
           <ErrorBoundary fallbackTitle="Customer Directory encountered an issue">
             <CustomerManagement 
               user={user} 
-              requireCheckIn={requireCheckIn} 
               initialCustomerId={initialCustomerId}
               clearInitialCustomerId={() => setInitialCustomerId(null)}
               onOpenPreOrder={(preOrderId) => navigateToTab('preorder_list', 'detail', preOrderId)}
@@ -2498,7 +2345,6 @@ function AppContent() {
           <ErrorBoundary fallbackTitle="Order Desk encountered an issue">
             <OrderManagement 
               user={user} 
-              requireCheckIn={requireCheckIn} 
               initialOrderId={initialOrderId}
               clearInitialOrderId={() => setInitialOrderId(null)}
               initialCreateMode={initialOrderCreateMode}
@@ -2520,7 +2366,6 @@ function AppContent() {
           <ErrorBoundary fallbackTitle="Invoice Desk encountered an issue">
             <InvoiceManagement
               user={user}
-              requireCheckIn={requireCheckIn}
               subBrands={subBrands}
               globalBrandFilter={globalBrandFilter}
               companySettings={companySettings}
@@ -2533,7 +2378,6 @@ function AppContent() {
           <ErrorBoundary fallbackTitle="Due Payments encountered an issue">
             <DuePayments
               user={user}
-              requireCheckIn={requireCheckIn}
               subBrands={subBrands}
               globalBrandFilter={globalBrandFilter}
               companySettings={companySettings}
@@ -2545,13 +2389,6 @@ function AppContent() {
         {currentTab === 'profile' && (
           <ErrorBoundary fallbackTitle="Profile Settings encountered an issue">
             <ProfileSettingsView user={user} onRefreshUser={refreshUserProfile} />
-          </ErrorBoundary>
-        )}
-
-        {/* Tab Attendance: Attendance Log View */}
-        {currentTab === 'attendance' && (
-          <ErrorBoundary fallbackTitle="Attendance Log encountered an issue">
-            <AttendanceLog user={user} companySettings={companySettings} />
           </ErrorBoundary>
         )}
 
@@ -2598,22 +2435,6 @@ function AppContent() {
           );
         })()}
 
-        {/* Tab Audit Logs: Audit Log View (Super Admin Only) */}
-        {currentTab === 'audit_logs' && (
-          isUserSuperAdmin ? (
-            <ErrorBoundary fallbackTitle="Audit Logs encountered an issue">
-              <AuditLogView user={user} />
-            </ErrorBoundary>
-          ) : (
-            <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
-              <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
-              <p className="text-sm text-red-600 leading-relaxed">
-                Audit Logs is restricted to Super Admin only.
-              </p>
-            </div>
-          )
-        )}
-
         {/* Tab 5: Settings View (Super Admin Only) */}
         {currentTab === 'settings' && (
           isUserSuperAdmin ? (
@@ -2636,7 +2457,6 @@ function AppContent() {
                   await saveCompanySettings(updated as CompanySettings);
                   setCompanySettings(updated as CompanySettings);
                 }}
-                requireCheckIn={requireCheckIn}
                 subBrands={subBrands}
                 onSubBrandsUpdated={setSubBrands}
               />
@@ -2788,16 +2608,6 @@ function AppContent() {
                     >
                       <span>Export Users/Staff (.xlsx)</span>
                       {exportingType === 'Users & Staff' && <span className="animate-spin text-amber-500">⏳</span>}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRunExcelExport('Attendance', async () => (await import('./utils/excelExport')).exportAttendanceToExcel())}
-                      disabled={exportingType !== null}
-                      className="py-2.5 px-4 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-semibold text-xs rounded-xl cursor-pointer disabled:opacity-50 text-left transition-colors flex items-center justify-between"
-                    >
-                      <span>Export Attendance (.xlsx)</span>
-                      {exportingType === 'Attendance' && <span className="animate-spin text-amber-500">⏳</span>}
                     </button>
                   </div>
                 </div>
@@ -3081,45 +2891,22 @@ function AppContent() {
         variant="warning"
       />
 
-      {/* Strict Attendance Check-Out Confirm Modal */}
-      <CheckOutConfirmModal
-        isOpen={showCheckOutConfirm}
-        checkedInAt={presence?.checkedInAt ?? null}
-        activeMinutes={liveActiveMinutes}
-        idleMinutes={liveIdleMinutes}
-        submitting={checkingOut}
-        onCancel={() => setShowCheckOutConfirm(false)}
-        onConfirm={() => handleConfirmCheckOut()}
-      />
-
-      {/* Check-Out Summary Modal for Exempt Users Who Voluntarily Check Out */}
-      {lastCheckOutSummary && !attendanceRequired && (
-        <CheckOutSummaryModal
-          summary={lastCheckOutSummary}
-          onClose={() => setLastCheckOutSummary(null)}
-        />
-      )}
-
-      {/* Idle Inactivity Monitor & Lock Screen */}
-      <IdleMonitorModal
-        enabled={Boolean(presence?.checkedIn && attendanceSettings.idleTimeoutMinutes > 0)}
-        idleTimeoutMinutes={attendanceSettings.idleTimeoutMinutes}
-        autoCheckOutAfterIdleMinutes={attendanceSettings.autoCheckOutAfterIdleMinutes}
-        initialActiveMinutes={Number(presence?.activeMinutes || 0)}
-        initialIdleMinutes={Number(presence?.idleMinutes || 0)}
-        onStatusChange={handleIdleStatusChange}
-        onCountersUpdate={(activeMins, idleMins) => {
-          setLiveActiveMinutes(activeMins);
-          setLiveIdleMinutes(idleMins);
+      {/* Manual Migration / Export Read-Count Confirmation */}
+      <ConfirmDialog
+        isOpen={Boolean(pendingManualTool)}
+        onClose={() => setPendingManualTool(null)}
+        onConfirm={() => {
+          const tool = pendingManualTool;
+          setPendingManualTool(null);
+          if (tool) {
+            void tool.run();
+          }
         }}
-        onAutoCheckOut={async (activeMins, idleMins) => {
-          await handleConfirmCheckOut({
-            isAutoIdle: true,
-            reason: `Auto checked out after ${attendanceSettings.autoCheckOutAfterIdleMinutes} minutes of inactivity.`,
-            activeMins,
-            idleMins,
-          });
-        }}
+        title={pendingManualTool?.title || 'Confirm Manual Tool'}
+        message={pendingManualTool?.message || ''}
+        confirmLabel={pendingManualTool?.confirmLabel || 'Confirm'}
+        cancelLabel="Cancel"
+        variant="warning"
       />
       </div>
     </div>

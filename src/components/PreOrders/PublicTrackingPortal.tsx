@@ -568,25 +568,48 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
     setShowConfetti(false);
   }, [token]);
 
-  // Initial fetch + visibility-aware 5-minute single-getDoc polling
+  // Initial fetch + visibility-aware 15-minute single-getDoc polling (paused when hidden)
   useEffect(() => {
+    const POLL_INTERVAL_MS = 900_000;
     let lastFetchAt = Date.now();
-    fetchTracking(false);
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        lastFetchAt = Date.now();
-        fetchTracking(true);
+    let interval: number | null = null;
+
+    const startPolling = () => {
+      if (interval !== null) return;
+      interval = window.setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          lastFetchAt = Date.now();
+          fetchTracking(true);
+        }
+      }, POLL_INTERVAL_MS);
+    };
+
+    const stopPolling = () => {
+      if (interval !== null) {
+        window.clearInterval(interval);
+        interval = null;
       }
-    }, 300_000);
+    };
+
+    fetchTracking(false);
+    if (document.visibilityState === 'visible') {
+      startPolling();
+    }
+
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && Date.now() - lastFetchAt >= 300_000) {
-        lastFetchAt = Date.now();
-        fetchTracking(true);
+      if (document.visibilityState === 'visible') {
+        if (Date.now() - lastFetchAt >= POLL_INTERVAL_MS) {
+          lastFetchAt = Date.now();
+          fetchTracking(true);
+        }
+        startPolling();
+      } else {
+        stopPolling();
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
-      window.clearInterval(interval);
+      stopPolling();
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [fetchTracking]);

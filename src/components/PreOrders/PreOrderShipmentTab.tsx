@@ -51,6 +51,8 @@ import {
   getPreOrderShipment,
   getPreOrderShipmentDocs,
   getPreOrderShipmentEvents,
+  invalidatePreOrderDetailCache,
+  PreOrderDetailCacheKey,
   softDeletePreOrderShipmentDoc,
   updatePreOrderShippingExpenses,
   upsertPreOrderShipment,
@@ -95,7 +97,7 @@ export interface PreOrderShipmentTabProps {
   privateCost: PreOrderPrivateCost | null;
   user: UserProfile;
   rolePermissions: RolePermissionsMap | null;
-  onRefreshParent: () => Promise<void> | void;
+  onRefreshParent: (invalidatedParts?: PreOrderDetailCacheKey[]) => Promise<void> | void;
   onOpenStatusDialog: () => void;
 }
 
@@ -276,8 +278,9 @@ export const PreOrderShipmentTab: React.FC<PreOrderShipmentTabProps> = ({
           reason: res.suggestionReason,
         });
       }
+      invalidatePreOrderDetailCache(order.id, ['order', 'shipment', 'shipmentEvents', 'auditLogs']);
       await hydrateFromPropsAndFetch();
-      await onRefreshParent();
+      await onRefreshParent(['order', 'auditLogs']);
     } catch (err: any) {
       toast.error(err?.message || 'Failed to save shipment details.');
     } finally {
@@ -378,8 +381,9 @@ export const PreOrderShipmentTab: React.FC<PreOrderShipmentTabProps> = ({
       };
       await updatePreOrderShippingExpenses(order.id, breakdown, actorFromUser(user));
       sessionExpPathsRef.current = {};
+      invalidatePreOrderDetailCache(order.id, ['privateCost', 'auditLogs', 'accountingPostings']);
       toast.success('Shipping expense breakdown saved to restricted cost record.');
-      await onRefreshParent();
+      await onRefreshParent(['privateCost', 'auditLogs', 'accountingPostings']);
     } catch (err: any) {
       toast.error(err?.message || 'Failed to save shipping expenses.');
     } finally {
@@ -511,8 +515,9 @@ export const PreOrderShipmentTab: React.FC<PreOrderShipmentTabProps> = ({
       setDocUploadStatus('idle');
       setDocUploadProgress(0);
       setDocNote('');
+      invalidatePreOrderDetailCache(order.id, ['shipmentDocs', 'auditLogs']);
       await hydrateFromPropsAndFetch();
-      await onRefreshParent();
+      await onRefreshParent(['auditLogs']);
     } catch (uploadErr: any) {
       toast.error(uploadErr?.message || 'Failed to save shipment document.');
     } finally {
@@ -533,8 +538,9 @@ export const PreOrderShipmentTab: React.FC<PreOrderShipmentTabProps> = ({
       toast.success(`Removed "${deleteTargetDoc.fileName}" from active shipment documents.`);
       setDeleteTargetDoc(null);
       setDeleteReason('');
+      invalidatePreOrderDetailCache(order.id, ['shipmentDocs', 'auditLogs']);
       await hydrateFromPropsAndFetch();
-      await onRefreshParent();
+      await onRefreshParent(['auditLogs']);
     } catch (err: any) {
       toast.error(err?.message || 'Failed to remove document.');
     } finally {
@@ -567,8 +573,9 @@ export const PreOrderShipmentTab: React.FC<PreOrderShipmentTabProps> = ({
       setEventText('');
       setEventPublicMsg('');
       setEventShowToCustomer(false);
+      invalidatePreOrderDetailCache(order.id, ['shipmentEvents', 'auditLogs']);
       await hydrateFromPropsAndFetch();
-      await onRefreshParent();
+      await onRefreshParent(['auditLogs']);
     } catch (err: any) {
       toast.error(err?.message || 'Failed to add shipment event.');
     } finally {

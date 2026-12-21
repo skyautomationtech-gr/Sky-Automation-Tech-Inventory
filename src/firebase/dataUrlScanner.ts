@@ -23,8 +23,6 @@ export const SCANNABLE_COLLECTIONS = [
   'customers',
   'notifications',
   'settings',
-  'attendance',
-  'auditLogs',
   'expenses',
   'incomes',
 ] as const;
@@ -90,7 +88,7 @@ export function estimateDataUrlScanPlan(params: {
 
   const collections: ScannableCollection[] =
     params.selectedCollection === 'ALL_PRIMARY'
-      ? ['products', 'orders', 'preOrders', 'users', 'customers', 'notifications', 'settings', 'attendance', 'auditLogs', 'expenses']
+      ? ['products', 'orders', 'preOrders', 'users', 'customers', 'notifications', 'settings', 'expenses']
       : [params.selectedCollection];
 
   const perCollectionLimit =

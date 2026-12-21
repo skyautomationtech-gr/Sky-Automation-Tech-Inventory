@@ -5,7 +5,6 @@ import {
   PackagePlus,
   ShoppingBag,
   Users,
-  Activity,
   Settings,
   Landmark,
 } from 'lucide-react';
@@ -347,12 +346,6 @@ export function buildSidebarGroups({
         ...(isSuperAdmin
           ? [
               {
-                id: 'crm_attendance',
-                label: 'Attendance Log',
-                tab: 'attendance',
-                keywords: 'attendance check in out staff shift',
-              },
-              {
                 id: 'crm_permissions',
                 label: 'Staff Permissions',
                 tab: 'users',
@@ -387,23 +380,6 @@ export function buildSidebarGroups({
           : []),
       ],
     },
-    ...(isSuperAdmin
-      ? [
-          {
-            id: 'intelligence',
-            title: 'Intelligence & Audit',
-            icon: Activity,
-            items: [
-              {
-                id: 'intel_audit_logs',
-                label: 'Audit Logs',
-                tab: 'audit_logs',
-                keywords: 'audit logs security history activity',
-              },
-            ],
-          },
-        ]
-      : []),
     {
       id: 'administration',
       title: 'Administration',

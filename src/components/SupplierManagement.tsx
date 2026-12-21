@@ -28,7 +28,7 @@ import {
   deleteSupplier, 
   getSupplierPayments, 
   addSupplierPayment, 
-  getStockLogs 
+  getStockLogsBySupplier 
 } from '../firebase/db';
 import { useVirtualRows } from '../hooks/useVirtualRows';
 import {
@@ -189,15 +189,10 @@ export default function SupplierManagement({
     try {
       const [payments, logs] = await Promise.all([
         getSupplierPayments(supplier.id),
-        getStockLogs(undefined, 50)
+        getStockLogsBySupplier(supplier.name, 50)
       ]);
       setSupplierPayments(payments || []);
-      const filteredLogs = (logs || []).filter(l => 
-        l.supplierName?.toLowerCase() === supplier.name.toLowerCase() ||
-        l.reason?.toLowerCase().includes('supplier') ||
-        l.reason?.toLowerCase().includes(supplier.name.toLowerCase())
-      );
-      setSupplierStockLogs(filteredLogs);
+      setSupplierStockLogs(logs || []);
     } catch (err) {
       console.error('Failed to load supplier details:', err);
     } finally {

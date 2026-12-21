@@ -148,11 +148,28 @@ export async function getPreOrderStatsSummary(options?: { forceRefresh?: boolean
           };
         });
       }
+      let mergedByBrand: PreOrderStats['byBrand'] = undefined;
+      if (raw.byBrand && typeof raw.byBrand === 'object' && Object.keys(raw.byBrand).length > 0) {
+        mergedByBrand = { ...(base.byBrand || {}) };
+        Object.entries(raw.byBrand).forEach(([k, v]) => {
+          if (!v) return;
+          mergedByBrand![k] = {
+            totalDue: Number(v.totalDue || 0),
+            dueOrdersCount: Number(v.dueOrdersCount || 0),
+            pendingPaymentsCount: Number(v.pendingPaymentsCount || 0),
+            pendingPaymentsAmount: Number(v.pendingPaymentsAmount || 0),
+            totalCollected: Number(v.totalCollected || 0),
+            totalRefunded: Number(v.totalRefunded || 0),
+          };
+        });
+      }
       const normalized: PreOrderStats = {
         ...base,
         ...raw,
+        dueOrdersCount: Number(raw.dueOrdersCount || 0),
         statusCounts: { ...base.statusCounts, ...(raw.statusCounts || {}) },
         subBrandStats: mergedBrandStats,
+        byBrand: mergedByBrand,
       };
       const now = Date.now();
       statsSummaryMemory = { data: normalized, ts: now };

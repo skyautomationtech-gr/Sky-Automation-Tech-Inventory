@@ -71,6 +71,7 @@ import { auth } from '../../firebase/config';
 import {
   Button,
   Card,
+  ConfirmDialog,
   Modal,
   Select,
   Skeleton,
@@ -515,8 +516,11 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
       }));
   }, [canViewProfit, data, scopedOrders]);
 
+  const [showRebuildConfirm, setShowRebuildConfirm] = useState(false);
+
   const handleRebuildStats = async () => {
     if (!isAdmin) return;
+    setShowRebuildConfirm(false);
     setRebuilding(true);
     try {
       const res = await rebuildPreOrderStats(actorFromUser(user));
@@ -682,7 +686,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
             <Button
               variant="secondary"
               size="sm"
-              onClick={handleRebuildStats}
+              onClick={() => setShowRebuildConfirm(true)}
               disabled={rebuilding}
               leftIcon={<RotateCcw size={13} className={rebuilding ? 'animate-spin' : ''} />}
             >
@@ -1348,6 +1352,17 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={showRebuildConfirm}
+        onClose={() => !rebuilding && setShowRebuildConfirm(false)}
+        onConfirm={() => void handleRebuildStats()}
+        title="Rebuild Pre-Order Summary Stats?"
+        message={`This manual rebuild will read about ${(Math.min(1000, Math.max(100, data?.stats?.totalOrders || 100)) + 2000).toLocaleString()} documents (up to 1,000 pre-orders, 500 pending payments, 500 supplier payments, and 1,000 accounting postings) to recompute preOrderStats/summary including byBrand totals. Continue?`}
+        confirmLabel="Confirm & Rebuild"
+        cancelLabel="Cancel"
+        isLoading={rebuilding}
+      />
     </div>
   );
 };

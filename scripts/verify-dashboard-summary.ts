@@ -539,7 +539,7 @@ async function runTests() {
   assert.ok(dashSrc.includes('Rebuild summary'), 'DashboardView must expose manual Rebuild summary for Super Admin');
 
   const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
-  const loginEffectMatch = appSrc.match(/if \(isAttendanceGateCleared && user\)[\s\S]{0,1200}?\}\);/);
+  const loginEffectMatch = appSrc.match(/if \(isWorkspaceReady && user\)[\s\S]{0,1200}?\}\);/);
   assert.ok(
     !loginEffectMatch || !loginEffectMatch[0].includes('getInventoryDashboardSummary'),
     'App.tsx login effect must not redundantly read legacy settings/inventorySummary'

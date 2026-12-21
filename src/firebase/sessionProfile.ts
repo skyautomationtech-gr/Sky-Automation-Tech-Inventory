@@ -108,7 +108,6 @@ const EVICTABLE_LARGE_CACHE_KEYS = [
   'invoices',
   'invoices_limited',
   'invoices_page',
-  'audit_logs_latest',
   'supplier_payments_ALL',
 ];
 const memoryLocalCache = new Map<string, { data: any; timestamp: number }>();
@@ -593,11 +592,70 @@ export async function ensurePermanentSuperAdminProfile(
   if (needsRepair) {
     const sanitized = sanitizeData(stripPasswordFields(permanentProfile));
     await setDoc(doc(db, 'users', cleanUid), sanitized, { merge: true });
-    dbCache.users = null;
+    upsertUserInCache(permanentProfile);
   }
 
   localStore.set('user_' + cleanUid, permanentProfile);
   return permanentProfile;
+}
+
+export function upsertUserInCache(userPatch: Partial<UserProfile> & { id: string }): void {
+  const cleanId = String(userPatch.id || '').trim();
+  if (!cleanId) return;
+  const sanitizedPatch = stripPasswordFields(userPatch as any) as Partial<UserProfile>;
+
+  const list = dbCache.users || localStore.get<UserProfile[]>('all_users');
+  if (Array.isArray(list)) {
+    const idx = list.findIndex((u) => u.id === cleanId);
+    let nextList: UserProfile[];
+    if (idx !== -1) {
+      const merged = stripPasswordFields({ ...list[idx], ...sanitizedPatch, id: cleanId } as UserProfile);
+      nextList = [...list];
+      nextList[idx] = merged;
+    } else {
+      const created = stripPasswordFields({ ...sanitizedPatch, id: cleanId } as UserProfile);
+      nextList = [...list, created];
+    }
+    dbCache.users = nextList;
+    localStore.set('all_users', nextList);
+  }
+
+  if (pendingUsersCache) {
+    const idx = pendingUsersCache.data.findIndex((u) => u.id === cleanId);
+    const nextStatus = sanitizedPatch.status ?? (idx !== -1 ? pendingUsersCache.data[idx].status : undefined);
+    if (nextStatus === 'pending_approval') {
+      const base = idx !== -1 ? pendingUsersCache.data[idx] : ({} as UserProfile);
+      const merged = stripPasswordFields({ ...base, ...sanitizedPatch, id: cleanId } as UserProfile);
+      const nextPending =
+        idx !== -1
+          ? pendingUsersCache.data.map((u, i) => (i === idx ? merged : u))
+          : [merged, ...pendingUsersCache.data];
+      pendingUsersCache = { ...pendingUsersCache, data: nextPending };
+    } else if (idx !== -1) {
+      pendingUsersCache = {
+        ...pendingUsersCache,
+        data: pendingUsersCache.data.filter((u) => u.id !== cleanId),
+      };
+    }
+  }
+}
+
+export function removeUserFromCache(userId: string): void {
+  const cleanId = String(userId || '').trim();
+  if (!cleanId) return;
+  const list = dbCache.users || localStore.get<UserProfile[]>('all_users');
+  if (Array.isArray(list)) {
+    const nextList = list.filter((u) => u.id !== cleanId);
+    dbCache.users = nextList;
+    localStore.set('all_users', nextList);
+  }
+  if (pendingUsersCache) {
+    pendingUsersCache = {
+      ...pendingUsersCache,
+      data: pendingUsersCache.data.filter((u) => u.id !== cleanId),
+    };
+  }
+  localStore.remove('user_' + cleanId);
 }
 
 const userProfileInFlight = new Map<string, Promise<UserProfile | null>>();
@@ -794,11 +852,11 @@ export async function deleteUserProfile(userId: string): Promise<void> {
     }
   }
 
-  dbCache.users = null;
   localStore.remove('user_' + userId);
   try {
     const docRef = doc(db, 'users', userId);
     await deleteDoc(docRef);
+    removeUserFromCache(userId);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, 'users/' + userId);
   }
@@ -808,7 +866,6 @@ export async function createUserProfile(
   userId: string,
   data: Partial<UserProfile>
 ): Promise<void> {
-  dbCache.users = null;
   try {
     const docRef = doc(db, 'users', userId);
     const sanitizedData = sanitizeData(stripPasswordFields(data));
@@ -838,8 +895,10 @@ export async function createUserProfile(
       createdAt: sanitizedData.createdAt || Date.now(),
     });
 
-    localStore.set('user_' + userId, { id: userId, ...finalData });
+    const mergedProfile = { id: userId, ...finalData } as UserProfile;
+    localStore.set('user_' + userId, mergedProfile);
     await setDoc(docRef, finalData, { merge: true });
+    upsertUserInCache(mergedProfile);
   } catch (error: any) {
     console.warn('createUserProfile remote write failed, saved locally:', error);
     if (!isQuotaErrorMessage(error?.message || String(error))) {
@@ -916,7 +975,6 @@ export async function updateUserProfile(
   userId: string,
   data: Partial<UserProfile>
 ): Promise<void> {
-  dbCache.users = null;
   const existing = localStore.get<UserProfile>('user_' + userId);
   const isPermanent =
     isPermanentSuperAdminEmail(existing?.email) || isPermanentSuperAdminEmail(data.email);
@@ -952,6 +1010,7 @@ export async function updateUserProfile(
   const docRef = doc(db, 'users', userId);
   try {
     await setDoc(docRef, sanitizedData as any, { merge: true });
+    upsertUserInCache({ ...(existing || {}), ...sanitizedData, id: userId });
   } catch (error) {
     console.warn('updateUserProfile remote write failed, saved locally:', error);
     if (!isQuotaErrorMessage((error as any)?.message || String(error))) {
@@ -1102,14 +1161,6 @@ export async function addLoginHistory(
       const colRef = collection(db, 'users', targetUid, 'loginHistory');
       await addDoc(colRef, sanitizeData(record));
       loginHistoryLastWrittenAt.set(targetUid, Date.now());
-
-      const q = query(colRef, orderBy('timestamp', 'desc'), limit(25));
-      const snapshot = await getDocs(q);
-      if (snapshot.size > 20) {
-        const batch = writeBatch(db);
-        snapshot.docs.slice(20).forEach((docSnap) => batch.delete(docSnap.ref));
-        await batch.commit();
-      }
     } catch (e) {
       if (isBreakerOrQuotaStopError(e)) throw e;
       console.warn('addLoginHistory notice:', e);
@@ -1166,12 +1217,12 @@ export interface PasswordPurgeResult {
 
 /**
  * Super-Admin-only security purge tool:
- * Scans users, users/{uid}/private, notifications, and auditLogs for plaintext password fields
+ * Scans users, users/{uid}/private, and notifications for plaintext password fields
  * WITHOUT reading, displaying, or logging any password values.
  */
 export async function purgeStoredPasswordsFromFirestore(
   mode: 'dry_run' | 'apply',
-  actor: { id: string; name: string }
+  _actor: { id: string; name: string }
 ): Promise<PasswordPurgeResult> {
   if (!auth?.currentUser) {
     throw new Error('Authentication required.');
@@ -1182,7 +1233,6 @@ export async function purgeStoredPasswordsFromFirestore(
     users: 0,
     usersPrivate: 0,
     notifications: 0,
-    auditLogs: 0,
   };
   let scannedDocs = 0;
   let affectedDocs = 0;
@@ -1242,8 +1292,8 @@ export async function purgeStoredPasswordsFromFirestore(
     }
   }
 
-  // 2. Scan notifications & auditLogs (bounded)
-  for (const colKey of ['notifications', 'auditLogs'] as const) {
+  // 2. Scan notifications (bounded)
+  for (const colKey of ['notifications'] as const) {
     try {
       const snap = await getDocs(query(collection(db, colKey), limit(300)));
       for (const d of snap.docs) {
@@ -1305,19 +1355,6 @@ export async function purgeStoredPasswordsFromFirestore(
 
   if (mode === 'apply') {
     dbCache.users = null;
-    try {
-      await addDoc(collection(db, 'auditLogs'), {
-        userId: actor.id,
-        userName: actor.name,
-        action: 'SECURITY_PASSWORD_PURGE',
-        target: 'users,users/private,notifications,auditLogs',
-        details: `Purged ${fieldsCount} plaintext password field(s) across ${affectedDocs} of ${scannedDocs} scanned doc(s) (fields: ${fieldNames.join(', ') || 'none'}; local caches sanitized: ${localCacheClearedCount}).`,
-        timestamp: Date.now(),
-        module: 'Security',
-      });
-    } catch (auditErr) {
-      console.warn('Password purge audit log write notice:', auditErr);
-    }
   }
 
   return {

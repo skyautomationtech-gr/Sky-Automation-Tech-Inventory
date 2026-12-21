@@ -42,6 +42,7 @@ export function createEmptyPreOrderStats(): PreOrderStats {
     refundedOrders: 0,
     convertedOrders: 0,
     overdueOrders: 0,
+    dueOrdersCount: 0,
     totalOrderValue: 0,
     totalAdvanceCollected: 0,
     totalCustomerDue: 0,
@@ -54,6 +55,24 @@ export function createEmptyPreOrderStats(): PreOrderStats {
     subBrandStats: {
       GZ: { count: 0, totalAmount: 0, advancePaid: 0, dueAmount: 0 },
       RTX: { count: 0, totalAmount: 0, advancePaid: 0, dueAmount: 0 },
+    },
+    byBrand: {
+      GZ: {
+        totalDue: 0,
+        dueOrdersCount: 0,
+        pendingPaymentsCount: 0,
+        pendingPaymentsAmount: 0,
+        totalCollected: 0,
+        totalRefunded: 0,
+      },
+      RTX: {
+        totalDue: 0,
+        dueOrdersCount: 0,
+        pendingPaymentsCount: 0,
+        pendingPaymentsAmount: 0,
+        totalCollected: 0,
+        totalRefunded: 0,
+      },
     },
     lastUpdatedAt: Date.now(),
   };
@@ -79,6 +98,24 @@ export function computePreOrderStatsFromData(params: {
   let totalDuePaisa = 0;
   let totalRefundedPaisa = 0;
   let supplierPayablePaisa = 0;
+  let dueOrdersCount = 0;
+  const orderBrandById = new Map<string, string>();
+  const byBrand = stats.byBrand || {};
+  stats.byBrand = byBrand;
+
+  const ensureByBrand = (brandKey: string) => {
+    if (!byBrand[brandKey]) {
+      byBrand[brandKey] = {
+        totalDue: 0,
+        dueOrdersCount: 0,
+        pendingPaymentsCount: 0,
+        pendingPaymentsAmount: 0,
+        totalCollected: 0,
+        totalRefunded: 0,
+      };
+    }
+    return byBrand[brandKey];
+  };
 
   for (const po of params.preOrders || []) {
     if (!po) continue;
@@ -103,32 +140,39 @@ export function computePreOrderStatsFromData(params: {
     const totalPaisa = toPaisa(po.totalAmount);
     const advPaisa = toPaisa(po.advancePaid);
     const refPaisa = toPaisa(po.refundedAmount);
-    const duePaisa =
-      po.status === 'Cancelled' || po.status === 'Refunded'
-        ? 0
-        : Math.max(0, toPaisa(po.dueAmount));
+    const isVoid = po.status === 'Cancelled' || po.status === 'Refunded';
+    const duePaisa = isVoid ? 0 : Math.max(0, toPaisa(po.dueAmount));
+    const isDueOrder = !isVoid && duePaisa > 0;
 
-    if (po.status !== 'Cancelled' && po.status !== 'Refunded') {
+    if (!isVoid) {
       totalValuePaisa += totalPaisa;
     }
     totalAdvancePaisa += advPaisa;
     totalDuePaisa += duePaisa;
     totalRefundedPaisa += refPaisa;
+    if (isDueOrder) dueOrdersCount += 1;
 
     const sb = (po.subBrand || 'SAT').trim().toUpperCase() || 'SAT';
+    if (po.id) orderBrandById.set(po.id, sb);
     if (!stats.subBrandStats[sb]) {
       stats.subBrandStats[sb] = { count: 0, totalAmount: 0, advancePaid: 0, dueAmount: 0 };
     }
     stats.subBrandStats[sb].count += 1;
-    if (po.status !== 'Cancelled' && po.status !== 'Refunded') {
+    if (!isVoid) {
       stats.subBrandStats[sb].totalAmount = fromPaisa(toPaisa(stats.subBrandStats[sb].totalAmount) + totalPaisa);
     }
     stats.subBrandStats[sb].advancePaid = fromPaisa(toPaisa(stats.subBrandStats[sb].advancePaid) + advPaisa);
     stats.subBrandStats[sb].dueAmount = fromPaisa(toPaisa(stats.subBrandStats[sb].dueAmount) + duePaisa);
 
+    const bb = ensureByBrand(sb);
+    bb.totalDue = fromPaisa(toPaisa(bb.totalDue) + duePaisa);
+    if (isDueOrder) bb.dueOrdersCount += 1;
+    bb.totalCollected = fromPaisa(toPaisa(bb.totalCollected) + advPaisa);
+    bb.totalRefunded = fromPaisa(toPaisa(bb.totalRefunded) + refPaisa);
+
     // Optional private-cost supplier payable calculation (Admin rebuild only)
     const priv = params.privateCostsByOrder?.[po.id];
-    if (priv && po.status !== 'Cancelled' && po.status !== 'Refunded') {
+    if (priv && !isVoid) {
       const items = normalizePreOrderItems(po);
       const costMap = computeItemCostMap(po, priv);
       const supSum = calculatePerOrderSupplierSummary({
@@ -150,8 +194,16 @@ export function computePreOrderStatsFromData(params: {
   if (Array.isArray(params.pendingPayments) && params.pendingPayments.length > 0) {
     for (const pay of params.pendingPayments) {
       if (pay.status === 'pending' && pay.type !== 'refund' && pay.type !== 'reversal') {
+        const amtP = Math.max(0, toPaisa(pay.amount));
         pendingCount += 1;
-        pendingAmountPaisa += Math.max(0, toPaisa(pay.amount));
+        pendingAmountPaisa += amtP;
+        const payBrand =
+          (pay.subBrand || (pay.preOrderId ? orderBrandById.get(pay.preOrderId) : '') || 'SAT')
+            .trim()
+            .toUpperCase() || 'SAT';
+        const bb = ensureByBrand(payBrand);
+        bb.pendingPaymentsCount += 1;
+        bb.pendingPaymentsAmount = fromPaisa(toPaisa(bb.pendingPaymentsAmount) + amtP);
       }
     }
   } else {
@@ -160,6 +212,10 @@ export function computePreOrderStatsFromData(params: {
       if (pAmtP > 0) {
         pendingAmountPaisa += pAmtP;
         pendingCount += 1;
+        const sb = (po.subBrand || 'SAT').trim().toUpperCase() || 'SAT';
+        const bb = ensureByBrand(sb);
+        bb.pendingPaymentsCount += 1;
+        bb.pendingPaymentsAmount = fromPaisa(toPaisa(bb.pendingPaymentsAmount) + pAmtP);
       }
     }
   }
@@ -179,6 +235,7 @@ export function computePreOrderStatsFromData(params: {
     }
   }
 
+  stats.dueOrdersCount = dueOrdersCount;
   stats.totalOrderValue = fromPaisa(totalValuePaisa);
   stats.totalAdvanceCollected = fromPaisa(totalAdvancePaisa);
   stats.totalCustomerDue = fromPaisa(totalDuePaisa);

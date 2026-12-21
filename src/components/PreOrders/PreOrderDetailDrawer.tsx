@@ -107,13 +107,17 @@ import {
   isValidHttpsUrl,
 } from '../../preOrders/tracking';
 import { getBrands, getProductsPage } from '../../firebase/db';
+import { isQuotaErrorMessage } from '../../firebase/sessionProfile';
 import {
   actorFromUser,
   getPreOrderAccountingPostings,
+  getPreOrderAuditLogs,
   getPreOrderFullDetail,
   getPreOrderReceipts,
   getPreOrderSupplierPayments,
+  invalidatePreOrderDetailCache,
   markPreOrderPaymentAsDuplicate,
+  PreOrderDetailCacheKey,
   recalculatePreOrderFromLedger,
   regeneratePublicTrackingToken,
   syncPublicTracking,
@@ -284,7 +288,11 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
   const [statusHistory, setStatusHistory] = useState<PreOrderStatusHistory[]>([]);
   const [privateCost, setPrivateCost] = useState<PreOrderPrivateCost | null>(null);
   const [auditLogs, setAuditLogs] = useState<PreOrderAuditEntry[]>([]);
+  const [auditLoaded, setAuditLoaded] = useState(false);
+  const [auditLoading, setAuditLoading] = useState(false);
   const [orderSupplierPayments, setOrderSupplierPayments] = useState<PreOrderSupplierPayment[]>([]);
+  const [supplierPaymentsLoaded, setSupplierPaymentsLoaded] = useState(false);
+  const [supplierPaymentsLoading, setSupplierPaymentsLoading] = useState(false);
   const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
 
   // Part 3 interactive workflow states
@@ -322,7 +330,13 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
 
   // Part 6 inventory, conversion, cancellation & accounting states
   const [receipts, setReceipts] = useState<PreOrderReceipt[]>([]);
+  const [receiptsLoaded, setReceiptsLoaded] = useState(false);
+  const [receiptsLoading, setReceiptsLoading] = useState(false);
+  const [receiptsSectionOpen, setReceiptsSectionOpen] = useState(false);
   const [poPostings, setPoPostings] = useState<AccountingPosting[]>([]);
+  const [postingsLoaded, setPostingsLoaded] = useState(false);
+  const [postingsLoading, setPostingsLoading] = useState(false);
+  const [postingsSectionOpen, setPostingsSectionOpen] = useState(false);
   const [localProducts, setLocalProducts] = useState<Product[]>(products || []);
   const [localBrands, setLocalBrands] = useState<Brand[]>(brands || []);
   const [showReceiveModal, setShowReceiveModal] = useState(false);
@@ -454,62 +468,339 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
   const brandsRef = useRef(brands);
   brandsRef.current = brands;
 
-  const loadDetail = useCallback(async () => {
-    if (!preOrderId) return;
-    setLoading(true);
-    setLoadError('');
-    try {
-      const currentProds = productsRef.current;
-      const currentBrands = brandsRef.current;
-      const [detail, supPays, rcptList, postingList, fetchedProds, fetchedBrands] = await Promise.all([
-        getPreOrderFullDetail(preOrderId, {
-          canViewProfit,
-          canViewSupplier,
-          canViewAudit,
-        }),
-        canViewSupplier
-          ? getPreOrderSupplierPayments(preOrderId, 100).catch(() => [] as PreOrderSupplierPayment[])
-          : Promise.resolve([] as PreOrderSupplierPayment[]),
-        getPreOrderReceipts(preOrderId, 50).catch(() => [] as PreOrderReceipt[]),
-        getPreOrderAccountingPostings(preOrderId, 100).catch(() => [] as AccountingPosting[]),
-        !currentProds || currentProds.length === 0 ? getProductsPage({ pageSize: 30, archived: false }).then((p) => p.items).catch(() => [] as Product[]) : Promise.resolve(null),
-        !currentBrands || currentBrands.length === 0 ? getBrands().catch(() => [] as Brand[]) : Promise.resolve(null),
-      ]);
-      if (!detail) {
-        setLoadError('Pre-order record could not be found.');
-        setOrder(null);
-        return;
+  const lastOrderIdRef = useRef<string | null>(null);
+  const activeTabRef = useRef<DetailTab>(activeTab);
+  activeTabRef.current = activeTab;
+  const receiptsOpenRef = useRef(receiptsSectionOpen);
+  receiptsOpenRef.current = receiptsSectionOpen;
+  const postingsOpenRef = useRef(postingsSectionOpen);
+  postingsOpenRef.current = postingsSectionOpen;
+  const showCancelModalRef = useRef(showCancelModal);
+  showCancelModalRef.current = showCancelModal;
+  const lazyInFlightRef = useRef<Set<string>>(new Set());
+
+  const handleQuotaError = useCallback(
+    (err: any, pathSuffix: string = '') => {
+      const rawMessage = err?.message || String(err || '');
+      if (!isQuotaErrorMessage(rawMessage)) return false;
+      console.warn('Quota limit hit while loading pre-order details:', rawMessage);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('firestore-quota-exceeded', {
+            detail: {
+              error: rawMessage,
+              operationType: 'get',
+              path: `preOrders/${preOrderId}${pathSuffix}`,
+            },
+          })
+        );
       }
-      setOrder(detail.order);
-      setPayments(detail.payments);
-      setStatusHistory(detail.statusHistory);
-      setPrivateCost(detail.privateCost);
-      setAuditLogs(detail.auditLogs);
-      setOrderSupplierPayments(supPays);
-      setReceipts(rcptList);
-      setPoPostings(postingList);
+      setLoadError(
+        'Daily Firestore read quota exceeded. Pre-order details cannot be loaded right now. Quota resets at midnight Pacific time.'
+      );
+      return true;
+    },
+    [preOrderId]
+  );
+
+  const loadAuditLogs = useCallback(
+    async (forceRefresh: boolean = false) => {
+      if (!preOrderId || !canViewAudit) return;
+      const inflightKey = `${preOrderId}:audit`;
+      if (!forceRefresh && lazyInFlightRef.current.has(inflightKey)) return;
+      lazyInFlightRef.current.add(inflightKey);
+      setAuditLoading(true);
+      try {
+        const logs = await getPreOrderAuditLogs(preOrderId, 50, { forceRefresh });
+        if (lastOrderIdRef.current === preOrderId) {
+          setAuditLogs(logs);
+          setAuditLoaded(true);
+        }
+      } catch (err: any) {
+        if (!handleQuotaError(err, '/audit')) {
+          console.warn('Failed to load pre-order audit logs:', err);
+        }
+      } finally {
+        lazyInFlightRef.current.delete(inflightKey);
+        if (lastOrderIdRef.current === preOrderId) setAuditLoading(false);
+      }
+    },
+    [preOrderId, canViewAudit, handleQuotaError]
+  );
+
+  const loadSupplierPayments = useCallback(
+    async (forceRefresh: boolean = false) => {
+      if (!preOrderId || !canViewSupplier) return;
+      const inflightKey = `${preOrderId}:supplierPayments`;
+      if (!forceRefresh && lazyInFlightRef.current.has(inflightKey)) return;
+      lazyInFlightRef.current.add(inflightKey);
+      setSupplierPaymentsLoading(true);
+      try {
+        const supPays = await getPreOrderSupplierPayments(preOrderId, 50, { forceRefresh });
+        if (lastOrderIdRef.current === preOrderId) {
+          setOrderSupplierPayments(supPays);
+          setSupplierPaymentsLoaded(true);
+        }
+      } catch (err: any) {
+        if (!handleQuotaError(err, '/supplierPayments')) {
+          console.warn('Failed to load pre-order supplier payments:', err);
+        }
+      } finally {
+        lazyInFlightRef.current.delete(inflightKey);
+        if (lastOrderIdRef.current === preOrderId) setSupplierPaymentsLoading(false);
+      }
+    },
+    [preOrderId, canViewSupplier, handleQuotaError]
+  );
+
+  const loadReceipts = useCallback(
+    async (forceRefresh: boolean = false) => {
+      if (!preOrderId) return;
+      const inflightKey = `${preOrderId}:receipts`;
+      if (!forceRefresh && lazyInFlightRef.current.has(inflightKey)) return;
+      lazyInFlightRef.current.add(inflightKey);
+      setReceiptsLoading(true);
+      try {
+        const rcptList = await getPreOrderReceipts(preOrderId, 25, { forceRefresh });
+        if (lastOrderIdRef.current === preOrderId) {
+          setReceipts(rcptList);
+          setReceiptsLoaded(true);
+        }
+      } catch (err: any) {
+        if (!handleQuotaError(err, '/receipts')) {
+          console.warn('Failed to load pre-order receipts:', err);
+        }
+      } finally {
+        lazyInFlightRef.current.delete(inflightKey);
+        if (lastOrderIdRef.current === preOrderId) setReceiptsLoading(false);
+      }
+    },
+    [preOrderId, handleQuotaError]
+  );
+
+  const loadAccountingPostings = useCallback(
+    async (forceRefresh: boolean = false) => {
+      if (!preOrderId || !isAdminUser) return;
+      const inflightKey = `${preOrderId}:accountingPostings`;
+      if (!forceRefresh && lazyInFlightRef.current.has(inflightKey)) return;
+      lazyInFlightRef.current.add(inflightKey);
+      setPostingsLoading(true);
+      try {
+        const postingList = await getPreOrderAccountingPostings(preOrderId, 50, { forceRefresh });
+        if (lastOrderIdRef.current === preOrderId) {
+          setPoPostings(postingList);
+          setPostingsLoaded(true);
+        }
+      } catch (err: any) {
+        if (!handleQuotaError(err, '/accountingPostings')) {
+          console.warn('Failed to load pre-order accounting postings:', err);
+        }
+      } finally {
+        lazyInFlightRef.current.delete(inflightKey);
+        if (lastOrderIdRef.current === preOrderId) setPostingsLoading(false);
+      }
+    },
+    [preOrderId, isAdminUser, handleQuotaError]
+  );
+
+  const loadDetail = useCallback(
+    async (options?: { forceRefresh?: boolean; invalidatedParts?: PreOrderDetailCacheKey[] }) => {
+      if (!preOrderId) return;
+      const invalidated = options?.invalidatedParts;
+      const forceAll = Boolean(options?.forceRefresh);
+      if (forceAll || (invalidated && invalidated.length > 0)) {
+        invalidatePreOrderDetailCache(preOrderId, invalidated);
+      }
+
+      const needCore =
+        !invalidated ||
+        forceAll ||
+        invalidated.some((k) =>
+          ['order', 'payments', 'statusHistory', 'privateCost'].includes(k)
+        );
+
+      if (needCore) {
+        setLoading(true);
+        setLoadError('');
+      }
+      try {
+        if (needCore) {
+          // On drawer open load ONLY: preOrders/{id}, payments (limit 100),
+          // statusHistory (limit 50), and private/cost if permitted (<= 4 reads).
+          const detail = await getPreOrderFullDetail(preOrderId, {
+            canViewProfit,
+            canViewSupplier,
+            canViewAudit: false,
+            includeAudit: false,
+          });
+          if (!detail) {
+            setLoadError('Pre-order record could not be found.');
+            setOrder(null);
+            return;
+          }
+
+          if (lastOrderIdRef.current !== preOrderId) return;
+          setOrder(detail.order);
+          setPayments(detail.payments);
+          setStatusHistory(detail.statusHistory);
+          setPrivateCost(detail.privateCost);
+          hydrateEditForm(detail.order, detail.privateCost);
+          const locked = PRE_ORDER_EDIT_LOCKED_STATUSES.includes(detail.order.status);
+          if (initialEditMode && canEdit && !locked && !forceAll && !invalidated) {
+            setIsEditing(true);
+          }
+        }
+
+        // If specific lazy sections were invalidated by a write, only reload
+        // sections that are currently open; mark closed sections stale.
+        if (forceAll || (invalidated && invalidated.length > 0)) {
+          const check = (part: PreOrderDetailCacheKey) =>
+            forceAll || Boolean(invalidated?.includes(part));
+
+          if (check('auditLogs')) {
+            setAuditLoaded(false);
+            if (activeTabRef.current === 'audit' && canViewAudit) {
+              void loadAuditLogs(false);
+            }
+          }
+          if (check('supplierPayments')) {
+            setSupplierPaymentsLoaded(false);
+            if ((activeTabRef.current === 'supplier' || showCancelModalRef.current) && canViewSupplier) {
+              void loadSupplierPayments(false);
+            }
+          }
+          if (check('receipts')) {
+            setReceiptsLoaded(false);
+            if (receiptsOpenRef.current) {
+              void loadReceipts(false);
+            }
+          }
+          if (check('accountingPostings')) {
+            setPostingsLoaded(false);
+            if (postingsOpenRef.current && isAdminUser) {
+              void loadAccountingPostings(false);
+            }
+          }
+        }
+      } catch (err: any) {
+        if (!handleQuotaError(err)) {
+          const rawMessage = err?.message || String(err || '');
+          console.error('Failed to load pre-order details:', err);
+          setLoadError(rawMessage || 'Failed to load pre-order details.');
+        }
+      } finally {
+        if (needCore) setLoading(false);
+      }
+    },
+    [
+      preOrderId,
+      canViewProfit,
+      canViewSupplier,
+      canViewAudit,
+      isAdminUser,
+      hydrateEditForm,
+      initialEditMode,
+      canEdit,
+      handleQuotaError,
+      loadAuditLogs,
+      loadSupplierPayments,
+      loadReceipts,
+      loadAccountingPostings,
+    ]
+  );
+
+  // Lazy-load products and brands only when opening the Receive Stock modal
+  // and parent did not already supply them (saves 30+ reads per drawer open).
+  useEffect(() => {
+    if (!showReceiveModal) return;
+    let cancelled = false;
+    const needProducts = !productsRef.current || productsRef.current.length === 0;
+    const needBrands = !brandsRef.current || brandsRef.current.length === 0;
+    if (!needProducts && !needBrands) return;
+
+    Promise.all([
+      needProducts && localProducts.length === 0
+        ? getProductsPage({ pageSize: 30, archived: false })
+            .then((p) => p.items)
+            .catch(() => null)
+        : Promise.resolve(null),
+      needBrands && localBrands.length === 0
+        ? getBrands().catch(() => null)
+        : Promise.resolve(null),
+    ]).then(([fetchedProds, fetchedBrands]) => {
+      if (cancelled) return;
       if (fetchedProds) setLocalProducts(fetchedProds);
       if (fetchedBrands) setLocalBrands(fetchedBrands);
-      hydrateEditForm(detail.order, detail.privateCost);
-      const locked = PRE_ORDER_EDIT_LOCKED_STATUSES.includes(detail.order.status);
-      if (initialEditMode && canEdit && !locked) {
-        setIsEditing(true);
-      }
-    } catch (err: any) {
-      console.error('Failed to load pre-order details:', err);
-      setLoadError(err?.message || 'Failed to load pre-order details.');
-    } finally {
-      setLoading(false);
-    }
-  }, [preOrderId, canViewProfit, canViewSupplier, canViewAudit, hydrateEditForm, initialEditMode, canEdit]);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showReceiveModal, localProducts.length, localBrands.length]);
 
   useEffect(() => {
     if (isOpen && preOrderId) {
+      if (lastOrderIdRef.current !== preOrderId) {
+        lastOrderIdRef.current = preOrderId;
+        setAuditLogs([]);
+        setAuditLoaded(false);
+        setOrderSupplierPayments([]);
+        setSupplierPaymentsLoaded(false);
+        setReceipts([]);
+        setReceiptsLoaded(false);
+        setReceiptsSectionOpen(false);
+        setPoPostings([]);
+        setPostingsLoaded(false);
+        setPostingsSectionOpen(false);
+      }
       setActiveTab(initialTab || 'overview');
       setIsEditing(false);
-      loadDetail();
+      void loadDetail();
     }
   }, [isOpen, preOrderId, initialTab, loadDetail]);
+
+  // Lazy-load tab-specific collections ONLY when the user opens that tab/section
+  useEffect(() => {
+    if (!isOpen || !preOrderId) return;
+    if (activeTab === 'audit' && canViewAudit && !auditLoaded && !auditLoading) {
+      void loadAuditLogs(false);
+    }
+  }, [isOpen, preOrderId, activeTab, canViewAudit, auditLoaded, auditLoading, loadAuditLogs]);
+
+  useEffect(() => {
+    if (!isOpen || !preOrderId) return;
+    if (
+      (activeTab === 'supplier' || showCancelModal) &&
+      canViewSupplier &&
+      !supplierPaymentsLoaded &&
+      !supplierPaymentsLoading
+    ) {
+      void loadSupplierPayments(false);
+    }
+  }, [
+    isOpen,
+    preOrderId,
+    activeTab,
+    showCancelModal,
+    canViewSupplier,
+    supplierPaymentsLoaded,
+    supplierPaymentsLoading,
+    loadSupplierPayments,
+  ]);
+
+  useEffect(() => {
+    if (!isOpen || !preOrderId) return;
+    if (receiptsSectionOpen && !receiptsLoaded && !receiptsLoading) {
+      void loadReceipts(false);
+    }
+  }, [isOpen, preOrderId, receiptsSectionOpen, receiptsLoaded, receiptsLoading, loadReceipts]);
+
+  useEffect(() => {
+    if (!isOpen || !preOrderId) return;
+    if (postingsSectionOpen && isAdminUser && !postingsLoaded && !postingsLoading) {
+      void loadAccountingPostings(false);
+    }
+  }, [isOpen, preOrderId, postingsSectionOpen, isAdminUser, postingsLoaded, postingsLoading, loadAccountingPostings]);
 
   const isStatusLocked = order ? PRE_ORDER_EDIT_LOCKED_STATUSES.includes(order.status) : true;
 
@@ -1131,7 +1422,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         setLastTrackingSyncWarning('');
       }
       setIsEditing(false);
-      await loadDetail();
+      await loadDetail({ invalidatedParts: ['order', 'privateCost', 'auditLogs'] });
       onUpdated?.();
     } catch (err: any) {
       console.error('Failed to update pre-order:', err);
@@ -1164,7 +1455,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
       } else {
         setLastTrackingSyncWarning('');
       }
-      await loadDetail();
+      await loadDetail({ invalidatedParts: ['order', 'payments', 'statusHistory', 'auditLogs', 'accountingPostings'] });
       onUpdated?.();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to verify payment.');
@@ -1193,7 +1484,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         setLastTrackingSyncWarning('');
       }
       setDuplicateTarget(null);
-      await loadDetail();
+      await loadDetail({ invalidatedParts: ['order', 'payments', 'statusHistory', 'auditLogs', 'accountingPostings'] });
       onUpdated?.();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to mark payment as duplicate.');
@@ -1215,7 +1506,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         } else {
           setLastTrackingSyncWarning('');
         }
-        await loadDetail();
+        await loadDetail({ invalidatedParts: ['order', 'payments', 'auditLogs'] });
         onUpdated?.();
       } else {
         toast.success('Stored totals already match the payment ledger.');
@@ -1264,7 +1555,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
       if (res.ok) {
         setLastTrackingSyncWarning('');
         toast.success(`Resynced customer tracking portal for ${order.preOrderNumber}.`);
-        await loadDetail();
+        await loadDetail({ invalidatedParts: ['order', 'auditLogs'] });
       } else {
         setLastTrackingSyncWarning(res.error || 'Sync failed.');
         toast.error(res.error || 'Failed to resync tracking snapshot.');
@@ -1296,7 +1587,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         setLastTrackingSyncWarning(res.error || '');
         toast.warning(res.error || 'Flag saved, but tracking sync returned a warning.');
       }
-      await loadDetail();
+      await loadDetail({ invalidatedParts: ['order'] });
       onUpdated?.();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to update courier visibility.');
@@ -1320,7 +1611,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
       toast.success('Generated new tracking link. Old link has been invalidated.');
       setShowRegenConfirm(false);
       setRegenReason('');
-      await loadDetail();
+      await loadDetail({ invalidatedParts: ['order', 'auditLogs'] });
       onUpdated?.();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to regenerate tracking link.');
@@ -1346,7 +1637,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
       );
       setShowToggleConfirm(false);
       setToggleReason('');
-      await loadDetail();
+      await loadDetail({ invalidatedParts: ['order', 'auditLogs'] });
       onUpdated?.();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to update tracking link state.');
@@ -1423,7 +1714,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
       ? [
           {
             id: 'audit' as DetailTab,
-            label: `Audit (${auditLogs.length})`,
+            label: auditLoaded ? `Audit (${auditLogs.length})` : 'Audit',
             icon: <ShieldCheck className="w-3.5 h-3.5" />,
           },
         ]
@@ -1711,37 +2002,126 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
                 )}
 
                 {((order.stockReceivedQty || 0) > 0 || (order.damagedQty || 0) > 0) && (
-                  <div className="p-3 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/20 text-xs flex items-center justify-between gap-2">
-                    <div>
-                      <div className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-                        <Boxes className="w-3.5 h-3.5 text-[#D4AF37]" />
-                        Warehouse Stock Intake
+                  <div className="p-3 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/20 text-xs space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                          <Boxes className="w-3.5 h-3.5 text-[#D4AF37]" />
+                          Warehouse Stock Intake
+                        </div>
+                        <div className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5 font-mono">
+                          Good: {order.stockReceivedQty || 0}/{totalOrderedQty} pcs
+                          {(order.damagedQty || 0) > 0 ? ` • Damaged: ${order.damagedQty}` : ''}
+                          {receiptsLoaded && receipts.length > 0
+                            ? ` (${receipts.length} receipt${receipts.length > 1 ? 's' : ''})`
+                            : ''}
+                        </div>
                       </div>
-                      <div className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5 font-mono">
-                        Good: {order.stockReceivedQty || 0}/{totalOrderedQty} pcs
-                        {(order.damagedQty || 0) > 0 ? ` • Damaged: ${order.damagedQty}` : ''}
-                        {receipts.length > 0 ? ` (${receipts.length} receipt${receipts.length > 1 ? 's' : ''})` : ''}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setReceiptsSectionOpen((prev) => !prev)}
+                          className="text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:underline cursor-pointer"
+                        >
+                          {receiptsSectionOpen ? 'Hide Receipts' : 'View Receipts'}
+                        </button>
+                        <Badge variant={isConverted ? 'success' : 'gold'} size="xs">
+                          {isConverted ? 'Delivered to Sale' : 'Reserved'}
+                        </Badge>
                       </div>
                     </div>
-                    <Badge variant={isConverted ? 'success' : 'gold'} size="xs">
-                      {isConverted ? 'Delivered to Sale' : 'Reserved'}
-                    </Badge>
+                    {receiptsSectionOpen && (
+                      <div className="pt-2 border-t border-amber-200/60 dark:border-amber-900/40 space-y-1.5">
+                        {receiptsLoading ? (
+                          <div className="flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                            <Loader2 className="w-3 h-3 animate-spin" /> Loading receipts...
+                          </div>
+                        ) : receipts.length === 0 ? (
+                          <div className="text-[11px] text-amber-700/80 dark:text-amber-300/80">
+                            No stock receipt records found.
+                          </div>
+                        ) : (
+                          receipts.map((rcpt) => (
+                            <div
+                              key={rcpt.id}
+                              className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white/70 dark:bg-slate-900/60 px-2.5 py-1.5 rounded-lg border border-amber-200/50 dark:border-amber-900/30"
+                            >
+                              <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+                                {rcpt.id} • Good: {rcpt.receivedQty || 0}
+                                {(rcpt.damagedQty || 0) > 0 ? ` • Damaged: ${rcpt.damagedQty}` : ''}
+                              </span>
+                              <span className="text-slate-500 font-mono">
+                                {formatDateTime(rcpt.receivedAt)}
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {poPostings.length > 0 && isAdminUser && (
-                  <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 text-xs flex items-center justify-between gap-2">
-                    <div>
-                      <div className="font-bold text-slate-800 dark:text-slate-100">
-                        Accounting Postings
+                {isAdminUser && (
+                  <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 text-xs space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-slate-800 dark:text-slate-100">
+                          Accounting Postings
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 font-mono">
+                          {postingsLoaded
+                            ? `${poPostings.length} immutable journal entries posted`
+                            : 'Load immutable journal entries on demand'}
+                        </div>
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5 font-mono">
-                        {poPostings.length} immutable journal entries posted
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPostingsSectionOpen((prev) => !prev)}
+                          className="text-[11px] font-semibold text-[#93741E] dark:text-[#E2C255] hover:underline cursor-pointer"
+                        >
+                          {postingsSectionOpen ? 'Hide Postings' : 'View Postings'}
+                        </button>
+                        <Badge variant="neutral" size="xs">
+                          Idempotent
+                        </Badge>
                       </div>
                     </div>
-                    <Badge variant="neutral" size="xs">
-                      Idempotent
-                    </Badge>
+                    {postingsSectionOpen && (
+                      <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                        {postingsLoading ? (
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                            <Loader2 className="w-3 h-3 animate-spin" /> Loading accounting postings...
+                          </div>
+                        ) : poPostings.length === 0 ? (
+                          <div className="text-[11px] text-slate-500">
+                            No legacy accounting postings recorded for this order.
+                          </div>
+                        ) : (
+                          poPostings.map((pt) => (
+                            <div
+                              key={pt.id}
+                              className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white dark:bg-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-200/70 dark:border-slate-800"
+                            >
+                              <div className="min-w-0">
+                                <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+                                  {pt.type}
+                                  {pt.direction === 'reversal' ? ' (reversal)' : ''}
+                                </span>
+                                {pt.note && (
+                                  <div className="text-[10px] text-slate-500 truncate max-w-xs">
+                                    {pt.note}
+                                  </div>
+                                )}
+                              </div>
+                              <span className="text-slate-500 font-mono">
+                                {formatDateTime(pt.timestamp)}
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -3197,8 +3577,8 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
                 privateCost={privateCost}
                 user={user}
                 rolePermissions={rolePermissions}
-                onRefreshParent={async () => {
-                  await loadDetail();
+                onRefreshParent={async (invalidatedParts) => {
+                  await loadDetail({ invalidatedParts: invalidatedParts || ['order', 'privateCost', 'auditLogs'] });
                   onUpdated?.();
                 }}
                 onOpenStatusDialog={() => setShowStatusDialog(true)}
@@ -3296,7 +3676,12 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                     Supplier Disbursement Entries ({orderSupplierPayments.length})
                   </h4>
-                  {orderSupplierPayments.length === 0 ? (
+                  {supplierPaymentsLoading && !supplierPaymentsLoaded ? (
+                    <div className="space-y-2">
+                      <Skeleton className="h-14 w-full rounded-xl" />
+                      <Skeleton className="h-14 w-full rounded-xl" />
+                    </div>
+                  ) : orderSupplierPayments.length === 0 ? (
                     <div className="p-6 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500">
                       No supplier payments allocated to {order.preOrderNumber} yet.
                     </div>
@@ -3380,7 +3765,12 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
             {/* TAB 5: AUDIT (ADMIN / SUPER ADMIN ONLY) */}
             {activeTab === 'audit' && canViewAudit && (
               <div className="space-y-3">
-                {auditLogs.length === 0 ? (
+                {auditLoading && !auditLoaded ? (
+                  <div className="space-y-2">
+                    <Skeleton className="h-16 w-full rounded-xl" />
+                    <Skeleton className="h-16 w-full rounded-xl" />
+                  </div>
+                ) : auditLogs.length === 0 ? (
                   <div className="p-8 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500">
                     No audit entries logged yet.
                   </div>
@@ -3494,7 +3884,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         user={user}
         onSuccess={(payment) => {
           setPrintableReceiptPayment(payment);
-          loadDetail();
+          void loadDetail({ invalidatedParts: ['order', 'payments', 'statusHistory', 'auditLogs', 'accountingPostings'] });
           onUpdated?.();
         }}
       />
@@ -3506,7 +3896,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         user={user}
         onSuccess={(payment) => {
           setPrintableReceiptPayment(payment);
-          loadDetail();
+          void loadDetail({ invalidatedParts: ['order', 'payments', 'statusHistory', 'auditLogs', 'accountingPostings'] });
           onUpdated?.();
         }}
       />
@@ -3517,7 +3907,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         payment={reverseTarget}
         user={user}
         onSuccess={() => {
-          loadDetail();
+          void loadDetail({ invalidatedParts: ['order', 'payments', 'statusHistory', 'auditLogs', 'accountingPostings'] });
           onUpdated?.();
         }}
       />
@@ -3528,7 +3918,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         payment={rejectTarget}
         user={user}
         onSuccess={() => {
-          loadDetail();
+          void loadDetail({ invalidatedParts: ['order', 'payments', 'statusHistory', 'auditLogs', 'accountingPostings'] });
           onUpdated?.();
         }}
       />
@@ -3540,7 +3930,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         initialDecision={selfVerifyTarget?.decision || 'verified'}
         user={user}
         onSuccess={() => {
-          loadDetail();
+          void loadDetail({ invalidatedParts: ['order', 'payments', 'statusHistory', 'auditLogs', 'accountingPostings'] });
           onUpdated?.();
         }}
       />
@@ -3570,7 +3960,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         user={user}
         onOpenCancelReconcile={() => setShowCancelModal(true)}
         onUpdated={() => {
-          loadDetail();
+          void loadDetail({ invalidatedParts: ['order', 'statusHistory', 'auditLogs', 'accountingPostings'] });
           onUpdated?.();
         }}
       />
@@ -3586,7 +3976,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         brands={localBrands}
         products={localProducts}
         onSuccess={() => {
-          loadDetail();
+          void loadDetail({ invalidatedParts: ['order', 'receipts', 'statusHistory', 'auditLogs', 'accountingPostings'] });
           onUpdated?.();
         }}
       />
@@ -3600,7 +3990,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         companySettings={companySettings}
         subBrands={subBrands}
         onSuccess={() => {
-          loadDetail();
+          void loadDetail({ invalidatedParts: ['order', 'statusHistory', 'auditLogs', 'accountingPostings'] });
           onUpdated?.();
         }}
       />
@@ -3613,7 +4003,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         supplierPaidBdt={perOrderSupplierSummary?.paidToSupplier || 0}
         user={user}
         onSuccess={() => {
-          loadDetail();
+          void loadDetail({ invalidatedParts: ['order', 'payments', 'statusHistory', 'auditLogs', 'accountingPostings', 'supplierPayments'] });
           onUpdated?.();
         }}
       />
@@ -3637,7 +4027,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         suggestedAmountBdt={perOrderSupplierSummary?.supplierDue || 0}
         user={user}
         onSuccess={() => {
-          loadDetail();
+          void loadDetail({ invalidatedParts: ['supplierPayments', 'auditLogs', 'accountingPostings'] });
           onUpdated?.();
         }}
       />
@@ -3648,7 +4038,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         payment={reverseSupPayTarget}
         user={user}
         onSuccess={() => {
-          loadDetail();
+          void loadDetail({ invalidatedParts: ['supplierPayments', 'auditLogs', 'accountingPostings'] });
           onUpdated?.();
         }}
       />

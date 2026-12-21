@@ -36,7 +36,6 @@ import {
 
 interface InvoiceManagementProps {
   user: UserProfile | null;
-  requireCheckIn?: () => boolean;
   subBrands?: SubBrand[];
   globalBrandFilter?: string;
   companySettings?: CompanySettings | null;
@@ -44,7 +43,6 @@ interface InvoiceManagementProps {
 
 export default function InvoiceManagement({
   user,
-  requireCheckIn,
   subBrands,
   globalBrandFilter = 'ALL',
   companySettings: companySettingsProp
@@ -265,7 +263,6 @@ export default function InvoiceManagement({
     : paginatedInvoices;
 
   const handleVoidInvoice = async () => {
-    if (requireCheckIn && !requireCheckIn()) return;
     if (!selectedInvoice) return;
     if (!hasVoidPermission()) {
       setError('You do not have administrative clearance to void invoices.');
@@ -273,7 +270,7 @@ export default function InvoiceManagement({
     }
 
     if (!voidReason.trim()) {
-      setError('Please provide a void reason for the audit logs.');
+      setError('Please provide a void reason.');
       return;
     }
 

@@ -86,6 +86,8 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [loading, setLoading] = useState(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudEntity, setCloudEntity] = useState<'orders' | 'preorders' | 'products' | 'invoices' | 'customers' | 'suppliers'>('orders');
+  const [loadedEntities, setLoadedEntities] = useState<Record<string, boolean>>({});
 
   // Lazy loaded supplementary data caches
   const [lazyProducts, setLazyProducts] = useState<Product[]>([]);
@@ -120,10 +122,18 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
   }, [user?.id, isPrivileged, (user?.subBrandAccess || []).join(',')]);
   const allowedSubBrandsKey = allowedSubBrands ? allowedSubBrands.join(',') : '';
 
-  const loadCloudSearchIndex = React.useCallback(async (force: boolean = false) => {
-    if (!force && lastLoadedAtRef.current > 0 && Date.now() - lastLoadedAtRef.current < 120_000) {
-      return;
-    }
+  useEffect(() => {
+    if (activeFilter === 'preorders' && canViewPreOrders) setCloudEntity('preorders');
+    else if (activeFilter === 'products') setCloudEntity('products');
+    else if (activeFilter === 'orders') setCloudEntity('orders');
+    else if (activeFilter === 'invoices') setCloudEntity('invoices');
+    else if (activeFilter === 'people') setCloudEntity('customers');
+  }, [activeFilter, canViewPreOrders]);
+
+  const loadCloudSearchEntity = React.useCallback(async (
+    entity: 'orders' | 'preorders' | 'products' | 'invoices' | 'customers' | 'suppliers',
+    force: boolean = false
+  ) => {
     setLoading(true);
     setCloudError(null);
     const rethrowBreaker = (err: unknown) => {
@@ -131,30 +141,63 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
       return [];
     };
     try {
-      const [prodsPage, ord, poList, inv, cust, sup, usr, cats, brds] = await Promise.all([
-        products.length === 0
-          ? getProductsPage({ pageSize: 30, archived: false }).then((p) => p.items).catch(rethrowBreaker)
-          : Promise.resolve([]),
-        getOrders({ limitCount: 60 }).catch(rethrowBreaker),
-        canViewPreOrders
-          ? searchPreOrdersForCommandPalette(allowedSubBrands, 60).catch(rethrowBreaker)
-          : Promise.resolve([]),
-        getInvoices({ limitCount: 60 }).catch(rethrowBreaker),
-        getCustomers({ limitCount: 60 }).catch(rethrowBreaker),
-        getSuppliers().catch(rethrowBreaker),
-        isPrivileged ? getAllUsers().catch(rethrowBreaker) : Promise.resolve([]),
-        getCategories().catch(rethrowBreaker),
-        getBrands().catch(rethrowBreaker)
-      ]);
-      if (prodsPage && prodsPage.length > 0) setLazyProducts(prodsPage);
-      setOrders(ord || []);
-      setPreOrders(poList || []);
-      setInvoices(inv || []);
-      setCustomers(cust || []);
-      setSuppliers(sup || []);
-      setStaffUsers(usr || []);
-      setCategories(cats || []);
-      setBrands(brds || []);
+      if (entity === 'products') {
+        if (products.length > 0 && !force) {
+          setLoadedEntities((prev) => ({ ...prev, products: true }));
+          return;
+        }
+        const cached = !force ? localStore.getFresh<Product[]>('products_active', 5 * 60_000) : null;
+        if (cached && cached.length > 0) {
+          setLazyProducts(cached.slice(0, 60));
+        } else {
+          const prods = await getProductsPage({ pageSize: 30, archived: false })
+            .then((p) => p.items)
+            .catch(rethrowBreaker);
+          if (prods && prods.length > 0) setLazyProducts(prods);
+        }
+        setLoadedEntities((prev) => ({ ...prev, products: true }));
+      } else if (entity === 'orders') {
+        const cached = !force ? localStore.getFresh<Order[]>('orders', 5 * 60_000) : null;
+        if (cached && cached.length > 0) {
+          setOrders(cached.slice(0, 60));
+        } else {
+          const ord = await getOrders({ limitCount: 60 }).catch(rethrowBreaker);
+          setOrders(ord || []);
+        }
+        setLoadedEntities((prev) => ({ ...prev, orders: true }));
+      } else if (entity === 'preorders') {
+        if (!canViewPreOrders) return;
+        const poList = await searchPreOrdersForCommandPalette(allowedSubBrands, 60).catch(rethrowBreaker);
+        setPreOrders(poList || []);
+        setLoadedEntities((prev) => ({ ...prev, preorders: true }));
+      } else if (entity === 'invoices') {
+        const cached = !force ? localStore.getFresh<Invoice[]>('invoices', 5 * 60_000) : null;
+        if (cached && cached.length > 0) {
+          setInvoices(cached.slice(0, 60));
+        } else {
+          const inv = await getInvoices({ limitCount: 60 }).catch(rethrowBreaker);
+          setInvoices(inv || []);
+        }
+        setLoadedEntities((prev) => ({ ...prev, invoices: true }));
+      } else if (entity === 'customers') {
+        const cached = !force ? localStore.getFresh<Customer[]>('customers', 5 * 60_000) : null;
+        if (cached && cached.length > 0) {
+          setCustomers(cached.slice(0, 60));
+        } else {
+          const cust = await getCustomers({ limitCount: 60 }).catch(rethrowBreaker);
+          setCustomers(cust || []);
+        }
+        setLoadedEntities((prev) => ({ ...prev, customers: true }));
+      } else if (entity === 'suppliers') {
+        const cached = !force ? localStore.getFresh<Supplier[]>('suppliers', 5 * 60_000) : null;
+        if (cached && cached.length > 0) {
+          setSuppliers(cached);
+        } else {
+          const sup = await getSuppliers().catch(rethrowBreaker);
+          setSuppliers(sup || []);
+        }
+        setLoadedEntities((prev) => ({ ...prev, suppliers: true }));
+      }
       lastLoadedAtRef.current = Date.now();
     } catch (e: any) {
       console.warn('Global search data load notice:', e);
@@ -164,7 +207,7 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [canViewPreOrders, isPrivileged, allowedSubBrandsKey, products.length]);
+  }, [canViewPreOrders, allowedSubBrandsKey, products.length]);
 
   // Populate immediately from local caches on palette open (0 Firestore reads until user requests cloud records)
   useEffect(() => {
@@ -543,15 +586,6 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
           onClose();
         }
       },
-      {
-        title: 'Check In / Check Out Session',
-        subtitle: 'Quick Action · Attendance & Work Session',
-        icon: Clock,
-        action: () => {
-          onNavigate('dashboard');
-          onClose();
-        }
-      },
       ...(onToggleTheme ? [{
         title: 'Toggle Light / Dark Theme',
         subtitle: 'Quick Action · Switch UI Appearance',
@@ -658,26 +692,45 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
             <span>{cloudError}</span>
             <button
               type="button"
-              onClick={() => void loadCloudSearchIndex(true)}
+              onClick={() => void loadCloudSearchEntity(cloudEntity, true)}
               disabled={loading}
               className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-60"
             >
               Retry
             </button>
           </div>
-        ) : lastLoadedAtRef.current === 0 && (
-          <div className="px-4 py-2 bg-amber-50/90 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-2 text-[11px]">
+        ) : (
+          <div className="px-4 py-2 bg-amber-50/90 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <span className="text-amber-800 dark:text-amber-300 font-medium">
-              Instant local search active (0 cloud reads).
+              Instant local search active. Load one cloud type only when needed.
             </span>
-            <button
-              type="button"
-              onClick={() => void loadCloudSearchIndex(true)}
-              disabled={loading}
-              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer disabled:opacity-60"
-            >
-              {loading ? 'Loading...' : 'Load Cloud Records (60)'}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={cloudEntity}
+                onChange={(e) => setCloudEntity(e.target.value as any)}
+                aria-label="Entity type to load from cloud"
+                className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-slate-800 dark:text-slate-100 text-[11px] font-semibold"
+              >
+                <option value="orders">Orders</option>
+                {canViewPreOrders && <option value="preorders">Pre-Orders</option>}
+                <option value="products">Products</option>
+                <option value="invoices">Invoices</option>
+                <option value="customers">Customers</option>
+                <option value="suppliers">Suppliers</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => void loadCloudSearchEntity(cloudEntity, Boolean(loadedEntities[cloudEntity]))}
+                disabled={loading}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                {loading
+                  ? 'Loading...'
+                  : loadedEntities[cloudEntity]
+                    ? `Refresh ${cloudEntity}`
+                    : `Load ${cloudEntity}`}
+              </button>
+            </div>
           </div>
         )}
 

@@ -11,10 +11,10 @@ import {
   normalizeSubBrandCode,
 } from '../utils/subBrands';
 import { getSubBrands, migrateUsersSatAccess } from '../firebase/subBrandsRegistry';
-import { 
-  getAllUsers, 
-  createUserProfile, 
-  updateUserProfile, 
+import {
+  getAllUsers,
+  createUserProfile,
+  updateUserProfile,
   getPrivateEmploymentInfo,
   updatePrivateEmploymentInfo,
   getNextEmployeeId,
@@ -22,6 +22,7 @@ import {
   purgeStoredPasswordsFromFirestore,
   PasswordPurgeResult,
 } from '../firebase/db';
+import { removeUserFromCache, upsertUserInCache } from '../firebase/sessionProfile';
 import { getDhakaIsoDate } from '../utils/dhakaDate';
 import { useDialog } from '../design-system';
 import {
@@ -207,15 +208,13 @@ export default function UserManagement({
   const [showPassword, setShowPassword] = useState(false);
   const [requirePasswordChange, setRequirePasswordChange] = useState(true);
 
-  // Form states - Status & Attendance
+  // Form states - Status
   const [isActiveAccount, setIsActiveAccount] = useState(true);
-  const [attendanceExempt, setAttendanceExempt] = useState(false);
 
   // Editing state
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editRole, setEditRole] = useState<UserRole>('staff');
   const [editBrandAccess, setEditBrandAccess] = useState<string[]>([]);
-  const [editAttendanceExempt, setEditAttendanceExempt] = useState(false);
 
   // Search & Filters
   const [searchTerm, setSearchTerm] = useState('');
@@ -299,9 +298,14 @@ export default function UserManagement({
       await updateUserProfile(overrideTargetUser.id, {
         permissionOverrides: overrideDraft,
       });
+      const updatedUser: UserProfile = {
+        ...overrideTargetUser,
+        permissionOverrides: overrideDraft,
+      };
+      upsertUserInCache(updatedUser);
+      setUsers((prev) => prev.map((u) => (u.id === overrideTargetUser.id ? updatedUser : u)));
       setSuccess(`Updated permission overrides for ${overrideTargetUser.name}.`);
       setOverrideTargetUser(null);
-      await fetchUsersList();
     } catch (err: any) {
       setError(err?.message || 'Failed to save user permission overrides.');
     } finally {
@@ -490,7 +494,7 @@ export default function UserManagement({
       const ok = await dialog.confirm({
         title: 'Purge Stored Passwords',
         message:
-          'Delete any legacy plaintext password fields from scanned Firestore user/private/notification/audit documents? This cannot be undone and records only counts in the audit log.',
+          'Delete any legacy plaintext password fields from scanned Firestore user, private profile, and notification documents? This cannot be undone.',
         confirmLabel: 'Apply Purge',
         variant: 'danger',
       });
@@ -508,7 +512,16 @@ export default function UserManagement({
         setSuccess(
           `Password purge completed: removed ${res.fieldsFoundOrRemoved} field(s) across ${res.affectedDocs} document(s).`
         );
-        await fetchUsersList();
+        setUsers((prev) =>
+          prev.map((u) => {
+            const copy = { ...(u as any) };
+            delete copy.password;
+            delete copy.tempPassword;
+            delete copy.plainPassword;
+            upsertUserInCache(copy as UserProfile);
+            return copy as UserProfile;
+          })
+        );
       }
     } catch (err: any) {
       setError(err?.message || 'Stored password purge scan failed.');
@@ -593,7 +606,6 @@ export default function UserManagement({
         nidNumber: nidNumber.trim() || undefined,
         presentAddress: address.trim() || undefined,
         requirePasswordChange,
-        attendanceExempt: selectedRole === 'reseller' ? false : attendanceExempt,
         status: 'approved'
       });
 
@@ -637,9 +649,28 @@ export default function UserManagement({
       setNidNumber('');
       setAddress('');
       setTempPassword('');
-      setAttendanceExempt(false);
+      const newUserRecord: UserProfile = {
+        id: newUid,
+        email: cleanEmail,
+        name: fullName.trim(),
+        role: selectedRole,
+        active: isActiveAccount,
+        subBrandAccess: effectiveNewUserBrands.length > 0 ? effectiveNewUserBrands : allSellingBrandIds,
+        permissionOverrides: permissionOverrides,
+        phone: phoneNumber.trim(),
+        photoUrl: photoUrl || undefined,
+        employeeId,
+        designation: designation.trim() || undefined,
+        joiningDate: joiningDate || undefined,
+        nidNumber: nidNumber.trim() || undefined,
+        presentAddress: address.trim() || undefined,
+        requirePasswordChange,
+        status: 'approved',
+        createdAt: Date.now(),
+      };
+      upsertUserInCache(newUserRecord);
+      setUsers((prev) => [newUserRecord, ...prev.filter((u) => u.id !== newUid)]);
       setShowAddForm(false);
-      await fetchUsersList();
     } catch (err: any) {
       console.error('Add user error:', err);
       let errorMsg = err.message || 'Failed to provision user profile.';
@@ -676,7 +707,7 @@ export default function UserManagement({
             : ['GZ']
           : Array.from(new Set(cleanedBrands));
 
-      await updateUserProfile(targetUser.id, {
+      const approvalPatch: Partial<UserProfile> = {
         status: 'approved',
         active: true,
         employeeId,
@@ -687,7 +718,11 @@ export default function UserManagement({
         joiningDate: targetUser.joiningDate || targetUser.requestedJoiningDate || getDhakaIsoDate(),
         employmentType: targetUser.employmentType || targetUser.requestedEmploymentType || 'Full-Time',
         subBrandAccess: finalBrands
-      });
+      };
+      await updateUserProfile(targetUser.id, approvalPatch);
+      const updatedUser: UserProfile = { ...targetUser, ...approvalPatch };
+      upsertUserInCache(updatedUser);
+      setUsers((prev) => prev.map((u) => (u.id === targetUser.id ? updatedUser : u)));
 
       const welcomeRes = await sendWelcomeEmail(targetUser.email, employeeId, targetUser.name);
       if (welcomeRes.success) {
@@ -695,7 +730,6 @@ export default function UserManagement({
       } else {
         setSuccess(`Approved registration for ${targetUser.name} (ID: ${employeeId}).`);
       }
-      await fetchUsersList();
     } catch (err: any) {
       console.error('Error approving user:', err);
       setError(err.message || 'Failed to approve operator request.');
@@ -721,13 +755,16 @@ export default function UserManagement({
     setSuccess('');
     setLoading(true);
     try {
-      await updateUserProfile(targetUser.id, {
+      const rejectionPatch: Partial<UserProfile> = {
         status: 'rejected',
         active: false,
         rejectionReason: reason
-      });
+      };
+      await updateUserProfile(targetUser.id, rejectionPatch);
+      const updatedUser: UserProfile = { ...targetUser, ...rejectionPatch };
+      upsertUserInCache(updatedUser);
+      setUsers((prev) => prev.map((u) => (u.id === targetUser.id ? updatedUser : u)));
       setSuccess(`Rejected registration request for ${targetUser.name}.`);
-      await fetchUsersList();
     } catch (err: any) {
       console.error('Error rejecting user:', err);
       setError(err.message || 'Failed to reject operator request.');
@@ -756,8 +793,9 @@ export default function UserManagement({
     setLoading(true);
     try {
       await deleteDoc(doc(db, 'users', targetUserId));
+      removeUserFromCache(targetUserId);
+      setUsers((prev) => prev.filter((u) => u.id !== targetUserId));
       setSuccess('Registration request deleted.');
-      await fetchUsersList();
     } catch (err: any) {
       console.error('Error deleting request:', err);
       setError(err.message || 'Failed to delete request.');
@@ -773,7 +811,6 @@ export default function UserManagement({
     }
     setEditingUserId(targetUser.id);
     setEditRole(targetUser.role || 'staff');
-    setEditAttendanceExempt(targetUser.attendanceExempt === true);
     const cleaned = (targetUser.subBrandAccess || [])
       .map((b) => normalizeSubBrandCode(b))
       .filter((b) => Boolean(b) && !isLegacySatCode(b));
@@ -797,16 +834,22 @@ export default function UserManagement({
         editRole === 'admin' || editRole === 'superadmin'
           ? allSellingBrandIds
           : editBrandAccess.filter((b) => !isLegacySatCode(b));
-      const canHaveManualExemption =
-        editRole === 'admin' || editRole === 'manager' || editRole === 'staff';
+      const nextSubBrands = finalEditBrands.length > 0 ? finalEditBrands : allSellingBrandIds;
       await updateUserProfile(targetUserId, {
         role: editRole,
-        subBrandAccess: finalEditBrands.length > 0 ? finalEditBrands : allSellingBrandIds,
-        attendanceExempt: canHaveManualExemption ? editAttendanceExempt : false,
+        subBrandAccess: nextSubBrands,
       });
+      if (targetUser) {
+        const updatedUser: UserProfile = {
+          ...targetUser,
+          role: editRole,
+          subBrandAccess: nextSubBrands,
+        };
+        upsertUserInCache(updatedUser);
+        setUsers((prev) => prev.map((u) => (u.id === targetUserId ? updatedUser : u)));
+      }
       setSuccess('Operator authority and access scope updated.');
       setEditingUserId(null);
-      await fetchUsersList();
     } catch (err: any) {
       setError(err.message || 'Failed to update operator profile.');
     } finally {
@@ -836,7 +879,24 @@ export default function UserManagement({
           ? `Cleaned legacy SAT access on ${res.updatedCount} of ${res.totalScanned} operator(s).`
           : `All ${res.totalScanned} operator records are already clean of SAT access.`
       );
-      await fetchUsersList();
+      setUsers((prev) =>
+        prev.map((u) => {
+          const cleanedAccess = (u.subBrandAccess || []).filter((b) => !isLegacySatCode(b));
+          const cleanedReq = (u.requestedSubBrandAccess || []).filter((b) => !isLegacySatCode(b));
+          const updated: UserProfile = {
+            ...u,
+            subBrandAccess:
+              cleanedAccess.length > 0
+                ? cleanedAccess
+                : allSellingBrandIds.length > 0
+                  ? allSellingBrandIds
+                  : ['GZ'],
+            ...(u.requestedSubBrandAccess ? { requestedSubBrandAccess: cleanedReq } : {}),
+          };
+          upsertUserInCache(updated);
+          return updated;
+        })
+      );
     } catch (err: any) {
       setError(err?.message || 'Failed to clean SAT access from users.');
     } finally {
@@ -859,8 +919,10 @@ export default function UserManagement({
       await updateUserProfile(targetUser.id, {
         active: newActiveState
       });
+      const updatedUser: UserProfile = { ...targetUser, active: newActiveState };
+      upsertUserInCache(updatedUser);
+      setUsers((prev) => prev.map((u) => (u.id === targetUser.id ? updatedUser : u)));
       setSuccess(`Operator ${targetUser.name} is now ${newActiveState ? 'Active' : 'Locked'}.`);
-      await fetchUsersList();
     } catch (err: any) {
       setError(err.message || 'Failed to update account state.');
     } finally {
@@ -1039,7 +1101,7 @@ export default function UserManagement({
             </div>
           </div>
           <p className="text-[11px] text-slate-300 leading-relaxed">
-            Scans Firestore users, private profiles, notifications, and audit logs for legacy plaintext password fields (customPassword, tempPassword, initialPassword, password) without ever reading or logging values.
+            Scans Firestore users, private profiles, and notifications for legacy plaintext password fields (customPassword, tempPassword, initialPassword, password) without ever reading or logging values.
           </p>
           {purgeResult && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-950/70 p-3 rounded-lg border border-slate-800 text-xs">
@@ -1371,28 +1433,6 @@ export default function UserManagement({
                       </div>
                     )}
                   </div>
-                </div>
-
-                {/* Attendance Check-In Exemption */}
-                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-xs font-bold text-slate-800">Attendance Gate Exemption</div>
-                    <div className="text-[11px] text-slate-500">
-                      {selectedRole === 'reseller'
-                        ? 'Reseller accounts are always exempt from mandatory check-in.'
-                        : 'Exempt users can access the workspace without checking in.'}
-                    </div>
-                  </div>
-                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer shrink-0">
-                    <input
-                      type="checkbox"
-                      disabled={selectedRole === 'reseller'}
-                      checked={selectedRole === 'reseller' ? true : attendanceExempt}
-                      onChange={(e) => setAttendanceExempt(e.target.checked)}
-                      className="w-4 h-4 rounded border-slate-300 text-amber-600"
-                    />
-                    <span>Exempt</span>
-                  </label>
                 </div>
 
                 {/* Overrides Toggle */}
@@ -1815,20 +1855,6 @@ export default function UserManagement({
                                   <option value="admin">Admin</option>
                                   <option value="superadmin">Super Admin</option>
                                 </select>
-                                <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer select-none">
-                                  <input
-                                    type="checkbox"
-                                    disabled={editRole === 'superadmin' || editRole === 'reseller'}
-                                    checked={
-                                      editRole === 'superadmin' || editRole === 'reseller'
-                                        ? true
-                                        : editAttendanceExempt
-                                    }
-                                    onChange={(e) => setEditAttendanceExempt(e.target.checked)}
-                                    className="w-3.5 h-3.5 rounded border-slate-300 text-amber-600"
-                                  />
-                                  <span>Check-in exempt</span>
-                                </label>
                               </div>
                             ) : (
                               <div className="flex flex-col items-start gap-1">
@@ -1850,11 +1876,6 @@ export default function UserManagement({
                                     ? 'Reseller'
                                     : 'Staff'}
                                 </span>
-                                {(u.role === 'superadmin' || u.role === 'reseller') ? (
-                                  <span className="text-[10px] text-slate-400">Role exempt</span>
-                                ) : u.attendanceExempt === true ? (
-                                  <span className="text-[10px] font-semibold text-amber-700">Check-in exempt</span>
-                                ) : null}
                               </div>
                             )}
                           </td>

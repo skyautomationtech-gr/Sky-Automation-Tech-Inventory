@@ -168,10 +168,15 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
   const [sortField, setSortField] = useState<PreOrderSortField>('createdAt');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [pageSize, setPageSize] = useState<25 | 50 | 100>(25);
-  const [cursorHistory, setCursorHistory] = useState<
-    Array<QueryDocumentSnapshot<DocumentData> | null>
-  >([null]);
-  const [pageIndex, setPageIndex] = useState(0);
+  const [cursorState, setCursorState] = useState<{
+    key: string;
+    history: Array<QueryDocumentSnapshot<DocumentData> | null>;
+    index: number;
+  }>({
+    key: '',
+    history: [null],
+    index: 0,
+  });
   const [nextCursor, setNextCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [hasMore, setHasMore] = useState(false);
 
@@ -258,25 +263,24 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
   const allowedSubBrandsKey = allowedSubBrands ? allowedSubBrands.join(',') : '';
   const selectedStatusesKey = selectedStatuses.join(',');
 
-  // Reset cursor stack whenever filters/sort/pageSize change
-  useEffect(() => {
-    setCursorHistory([null]);
-    setPageIndex(0);
-  }, [
+  const filterKey = [
     debouncedSearch,
     selectedStatusesKey,
     subBrandFilter,
+    allowedSubBrandsKey,
     supplierFilter,
     paymentStateFilter,
     dateFrom,
     dateTo,
-    overdueOnly,
+    overdueOnly ? '1' : '0',
     sortField,
     sortDir,
-    pageSize,
-  ]);
+    String(pageSize),
+  ].join('|');
 
-  const currentCursor = cursorHistory[pageIndex] ?? null;
+  const isSameFilterKey = cursorState.key === filterKey;
+  const pageIndex = isSameFilterKey ? cursorState.index : 0;
+  const currentCursor = isSameFilterKey ? (cursorState.history[cursorState.index] ?? null) : null;
 
   const fetchPage = useCallback(async () => {
     if (!canView) return;
@@ -313,6 +317,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
     canView,
     pageSize,
     currentCursor,
+    filterKey,
     selectedStatusesKey,
     subBrandFilter,
     allowedSubBrandsKey,
@@ -382,17 +387,28 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
 
   const handleNextPage = () => {
     if (!hasMore || !nextCursor) return;
-    setCursorHistory((prev) => {
-      const copy = prev.slice(0, pageIndex + 1);
-      copy.push(nextCursor);
-      return copy;
+    setCursorState((prev) => {
+      const baseHistory = prev.key === filterKey ? prev.history : [null];
+      const baseIndex = prev.key === filterKey ? prev.index : 0;
+      return {
+        key: filterKey,
+        history: [...baseHistory.slice(0, baseIndex + 1), nextCursor],
+        index: baseIndex + 1,
+      };
     });
-    setPageIndex((p) => p + 1);
   };
 
   const handlePrevPage = () => {
     if (pageIndex <= 0) return;
-    setPageIndex((p) => p - 1);
+    setCursorState((prev) => {
+      const baseHistory = prev.key === filterKey ? prev.history : [null];
+      const baseIndex = prev.key === filterKey ? prev.index : 0;
+      return {
+        key: filterKey,
+        history: baseHistory,
+        index: Math.max(0, baseIndex - 1),
+      };
+    });
   };
 
   if (!canView) {

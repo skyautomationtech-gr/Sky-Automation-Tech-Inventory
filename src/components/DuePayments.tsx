@@ -34,13 +34,12 @@ import { computeStaffCourierDue } from '../finance/salesPosting';
 
 interface DuePaymentsProps {
   user: UserProfile | null;
-  requireCheckIn?: () => boolean;
   subBrands?: SubBrand[];
   globalBrandFilter?: string;
   companySettings?: CompanySettings | null;
 }
 
-export default function DuePayments({ user, requireCheckIn, subBrands, globalBrandFilter = 'ALL', companySettings }: DuePaymentsProps) {
+export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL', companySettings }: DuePaymentsProps) {
   const { showToast } = useToast();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
@@ -170,7 +169,6 @@ export default function DuePayments({ user, requireCheckIn, subBrands, globalBra
 
   const handleRecordPaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (requireCheckIn && !requireCheckIn()) return;
     if (!selectedOrderForPayment) return;
 
     const amt = parseFloat(paymentAmount);

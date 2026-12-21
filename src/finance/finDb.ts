@@ -17,7 +17,7 @@ import {
 } from '../firebase/meteredFirestore';
 import type { QueryConstraint } from 'firebase/firestore';
 import { db } from '../firebase/config';
-import { handleFirestoreError, OperationType, sanitizeData } from '../firebase/sessionProfile';
+import { handleFirestoreError, localStore, OperationType, sanitizeData } from '../firebase/sessionProfile';
 import { getDhakaIsoDate } from '../utils/dhakaDate';
 import type {
   FinAccount,
@@ -100,6 +100,51 @@ export const FIN_COLLECTIONS = {
 } as const;
 
 export const FIN_CACHE_TTL_MS = 2 * 60 * 1000;
+export const FIN_META_CACHE_TTL_MS = 15 * 60 * 1000;
+
+const FIN_LOCAL_CACHE_KEYS = {
+  settings: 'fin_meta_settings',
+  accounts: 'fin_meta_accounts',
+  categories: 'fin_meta_categories',
+  couriers: 'fin_meta_couriers',
+  reversedIds: 'fin_meta_reversed_ids',
+} as const;
+
+type FinMetaCacheKey = keyof typeof FIN_LOCAL_CACHE_KEYS;
+
+function readFinMetaCache<T>(key: FinMetaCacheKey): T | null {
+  const mem = finMemoryCache[key] as CachedValue<T> | null | undefined;
+  if (mem && Date.now() - mem.fetchedAt < FIN_META_CACHE_TTL_MS) {
+    return mem.data;
+  }
+  const persisted = localStore.getFresh<T>(FIN_LOCAL_CACHE_KEYS[key], FIN_META_CACHE_TTL_MS);
+  if (persisted !== null && persisted !== undefined) {
+    (finMemoryCache as any)[key] = { data: persisted, fetchedAt: Date.now() };
+    return persisted;
+  }
+  return null;
+}
+
+function writeFinMetaCache<T>(key: FinMetaCacheKey, data: T): void {
+  (finMemoryCache as any)[key] = { data, fetchedAt: Date.now() };
+  try {
+    localStore.set(FIN_LOCAL_CACHE_KEYS[key], data);
+  } catch {}
+}
+
+function clearFinMetaCache(key?: FinMetaCacheKey): void {
+  if (!key) {
+    (Object.values(FIN_LOCAL_CACHE_KEYS) as string[]).forEach((storageKey) => {
+      try {
+        localStore.invalidate(storageKey);
+      } catch {}
+    });
+    return;
+  }
+  try {
+    localStore.invalidate(FIN_LOCAL_CACHE_KEYS[key]);
+  } catch {}
+}
 
 interface CachedValue<T> {
   data: T;
@@ -186,6 +231,7 @@ export function invalidateFinCache(keys?: FinCacheKey[]): void {
     finMemoryCache.aggregations.clear();
     finMemoryCache.receipts.clear();
     finMemoryCache.ledgerPages.clear();
+    clearFinMetaCache();
     finPageCacheClearers.forEach((fn) => {
       try {
         fn();
@@ -211,6 +257,9 @@ export function invalidateFinCache(keys?: FinCacheKey[]): void {
         shouldClearPages = true;
       }
       finMemoryCache[key] = null;
+      if (key in FIN_LOCAL_CACHE_KEYS) {
+        clearFinMetaCache(key as FinMetaCacheKey);
+      }
     }
   }
   if (shouldClearPages) {
@@ -282,8 +331,9 @@ function buildAuditEntry(params: {
 }
 
 export async function getFinSettings(options?: { forceRefresh?: boolean }): Promise<FinSettings> {
-  if (!options?.forceRefresh && isCacheFresh(finMemoryCache.settings)) {
-    return finMemoryCache.settings.data;
+  if (!options?.forceRefresh) {
+    const cached = readFinMetaCache<FinSettings>('settings');
+    if (cached) return cached;
   }
   const path = `${FIN_COLLECTIONS.SETTINGS}/config`;
   return dedupeFinRead(
@@ -322,7 +372,7 @@ export async function getFinSettings(options?: { forceRefresh?: boolean }): Prom
               },
             }
           : defaults;
-        finMemoryCache.settings = { data: resolved, fetchedAt: Date.now() };
+        writeFinMetaCache('settings', resolved);
         return resolved;
       } catch (err) {
         handleFirestoreError(err, OperationType.GET, path);
@@ -399,7 +449,7 @@ export async function saveFinSettings(
     });
     batch.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
     await batch.commit();
-    finMemoryCache.settings = { data: next, fetchedAt: Date.now() };
+    writeFinMetaCache('settings', next);
     return next;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -407,8 +457,9 @@ export async function saveFinSettings(
 }
 
 export async function getFinAccounts(options?: { forceRefresh?: boolean }): Promise<FinAccount[]> {
-  if (!options?.forceRefresh && isCacheFresh(finMemoryCache.accounts)) {
-    return finMemoryCache.accounts.data;
+  if (!options?.forceRefresh) {
+    const cached = readFinMetaCache<FinAccount[]>('accounts');
+    if (cached) return cached;
   }
   const path = FIN_COLLECTIONS.ACCOUNTS;
   return dedupeFinRead(
@@ -424,7 +475,7 @@ export async function getFinAccounts(options?: { forceRefresh?: boolean }): Prom
         const list = snap.docs
           .map((d) => ({ ...(d.data() as FinAccount), id: d.id }))
           .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
-        finMemoryCache.accounts = { data: list, fetchedAt: Date.now() };
+        writeFinMetaCache('accounts', list);
         return list;
       } catch (err) {
         handleFirestoreError(err, OperationType.LIST, path);
@@ -606,8 +657,9 @@ export async function updateFinAccount(
 export async function getFinCategories(options?: {
   forceRefresh?: boolean;
 }): Promise<FinCategory[]> {
-  if (!options?.forceRefresh && isCacheFresh(finMemoryCache.categories)) {
-    return finMemoryCache.categories.data;
+  if (!options?.forceRefresh) {
+    const cached = readFinMetaCache<FinCategory[]>('categories');
+    if (cached) return cached;
   }
   return dedupeFinRead(
     'categories',
@@ -618,7 +670,7 @@ export async function getFinCategories(options?: {
         );
         const customDocs = snap.docs.map((d) => ({ ...(d.data() as FinCategory), id: d.id }));
         const merged = mergeCategoriesWithDefaults(customDocs);
-        finMemoryCache.categories = { data: merged, fetchedAt: Date.now() };
+        writeFinMetaCache('categories', merged);
         return merged;
       } catch (err) {
         handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.CATEGORIES);
@@ -1857,8 +1909,9 @@ export async function getLedgerPage(params: {
 export async function getReversedEntryIdsSet(options?: {
   forceRefresh?: boolean;
 }): Promise<Set<string>> {
-  if (!options?.forceRefresh && isCacheFresh(finMemoryCache.reversedIds)) {
-    return new Set(finMemoryCache.reversedIds.data);
+  if (!options?.forceRefresh) {
+    const cached = readFinMetaCache<string[]>('reversedIds');
+    if (cached) return new Set(cached);
   }
   return dedupeFinRead(
     'reversedIds',
@@ -1876,7 +1929,7 @@ export async function getReversedEntryIdsSet(options?: {
         const ids = snap.docs
           .map((d) => String((d.data() as FinLedgerEntry).reversesEntryId || '').trim())
           .filter(Boolean);
-        finMemoryCache.reversedIds = { data: ids, fetchedAt: Date.now() };
+        writeFinMetaCache('reversedIds', ids);
         return new Set(ids);
       } catch (err) {
         handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.LEDGER);
@@ -2176,8 +2229,9 @@ export async function getFinLedgerSummaryAggregations(params: {
 }
 
 export async function getFinCouriers(options?: { forceRefresh?: boolean }): Promise<FinCourier[]> {
-  if (!options?.forceRefresh && isCacheFresh(finMemoryCache.couriers)) {
-    return finMemoryCache.couriers.data;
+  if (!options?.forceRefresh) {
+    const cached = readFinMetaCache<FinCourier[]>('couriers');
+    if (cached) return cached;
   }
   return dedupeFinRead(
     'couriers',
@@ -2189,7 +2243,7 @@ export async function getFinCouriers(options?: { forceRefresh?: boolean }): Prom
         const list = snap.docs
           .map((d) => ({ ...(d.data() as FinCourier), id: d.id }))
           .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
-        finMemoryCache.couriers = { data: list, fetchedAt: Date.now() };
+        writeFinMetaCache('couriers', list);
         return list;
       } catch (err) {
         handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.COURIERS);

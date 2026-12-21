@@ -46,7 +46,6 @@ import {
 
 interface CustomerManagementProps {
   user: UserProfile | null;
-  requireCheckIn?: () => boolean;
   initialCustomerId?: string | null;
   clearInitialCustomerId?: () => void;
   onOpenPreOrder?: (preOrderId: string) => void;
@@ -57,7 +56,6 @@ interface CustomerManagementProps {
 
 export default function CustomerManagement({ 
   user, 
-  requireCheckIn,
   initialCustomerId,
   clearInitialCustomerId,
   onOpenPreOrder,
@@ -94,7 +92,9 @@ export default function CustomerManagement({
   // Modal / Form states
   const [showAddModal, setShowAddModal] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [customerDetailTab, setCustomerDetailTab] = useState<'orders' | 'preorders'>('orders');
   const [customerPreOrders, setCustomerPreOrders] = useState<PreOrder[]>([]);
+  const [preOrdersLoadedForId, setPreOrdersLoadedForId] = useState<string | null>(null);
   const [loadingPreOrders, setLoadingPreOrders] = useState(false);
   const [showEditForm, setShowEditForm] = useState(false);
   const [customerToDelete, setCustomerToDelete] = useState<Customer | null>(null);
@@ -207,30 +207,49 @@ export default function CustomerManagement({
     if (!selectedCustomer) {
       setCustomerPreOrders([]);
       setCustomerOrders([]);
+      setPreOrdersLoadedForId(null);
+      setCustomerDetailTab('orders');
       return;
     }
+    setCustomerPreOrders([]);
+    setPreOrdersLoadedForId(null);
+    setCustomerDetailTab('orders');
     let active = true;
-    setLoadingPreOrders(true);
     setLoadingOrders(true);
-    Promise.all([
-      getPreOrdersByCustomer(selectedCustomer.id, selectedCustomer.phone).catch(() => []),
-      getOrdersByCustomer(selectedCustomer.id).catch(() => [])
-    ])
-      .then(([preList, ordList]) => {
+    getOrdersByCustomer(selectedCustomer.id)
+      .catch(() => [])
+      .then((ordList) => {
         if (!active) return;
-        setCustomerPreOrders(preList);
         setCustomerOrders(ordList);
       })
       .finally(() => {
-        if (active) {
-          setLoadingPreOrders(false);
-          setLoadingOrders(false);
-        }
+        if (active) setLoadingOrders(false);
       });
     return () => {
       active = false;
     };
   }, [selectedCustomer?.id]);
+
+  // Load customer pre-orders ONLY when the Pre-Orders tab is opened
+  useEffect(() => {
+    if (!selectedCustomer || customerDetailTab !== 'preorders') return;
+    if (preOrdersLoadedForId === selectedCustomer.id) return;
+    let active = true;
+    setLoadingPreOrders(true);
+    getPreOrdersByCustomer(selectedCustomer.id, selectedCustomer.phone)
+      .catch(() => [])
+      .then((preList) => {
+        if (!active) return;
+        setCustomerPreOrders(preList);
+        setPreOrdersLoadedForId(selectedCustomer.id);
+      })
+      .finally(() => {
+        if (active) setLoadingPreOrders(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedCustomer?.id, selectedCustomer?.phone, customerDetailTab, preOrdersLoadedForId]);
 
   // Bangladesh format validation
   const validateBdPhone = (phone: string) => {
@@ -240,7 +259,6 @@ export default function CustomerManagement({
 
   const handleAddCustomerSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (requireCheckIn && !requireCheckIn()) return;
     if (!hasManageOrders) {
       setError('You do not have permission to manage customers.');
       return;
@@ -296,7 +314,6 @@ export default function CustomerManagement({
 
   const handleEditCustomerSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (requireCheckIn && !requireCheckIn()) return;
     if (!selectedCustomer) return;
     if (!hasManageOrders) {
       setError('You do not have permission to edit customers.');
@@ -360,7 +377,6 @@ export default function CustomerManagement({
 
   const handleDeleteCustomer = async () => {
     if (!customerToDelete) return;
-    if (requireCheckIn && !requireCheckIn()) return;
     if (!hasManageOrders) {
       setError('You do not have permission to delete customers.');
       return;
@@ -1199,7 +1215,38 @@ export default function CustomerManagement({
                     )}
                   </div>
 
+                  {/* Detail History Tabs: Orders | Pre-Orders (lazy-loaded on tab click) */}
+                  <div className="flex items-center gap-1.5 border-b border-slate-200 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setCustomerDetailTab('orders')}
+                      className={`px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
+                        customerDetailTab === 'orders'
+                          ? 'border-amber-500 text-amber-700'
+                          : 'border-transparent text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <ShoppingBag size={12} />
+                      <span>Orders ({customerOrders.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCustomerDetailTab('preorders')}
+                      className={`px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
+                        customerDetailTab === 'preorders'
+                          ? 'border-[#D4AF37] text-[#93741E]'
+                          : 'border-transparent text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <Plane size={12} />
+                      <span>
+                        Pre-Orders{preOrdersLoadedForId === selectedCustomer.id ? ` (${customerPreOrders.length})` : ''}
+                      </span>
+                    </button>
+                  </div>
+
                   {/* Order History */}
+                  {customerDetailTab === 'orders' && (
                   <div className="space-y-1.5 pt-1">
                     <div className="flex justify-between items-center border-b border-slate-100 pb-1">
                       <h4 className="font-bold text-slate-700 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
@@ -1243,9 +1290,11 @@ export default function CustomerManagement({
                       </div>
                     )}
                   </div>
+                  )}
 
-                  {/* Pre-Orders Summary & History */}
-                  <div className="space-y-2 pt-2 border-t border-slate-100">
+                  {/* Pre-Orders Summary & History (loaded only when tab opens) */}
+                  {customerDetailTab === 'preorders' && (
+                  <div className="space-y-2 pt-1">
                     <div className="flex justify-between items-center">
                       <h4 className="font-bold text-slate-700 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
                         <Plane size={12} className="text-[#D4AF37]" />
@@ -1356,6 +1405,7 @@ export default function CustomerManagement({
                       </>
                     )}
                   </div>
+                  )}
                 </>
               )}
             </div>

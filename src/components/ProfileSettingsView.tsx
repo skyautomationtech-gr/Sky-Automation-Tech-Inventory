@@ -79,7 +79,6 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
     lowStockAlerts: true,
     pendingApprovals: true,
     duePaymentReminders: true,
-    attendanceReminders: true,
     systemAnnouncements: true
   });
 
@@ -651,7 +650,6 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
                     { key: 'lowStockAlerts', label: 'Low Stock Alerts', desc: 'Daily notification for products reaching reorder threshold.', roles: ['all'] },
                     { key: 'pendingApprovals', label: 'Pending Approvals', desc: 'Alerts for new staff registration or deletion requests.', roles: ['admin', 'superadmin'] },
                     { key: 'duePaymentReminders', label: 'Due Payment Reminders', desc: 'Alerts for invoices that have reached their due date.', roles: ['all'] },
-                    { key: 'attendanceReminders', label: 'Attendance Reminders', desc: 'Reminder to check-in/out during work shifts.', roles: ['all'] },
                     { key: 'systemAnnouncements', label: 'System Announcements', desc: 'Updates about new features or maintenance windows.', roles: ['all'] },
                   ].filter(p => p.roles.includes('all') || p.roles.includes(user.role)).map(pref => (
                     <div key={pref.key} className="flex items-center justify-between p-4 rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800">
@@ -706,7 +704,7 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
                 <div className="p-4 bg-blue-50 dark:bg-blue-950/20 rounded-xl border border-blue-100 dark:border-blue-900/30 flex gap-3">
                   <AlertCircle size={18} className="text-blue-500 shrink-0" />
                   <p className="text-[11px] text-blue-700 dark:text-blue-400 leading-relaxed">
-                    To permanently delete your account and all associated data, please contact the System Super Admin. Self-deletion is restricted for data integrity and audit logging requirements.
+                    To permanently delete your account and all associated data, please contact the System Super Admin. Self-deletion is restricted for data integrity.
                   </p>
                 </div>
               </div>
@@ -736,7 +734,6 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
                       lowStockAlerts: true,
                       pendingApprovals: true,
                       duePaymentReminders: true,
-                      attendanceReminders: true,
                       systemAnnouncements: true
                     });
                   }}

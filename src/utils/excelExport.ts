@@ -22,8 +22,7 @@ import {
   getStockLogs, 
   getCategories, 
   getBrands, 
-  getAllUsers, 
-  getAllAttendanceRecords 
+  getAllUsers 
 } from '../firebase/db';
 
 function formatExportSubBrand(raw?: string | null, defaultLabel = 'Needs Assignment'): string {
@@ -464,26 +463,6 @@ export async function exportUsersToExcel() {
   downloadWorkbook(XLSX, workbook, `users-export-${dateStr}.xlsx`);
 }
 
-export async function exportAttendanceToExcel() {
-  const [XLSX, attendance] = await Promise.all([loadXlsx(), getAllAttendanceRecords()]);
-  const data = attendance.map(a => ({
-    'Record ID': a.id,
-    'User ID': a.userId || '',
-    'User Name': a.userName || '',
-    'Role': a.role || '',
-    'Sub-Brand': formatExportSubBrand(a.subBrand, 'Parent / Shared'),
-    'Date': a.date || '',
-    'Check-In Time': formatDate(a.checkInTime),
-    'Check-Out Time': formatDate(a.checkOutTime),
-    'Status': a.checkOutTime ? 'Checked Out' : 'Active (Checked In)'
-  }));
-  const worksheet = XLSX.utils.json_to_sheet(data);
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Attendance');
-  const dateStr = getDhakaIsoDate();
-  downloadWorkbook(XLSX, workbook, `attendance-export-${dateStr}.xlsx`);
-}
-
 export async function exportEverythingWorkbook(options?: { includeCost?: boolean }) {
   const includeCost = options?.includeCost ?? false;
   const XLSX = await loadXlsx();
@@ -594,18 +573,6 @@ export async function exportEverythingWorkbook(options?: { includeCost?: boolean
       'Status': u.status || ''
     }));
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(usrData), 'Users');
-  } catch (e) { console.error(e); }
-
-  try {
-    const attendance = await getAllAttendanceRecords();
-    const attData = attendance.map(a => ({
-      'Record ID': a.id,
-      'User Name': a.userName || '',
-      'Date': a.date || '',
-      'Check-In': formatDate(a.checkInTime),
-      'Check-Out': formatDate(a.checkOutTime)
-    }));
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(attData), 'Attendance');
   } catch (e) { console.error(e); }
 
   const dateStr = getDhakaIsoDate();

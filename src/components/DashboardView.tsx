@@ -26,15 +26,8 @@ import {
   limit,
   query,
 } from '../firebase/meteredFirestore';
-import type { Product, UserProfile, Invoice, SubBrand, PresenceRecord, Order } from '../types';
+import type { Product, UserProfile, Invoice, SubBrand, Order } from '../types';
 import {
-  formatDhakaTime12h,
-  formatDurationCompact,
-  toEpochMs,
-} from '../utils/attendanceLogic';
-import {
-  checkInUser,
-  checkOutUser,
   localStore,
   type InventoryDashboardSummary,
 } from '../firebase/db';
@@ -85,11 +78,6 @@ interface DashboardViewProps {
   onUserUpdate: () => void;
   subBrands?: SubBrand[];
   globalBrandFilter?: string;
-  presence?: PresenceRecord | null;
-  liveActiveMinutes?: number;
-  pendingAttendanceReviewCount?: number;
-  onRequestCheckIn?: () => void;
-  onRequestCheckOut?: () => void;
   inventorySummary?: InventoryDashboardSummary | null;
   onInventorySummaryUpdated?: (summary: InventoryDashboardSummary) => void;
   pendingProductsBadgeCount?: number;
@@ -102,11 +90,6 @@ export default function DashboardView({
   onUserUpdate,
   subBrands = [],
   globalBrandFilter = 'ALL',
-  presence = null,
-  liveActiveMinutes = 0,
-  pendingAttendanceReviewCount = 0,
-  onRequestCheckIn,
-  onRequestCheckOut,
   inventorySummary: _legacyInventorySummary = null,
   onInventorySummaryUpdated: _onLegacyInventorySummaryUpdated,
   pendingProductsBadgeCount,
@@ -115,8 +98,6 @@ export default function DashboardView({
   const isSuperAdmin =
     user?.role === 'superadmin' || (user?.role as string) === 'super_admin';
   const isAdminOrSuperAdmin = user?.role === 'admin' || isSuperAdmin;
-
-  const [processingAttendance, setProcessingAttendance] = useState(false);
 
   // Parent-owned inventory summary (1 doc: dashboard_summary/inventory, single-doc listener)
   const [invSummary, setInvSummary] = useState<DashboardInventorySummaryDoc | null>(
@@ -343,47 +324,6 @@ export default function DashboardView({
     if (!normalized || isLegacySatCode(normalized)) return '__DENIED__';
     return allowedBrandIds.includes(normalized) ? normalized : '__DENIED__';
   }, [isSuperAdmin, globalBrandFilter, allowedBrandIds]);
-
-  const isCheckedIn = Boolean(
-    presence ? presence.checkedIn : user?.currentSessionStatus === 'checked_in'
-  );
-
-  const handleCheckIn = async () => {
-    if (onRequestCheckIn) {
-      onRequestCheckIn();
-      return;
-    }
-    if (!user || processingAttendance || isCheckedIn) return;
-    setProcessingAttendance(true);
-    try {
-      const defaultBrand = allowedBrandIds[0] || getUserAllowedSubBrandIds(user, subBrands)[0] || 'GZ';
-      await checkInUser(user.id, user.name, user.role, defaultBrand);
-      await onUserUpdate();
-    } catch (err) {
-      console.error(err);
-      showToast('Failed to check in', 'error');
-    } finally {
-      setProcessingAttendance(false);
-    }
-  };
-
-  const handleCheckOut = async () => {
-    if (onRequestCheckOut) {
-      onRequestCheckOut();
-      return;
-    }
-    if (!user || processingAttendance || !isCheckedIn) return;
-    setProcessingAttendance(true);
-    try {
-      await checkOutUser(user.id, user.currentSessionId || null);
-      await onUserUpdate();
-    } catch (err) {
-      console.error(err);
-      showToast('Failed to check out', 'error');
-    } finally {
-      setProcessingAttendance(false);
-    }
-  };
 
   const scopeBadgeMeta = useMemo(() => {
     if (!globalBrandFilter || globalBrandFilter === 'ALL') return null;
@@ -680,7 +620,7 @@ export default function DashboardView({
       )}
 
       {/* Row 1: KPI Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* KPI 1: Today's Sales */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-5 shadow-sm transition-all hover:shadow-md">
           <div className="flex items-center justify-between">
@@ -838,62 +778,6 @@ export default function DashboardView({
                   ))}
                 </div>
               )}
-          </div>
-        </div>
-
-        {/* KPI 5: Work Session */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-5 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Work Session</span>
-            <span
-              className={`w-2.5 h-2.5 rounded-full ${
-                isCheckedIn ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'
-              }`}
-            />
-          </div>
-          <div className="mt-2">
-            <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
-              {user?.name || 'Staff User'}
-            </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {isCheckedIn ? (
-                <span>
-                  Checked in
-                  {presence?.checkedInAt ? ` · ${formatDhakaTime12h(presence.checkedInAt)}` : ''}
-                  {liveActiveMinutes > 0 ? ` (${formatDurationCompact(liveActiveMinutes)} active)` : ''}
-                </span>
-              ) : (
-                'Not Checked In'
-              )}
-            </div>
-            {isSuperAdmin && pendingAttendanceReviewCount > 0 && (
-              <button
-                type="button"
-                onClick={() => onNavigateToTab('attendance')}
-                className="mt-1.5 text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer block"
-              >
-                {pendingAttendanceReviewCount} missed check-out pending review →
-              </button>
-            )}
-          </div>
-          <div className="mt-3">
-            {isCheckedIn ? (
-              <button
-                onClick={handleCheckOut}
-                disabled={processingAttendance}
-                className="w-full py-1.5 px-3 text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 rounded-lg hover:bg-rose-100 transition-colors cursor-pointer"
-              >
-                {processingAttendance ? 'Updating...' : 'End Shift / Check Out'}
-              </button>
-            ) : (
-              <button
-                onClick={handleCheckIn}
-                disabled={processingAttendance}
-                className="w-full py-1.5 px-3 text-xs font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/50 rounded-lg hover:bg-emerald-100 transition-colors cursor-pointer"
-              >
-                {processingAttendance ? 'Updating...' : 'Start Shift / Check In'}
-              </button>
-            )}
           </div>
         </div>
       </div>
@@ -1278,30 +1162,6 @@ export default function DashboardView({
                     No active staff login codes loaded
                   </div>
                 )}
-              </div>
-            </div>
-          )}
-
-          {/* Working Now quick link (Super Admin Only — 0 presence reads on mount) */}
-          {isSuperAdmin && (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Users size={18} className="text-gold-500" />
-                    Staff Attendance
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Open Attendance Log to view live staff presence
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigateToTab('attendance')}
-                  className="text-xs font-semibold text-gold-600 dark:text-gold-400 hover:underline flex items-center gap-1 cursor-pointer shrink-0"
-                >
-                  Open Log <ArrowRight size={13} />
-                </button>
               </div>
             </div>
           )}

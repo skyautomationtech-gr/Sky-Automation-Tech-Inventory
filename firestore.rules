@@ -54,39 +54,9 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/settings/company).data;
     }
 
-    function isRoleRequiredToCheckIn(role) {
-      return !(role in ['superadmin', 'super_admin', 'reseller']) && (
-        (hasCompanySettingsDoc() &&
-         companySettingsData().keys().hasAny(['attendance']) &&
-         companySettingsData().attendance is map &&
-         companySettingsData().attendance.keys().hasAny(['requiredRoles']) &&
-         companySettingsData().attendance.requiredRoles is list)
-          ? role in companySettingsData().attendance.requiredRoles
-          : role in ['admin', 'manager', 'staff']
-      );
-    }
-
-    function hasPresenceDoc() {
-      return isSignedIn() && exists(/databases/$(database)/documents/presence/$(request.auth.uid));
-    }
-
-    function isCurrentlyCheckedIn() {
-      return hasPresenceDoc() &&
-        get(/databases/$(database)/documents/presence/$(request.auth.uid)).data.get('checkedIn', false) == true &&
-        get(/databases/$(database)/documents/presence/$(request.auth.uid)).data.get('userId', '') == request.auth.uid;
-    }
-
-    // Strict Attendance Enforcement: active staff must either hold a live checked-in
-    // presence/{uid} session OR be role/per-user exempt before accessing business data.
-    // Short-circuit checks isCurrentlyCheckedIn() first to avoid extra settings reads.
+    // Active-user gate (attendance/check-in enforcement permanently removed)
     function isWorkingOrExempt() {
-      return isOwnerEmailSuperAdmin() || (
-        isActiveUser() && (
-          isCurrentlyCheckedIn() ||
-          userData().get('attendanceExempt', false) == true ||
-          !isRoleRequiredToCheckIn(userRole())
-        )
-      );
+      return isOwnerEmailSuperAdmin() || isActiveUser();
     }
 
     function isAdminWorking() {
@@ -326,53 +296,6 @@ service cloud.firestore {
       ]);
     }
 
-    function isValidPresenceWrite(data, userId) {
-      return data.keys().hasOnly([
-          'userId', 'userName', 'role', 'checkedIn', 'status', 'sessionId', 'sessionDate',
-          'checkedInAt', 'lastSeenAt', 'lastSeenAtMs', 'deviceId', 'deviceLabel',
-          'activeMinutes', 'idleMinutes', 'clockProbeAt', 'updatedAt'
-        ]) &&
-        data.userId == userId &&
-        data.checkedIn is bool &&
-        data.status in ['active', 'idle', 'locked', 'checked_out'] &&
-        (!('userName' in data) || (data.userName is string && data.userName.size() <= 160)) &&
-        (!('role' in data) || (data.role is string && data.role.size() <= 40)) &&
-        (!('sessionId' in data) || data.sessionId == null || (data.sessionId is string && data.sessionId.size() <= 128)) &&
-        (!('sessionDate' in data) || data.sessionDate == null || (data.sessionDate is string && data.sessionDate.size() <= 20)) &&
-        (!('checkedInAt' in data) || data.checkedInAt == null || data.checkedInAt is number) &&
-        (!('lastSeenAtMs' in data) || data.lastSeenAtMs == null || data.lastSeenAtMs is number) &&
-        (!('deviceId' in data) || data.deviceId == null || (data.deviceId is string && data.deviceId.size() <= 128)) &&
-        (!('deviceLabel' in data) || data.deviceLabel == null || (data.deviceLabel is string && data.deviceLabel.size() <= 120)) &&
-        (!('activeMinutes' in data) || (data.activeMinutes is number && data.activeMinutes >= 0 && data.activeMinutes <= 100000)) &&
-        (!('idleMinutes' in data) || (data.idleMinutes is number && data.idleMinutes >= 0 && data.idleMinutes <= 100000));
-    }
-
-    function isValidAttendanceCreate(data) {
-      return data.keys().hasAll(['userId', 'userName', 'role', 'checkInTime', 'date']) &&
-        data.keys().hasOnly([
-          'userId', 'userName', 'role', 'subBrand', 'checkInTime', 'checkOutTime',
-          'date', 'durationMinutes', 'activeMinutes', 'idleMinutes', 'status',
-          'isLate', 'lateMinutes', 'autoClosed', 'estimated', 'reviewStatus',
-          'deviceId', 'deviceLabel', 'lastSeenAtMs', 'serverCheckInAt',
-          'isManualEntry', 'checkedInBy'
-        ]) &&
-        data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
-        data.userName is string && data.userName.size() > 0 && data.userName.size() <= 160 &&
-        data.role is string && data.role.size() > 0 && data.role.size() <= 40 &&
-        data.checkInTime is number &&
-        data.checkOutTime == null &&
-        data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
-    }
-
-    function isAllowedAttendanceReviewMutation(newData, oldData) {
-      return isSuperAdmin() || (
-        !newData.diff(oldData).affectedKeys().hasAny([
-          'reviewedBy', 'reviewedByName', 'reviewedAt', 'reviewNote', 'isManualEntry', 'checkedInBy', 'checkedOutBy'
-        ]) &&
-        newData.get('reviewStatus', 'pending_review') == 'pending_review'
-      );
-    }
-
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -394,7 +317,7 @@ service cloud.firestore {
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'phone', 'address', 'dob', 'gender', 'photoUrl',
             'notificationPrefs', 'twoFactorEnabled', 'lastLoginAt', 'sessionsRevokedAt',
-            'themePreference', 'currentSessionStatus', 'currentSessionId', 'currentSessionDate'
+            'themePreference'
           ]) ||
           (
             isOwnerEmailSuperAdmin() &&
@@ -428,38 +351,15 @@ service cloud.firestore {
       allow write: if isValidId(docId) && isSuperAdmin() && !hasForbiddenPasswordKeys(request.resource.data);
     }
 
+    // Legacy attendance/presence collections kept untouched in Firestore (Super Admin read-only, zero client writes)
     match /presence/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
-      allow create, update: if isSignedIn() &&
-        isValidId(userId) &&
-        (isOwnerEmailSuperAdmin() || isActiveUser()) &&
-        (isOwner(userId) || isAdmin()) &&
-        isValidPresenceWrite(request.resource.data, userId);
-      allow delete: if isValidId(userId) && isSuperAdmin();
+      allow read: if isSuperAdmin();
+      allow create, update, delete: if false;
     }
 
     match /attendance/{attendanceId} {
-      allow get: if isValidId(attendanceId) && isActiveUser() && (
-        isAdmin() || (resource != null && resource.data.userId == request.auth.uid)
-      );
-      allow list: if isAdmin() || (isActiveUser() && resource.data.userId == request.auth.uid);
-      allow create: if isValidId(attendanceId) &&
-        isActiveUser() &&
-        (isAdmin() || request.resource.data.userId == request.auth.uid) &&
-        isValidAttendanceCreate(request.resource.data);
-      allow update: if isValidId(attendanceId) &&
-        isActiveUser() &&
-        (
-          isAdmin() ||
-          (
-            resource.data.userId == request.auth.uid &&
-            request.resource.data.userId == resource.data.userId &&
-            resource.data.get('checkOutTime', null) == null
-          )
-        ) &&
-        isAllowedAttendanceReviewMutation(request.resource.data, resource.data);
-      allow delete: if isValidId(attendanceId) && isAdmin();
+      allow read: if isSuperAdmin();
+      allow create, update, delete: if false;
     }
 
     match /liveLoginCodes/{codeId} {
@@ -564,35 +464,10 @@ service cloud.firestore {
       );
     }
 
-    function isValidCompanyAttendance(data) {
-      return !('attendance' in data) || (
-        data.attendance is map &&
-        data.attendance.keys().hasOnly([
-          'requiredRoles', 'workHours', 'perRole', 'idleTimeoutMinutes', 'autoCheckOutAfterIdleMinutes'
-        ]) &&
-        (!('requiredRoles' in data.attendance) || (
-          data.attendance.requiredRoles is list &&
-          data.attendance.requiredRoles.size() <= 5 &&
-          data.attendance.requiredRoles.hasOnly(['admin', 'manager', 'staff'])
-        )) &&
-        (!('idleTimeoutMinutes' in data.attendance) || (
-          data.attendance.idleTimeoutMinutes is number &&
-          data.attendance.idleTimeoutMinutes >= 1 &&
-          data.attendance.idleTimeoutMinutes <= 240
-        )) &&
-        (!('autoCheckOutAfterIdleMinutes' in data.attendance) || (
-          data.attendance.autoCheckOutAfterIdleMinutes is number &&
-          data.attendance.autoCheckOutAfterIdleMinutes >= 0 &&
-          data.attendance.autoCheckOutAfterIdleMinutes <= 480
-        ))
-      );
-    }
-
     match /settings/company {
       allow read: if isSignedIn();
       allow create, update: if isSuperAdmin() &&
-        isValidCompanyImageHosting(request.resource.data) &&
-        isValidCompanyAttendance(request.resource.data);
+        isValidCompanyImageHosting(request.resource.data);
       allow delete: if false;
     }
 
@@ -1107,9 +982,7 @@ service cloud.firestore {
       allow create: if !hasForbiddenPasswordKeys(request.resource.data) && (
         isAdminWorking() || (
           isActiveUser() &&
-          request.resource.data.type in [
-            'pending_approval', 'attendance_late', 'attendance_missed_checkout', 'attendance_review'
-          ]
+          request.resource.data.type in ['pending_approval']
         )
       );
       allow delete: if isAdminWorking();
@@ -1121,11 +994,10 @@ service cloud.firestore {
       );
     }
     match /branches/{docId} { allow read: if isWorkingOrExempt(); allow write: if isAdminWorking(); }
+    // Legacy auditLogs collection kept untouched in Firestore (Super Admin read-only, zero client writes)
     match /auditLogs/{docId} {
       allow read: if isSuperAdmin();
-      allow create: if isActiveUser() && !hasForbiddenPasswordKeys(request.resource.data);
-      allow update: if isSuperAdmin() && !hasForbiddenPasswordKeys(request.resource.data);
-      allow delete: if isSuperAdmin();
+      allow create, update, delete: if false;
     }
     match /investments/{docId} { allow read: if canAccessFinanceSummary(); allow write: if isSuperAdmin(); }
     match /companyPurchases/{docId} { allow read: if canAccessFinanceSummary(); allow write: if isSuperAdmin(); }
