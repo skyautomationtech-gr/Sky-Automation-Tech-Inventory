@@ -21,8 +21,6 @@ import {
   getAggregateFromServer,
   sum,
   count,
-  onSnapshot,
-  Unsubscribe,
   arrayUnion,
   increment,
   QueryDocumentSnapshot,
@@ -32,7 +30,7 @@ import {
 import { pushProductToReseller } from '../services/resellerSync';
 import { normalizeProductImages } from '../utils/productImageUpload';
 import { db, auth } from './config';
-import { perfTrackRead, perfTrackWrite, perfTrackListener } from '../utils/perfLogger';
+import { perfTrackRead, perfTrackWrite } from '../utils/perfLogger';
 import { triggerPublicTrackingSync } from './trackingSyncBridge';
 import { getDhakaDayEndMs, getDhakaDayStartMs, getDhakaIsoDate } from '../utils/dhakaDate';
 import {
@@ -205,8 +203,9 @@ async function getDocsCacheFirstWhenSynced(
       const cachedSnap = await getDocsFromCache(q);
       if (
         cachedSnap &&
-        !cachedSnap.empty &&
-        (minExpectedCount === undefined || cachedSnap.size >= minExpectedCount || cachedSnap.size > 0)
+        (minExpectedCount === undefined
+          ? true
+          : !cachedSnap.empty && (cachedSnap.size >= minExpectedCount || cachedSnap.size > 0))
       ) {
         return cachedSnap;
       }
@@ -258,46 +257,6 @@ export async function getAllUsers(forceRefresh: boolean = false): Promise<UserPr
 
 
 
-export function subscribeToUsers(callback: (users: UserProfile[]) => void): () => void {
-  if (!auth?.currentUser) return () => {};
-  try {
-    const colRef = collection(db, 'users');
-    const q = query(colRef, limit(250));
-    const releaseListener = perfTrackListener('users/subscribe');
-    const unsubscribe = onSnapshot(q, (querySnapshot) => {
-      if (!querySnapshot?.metadata?.fromCache) {
-        perfTrackRead('users/snapshot', querySnapshot.docChanges().length || 1);
-      }
-      const users: UserProfile[] = [];
-      querySnapshot.forEach((doc) => {
-        const data = doc.data();
-        users.push(stripPasswordFields({ id: doc.id, ...(data as any) } as UserProfile));
-      });
-      dbCache.users = users;
-      localStore.set('all_users', users);
-      callback(users);
-    }, (error) => {
-      console.warn('subscribeToUsers listener error:', error);
-      if (!isBreakerOrQuotaStopError(error)) {
-        getAllUsers().then(callback).catch(() => {});
-      }
-    });
-    return () => {
-      releaseListener();
-      unsubscribe();
-    };
-  } catch (err) {
-    console.warn('Failed to attach subscribeToUsers:', err);
-    if (!isBreakerOrQuotaStopError(err)) {
-      getAllUsers().then(callback).catch(() => {});
-    }
-    return () => {};
-  }
-}
-
-
-
-
 export async function promoteUserToSuperAdmin(email: string): Promise<void> {
   const user = await findUserProfileByEmail(email);
   if (user) {
@@ -342,42 +301,6 @@ export async function getCategories(forceRefresh: boolean = false): Promise<Cate
       return cached || [];
     }
   }, forceRefresh);
-}
-
-export function subscribeToCategories(callback: (categories: Category[]) => void): () => void {
-  if (!auth?.currentUser) return () => {};
-  try {
-    const colRef = collection(db, 'categories');
-    const q = query(colRef, limit(300));
-    const releaseListener = perfTrackListener('categories/subscribe');
-    const unsubscribe = onSnapshot(q, (querySnapshot) => {
-      if (!querySnapshot?.metadata?.fromCache) {
-        perfTrackRead('categories/snapshot', querySnapshot.docChanges().length || 1);
-      }
-      const categories: Category[] = [];
-      querySnapshot.forEach((doc) => {
-        categories.push({ id: doc.id, ...(doc.data() as any) } as Category);
-      });
-      dbCache.categories = categories;
-      localStore.set('categories', categories);
-      callback(categories);
-    }, (error) => {
-      console.warn('subscribeToCategories listener notice:', error);
-      if (!isBreakerOrQuotaStopError(error)) {
-        getCategories().then(callback).catch(() => {});
-      }
-    });
-    return () => {
-      releaseListener();
-      unsubscribe();
-    };
-  } catch (err) {
-    console.warn('Failed to attach subscribeToCategories:', err);
-    if (!isBreakerOrQuotaStopError(err)) {
-      getCategories().then(callback).catch(() => {});
-    }
-    return () => {};
-  }
 }
 
 function upsertCategoryInCache(cat: Category): void {
@@ -490,42 +413,6 @@ export async function getBrands(forceRefresh: boolean = false): Promise<Brand[]>
   }, forceRefresh);
 }
 
-export function subscribeToBrands(callback: (brands: Brand[]) => void): () => void {
-  if (!auth?.currentUser) return () => {};
-  try {
-    const colRef = collection(db, 'brands');
-    const q = query(colRef, limit(300));
-    const releaseListener = perfTrackListener('brands/subscribe');
-    const unsubscribe = onSnapshot(q, (querySnapshot) => {
-      if (!querySnapshot?.metadata?.fromCache) {
-        perfTrackRead('brands/snapshot', querySnapshot.docChanges().length || 1);
-      }
-      const brands: Brand[] = [];
-      querySnapshot.forEach((doc) => {
-        brands.push({ id: doc.id, ...(doc.data() as any) } as Brand);
-      });
-      dbCache.brands = brands;
-      localStore.set('brands', brands);
-      callback(brands);
-    }, (error) => {
-      console.warn('subscribeToBrands listener notice:', error);
-      if (!isBreakerOrQuotaStopError(error)) {
-        getBrands().then(callback).catch(() => {});
-      }
-    });
-    return () => {
-      releaseListener();
-      unsubscribe();
-    };
-  } catch (err) {
-    console.warn('Failed to attach subscribeToBrands:', err);
-    if (!isBreakerOrQuotaStopError(err)) {
-      getBrands().then(callback).catch(() => {});
-    }
-    return () => {};
-  }
-}
-
 function upsertBrandInCache(brand: Brand): void {
   const existing = dbCache.brands || localStore.get<Brand[]>('brands');
   if (!Array.isArray(existing)) return;
@@ -633,42 +520,6 @@ export async function getProductColors(forceRefresh: boolean = false): Promise<P
       return cached || [];
     }
   }, forceRefresh);
-}
-
-export function subscribeToProductColors(callback: (colors: ProductColor[]) => void): () => void {
-  if (!auth?.currentUser) return () => {};
-  try {
-    const colRef = collection(db, 'productColors');
-    const q = query(colRef, limit(300));
-    const releaseListener = perfTrackListener('productColors/subscribe');
-    const unsubscribe = onSnapshot(q, (querySnapshot) => {
-      if (!querySnapshot?.metadata?.fromCache) {
-        perfTrackRead('productColors/snapshot', querySnapshot.docChanges().length || 1);
-      }
-      const colors: ProductColor[] = [];
-      querySnapshot.forEach((doc) => {
-        colors.push({ id: doc.id, ...(doc.data() as any) } as ProductColor);
-      });
-      dbCache.colors = colors;
-      localStore.set('product_colors', colors);
-      callback(colors);
-    }, (error) => {
-      console.warn('subscribeToProductColors listener notice:', error);
-      if (!isBreakerOrQuotaStopError(error)) {
-        getProductColors().then(callback).catch(() => {});
-      }
-    });
-    return () => {
-      releaseListener();
-      unsubscribe();
-    };
-  } catch (err) {
-    console.warn('Failed to attach subscribeToProductColors:', err);
-    if (!isBreakerOrQuotaStopError(err)) {
-      getProductColors().then(callback).catch(() => {});
-    }
-    return () => {};
-  }
 }
 
 function upsertColorInCache(color: ProductColor): void {
@@ -783,42 +634,6 @@ export async function getProductModels(forceRefresh: boolean = false): Promise<P
       return cached || [];
     }
   }, forceRefresh);
-}
-
-export function subscribeToProductModels(callback: (models: ProductModel[]) => void): () => void {
-  if (!auth?.currentUser) return () => {};
-  try {
-    const colRef = collection(db, 'productModels');
-    const q = query(colRef, limit(300));
-    const releaseListener = perfTrackListener('productModels/subscribe');
-    const unsubscribe = onSnapshot(q, (querySnapshot) => {
-      if (!querySnapshot?.metadata?.fromCache) {
-        perfTrackRead('productModels/snapshot', querySnapshot.docChanges().length || 1);
-      }
-      const models: ProductModel[] = [];
-      querySnapshot.forEach((doc) => {
-        models.push({ id: doc.id, ...(doc.data() as any) } as ProductModel);
-      });
-      dbCache.models = models;
-      localStore.set('product_models', models);
-      callback(models);
-    }, (error) => {
-      console.warn('subscribeToProductModels listener notice:', error);
-      if (!isBreakerOrQuotaStopError(error)) {
-        getProductModels().then(callback).catch(() => {});
-      }
-    });
-    return () => {
-      releaseListener();
-      unsubscribe();
-    };
-  } catch (err) {
-    console.warn('Failed to attach subscribeToProductModels:', err);
-    if (!isBreakerOrQuotaStopError(err)) {
-      getProductModels().then(callback).catch(() => {});
-    }
-    return () => {};
-  }
 }
 
 function upsertModelInCache(model: ProductModel): void {
@@ -1845,52 +1660,6 @@ export async function getProducts(
   }, forceRefresh);
 }
 
-export function subscribeToProducts(
-  callback: (products: Product[]) => void,
-  includeArchived: boolean = false
-): () => void {
-  if (!auth?.currentUser) return () => {};
-  try {
-    const colRef = collection(db, 'products');
-    const q = includeArchived
-      ? query(colRef, limit(1000))
-      : query(colRef, where('archived', '==', false), limit(1000));
-    const releaseListener = perfTrackListener(includeArchived ? 'products/all' : 'products/active');
-    
-    const unsubscribe = onSnapshot(q, (qSnapshot) => {
-      const products: Product[] = [];
-      qSnapshot.forEach((docSnap) => {
-        products.push(normalizeProduct(docSnap.id, docSnap.data()));
-      });
-      perfTrackRead(includeArchived ? 'products/snapshotAll' : 'products/snapshotActive', qSnapshot.docChanges().length || 1);
-      
-      if (includeArchived) dbCache.productsArchived = products;
-      else dbCache.products = products;
-
-      const cacheKey = includeArchived ? 'products_archived' : 'products_active';
-      localStore.set(cacheKey, products);
-      
-      callback(products);
-    }, (error) => {
-      console.warn('subscribeToProducts listener notice:', error);
-      if (!isBreakerOrQuotaStopError(error)) {
-        getProducts(includeArchived).then(callback).catch(() => {});
-      }
-    });
-    
-    return () => {
-      releaseListener();
-      unsubscribe();
-    };
-  } catch (err) {
-    console.warn('Failed to initialize subscribeToProducts:', err);
-    if (!isBreakerOrQuotaStopError(err)) {
-      getProducts(includeArchived).then(callback).catch(() => {});
-    }
-    return () => {};
-  }
-}
-
 export async function syncProductStockStatuses(): Promise<void> {
   invalidateProductsCache();
   try {
@@ -2614,21 +2383,6 @@ export interface ProductAttributes {
   sizes: string[];
 }
 
-export async function getProductAttributes(): Promise<ProductAttributes | null> {
-  if (!auth?.currentUser) return null;
-  try {
-    const docRef = doc(db, 'settings', 'productAttributes');
-    const docSnap = await getDoc(docRef);
-    if (docSnap.exists()) {
-      return docSnap.data() as ProductAttributes;
-    }
-    return null;
-  } catch (error) {
-    console.error('Error fetching product attributes:', error);
-    return null;
-  }
-}
-
 export async function saveProductAttributes(attributes: ProductAttributes): Promise<void> {
   const docRef = doc(db, 'settings', 'productAttributes');
   try {
@@ -2925,43 +2679,6 @@ export async function migrateExistingCustomerIds(): Promise<{ totalMigrated: num
   }
 }
 
-export function subscribeToCustomers(callback: (customers: Customer[]) => void, limitCount?: number): () => void {
-  if (!auth?.currentUser) return () => {};
-  try {
-    const colRef = collection(db, 'customers');
-    const effectiveLimit = Math.min(Math.max(limitCount || 250, 1), 500);
-    const q = query(colRef, orderBy('createdAt', 'desc'), limit(effectiveLimit));
-    const releaseListener = perfTrackListener('customers/subscribe');
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const list: Customer[] = [];
-      snapshot.forEach(docSnap => {
-        list.push({ id: docSnap.id, ...docSnap.data() } as Customer);
-      });
-      perfTrackRead('customers/snapshot', snapshot.docChanges().length || 1);
-      if (!limitCount) {
-        dbCache.customers = list;
-        localStore.set('customers', list);
-      }
-      callback(list);
-    }, (error) => {
-      console.warn('subscribeToCustomers listener notice:', error);
-      if (!isBreakerOrQuotaStopError(error)) {
-        getCustomers({ limitCount: effectiveLimit }).then(callback).catch(() => {});
-      }
-    });
-    return () => {
-      releaseListener();
-      unsubscribe();
-    };
-  } catch (err) {
-    console.warn('Failed to attach subscribeToCustomers:', err);
-    if (!isBreakerOrQuotaStopError(err)) {
-      getCustomers({ limitCount: limitCount || 250 }).then(callback).catch(() => {});
-    }
-    return () => {};
-  }
-}
-
 export async function deleteCustomer(id: string): Promise<void> {
   dbCache.customers = null;
   try {
@@ -3110,8 +2827,12 @@ export async function getOrdersPage(options?: {
 }): Promise<CursorPageResult<Order>> {
   const pageSize = Math.max(10, Math.min(options?.pageSize ?? 50, 500));
   const cached = localStore.get<Order[]>('orders') || [];
-  if (!options?.forceRefresh && !options?.cursor && !options?.dateFrom && !options?.dateTo) {
-    const freshPage = localStore.getFresh<{ pageSize: number; items: Order[]; hasMore: boolean; lastSortValue: number | null }>('orders_page', TXN_PAGE_TTL_MS);
+  const hasDateFilter = Boolean(options?.dateFrom || options?.dateTo);
+  const pageCacheKey = hasDateFilter
+    ? `orders_page_${options?.dateFrom || 'any'}_${options?.dateTo || 'any'}`
+    : 'orders_page';
+  if (!options?.forceRefresh && !options?.cursor) {
+    const freshPage = localStore.getFresh<{ pageSize: number; items: Order[]; hasMore: boolean; lastSortValue: number | null }>(pageCacheKey, TXN_PAGE_TTL_MS);
     if (freshPage && freshPage.pageSize >= pageSize) {
       const sliced = freshPage.items.slice(0, pageSize);
       const lastItem = sliced[sliced.length - 1];
@@ -3129,7 +2850,6 @@ export async function getOrdersPage(options?: {
       hasMore: false,
     };
   }
-  const hasDateFilter = Boolean(options?.dateFrom || options?.dateTo);
   const fetchFn = async (): Promise<CursorPageResult<Order>> => {
     try {
       const colRef = collection(db, 'orders');
@@ -3150,23 +2870,25 @@ export async function getOrdersPage(options?: {
       }
       constraints.push(limit(pageSize));
       const q = query(colRef, ...constraints);
-      const snapshot = !options?.cursor && !hasDateFilter
-        ? await getDocsCacheFirstWhenSynced(q, 'orders_page', TXN_PAGE_TTL_MS, Boolean(options?.forceRefresh), pageSize)
+      const snapshot = !options?.cursor
+        ? await getDocsCacheFirstWhenSynced(q, pageCacheKey, TXN_PAGE_TTL_MS, Boolean(options?.forceRefresh), pageSize)
         : await getDocs(q);
       if (!snapshot?.metadata?.fromCache) {
         perfTrackRead(`orders/getOrdersPage(${pageSize})`, snapshot.size || 1);
       }
       const items = snapshot.docs.map((docSnap: any) => ({ id: docSnap.id, ...docSnap.data() } as Order));
-      if (!options?.cursor && !hasDateFilter && items.length > 0) {
-        localStore.set('orders', items);
-        localStore.set('orders_page', {
+      if (!options?.cursor) {
+        localStore.set(pageCacheKey, {
           pageSize,
           items,
           hasMore: snapshot.docs.length >= pageSize,
           lastSortValue: items[items.length - 1]?.createdAt ?? null,
         });
-        dbCache.setLimitedOrders(pageSize, items);
-        localStore.set('orders_limited', { limitCount: pageSize, items });
+        if (!hasDateFilter && items.length > 0) {
+          localStore.set('orders', items);
+          dbCache.setLimitedOrders(pageSize, items);
+          localStore.set('orders_limited', { limitCount: pageSize, items });
+        }
       }
       return {
         items,
@@ -3183,9 +2905,9 @@ export async function getOrdersPage(options?: {
       };
     }
   };
-  return options?.cursor || hasDateFilter
+  return options?.cursor
     ? fetchFn()
-    : dedupeDbRead(`getOrdersPage:${pageSize}`, fetchFn, Boolean(options?.forceRefresh));
+    : dedupeDbRead(`getOrdersPage:${pageCacheKey}:${pageSize}`, fetchFn, Boolean(options?.forceRefresh));
 }
 
 export async function getOrdersByCustomer(customerId: string, limitCount: number = 50): Promise<Order[]> {
@@ -3249,43 +2971,6 @@ export async function getOrderById(id: string): Promise<Order | null> {
   } catch (error) {
     if (isBreakerOrQuotaStopError(error)) throw error;
     return null;
-  }
-}
-
-export function subscribeToOrders(callback: (orders: Order[]) => void, limitCount?: number): () => void {
-  if (!auth?.currentUser) return () => {};
-  try {
-    const colRef = collection(db, 'orders');
-    const effectiveLimit = Math.min(Math.max(limitCount || 200, 1), 500);
-    const q = query(colRef, orderBy('createdAt', 'desc'), limit(effectiveLimit));
-    const releaseListener = perfTrackListener('orders/subscribe');
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const list: Order[] = [];
-      snapshot.forEach(docSnap => {
-        list.push({ id: docSnap.id, ...docSnap.data() } as Order);
-      });
-      perfTrackRead('orders/snapshot', snapshot.docChanges().length || 1);
-      if (!limitCount) {
-        dbCache.orders = list;
-        localStore.set('orders', list);
-      }
-      callback(list);
-    }, (error) => {
-      console.warn('subscribeToOrders listener notice:', error);
-      if (!isBreakerOrQuotaStopError(error)) {
-        getOrders({ limitCount }).then(callback).catch(() => {});
-      }
-    });
-    return () => {
-      releaseListener();
-      unsubscribe();
-    };
-  } catch (err) {
-    console.warn('Failed to attach subscribeToOrders:', err);
-    if (!isBreakerOrQuotaStopError(err)) {
-      getOrders({ limitCount }).then(callback).catch(() => {});
-    }
-    return () => {};
   }
 }
 
@@ -4510,8 +4195,12 @@ export async function getInvoicesPage(options?: {
 }): Promise<CursorPageResult<Invoice>> {
   const pageSize = Math.max(10, Math.min(options?.pageSize ?? 50, 500));
   const cached = localStore.get<Invoice[]>('invoices') || [];
-  if (!options?.forceRefresh && !options?.cursor && !options?.dateFrom && !options?.dateTo) {
-    const freshPage = localStore.getFresh<{ pageSize: number; items: Invoice[]; hasMore: boolean; lastSortValue: number | null }>('invoices_page', TXN_PAGE_TTL_MS);
+  const hasDateFilter = Boolean(options?.dateFrom || options?.dateTo);
+  const pageCacheKey = hasDateFilter
+    ? `invoices_page_${options?.dateFrom || 'any'}_${options?.dateTo || 'any'}`
+    : 'invoices_page';
+  if (!options?.forceRefresh && !options?.cursor) {
+    const freshPage = localStore.getFresh<{ pageSize: number; items: Invoice[]; hasMore: boolean; lastSortValue: number | null }>(pageCacheKey, TXN_PAGE_TTL_MS);
     if (freshPage && freshPage.pageSize >= pageSize) {
       const sliced = freshPage.items.slice(0, pageSize);
       const lastItem = sliced[sliced.length - 1];
@@ -4529,7 +4218,6 @@ export async function getInvoicesPage(options?: {
       hasMore: false,
     };
   }
-  const hasDateFilter = Boolean(options?.dateFrom || options?.dateTo);
   const fetchFn = async (): Promise<CursorPageResult<Invoice>> => {
     try {
       const colRef = collection(db, 'invoices');
@@ -4550,8 +4238,8 @@ export async function getInvoicesPage(options?: {
       }
       constraints.push(limit(pageSize));
       const q = query(colRef, ...constraints);
-      const snapshot = !options?.cursor && !hasDateFilter
-        ? await getDocsCacheFirstWhenSynced(q, 'invoices_page', TXN_PAGE_TTL_MS, Boolean(options?.forceRefresh), pageSize)
+      const snapshot = !options?.cursor
+        ? await getDocsCacheFirstWhenSynced(q, pageCacheKey, TXN_PAGE_TTL_MS, Boolean(options?.forceRefresh), pageSize)
         : await getDocs(q);
       if (!snapshot?.metadata?.fromCache) {
         perfTrackRead(`invoices/getInvoicesPage(${pageSize})`, snapshot.size || 1);
@@ -4576,16 +4264,18 @@ export async function getInvoicesPage(options?: {
           ...data,
         } as Invoice;
       });
-      if (!options?.cursor && !hasDateFilter && items.length > 0) {
-        localStore.set('invoices', items);
-        localStore.set('invoices_page', {
+      if (!options?.cursor) {
+        localStore.set(pageCacheKey, {
           pageSize,
           items,
           hasMore: snapshot.docs.length >= pageSize,
           lastSortValue: items[items.length - 1]?.generatedAt ?? null,
         });
-        dbCache.setLimitedInvoices(pageSize, items);
-        localStore.set('invoices_limited', { limitCount: pageSize, items });
+        if (!hasDateFilter && items.length > 0) {
+          localStore.set('invoices', items);
+          dbCache.setLimitedInvoices(pageSize, items);
+          localStore.set('invoices_limited', { limitCount: pageSize, items });
+        }
       }
       return {
         items,
@@ -4602,64 +4292,9 @@ export async function getInvoicesPage(options?: {
       };
     }
   };
-  return options?.cursor || hasDateFilter
+  return options?.cursor
     ? fetchFn()
-    : dedupeDbRead(`getInvoicesPage:${pageSize}`, fetchFn, Boolean(options?.forceRefresh));
-}
-
-export function subscribeToInvoices(callback: (invoices: Invoice[]) => void, limitCount?: number): () => void {
-  if (!auth?.currentUser) return () => {};
-  try {
-    const colRef = collection(db, 'invoices');
-    const effectiveLimit = Math.min(Math.max(limitCount || 200, 1), 500);
-    const q = query(colRef, orderBy('generatedAt', 'desc'), limit(effectiveLimit));
-    const releaseListener = perfTrackListener('invoices/subscribe');
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const list: Invoice[] = [];
-      snapshot.forEach(docSnap => {
-        const data = docSnap.data();
-        list.push({ 
-          id: docSnap.id, 
-          invoiceNumber: data.invoiceNumber || `INV-${docSnap.id.substring(0, 8)}`,
-          generatedAt: data.generatedAt || data.createdAt || Date.now(),
-          voided: data.voided ?? false,
-          discountAmount: data.discountAmount || 0,
-          shippingCharge: data.shippingCharge || 0,
-          totalAmount: data.totalAmount || 0,
-          amountPaid: data.amountPaid || 0,
-          amountDue: data.amountDue || 0,
-          paymentStatus: data.paymentStatus || 'Paid',
-          orderId: data.orderId || '',
-          customerName: data.customerName || 'Walk-in Customer',
-          customerPhone: data.customerPhone || '',
-          items: data.items || [],
-          ...data 
-        } as Invoice);
-      });
-      perfTrackRead('invoices/snapshot', snapshot.docChanges().length || 1);
-      list.sort((a, b) => (b.generatedAt || 0) - (a.generatedAt || 0));
-      if (!limitCount) {
-        dbCache.invoices = list;
-        localStore.set('invoices', list);
-      }
-      callback(list);
-    }, (error) => {
-      console.warn('subscribeToInvoices listener notice:', error);
-      if (!isBreakerOrQuotaStopError(error)) {
-        getInvoices({ limitCount: effectiveLimit }).then(callback).catch(() => {});
-      }
-    });
-    return () => {
-      releaseListener();
-      unsubscribe();
-    };
-  } catch (err) {
-    console.warn('Failed to attach subscribeToInvoices:', err);
-    if (!isBreakerOrQuotaStopError(err)) {
-      getInvoices({ limitCount: limitCount || 200 }).then(callback).catch(() => {});
-    }
-    return () => {};
-  }
+    : dedupeDbRead(`getInvoicesPage:${pageCacheKey}:${pageSize}`, fetchFn, Boolean(options?.forceRefresh));
 }
 
 export async function migrateExistingInvoices(): Promise<{ totalMigrated: number }> {
@@ -5634,47 +5269,6 @@ export async function getSuppliersSummaryAggregate(): Promise<{
       totalOutstandingDue: all.reduce((s, sup) => s + (sup.outstandingDue || 0), 0),
     };
   }
-}
-
-export function subscribeToSuppliers(callback: (suppliers: Supplier[]) => void): () => void {
-  if (!auth?.currentUser) return () => {};
-  try {
-    const colRef = collection(db, 'suppliers');
-    const q = query(colRef, orderBy('createdAt', 'desc'), limit(250));
-    const releaseListener = perfTrackListener('suppliers/subscribe');
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      if (!snapshot?.metadata?.fromCache) {
-        perfTrackRead('suppliers/snapshot', snapshot.docChanges().length || 1);
-      }
-      const list: Supplier[] = [];
-      snapshot.forEach((docSnap) => {
-        list.push(mapSupplierDoc(docSnap));
-      });
-      dbCache.suppliers = list;
-      localStore.set('suppliers', list);
-      callback(list);
-    }, (error) => {
-      console.warn('subscribeToSuppliers listener notice:', error);
-      if (!isBreakerOrQuotaStopError(error)) {
-        getSuppliers().then(callback).catch(() => {});
-      }
-    });
-    return () => {
-      releaseListener();
-      unsubscribe();
-    };
-  } catch (err) {
-    console.warn('Failed to attach subscribeToSuppliers:', err);
-    if (!isBreakerOrQuotaStopError(err)) {
-      getSuppliers().then(callback).catch(() => {});
-    }
-    return () => {};
-  }
-}
-
-export async function getActiveSuppliers(): Promise<Supplier[]> {
-  const all = await getSuppliers();
-  return all.filter(s => s.status !== 'inactive');
 }
 
 export async function addSupplier(supplierData: Omit<Supplier, 'id' | 'supplierCode' | 'totalPurchases' | 'totalPaid' | 'outstandingDue' | 'currentBalance' | 'createdAt'>): Promise<string> {

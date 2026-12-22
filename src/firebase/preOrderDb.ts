@@ -17,13 +17,12 @@ import {
   writeBatch,
   arrayUnion,
   isBreakerOrQuotaStopError,
-  onSnapshot,
   DocumentData,
   QueryDocumentSnapshot,
   Transaction,
 } from './meteredFirestore';
 import { auth, db } from './config';
-import { perfTrackListener, perfTrackRead, perfTrackWrite, perfTimeAsync } from '../utils/perfLogger';
+import { perfTrackRead, perfTrackWrite, perfTimeAsync } from '../utils/perfLogger';
 import { registerPublicTrackingSyncer } from './trackingSyncBridge';
 import {
   SHARED_ACCOUNTING_TAG,
@@ -1675,21 +1674,6 @@ export async function getPreOrders(
     lastDoc,
     hasMore: snap.docs.length === pageSize,
   };
-}
-
-export async function getPreOrdersList(maxCount: number = 500): Promise<PreOrder[]> {
-  if (!auth?.currentUser || maxCount <= 0) return [];
-  const all: PreOrder[] = [];
-  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
-  while (all.length < maxCount) {
-    const batchSize = Math.min(100, maxCount - all.length);
-    const page = await getPreOrders({ limitCount: batchSize, cursor });
-    if (!page.items || page.items.length === 0) break;
-    all.push(...page.items);
-    if (!page.hasMore || !page.lastDoc) break;
-    cursor = page.lastDoc;
-  }
-  return all;
 }
 
 export const PRE_ORDER_DETAIL_CACHE_TTL_MS = 2 * 60_000; // 2 minutes
@@ -7307,19 +7291,6 @@ export async function getPreOrderAuditLogs(
   }
 }
 
-export async function getPreOrderNotifications(
-  limitCount: number = 30
-): Promise<PreOrderNotification[]> {
-  if (!auth?.currentUser) return [];
-  const q = query(
-    collection(db, 'preOrderNotifications'),
-    orderBy('createdAt', 'desc'),
-    limit(limitCount)
-  );
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ ...(d.data() as PreOrderNotification), id: d.id }));
-}
-
 export async function markPreOrderNotificationRead(
   notificationId: string,
   userId: string
@@ -7388,44 +7359,6 @@ export async function getPreOrderAccountingPostings(
     }
     if (err?.code === 'permission-denied') return [];
     throw err;
-  }
-}
-
-export function subscribeToAccountingPostings(
-  callback: (postings: AccountingPosting[]) => void,
-  limitCount: number = 400
-): () => void {
-  if (!auth?.currentUser) return () => {};
-  const safeLimit = Math.min(Math.max(1, limitCount), 400);
-  try {
-    const q = query(
-      collection(db, 'accountingPostings'),
-      orderBy('timestamp', 'desc'),
-      limit(safeLimit)
-    );
-    const releaseListener = perfTrackListener('accountingPostings/subscribe');
-    const unsubscribe = onSnapshot(
-      q,
-      (snap) => {
-        if (!snap?.metadata?.fromCache) {
-          perfTrackRead('accountingPostings/snapshot', snap.docChanges().length || 1);
-        }
-        const rows = snap.docs.map((d) => ({ ...(d.data() as AccountingPosting), id: d.id }));
-        callback(rows);
-      },
-      (err) => {
-        if (isBreakerOrQuotaStopError(err)) return;
-        getPreOrderAccountingPostings(undefined, safeLimit)
-          .then(callback)
-          .catch(() => callback([]));
-      }
-    );
-    return () => {
-      releaseListener();
-      unsubscribe();
-    };
-  } catch {
-    return () => {};
   }
 }
 

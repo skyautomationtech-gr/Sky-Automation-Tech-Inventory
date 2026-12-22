@@ -343,7 +343,7 @@ function testStaticInvariants() {
 
   // getAllUsers must not reference orders
   const getAllUsersStart = dbContent.indexOf('export async function getAllUsers');
-  const getAllUsersEnd = dbContent.indexOf('export function subscribeToUsers');
+  const getAllUsersEnd = dbContent.indexOf('export async function getCategories');
   const getAllUsersBody = dbContent.slice(getAllUsersStart, getAllUsersEnd);
   assert.equal(getAllUsersBody.includes("'orders'"), false, 'getAllUsers must never reference orders');
 

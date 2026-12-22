@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import type { QueryDocumentSnapshot, DocumentData } from '../firebase/meteredFirestore';
 import { Invoice, UserProfile, Order, CompanySettings, Product, SubBrand } from '../types';
-import { getInvoicesPage, getCollectionCount, voidInvoiceRecord, getOrders, getCompanySettings, getProductsPage, localStore } from '../firebase/db';
+import { getInvoicesPage, getCollectionCount, voidInvoiceRecord, getOrdersPage, getCompanySettings, getProductsPage, localStore } from '../firebase/db';
 import { useVirtualRows } from '../hooks/useVirtualRows';
 import { getRolePermissions, getCachedRolePermissionsSync } from '../firebase/preOrderBootstrap';
 import { getBrandLogo, getSubBrandCompanyInfo } from '../utils/brandLogos';
@@ -120,7 +120,7 @@ export default function InvoiceManagement({
         const [invoicesPage, totalCount, ordersData, settingsData, productsData, permsData] = await Promise.all([
           invoicesPagePromise,
           getCollectionCount('invoices').catch(() => 0),
-          getOrders({ limitCount: 40 }),
+          getOrdersPage({ pageSize: 30 }).then((p) => p.items),
           getCompanySettings(),
           getProductsPage({ pageSize: 30, archived: false, status: 'approved' }).then((p) => p.items),
           getRolePermissions()

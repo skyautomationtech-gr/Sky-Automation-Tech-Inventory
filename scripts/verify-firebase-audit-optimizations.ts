@@ -283,9 +283,9 @@ function testStaticAuditInvariants() {
   assert.ok(dueSrc.includes('includeSettled: false'), 'DuePayments initial mount must skip fetching 60 settled orders');
 
   const prodMgmtSrc = readSrc('src/components/ProductManagement.tsx');
-  assert.ok(prodMgmtSrc.includes('getStockLogs(productId, 15)'), 'ProductManagement delete check must limit stock log sample to 15');
+  assert.ok(prodMgmtSrc.includes('checkProductReferencesQuick'), 'ProductManagement delete check must use checkProductReferencesQuick');
 
-  // 5. All legacy subscribeTo* helpers in db.ts & preOrderDb.ts must specify limit()
+  // 5. All unused legacy subscribeTo* helpers in db.ts & preOrderDb.ts must be removed
   const dbSrc = readSrc('src/firebase/db.ts');
   for (const fnName of [
     'subscribeToUsers',
@@ -299,11 +299,7 @@ function testStaticAuditInvariants() {
     'subscribeToInvoices',
     'subscribeToSuppliers',
   ]) {
-    const start = dbSrc.indexOf(`export function ${fnName}`);
-    assert.ok(start >= 0, `${fnName} must exist`);
-    const body = dbSrc.slice(start, start + 1400);
-    assert.ok(body.includes('limit('), `${fnName} must have an explicit limit() bound`);
-    assert.ok(body.includes('perfTrackListener('), `${fnName} must register perfTrackListener`);
+    assert.ok(!dbSrc.includes(`export function ${fnName}`), `${fnName} must be removed as unused dead code`);
   }
 
   // 6. Maintenance & registry scans must specify limit()

@@ -461,3 +461,107 @@
 | **13** *(same)* | **`GlobalSearchPalette` "Load Cloud Records" (`Ctrl+K`)** (`GlobalSearchPalette.tsx:123-167`) | **150 – 400** *(on click)* | Query only the active selected entity tab or reuse already-cached `localStore` arrays instead of firing 9 queries at once. | **Low** |
 | **14** *(same)* | **`SupplierManagement` & `PreOrderSupplierManagement` Detail Clicks** (`SupplierManagement.tsx:190`, `PreOrderSupplierManagementView.tsx:177`) | **100 – 300** | Query `stockLogs` with `where('supplierId')` instead of reading 50 global `stockLogs`; reuse cached orders/private costs. | **Low** |
 | **15** *(same)* | **`CustomerManagement` Detail Click (3 Queries / Customer) + `PublicTrackingPortal` 5m Polling** (`CustomerManagement.tsx:213-216`, `PublicTrackingPortal.tsx:575`) | **60 – 250** | Lazy-load Customer Pre-Orders tab on demand & deduplicate `customerId` vs `customerPhone` lookup; optionally increase external `/track/:token` poll interval from 5m to 10–15m. | **Low** |
+
+
+---
+
+# Part 5: Final Verification & Static Audit Status (2026-12-21)
+
+> **Static Analysis Only:** All read counts below are static estimates from current source code (production build without `<React.StrictMode>` 2x), assuming typical dataset sizes (~120 active products, ~10–30 daily orders, ~100–250 customers, ~60–150 pre-orders, ~10–30 staff, ~2 selling sub-brands). Exact production billing must be confirmed in Firebase Console Usage.
+
+## 11. Small Safe Fixes Applied in Part 5
+1. **`src/firebase/db.ts:206-212` (`getDocsCacheFirstWhenSynced`)**: Accept empty `cachedSnap` when `localStore.isSyncFresh(syncKey, maxAgeMs)` is true and `minExpectedCount === undefined`, fixing repeated server hits on legitimately empty collections (`productColors`, `productModels`, `brands`).
+2. **`src/components/CompanySettingsView.tsx:449-461`**: Keyed the counter/reference-count `useEffect` by primitive `sellingBrandCodesKey` (sorted comma-joined `shortCode`s) instead of the `sellingBrands` array reference so `loadCountersAndRefs` does not re-fire on unrelated `companySettings`/`subBrandsList` reference updates.
+3. **`src/components/ProductManagement.tsx:344`**: Increased product search debounce from `250ms` to `450ms` to reduce prefix query bursts while typing.
+
+## 12. Estimated Reads by Role (Current Code)
+
+### A. Key User Flows (Super Admin vs. Brand Admin)
+| Flow | Super Admin (Cold / Warm) | Brand Admin (Cold / Warm) | Notes |
+|---|---|---|---|
+| **Login + Idle 10 minutes** | **~18–65** cold / **1–8** warm / **0** idle | **~18–65** cold / **1–8** warm / **0** idle | `users/{uid}` (1) + `settings/company` (1) + `settings/rolePermissions` (1) + `subBrands` (0–5) + ref tables (`categories`, `brands`, `productColors`, `productModels`, 30m TTL, empty cached) + Dashboard (`1` `onSnapshot` + `0–7` daily sales docs). **0** `getCountFromServer` badge queries; **0** attendance/presence reads. |
+| **One product edit** (`updateProduct`) | **2** txn reads (`products/{id}` + `dashboard_summary/inventory`) + **0** startup queries | **2** txn reads + **0** startup queries | Only 1 write (`products/{id}` + summary delta); local caches patched in-place. Non-inventory-affecting fields = **0** reads. |
+| **One stock-in** (`StockOperations`) | **2** txn reads (`products/{id}` + `dashboard_summary/inventory`) + **0** startup queries | **2** txn reads + **0** startup queries | `addStockLog` appends 1 doc and prepends to local cache; **0** full reloads. |
+| **One pre-order drawer open** (`PreOrderDetailDrawer`) | **<= 4 queries** (~5–25 docs) / **0** reopen <2m | **<= 3 queries** (~4–20 docs, no `private/cost` if restricted) / **0** reopen <2m | Loads only `preOrders/{id}`, `payments` (limit 100), `statusHistory` (limit 50), and `private/cost` if permitted. All other tabs (`audit`, `receipts`, `accountingPostings`, `supplierPayments`, `shipments`) are lazy & cached 2m. |
+| **One payment collection** (`collectPreOrderPayment`) | **~10–15 + `2K` docs** (Cash auto-verified) / **~5–7 + `2K`** (non-Cash pending) | **~5–7 + `2K` docs** (non-Cash pending or non-admin) | `K` = existing payments on that order (read once via query + locked via `txn.get`). Auto-verified Cash reads `opening_city_bank`, `fin_accounts/{id}`, `fin_ledger/{advId}`, `fin_summary/global`, `fin_summary/daily_{date}`. |
+
+### B. Opening Each Sidebar Screen Once (Cold Session / Warm Cache)
+| Sidebar Screen | Super Admin | Brand Admin | Notes |
+|---|---|---|---|
+| **Dashboard** | 1–8 / 1 | 1–8 / 1 | Single `onSnapshot` on `dashboard_summary/inventory` + up to 7 daily sales docs (3m RAM cache). |
+| **Products & Stock / Out of Stock / Archive / Pending / Deletion Requests** | 1–30 / 0 (<5m) | 1–30 / 0 (<5m) | Brand Admin cannot access Archive / Pending / Deletion Requests. Search debounce now 450ms. |
+| **Categories / Brands / Attributes** | 0 / 0 | 0 / 0 | Renders cached login props; mutations patch local state only. |
+| **Stock In / Out / Adjust / Master Ledger** | 80–110 / 0 (<5m) | 80–110 / 0 (<5m) | Shares `products_page(30)` + `stockLogs(80)`. |
+| **Pre-Orders: Overview** | 18 / 0 (<3m) | 18 / 0 (<3m) | "Load Detailed" is manual button only. |
+| **Pre-Orders: Create Pre-Order** | 0–30 / 0 (<15m) | 0–30 / 0 (<15m) | Cached `suppliers(250)`; +1–2 docs per BD phone lookup. |
+| **Pre-Orders: All Pre-Orders** | 26 (+cold suppliers) | 26 (+cold suppliers) | All composite indexes added; zero silent unfiltered fallback; `filterKey` cursor fix prevents double-fetch. |
+| **Pre-Orders: Payment Management** | 27–37 (1 summary + 26 page + up to 10 parents) | 27–37 (1 summary + 26 page + up to 10 parents) | **Fixed:** Brand Admin now uses 1-doc `preOrderStats/summary.byBrand` (no 120+50 scan!). |
+| **Pre-Orders: Shipment Tracking** | 20–60 (+cold suppliers) | 20–60 (+cold suppliers) | Bounded `limit(60)`. |
+| **Pre-Orders: Customer Tracking Links** | 25 (50 if auto-expiry runs) | 25 (50 if auto-expiry runs) | Bulk actions gated behind confirmation dialog. |
+| **Pre-Orders: Supplier Management** | 15–30 (+30–100 on click) | Restricted / same if permitted | Bounded `limit(150/200)` + max 25 `private/cost`. |
+| **Pre-Orders: Reminders Center** | 15–32 | 15–32 | Manual Refresh runs daily scan. |
+| **Pre-Orders: Reports & History** | 0 on open (250–700 on Load) | 0 on open (250–700 on Load) | Manual button, 3m RAM cache. |
+| **Pre-Orders: Help & Guide** | 0 | 0 | Static content. |
+| **Sales: Order Desk / Orders** | 121 / 0 (<5m) | 121 / 0 (<5m) | `orders(30) + count(1) + customers(60) + products(30)`. |
+| **Sales: Invoices** | 71–102 / 0 (<5m) | 71–102 / 0 (<5m) | Still calls separate `getOrders({ limitCount: 40 })` (see §13.D). |
+| **Sales: Due Payments** | 10–50 (+60 on Settled tab) | 10–50 (+60 on Settled tab) | Bounded `dueOrders(50)`. |
+| **Finance: Accounts** | ~9–35 / 0 (<15m meta) | Super Admin Only | 15m `localStore` cache persists across F5 refresh. |
+| **Finance: Transactions / Income & Expense** | ~32–65 / 0 (warm) | Super Admin Only | Defaults to current month; `fin_ledger(31)` + `fin_summary`. |
+| **Finance: Sales & Collection** | ~15–65 / 0 (warm) | Super Admin Only | Chunked `in` (`<=30` IDs) order hydration + daily summaries. |
+| **Finance: Courier Settlement / Customer Due** | ~25–62 / 0 (warm) | Super Admin Only | Bounded `limit(30)` pages + `fin_summary/global`. |
+| **Finance: Opening Balances** | **1** (unconfirmed) / 0 (confirmed warm) | Super Admin Only | Uses `settings/inventorySummary` (1 doc); payment match manual button only. |
+| **Finance: Couriers & Settings** | ~10–30 / 0 (warm <15m) | Super Admin Only | 15m `localStore` metadata cache. |
+| **People & CRM: Customers** | 31 (+0–2 on Pre-Orders tab) | 31 (+0–2 on Pre-Orders tab) | Pre-Orders lazy-loaded on tab click; phone query skipped on `customerId` hit. |
+| **People & CRM: Suppliers** | 15–31 (+scoped `stockLogs` on click) | 15–31 (+scoped `stockLogs` on click) | Uses `where('supplierName', '==', ...)` `limit(50)`. |
+| **People & CRM: Users / Permissions / Sign-up Approvals** | 10–35 / 0 (<15m) | 10–35 (registry) / Super Admin Only (perms/pending) | Cached 15m (`limit(250)`). |
+| **Administration: Company Settings** | ~200–801 (1st open, 2 brands) | Super Admin Only | **Fixed:** No longer re-fires on reference-identity changes (`sellingBrandCodesKey`), though initial upfront `countSubBrandReferences` remains (see §13.D). |
+| **Administration: Profile Settings** | 0 (4 tabs) / 10–20 (`security`) | 0 (4 tabs) / 10–20 (`security`) | `loginHistory` only on Security tab. |
+
+## 13. Static Audit Findings (Limits, Listeners, Loops & Remaining Items)
+
+### A. Queries Still Without `limit(...)`
+- **Zero unbounded `getDocs` / `onSnapshot` collection scans remain in runtime code.**
+- The only `query(...)` calls without `limit(...)` are:
+  1. `src/finance/salesAnalytics.ts:774` — `where(documentId(), 'in', chunk)` (strictly capped by chunk size `<= 30` IDs).
+  2. `src/firebase/db.ts:1709-1712` — `getProductBadgeCounts` using `getCountFromServer(...)` (legacy fallback; no longer called on login).
+  3. `src/firebase/dashboardSummary.ts:1239-1249` — `estimateRebuildSummaryReads` using `getCountFromServer(...)` (manual rebuild dialog only).
+  4. `src/firebase/db.ts:2754` & `5613` — `getCollectionCount` (`getCountFromServer`) and `getSuppliersSummaryAggregate` (`getAggregateFromServer`).
+
+### B. `onSnapshot` Listeners & Unsubscribe Hygiene
+- **Active runtime listener (1 total):** `src/components/DashboardView.tsx:154` -> `subscribeDashboardInventorySummary` (`src/firebase/dashboardSummary.ts:1059`), **properly unsubscribed** in the effect cleanup (`return () => { cancelled = true; unsubscribeInventory(); }`).
+- **In-memory/local pub-sub helpers (0 Firestore reads):** `subscribeLowDataMode`, `subscribeFirestoreMeter`, `subscribeQuotaGuardConfig`, `subscribeSubBrandsChange` — all properly unsubscribed.
+- **Unused legacy `onSnapshot` wrappers (0 active callers):** 10 `subscribeTo*` helpers in `src/firebase/db.ts` (`261, 347, 493, 638, 788, 1848, 2928, 3255, 4610, 5639`) + `subscribeToAccountingPostings` in `src/firebase/preOrderDb.ts:7394`. Safe to delete in a future cleanup PR.
+
+### C. `useEffect` Loop & Timer Check
+- **`setInterval` loops:** Only **1** Firestore-touching interval exists: `src/components/PreOrders/PublicTrackingPortal.tsx:579` (**15 minutes**, paused when tab is hidden via `visibilitychange`). All other intervals are local clocks, countdown timers, upload progress bars, or `/version.json` static fetch (0 Firestore reads).
+- **`useEffect` dependencies:** `CompanySettingsView.tsx:449` was stabilized to `[sellingBrandCodesKey]` in Part 5. Remaining object/array deps flagged by static scan (`App.tsx:1136` brand-filter sync, `App.tsx:1367` `popstate` handler, `CompanySettingsView.tsx:525` local form state, `CreatePreOrderView.tsx:407` local form sync, `PreOrderDetailDrawer.tsx:458/462` prop mirrors, `ProfileSettingsView.tsx:86` form fields) do **not** trigger Firestore reads/writes and cannot cause read loops.
+
+### D. Remaining Unfixed Items from Original `docs/FIRESTORE_READ_AUDIT.md` (Low Priority / Optional)
+1. **`CompanySettingsView` upfront `countSubBrandReferences`** (`CompanySettingsView.tsx:435-446`): Initial mount still runs 4 × `limit(100)` queries per sub-brand (~200–801 reads for 2 brands, once per visit) to power the Delete button disabled state (`canDelete = refCount === 0`). Moving to lazy `limit(1)` check on Delete click would save those reads whenever Settings is opened.
+2. **`InvoiceManagement` overlapping `getOrders({ limitCount: 40 })`** (`InvoiceManagement.tsx:123`): Uses a separate cache key from `OrderManagement`'s `orders_page(30)`, duplicating recent order reads if both screens are opened cold.
+3. **`DuePayments` "Recently Settled" tab** (`DuePayments.tsx:122, 146`): Still calls `getOrders({ limitCount: 60 })` on tab switch.
+4. **`OrderManagement` / `InvoiceManagement` date filters**: Still bypass the 5m `orders_page` / `invoices_page` TTL cache (30 reads per date change).
+5. **Login reference tables (`categories`, `brands`, `productColors`, `productModels`)**: Still loaded on login (30m cached; empty-collection bug fixed in Part 5) rather than deferred until opening Product/Order/Stock forms or packed into 1 doc.
+6. **`ProductManagement` `searchProductsBounded`**: Debounce increased to 450ms in Part 5, but still falls back to 2 prefix queries for any search query with `<30` local matches (could use min 2–3 chars or a cached ~120-item catalog pool).
+7. **`CustomerTrackingLinksView` auto-expiry re-fetch**: When `trackingAutoExpiryEnabled` expires links on mount, it immediately re-calls `fetchPage()` (1 extra page read on that mount).
+8. **`ProfileSettingsView` `security` tab**: `loginHistory` (`limit 10–20`) has no TTL cache.
+9. **Legacy `firestore.indexes.json` entries & unused `subscribeTo*` wrappers**: 16 legacy composite indexes (removed collections such as `attendance`, etc.) and 11 unused `subscribeTo*` helper functions can be pruned later.
+10. **Security Rules `get()` overhead**: Cutting query fan-out across Parts 1B–5 already reduced hidden rule `get()` reads proportionally; simplifying 2-doc helper checks into custom claims or single-doc checks remains a future option if rule reads ever matter.
+
+
+---
+
+# Part 6: Final Small Items Complete (2026-12-21)
+
+All remaining low-priority items targeted in Part 6 have been completed with no changes to accounting logic, permissions, brand rules, or existing Firestore data.
+
+## 14. Part 6 Changes & Before/After Estimates
+
+| Item | Before | After | Key Files |
+|---|---|---|---|
+| **1. Company Settings (`countSubBrandReferences`)** | 4 × `limit(100)` per sub-brand on page open (~200–801 reads for 2 brands) | **0 reads** on open; **4 × `limit(1)`** only when Delete is clicked (Delete enabled by default unless only active brand; clear blocking error listing matching collections) | `src/components/CompanySettingsView.tsx`, `src/firebase/subBrandsRegistry.ts` |
+| **2. InvoiceManagement orders lookup** | Separate `getOrders({ limitCount: 40 })` (up to 40 reads) | Reuses shared **`orders_page`** cache via `getOrdersPage({ pageSize: 30 })` (**0 reads** when warm <5m) | `src/components/InvoiceManagement.tsx` |
+| **3. DuePayments Recently Settled** | Uncached `getOrders({ limitCount: 60 })` (up to 60 reads) | Shared 5m-cached `getOrdersPage({ pageSize: 30 })` (**0–30 reads**, **0** when warm <5m) | `src/components/DuePayments.tsx` |
+| **4. Orders & Invoices date filters** | Bypassed cache on every date filter edit (30 reads each) | Date-scoped cache keys (`orders_page_{from}_{to}`, `invoices_page_{from}_{to}`) with **5m TTL** (**0 reads** on repeat range) | `src/firebase/db.ts` |
+| **5. Login catalog lookups** | Loaded `categories`, `brands`, `productColors`, `productModels` on every login (~25–100 cold reads) | **0 reads** at login / Dashboard / Finance / CRM / Settings; lazily loaded per screen (30m TTL cache) only when Product/Pre-Order screens requiring them open | `src/App.tsx` |
+| **6. Dead code cleanup** | 11 unused `subscribeTo*` wrappers + 4 unused read helpers (`getProductAttributes`, `getActiveSuppliers`, `getPreOrdersList`, `getPreOrderNotifications`) | Removed cleanly along with unused `onSnapshot`, `Unsubscribe`, and `perfTrackListener` imports in `db.ts` and `preOrderDb.ts` (0 `onSnapshot` refs remain in either file) | `src/firebase/db.ts`, `src/firebase/preOrderDb.ts` |

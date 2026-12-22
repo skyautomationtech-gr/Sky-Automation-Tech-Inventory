@@ -21,7 +21,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { CompanySettings, Order, SubBrand, UserProfile } from '../types';
-import { getOrders, getDueOrders, recordOrderPayment, deleteOrderPayment, localStore } from '../firebase/db';
+import { getOrdersPage, getDueOrders, recordOrderPayment, deleteOrderPayment, localStore } from '../firebase/db';
 import {
   formatBrandBadgeMeta,
   getSellingSubBrands,
@@ -119,7 +119,7 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
       if (includeSettled) {
         const [dueList, recentList] = await Promise.all([
           getDueOrders(50),
-          getOrders({ limitCount: 60 })
+          getOrdersPage({ pageSize: 30 }).then((p) => p.items)
         ]);
         settledLoadedRef.current = true;
         mergeReceivableOrders([...(dueList || []), ...(recentList || [])], false);
@@ -143,7 +143,7 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
     if (activeTab === 'recently_settled' && !settledLoadedRef.current) {
       let cancelled = false;
       setLoading(true);
-      getOrders({ limitCount: 60 })
+      getOrdersPage({ pageSize: 30 }).then((p) => p.items)
         .then((recentList) => {
           if (cancelled) return;
           settledLoadedRef.current = true;

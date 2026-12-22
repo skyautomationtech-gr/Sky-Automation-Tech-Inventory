@@ -535,15 +535,15 @@ export async function countSubBrandReferences(brandId: string): Promise<{
 }> {
   const code = normalizeSubBrandCode(brandId);
   const [prodSnap, ordSnap, invSnap, poSnap] = await Promise.all([
-    getDocs(query(collection(db, 'products'), where('subBrand', '==', code), limit(100))),
-    getDocs(query(collection(db, 'orders'), where('subBrand', '==', code), limit(100))),
-    getDocs(query(collection(db, 'invoices'), where('subBrand', '==', code), limit(100))),
-    getDocs(query(collection(db, 'preOrders'), where('subBrand', '==', code), limit(100))),
+    getDocs(query(collection(db, 'products'), where('subBrand', '==', code), limit(1))),
+    getDocs(query(collection(db, 'orders'), where('subBrand', '==', code), limit(1))),
+    getDocs(query(collection(db, 'invoices'), where('subBrand', '==', code), limit(1))),
+    getDocs(query(collection(db, 'preOrders'), where('subBrand', '==', code), limit(1))),
   ]);
-  const products = prodSnap.size;
-  const orders = ordSnap.size;
-  const invoices = invSnap.size;
-  const preOrders = poSnap.size;
+  const products = prodSnap.size > 0 ? 1 : 0;
+  const orders = ordSnap.size > 0 ? 1 : 0;
+  const invoices = invSnap.size > 0 ? 1 : 0;
+  const preOrders = poSnap.size > 0 ? 1 : 0;
   return {
     products,
     orders,
@@ -557,8 +557,13 @@ export async function deleteUnusedSubBrand(brandId: string): Promise<void> {
   const code = normalizeSubBrandCode(brandId);
   const refs = await countSubBrandReferences(code);
   if (refs.total > 0) {
+    const matched: string[] = [];
+    if (refs.products > 0) matched.push('Products');
+    if (refs.orders > 0) matched.push('Orders');
+    if (refs.invoices > 0) matched.push('Invoices');
+    if (refs.preOrders > 0) matched.push('Pre-Orders');
     throw new Error(
-      `Cannot delete ${code}: referenced by ${refs.total} record(s) (Products: ${refs.products}, Orders: ${refs.orders}, Invoices: ${refs.invoices}, Pre-Orders: ${refs.preOrders}). Deactivate it instead.`
+      `Cannot delete ${code}: existing records found in ${matched.join(', ')}. Deactivate it instead.`
     );
   }
   const existing = await getSubBrands({ forceRefresh: true });

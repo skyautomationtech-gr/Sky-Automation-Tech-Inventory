@@ -341,7 +341,7 @@ export default function ProductManagement({
   cursorHistoryRef.current = cursorHistory;
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(search), 250);
+    const t = setTimeout(() => setDebouncedSearch(search), 450);
     return () => clearTimeout(t);
   }, [search]);
 

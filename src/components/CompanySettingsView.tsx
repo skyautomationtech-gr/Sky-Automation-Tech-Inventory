@@ -100,7 +100,6 @@ import {
 import {
   LegacySatReassignmentPreview,
   applyHistoricalBrandReassignment,
-  countSubBrandReferences,
   createSubBrand,
   deleteUnusedSubBrand,
   getLegacySatReassignmentPreview,
@@ -206,7 +205,6 @@ export default function CompanySettingsView({
   );
   const [countersByBrand, setCountersByBrand] = useState<Record<string, number>>({});
   const [satCounterReadOnly, setSatCounterReadOnly] = useState<number>(0);
-  const [refCountsMap, setRefCountsMap] = useState<Record<string, number>>({});
   const [previewBrandCode, setPreviewBrandCode] = useState<string>('GZ');
 
   // Sub-Brand Modal State
@@ -418,7 +416,7 @@ export default function CompanySettingsView({
     return () => unsub();
   }, [companySettings]);
 
-  const loadCountersAndRefs = async (brands: SubBrand[]) => {
+  const loadInvoiceCounters = async () => {
     try {
       const cSnap = await getDoc(doc(db, 'settings', 'invoiceCounters'));
       if (cSnap.exists()) {
@@ -431,24 +429,16 @@ export default function CompanySettingsView({
         setSatCounterReadOnly(Number(d.satCounter || 0));
       }
     } catch {}
-
-    const counts: Record<string, number> = {};
-    await Promise.all(
-      brands.map(async (b) => {
-        try {
-          const r = await countSubBrandReferences(b.shortCode);
-          counts[b.shortCode] = r.total;
-        } catch {
-          counts[b.shortCode] = 1; // keep delete conservative on transient error
-        }
-      })
-    );
-    setRefCountsMap(counts);
   };
+
+  const sellingBrandCodesKey = useMemo(
+    () => sellingBrands.map((b) => b.shortCode).sort().join(','),
+    [sellingBrands]
+  );
 
   useEffect(() => {
     if (sellingBrands.length > 0) {
-      void loadCountersAndRefs(sellingBrands);
+      void loadInvoiceCounters();
       if (!sellingBrands.some((b) => b.shortCode === previewBrandCode)) {
         setPreviewBrandCode(activeSellingBrands[0]?.shortCode || sellingBrands[0].shortCode);
       }
@@ -456,7 +446,8 @@ export default function CompanySettingsView({
         setReassignTargetBrand(activeSellingBrands[0]?.shortCode || 'GZ');
       }
     }
-  }, [sellingBrands]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sellingBrandCodesKey]);
 
   // Sync initial settings from prop
   useEffect(() => {
@@ -965,7 +956,7 @@ export default function CompanySettingsView({
       setSuccessMsg(
         `Reassigned tags to ${reassignTargetBrand} (Products: ${res.products}, Orders: ${res.orders}, Invoices: ${res.invoices}, Pre-Orders: ${res.preOrders}). Printed IDs, SKUs & barcodes preserved.`
       );
-      void loadCountersAndRefs(sellingBrands);
+      void loadInvoiceCounters();
       setTimeout(() => setSuccessMsg(''), 5000);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to reassign records.');
@@ -1927,11 +1918,9 @@ export default function CompanySettingsView({
                     {sellingBrands.map((brand) => {
                       const currentCount = countersByBrand[brand.shortCode] ?? 0;
                       const nextInvoicePreview = `${brand.invoicePrefix}-${String(currentCount + 1).padStart(4, '0')}`;
-                      const refCount = refCountsMap[brand.shortCode];
                       const isOnlyActive =
                         brand.active !== false && activeSellingBrands.length <= 1;
-                      const canDelete =
-                        refCount === 0 && !isOnlyActive && isSuperAdmin;
+                      const canDelete = !isOnlyActive && isSuperAdmin;
 
                       return (
                         <div
@@ -2031,11 +2020,7 @@ export default function CompanySettingsView({
                           {isSuperAdmin && (
                             <div className="flex items-center justify-between gap-2 pt-1">
                               <span className="text-[10px] font-mono text-slate-400">
-                                {refCount === undefined
-                                  ? 'Checking links...'
-                                  : refCount === 0
-                                    ? '0 linked records'
-                                    : `${refCount}+ linked records`}
+                                Links checked on delete
                               </span>
                               <div className="flex items-center gap-1.5">
                                 <button
@@ -2067,11 +2052,9 @@ export default function CompanySettingsView({
                                   disabled={!canDelete}
                                   onClick={() => handleDeleteBrand(brand)}
                                   title={
-                                    refCount && refCount > 0
-                                      ? `Cannot delete: ${refCount}+ linked records exist. Disable instead.`
-                                      : isOnlyActive
-                                        ? 'Cannot delete last active selling brand'
-                                        : 'Delete unused sub-brand'
+                                    isOnlyActive
+                                      ? 'Cannot delete last active selling brand'
+                                      : 'Delete unused sub-brand (checks linked records on click)'
                                   }
                                   className="p-1.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                                 >

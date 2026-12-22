@@ -1175,47 +1175,38 @@ function AppContent() {
     }
   };
 
+  const loadedLookupsRef = useRef<{
+    categories: boolean;
+    brands: boolean;
+    colors: boolean;
+    models: boolean;
+  }>({ categories: false, brands: false, colors: false, models: false });
+
   useEffect(() => {
     if (isWorkspaceReady && user) {
       perfMarkDashboardVisible();
       let cancelled = false;
 
-      // Dynamically load heavy catalog DB module once workspace is ready
-      import('./firebase/db')
-        .then((dbMod) => {
-          if (cancelled) return;
-          // Load static lookup tables (badges read directly from dashboard_summary/inventory — 0 getCountFromServer calls)
-          Promise.all([
-            getRolePermissions(),
-            dbMod.getCategories(),
-            dbMod.getBrands(),
-            dbMod.getProductColors(),
-            dbMod.getProductModels(),
-            currentTab !== 'dashboard'
-              ? loadDashboardInventorySummaryOnce(false).catch((err) => {
-                  if (isBreakerOrQuotaStopError(err)) throw err;
-                  return null;
-                })
-              : Promise.resolve(getCachedDashboardInventorySummary()),
-          ])
-            .then(([perms, cats, brs, cols, mods, invSummaryDoc]) => {
-              if (cancelled) return;
-              setRolePermissions(perms);
-              setRolePermissionsLoaded(true);
-              if (cats?.length) setCategories(cats);
-              if (brs?.length) setBrands(brs);
-              if (cols?.length) setProductColors(cols);
-              if (mods?.length) setProductModels(mods);
-              if (invSummaryDoc) setDashboardInventorySummary(invSummaryDoc);
+      // Load only role permissions and summary badge doc on login; catalog lookups load lazily per screen.
+      Promise.all([
+        getRolePermissions(),
+        currentTab !== 'dashboard'
+          ? loadDashboardInventorySummaryOnce(false).catch((err) => {
+              if (isBreakerOrQuotaStopError(err)) throw err;
+              return null;
             })
-            .catch((err) => {
-              if (isBreakerOrQuotaStopError(err)) {
-                setCircuitBreakerTrips(getCircuitBreakerTrips());
-              }
-              if (!cancelled) setRolePermissionsLoaded(true);
-            });
+          : Promise.resolve(getCachedDashboardInventorySummary()),
+      ])
+        .then(([perms, invSummaryDoc]) => {
+          if (cancelled) return;
+          setRolePermissions(perms);
+          setRolePermissionsLoaded(true);
+          if (invSummaryDoc) setDashboardInventorySummary(invSummaryDoc);
         })
-        .catch(() => {
+        .catch((err) => {
+          if (isBreakerOrQuotaStopError(err)) {
+            setCircuitBreakerTrips(getCircuitBreakerTrips());
+          }
           if (!cancelled) setRolePermissionsLoaded(true);
         });
 
@@ -1224,6 +1215,94 @@ function AppContent() {
       };
     }
   }, [isWorkspaceReady, user?.id]);
+
+  // Lazy-load catalog lookup tables (30-min TTL cached) only when a screen/form requiring them opens.
+  useEffect(() => {
+    if (!isWorkspaceReady || !user) return;
+    const needCategories = [
+      'products',
+      'preorder_create',
+      'preorder_list',
+      'preorder_payments',
+      'preorder_suppliers',
+      'preorder_tracking',
+      'preorder_links',
+    ].includes(currentTab);
+    const needBrands = ['products', 'preorder_list', 'preorder_payments'].includes(currentTab);
+    const needColorsModels = currentTab === 'products';
+
+    const fetchCategories = needCategories && !loadedLookupsRef.current.categories;
+    const fetchBrands = needBrands && !loadedLookupsRef.current.brands;
+    const fetchColors = needColorsModels && !loadedLookupsRef.current.colors;
+    const fetchModels = needColorsModels && !loadedLookupsRef.current.models;
+
+    if (!fetchCategories && !fetchBrands && !fetchColors && !fetchModels) return;
+
+    let cancelled = false;
+    import('./firebase/db')
+      .then((dbMod) => {
+        if (cancelled) return;
+        const tasks: Array<Promise<void>> = [];
+        if (fetchCategories) {
+          loadedLookupsRef.current.categories = true;
+          tasks.push(
+            dbMod
+              .getCategories()
+              .then((cats) => {
+                if (!cancelled && cats) setCategories(cats);
+              })
+              .catch(() => {
+                loadedLookupsRef.current.categories = false;
+              })
+          );
+        }
+        if (fetchBrands) {
+          loadedLookupsRef.current.brands = true;
+          tasks.push(
+            dbMod
+              .getBrands()
+              .then((brs) => {
+                if (!cancelled && brs) setBrands(brs);
+              })
+              .catch(() => {
+                loadedLookupsRef.current.brands = false;
+              })
+          );
+        }
+        if (fetchColors) {
+          loadedLookupsRef.current.colors = true;
+          tasks.push(
+            dbMod
+              .getProductColors()
+              .then((cols) => {
+                if (!cancelled && cols) setProductColors(cols);
+              })
+              .catch(() => {
+                loadedLookupsRef.current.colors = false;
+              })
+          );
+        }
+        if (fetchModels) {
+          loadedLookupsRef.current.models = true;
+          tasks.push(
+            dbMod
+              .getProductModels()
+              .then((mods) => {
+                if (!cancelled && mods) setProductModels(mods);
+              })
+              .catch(() => {
+                loadedLookupsRef.current.models = false;
+              })
+          );
+        }
+        void Promise.all(tasks);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isWorkspaceReady, user?.id, currentTab]);
 
   // Handle Auth success from Login Screen
   const handleAuthSuccess = async (profile: UserProfile) => {
