@@ -1,7 +1,6 @@
 import {
   compressSingleImage,
   deleteMediaObject,
-  MediaUploadResult,
   uploadDocumentAsset,
   uploadImage,
   validateDocumentUploadFile,
@@ -21,15 +20,16 @@ export function validateImageFile(file: File): string | null {
 
 export async function compressImageFile(
   file: File,
-  maxDimension: number = 1280,
+  maxDimension: number = 1600,
   quality: number = 0.8
 ): Promise<CompressedImageResult> {
   return compressSingleImage(file, maxDimension, quality);
 }
 
 /**
- * Compresses an image client-side (<= 1280px, WebP/JPEG ~0.8, target <250KB).
- * Product photos route via public image host (Cloudinary default); payment receipts ALWAYS stay private in Firebase Storage.
+ * Compresses an image client-side (<= 1600px, WebP/JPEG 0.8) and uploads to ImageKit.
+ * Product photos route to `/pre-orders`; payment receipts route to `/receipts`.
+ * Returns only the final HTTPS URL string.
  */
 export async function uploadPreOrderImage(
   file: File,
@@ -37,18 +37,17 @@ export async function uploadPreOrderImage(
   options?: {
     onProgress?: (pct: number) => void;
     onPhase?: (phase: 'preparing' | 'uploading') => void;
-    generateThumb?: boolean;
+    onMeta?: (meta: { sizeBytes: number; originalSizeBytes: number; mimeType: string }) => void;
     signal?: AbortSignal;
   }
-): Promise<MediaUploadResult> {
-  return uploadImage(file, {
-    folderPath: `preOrders/${folder}`,
-    visibility: folder === 'receipts' ? 'private' : 'public',
-    maxDimension: 1280,
+): Promise<string> {
+  const targetFolder = folder === 'receipts' ? '/receipts' : '/pre-orders';
+  return uploadImage(file, targetFolder, {
+    maxDimension: 1600,
     quality: 0.8,
-    generateThumb: options?.generateThumb ?? folder === 'products',
     onPhase: options?.onPhase,
     onProgress: options?.onProgress,
+    onMeta: options?.onMeta,
     signal: options?.signal,
   });
 }
@@ -69,19 +68,25 @@ export interface UploadedPreOrderDocument {
 }
 
 /**
- * Validates (JPG/PNG/WebP/HEIC/PDF), compresses images (<= 1280px, <250KB),
- * and uploads to Firebase Storage under preOrders/{preOrderId}/docs/...
+ * Validates (JPG/PNG/WebP/HEIC/PDF):
+ * - Image attachments upload via ImageKit (`/receipts` for receipts/supplier slips, `/pre-orders` for shipment docs)
+ * - PDF documents upload to Firebase Storage under preOrders/{preOrderId}/docs/...
  */
 export async function uploadPreOrderDocument(
   preOrderId: string,
   file: File,
   options?: {
+    folder?: '/receipts' | '/pre-orders';
     onProgress?: (pct: number) => void;
     onPhase?: (phase: 'preparing' | 'uploading') => void;
     signal?: AbortSignal;
   }
 ): Promise<UploadedPreOrderDocument> {
-  return uploadDocumentAsset(file, `preOrders/${preOrderId}/docs`, options);
+  const targetPath =
+    options?.folder === '/receipts'
+      ? `receipts/preOrders/${preOrderId}`
+      : `preOrders/${preOrderId}/docs`;
+  return uploadDocumentAsset(file, targetPath, options);
 }
 
 export { deleteMediaObject };

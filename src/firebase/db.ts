@@ -492,14 +492,20 @@ export async function deleteBrand(id: string): Promise<void> {
 // PRODUCT COLORS & MODELS
 // ==========================================
 export async function getProductColors(forceRefresh: boolean = false): Promise<ProductColor[]> {
+  const sanitizeList = (list: ProductColor[]): ProductColor[] =>
+    list
+      .map((c) => ({ id: c.id, name: normalizeAttributeName(c.name) }))
+      .filter((c) => Boolean(c.id && c.name));
+
   if (!forceRefresh && dbCache.colors) return dbCache.colors;
   const freshCached = !forceRefresh ? localStore.getFresh<ProductColor[]>('product_colors', REF_DATA_TTL_MS) : null;
   if (freshCached) {
-    dbCache.colors = freshCached;
-    return freshCached;
+    const cleanFresh = sanitizeList(freshCached);
+    dbCache.colors = cleanFresh;
+    return cleanFresh;
   }
   const cached = localStore.get<ProductColor[]>('product_colors');
-  if (!auth?.currentUser) return cached || [];
+  if (!auth?.currentUser) return cached ? sanitizeList(cached) : [];
   return dedupeDbRead('getProductColors', async () => {
     try {
       const colRef = collection(db, 'productColors');
@@ -508,8 +514,13 @@ export async function getProductColors(forceRefresh: boolean = false): Promise<P
         perfTrackRead('productColors/get', querySnapshot.size || 1);
       }
       const colors: ProductColor[] = [];
-      querySnapshot.forEach((doc) => {
-        colors.push({ id: doc.id, ...(doc.data() as any) } as ProductColor);
+      querySnapshot.forEach((docSnap) => {
+        const data = docSnap.data() as { name?: unknown };
+        const cleanName = normalizeAttributeName(typeof data?.name === 'string' ? data.name : '');
+        if (cleanName) {
+          // Intentionally ignore legacy hexCode field on old Firestore documents
+          colors.push({ id: docSnap.id, name: cleanName });
+        }
       });
       dbCache.colors = colors;
       localStore.set('product_colors', colors);
@@ -517,7 +528,7 @@ export async function getProductColors(forceRefresh: boolean = false): Promise<P
     } catch (error) {
       if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('Error fetching colors, returning empty:', error);
-      return cached || [];
+      return cached ? sanitizeList(cached) : [];
     }
   }, forceRefresh);
 }
@@ -525,11 +536,12 @@ export async function getProductColors(forceRefresh: boolean = false): Promise<P
 function upsertColorInCache(color: ProductColor): void {
   const existing = dbCache.colors || localStore.get<ProductColor[]>('product_colors');
   if (!Array.isArray(existing)) return;
-  const idx = existing.findIndex((c) => c.id === color.id);
+  const cleanEntry: ProductColor = { id: color.id, name: normalizeAttributeName(color.name) };
+  const idx = existing.findIndex((c) => c.id === cleanEntry.id);
   const next =
     idx !== -1
-      ? existing.map((c, i) => (i === idx ? { ...c, ...color } : c))
-      : [...existing, color];
+      ? existing.map((c, i) => (i === idx ? cleanEntry : { id: c.id, name: normalizeAttributeName(c.name) }))
+      : [...existing.map((c) => ({ id: c.id, name: normalizeAttributeName(c.name) })), cleanEntry];
   dbCache.colors = next;
   localStore.set('product_colors', next);
   localStore.markSynced('product_colors');
@@ -538,13 +550,15 @@ function upsertColorInCache(color: ProductColor): void {
 function removeColorFromCache(id: string): void {
   const existing = dbCache.colors || localStore.get<ProductColor[]>('product_colors');
   if (!Array.isArray(existing)) return;
-  const next = existing.filter((c) => c.id !== id);
+  const next = existing
+    .filter((c) => c.id !== id)
+    .map((c) => ({ id: c.id, name: normalizeAttributeName(c.name) }));
   dbCache.colors = next;
   localStore.set('product_colors', next);
   localStore.markSynced('product_colors');
 }
 
-export async function addProductColor(name: string, hexCode?: string): Promise<ProductColor> {
+export async function addProductColor(name: string): Promise<ProductColor> {
   const cleanName = normalizeAttributeName(name);
   if (!cleanName) {
     throw new Error('Color name cannot be empty.');
@@ -555,7 +569,7 @@ export async function addProductColor(name: string, hexCode?: string): Promise<P
     (c) => normalizeAttributeCompareKey(c.name) === targetKey
   );
   if (existingMatch) {
-    return existingMatch;
+    return { id: existingMatch.id, name: existingMatch.name };
   }
 
   try {
@@ -565,16 +579,17 @@ export async function addProductColor(name: string, hexCode?: string): Promise<P
     perfTrackRead('productColors/dupCheck', snap.size || 1);
     if (!snap.empty) {
       const d = snap.docs[0];
-      const data = d.data() as any;
-      const found: ProductColor = { id: d.id, name: data.name, hexCode: data.hexCode };
+      const data = d.data() as { name?: unknown };
+      const found: ProductColor = {
+        id: d.id,
+        name: normalizeAttributeName(typeof data?.name === 'string' ? data.name : cleanName),
+      };
       upsertColorInCache(found);
       return found;
     }
 
-    const data: any = { name: cleanName };
-    if (hexCode) data.hexCode = hexCode;
-    const docRef = await addDoc(colRef, data);
-    const created: ProductColor = { id: docRef.id, name: cleanName, hexCode };
+    const docRef = await addDoc(colRef, { name: cleanName });
+    const created: ProductColor = { id: docRef.id, name: cleanName };
     upsertColorInCache(created);
     return created;
   } catch (error) {
@@ -582,13 +597,23 @@ export async function addProductColor(name: string, hexCode?: string): Promise<P
   }
 }
 
-export async function updateProductColor(id: string, name: string, hexCode?: string): Promise<void> {
+export async function updateProductColor(id: string, name: string): Promise<void> {
+  const cleanName = normalizeAttributeName(name);
+  if (!cleanName) {
+    throw new Error('Color name cannot be empty.');
+  }
+  const existingList = await getProductColors();
+  const targetKey = normalizeAttributeCompareKey(cleanName);
+  const duplicate = existingList.find(
+    (c) => c.id !== id && normalizeAttributeCompareKey(c.name) === targetKey
+  );
+  if (duplicate) {
+    throw new Error(`Color "${duplicate.name}" already exists.`);
+  }
   try {
     const docRef = doc(db, 'productColors', id);
-    const data: any = { name };
-    if (hexCode !== undefined) data.hexCode = hexCode;
-    await updateDoc(docRef, data);
-    upsertColorInCache({ id, name, ...(hexCode !== undefined ? { hexCode } : {}) });
+    await updateDoc(docRef, { name: cleanName });
+    upsertColorInCache({ id, name: cleanName });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, 'productColors/' + id);
   }

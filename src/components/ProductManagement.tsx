@@ -47,7 +47,7 @@ import {
   buildCategoryPathLabel,
   buildProductFieldDiff,
 } from '../utils/productImageUpload';
-import { imgUrl } from '../utils/imgUrl';
+import { getImageUrl, imgUrl } from '../utils/imgUrl';
 import {
   canViewProductCost,
   computeVariantProfitMargin,
@@ -60,6 +60,7 @@ import {
   isProductOrAnyVariantLowStock,
   isVariantActive,
   normalizeAttributeCompareKey,
+  normalizeAttributeName,
   resolveVariantCostPrice,
   resolveVariantReorderThreshold,
   resolveVariantSellingPrice,
@@ -296,8 +297,9 @@ export default function ProductManagement({
       >
         {withLogo && !badge.isNeedsAssignment && (
           <img
-            src={getBrandLogo(code || undefined, undefined, subBrands)}
+            src={getImageUrl(getBrandLogo(code || undefined, undefined, subBrands), { width: 120 })}
             alt={badge.shortLabel}
+            loading="lazy"
             className="w-3.5 h-3.5 object-contain rounded-xs"
           />
         )}
@@ -490,7 +492,6 @@ export default function ProductManagement({
 
   // Attributes states
   const [newColorName, setNewColorName] = useState('');
-  const [newColorHex, setNewColorHex] = useState('#000000');
   const [newModelName, setNewModelName] = useState('');
   const [deletingColorId, setDeletingColorId] = useState<string | null>(null);
   const [deletingModelId, setDeletingModelId] = useState<string | null>(null);
@@ -1625,8 +1626,11 @@ export default function ProductManagement({
     e.preventDefault();
     setFormError('');
     setFormSuccess('');
-    const trimmed = newColorName.trim();
-    if (!trimmed) return;
+    const trimmed = normalizeAttributeName(newColorName);
+    if (!trimmed) {
+      setFormError('Color name is required.');
+      return;
+    }
     const compareKey = normalizeAttributeCompareKey(trimmed);
     const existing = productColors.find((c) => normalizeAttributeCompareKey(c.name) === compareKey);
     if (existing || compareKey === 'default') {
@@ -1635,11 +1639,10 @@ export default function ProductManagement({
     }
     
     try {
-      const createdColor = await addProductColor(trimmed, newColorHex);
+      const createdColor = await addProductColor(trimmed);
       onColorMutated?.(createdColor, 'upsert');
       setFormSuccess(`Color "${trimmed}" created!`);
       setNewColorName('');
-      setNewColorHex('#000000');
       setTimeout(() => setFormSuccess(''), 3000);
     } catch (err: any) {
       setFormError(`Failed to create color: ${err.message || 'Permission denied'}`);
@@ -3899,7 +3902,7 @@ export default function ProductManagement({
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-2.5">
                               {brand.logoUrl ? (
-                                <img src={imgUrl(brand.logoUrl, 'thumb')} alt={brand.name} className="w-8 h-8 rounded-lg object-contain bg-white border border-slate-200 p-0.5" />
+                                <img src={imgUrl(brand.logoUrl, 'thumb')} alt={brand.name} loading="lazy" className="w-8 h-8 rounded-lg object-contain bg-white border border-slate-200 p-0.5" />
                               ) : (
                                 <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 border border-amber-200 font-extrabold text-xs flex items-center justify-center shrink-0">
                                   {brand.name.substring(0, 2).toUpperCase()}
@@ -3998,27 +4001,16 @@ export default function ProductManagement({
             <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
               <h3 className="text-sm font-bold text-slate-950 font-sans">Add Color Record</h3>
               <form onSubmit={handleAddColor} className="space-y-4">
-                <div className="grid grid-cols-4 gap-4">
-                  <div className="col-span-3">
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">Color Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={newColorName}
-                      onChange={(e) => setNewColorName(e.target.value)}
-                      placeholder="e.g. Space Black"
-                      className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37] transition-all"
-                    />
-                  </div>
-                  <div className="col-span-1">
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">Color Hex</label>
-                    <input
-                      type="color"
-                      value={newColorHex}
-                      onChange={(e) => setNewColorHex(e.target.value)}
-                      className="mt-1 w-full h-10 p-1 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37]"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">Color Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={newColorName}
+                    onChange={(e) => setNewColorName(e.target.value)}
+                    placeholder="e.g. Space Black"
+                    className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37] transition-all"
+                  />
                 </div>
                 <button
                   type="submit"
@@ -4035,12 +4027,9 @@ export default function ProductManagement({
                 <div className="text-center py-6 text-slate-400 text-sm">No colors added yet.</div>
               ) : (
                 <div className="space-y-2">
-                  {productColors.sort((a,b) => a.name.localeCompare(b.name)).map((c) => (
+                  {[...productColors].sort((a, b) => a.name.localeCompare(b.name)).map((c) => (
                     <div key={c.id} className="flex items-center justify-between p-3 border border-slate-100 rounded-lg hover:border-slate-300 transition-colors bg-white">
-                      <div className="flex items-center gap-3">
-                        <div className="w-5 h-5 rounded-full border border-slate-200 shadow-sm" style={{ backgroundColor: c.hexCode || '#000000' }} />
-                        <span className="text-sm font-bold text-slate-700">{c.name}</span>
-                      </div>
+                      <span className="text-sm font-bold text-slate-700">{c.name}</span>
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => handleDeleteColor(c.id, c.name)}

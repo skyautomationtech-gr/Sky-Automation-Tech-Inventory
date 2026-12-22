@@ -5,7 +5,6 @@ import { normalizeAttributeCompareKey, normalizeAttributeName } from '../utils/p
 export interface AttributeOption {
   id: string;
   name: string;
-  hexCode?: string;
 }
 
 interface AttributeComboboxProps {
@@ -150,27 +149,14 @@ export default function AttributeCombobox({
             : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
         }`}
       >
-        <span className="truncate flex items-center gap-2 min-w-0">
-          {(() => {
-            const matched = mergedOptions.find(
-              (o) => normalizeAttributeCompareKey(o.name) === normalizeAttributeCompareKey(value)
-            );
-            return matched?.hexCode ? (
-              <span
-                className="w-2.5 h-2.5 rounded-full shrink-0 border border-slate-300 dark:border-slate-600"
-                style={{ backgroundColor: matched.hexCode }}
-              />
-            ) : null;
-          })()}
-          <span
-            className={
-              value
-                ? 'text-slate-900 dark:text-slate-100 font-medium truncate'
-                : 'text-slate-400 truncate'
-            }
-          >
-            {value || placeholder}
-          </span>
+        <span
+          className={
+            value
+              ? 'text-slate-900 dark:text-slate-100 font-medium truncate'
+              : 'text-slate-400 truncate'
+          }
+        >
+          {value || placeholder}
         </span>
         <ChevronDown
           size={14}
@@ -228,15 +214,7 @@ export default function AttributeCombobox({
                       : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70'
                   }`}
                 >
-                  <span className="flex items-center gap-2 truncate">
-                    {opt.hexCode && (
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-slate-300 dark:border-slate-600"
-                        style={{ backgroundColor: opt.hexCode }}
-                      />
-                    )}
-                    <span className="truncate">{opt.name}</span>
-                  </span>
+                  <span className="truncate">{opt.name}</span>
                   {isSelected && <Check size={13} className="shrink-0 text-amber-500" />}
                 </button>
               );

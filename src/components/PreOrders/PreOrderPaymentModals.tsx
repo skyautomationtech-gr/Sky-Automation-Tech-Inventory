@@ -35,7 +35,7 @@ import {
   uploadPreOrderImage,
   validateImageFile,
 } from '../../preOrders/imageUpload';
-import { formatBytesCompact, MediaUploadResult } from '../../utils/mediaUpload';
+import { formatBytesCompact } from '../../utils/mediaUpload';
 import {
   actorFromUser,
   collectPreOrderPayment,
@@ -118,7 +118,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
   const [submitStatusText, setSubmitStatusText] = useState('');
   const submitInFlightRef = useRef(false);
   const receiptAbortRef = useRef<AbortController | null>(null);
-  const receiptPromiseRef = useRef<Promise<MediaUploadResult | null> | null>(null);
+  const receiptPromiseRef = useRef<Promise<string | null> | null>(null);
   const sessionReceiptPathRef = useRef<string | undefined>(undefined);
   const receiptSavedRef = useRef(false);
 
@@ -190,9 +190,12 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
     setReceiptError(undefined);
     setReceiptErrorCode(undefined);
 
+    let compressedSizeBytes: number | undefined;
     const p = uploadPreOrderImage(file, 'receipts', {
       signal: controller.signal,
-      generateThumb: false,
+      onMeta: (meta) => {
+        compressedSizeBytes = meta.sizeBytes;
+      },
       onPhase: (phase) => {
         if (!controller.signal.aborted) {
           setReceiptStatus(phase === 'preparing' ? 'preparing' : 'uploading');
@@ -205,26 +208,17 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
         }
       },
     })
-      .then((res) => {
+      .then((url) => {
         if (controller.signal.aborted) {
-          if (res.storagePath) void deleteMediaObject(res.storagePath);
           return null;
         }
-        if (res.storagePath) {
-          sessionReceiptPathRef.current = res.storagePath;
-        }
-        if (res.fallbackUsed) {
-          toast.warning(
-            'Firebase Storage bucket is unavailable — saved a compact 40 KB receipt preview instead.'
-          );
-        }
-        setUploadedReceiptUrl(res.url);
-        setReceiptStoragePath(res.storagePath);
-        setReceiptBytes(res.sizeBytes);
-        setReceiptFallback(res.fallbackUsed);
+        setUploadedReceiptUrl(url);
+        setReceiptStoragePath(undefined);
+        setReceiptBytes(compressedSizeBytes);
+        setReceiptFallback(false);
         setReceiptStatus('done');
         setReceiptProgress(100);
-        return res;
+        return url;
       })
       .catch((err: any) => {
         if (controller.signal.aborted || err?.code === 'storage/canceled') {
@@ -321,12 +315,12 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
       let receiptUrl = uploadedReceiptUrl;
       if (receiptFile && !receiptUrl) {
         setSubmitStatusText('Finishing photo upload...');
-        const waitRes = await (receiptPromiseRef.current || startReceiptUpload(receiptFile));
-        if (!waitRes) {
+        const waitUrl = await (receiptPromiseRef.current || startReceiptUpload(receiptFile));
+        if (!waitUrl) {
           setErrorMsg('Receipt photo upload failed. Please Retry or Remove the receipt.');
           return;
         }
-        receiptUrl = waitRes.url;
+        receiptUrl = waitUrl;
       }
 
       setSubmitStatusText('Saving payment...');

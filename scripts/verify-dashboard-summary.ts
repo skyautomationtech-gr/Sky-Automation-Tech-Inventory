@@ -536,7 +536,7 @@ async function runTests() {
   assert.ok(dashSrc.includes('subscribeDashboardInventorySummary'), 'DashboardView must use single-doc listener helper');
   assert.ok(dashSrc.includes('loadDashboardSalesLast7Days'), 'DashboardView must use 7-day daily summary loader');
   assert.ok(dashSrc.includes('Updated {updatedTimeLabel}'), 'DashboardView must show Updated hh:mm');
-  assert.ok(dashSrc.includes('Rebuild summary'), 'DashboardView must expose manual Rebuild summary for Super Admin');
+  assert.equal(dashSrc.includes('Rebuild summary'), false, 'DashboardView must not expose Rebuild summary button');
 
   const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
   const loginEffectMatch = appSrc.match(/if \(isWorkspaceReady && user\)[\s\S]{0,1200}?\}\);/);

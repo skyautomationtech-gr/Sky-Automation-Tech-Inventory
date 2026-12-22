@@ -316,6 +316,7 @@ export const PreOrderShipmentTab: React.FC<PreOrderShipmentTabProps> = ({
 
     try {
       const uploaded = await uploadPreOrderDocument(order.id, file, {
+        folder: '/receipts',
         signal: controller.signal,
         onProgress: (pct) => {
           if (!controller.signal.aborted) {
@@ -412,6 +413,7 @@ export const PreOrderShipmentTab: React.FC<PreOrderShipmentTabProps> = ({
     setUploadedDocMeta(null);
 
     const p = uploadPreOrderDocument(order.id, file, {
+      folder: '/pre-orders',
       signal: controller.signal,
       onPhase: (phase) => {
         if (!controller.signal.aborted) {

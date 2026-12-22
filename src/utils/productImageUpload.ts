@@ -2,7 +2,6 @@ import { Product, ProductEditChange, Variant } from '../types';
 import {
   compressSingleImage,
   deleteMediaObject,
-  MediaUploadResult,
   uploadImage,
   validateImageUploadFile,
 } from './mediaUpload';
@@ -95,38 +94,32 @@ export function validateProductImageFile(file: File): string | null {
 
 export async function compressProductImageFile(
   file: File,
-  maxDimension: number = 1280,
+  maxDimension: number = 1600,
   quality: number = 0.8
 ): Promise<{ blob: Blob; dataUrl: string; mimeType: string; sizeBytes: number }> {
   return compressSingleImage(file, maxDimension, quality);
 }
 
 /**
- * Compresses product photo (<= 1280px, WebP/JPEG ~0.8, target <250KB)
- * and uploads via configured public image host (Cloudinary by default, or Firebase Storage).
+ * Compresses product photo (<= 1600px, WebP/JPEG 0.8) and uploads via ImageKit /products folder.
+ * Returns only the final HTTPS URL string.
  */
 export async function uploadProductImage(
   file: File,
-  skuOrKey?: string,
+  _skuOrKey?: string,
   options?: {
     onProgress?: (pct: number) => void;
     onPhase?: (phase: 'preparing' | 'uploading') => void;
+    onMeta?: (meta: { sizeBytes: number; originalSizeBytes: number; mimeType: string }) => void;
     signal?: AbortSignal;
   }
-): Promise<MediaUploadResult> {
-  const safeFolder =
-    (skuOrKey || 'catalog')
-      .replace(/[^a-zA-Z0-9_-]/g, '_')
-      .slice(0, 40) || 'catalog';
-
-  return uploadImage(file, {
-    folderPath: `products/${safeFolder}`,
-    visibility: 'public',
-    maxDimension: 1280,
+): Promise<string> {
+  return uploadImage(file, '/products', {
+    maxDimension: 1600,
     quality: 0.8,
-    generateThumb: true,
     onPhase: options?.onPhase,
     onProgress: options?.onProgress,
+    onMeta: options?.onMeta,
     signal: options?.signal,
   });
 }

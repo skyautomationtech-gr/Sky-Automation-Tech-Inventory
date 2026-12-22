@@ -245,7 +245,7 @@ async function verifyMockedMutationReadsAndCaches() {
   docsStore.set('products/p-2', p2);
   docsStore.set('categories/cat-1', { name: 'Smart Switches', level: 'main', parentId: null });
   docsStore.set('brands/brand-1', { name: 'Sky', createdAt: 1_700_000_000_000 });
-  docsStore.set('productColors/col-1', { name: 'Black', hexCode: '#000000' });
+  docsStore.set('productColors/col-1', { name: 'Black', hexCode: '#000000' }); // legacy doc with hexCode to verify it is ignored on read
   docsStore.set('productModels/mod-1', { name: 'Standard' });
   docsStore.set('users/uid-sa', {
     email: 'skyautomationtech@gmail.com',
@@ -608,7 +608,14 @@ async function verifyMockedMutationReadsAndCaches() {
     await deleteBrand(brand.id);
     assert.equal((await getBrands(false)).some((b) => b.id === brand.id), false);
 
-    const col = await addProductColor('Midnight Blue', '#001144');
+    const loadedColors = await getProductColors(false);
+    assert.ok(loadedColors.length > 0 && loadedColors.every((c) => !('hexCode' in c)), 'Legacy hexCode must be stripped on read');
+    const dupCol = await addProductColor('  black  ');
+    assert.equal(dupCol.id, 'col-1', 'Duplicate color check must be trimmed and case-insensitive');
+    const col = await addProductColor('  Midnight   Blue  ');
+    assert.equal(col.name, 'Midnight Blue');
+    assert.deepEqual(Object.keys(docsStore.get(`productColors/${col.id}`)), ['name'], 'New color doc must store ONLY name');
+    assert.deepEqual(Object.keys(col).sort(), ['id', 'name']);
     await deleteProductColor(col.id);
     assert.equal((await getProductColors(false)).some((c) => c.id === col.id), false);
 

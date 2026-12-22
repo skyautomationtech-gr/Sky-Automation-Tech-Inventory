@@ -98,8 +98,8 @@ import {
   uploadPreOrderImage,
   validateImageFile,
 } from '../../preOrders/imageUpload';
-import { formatBytesCompact, MediaUploadResult } from '../../utils/mediaUpload';
-import { imgUrl } from '../../utils/imgUrl';
+import { formatBytesCompact } from '../../utils/mediaUpload';
+import { getImageUrl, imgUrl } from '../../utils/imgUrl';
 import { getDhakaIsoDate } from '../../utils/dhakaDate';
 import {
   buildPublicTrackingUrl,
@@ -350,7 +350,7 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
   const [saveStatusText, setSaveStatusText] = useState('');
   const [saveWaitPercent, setSaveWaitPercent] = useState(0);
   const editItemsRef = useRef<DraftDrawerItem[]>([]);
-  const itemUploadPromisesRef = useRef<Map<string, Promise<MediaUploadResult | null>>>(new Map());
+  const itemUploadPromisesRef = useRef<Map<string, Promise<string | null>>>(new Map());
   const itemAbortControllersRef = useRef<Map<string, AbortController>>(new Map());
   const drawerUploadedPathsRef = useRef<Array<{ storagePath?: string; thumbStoragePath?: string }>>([]);
   const drawerBucketWarnedRef = useRef(false);
@@ -1057,9 +1057,12 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
       uploadErrorCode: undefined,
     });
 
+    let compressedSizeBytes: number | undefined;
     const p = uploadPreOrderImage(file, 'products', {
       signal: controller.signal,
-      generateThumb: true,
+      onMeta: (meta) => {
+        compressedSizeBytes = meta.sizeBytes;
+      },
       onPhase: (phase) => {
         if (!controller.signal.aborted) {
           updateEditItem(itemId, { uploadStatus: phase === 'preparing' ? 'preparing' : 'uploading' });
@@ -1073,36 +1076,23 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
         }
       },
     })
-      .then((res) => {
+      .then((url) => {
         if (controller.signal.aborted) {
-          if (res.storagePath) void deleteMediaObject(res.storagePath, res.thumbStoragePath);
           return null;
-        }
-        if (res.storagePath) {
-          drawerUploadedPathsRef.current.push({
-            storagePath: res.storagePath,
-            thumbStoragePath: res.thumbStoragePath,
-          });
-        }
-        if (res.fallbackUsed && !drawerBucketWarnedRef.current) {
-          drawerBucketWarnedRef.current = true;
-          toast.warning(
-            'Firebase Storage bucket is unavailable — saved a compact 40 KB preview instead.'
-          );
         }
         updateEditItem(itemId, {
           uploadStatus: 'done',
           uploadProgress: 100,
-          uploadedUrl: res.url,
-          thumbUrl: res.thumbUrl || '',
-          storagePath: res.storagePath,
-          thumbStoragePath: res.thumbStoragePath,
-          compressedBytes: res.sizeBytes,
-          fallbackUsed: res.fallbackUsed,
+          uploadedUrl: url,
+          thumbUrl: getImageUrl(url, { width: 200 }),
+          storagePath: undefined,
+          thumbStoragePath: undefined,
+          compressedBytes: compressedSizeBytes,
+          fallbackUsed: false,
           uploadError: undefined,
           uploadErrorCode: undefined,
         });
-        return res;
+        return url;
       })
       .catch((err: any) => {
         if (controller.signal.aborted || err?.code === 'storage/canceled') {

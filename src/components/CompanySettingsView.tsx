@@ -11,17 +11,16 @@ import { db } from '../firebase/config';
 import {
   deleteMediaObject,
   formatBytesCompact,
-  MediaUploadResult,
   uploadImage,
-  uploadImageAsset,
-  uploadRemoteImageUrlToCloudinary,
   validateImageUploadFile,
 } from '../utils/mediaUpload';
 import {
   DEFAULT_CLOUDINARY_CLOUD_NAME,
   DEFAULT_CLOUDINARY_UPLOAD_PRESET,
+  getImageUrl,
   imgUrl,
   isCloudinaryUrl,
+  isImageKitUrl,
   normalizeImageHostingSettings,
 } from '../utils/imgUrl';
 import { normalizeProductImages } from '../utils/productImageUpload';
@@ -240,7 +239,7 @@ export default function CompanySettingsView({
   const [logoError, setLogoError] = useState<string | undefined>(undefined);
   const [logoBytes, setLogoBytes] = useState<number | undefined>(undefined);
   const mainLogoAbortRef = useRef<AbortController | null>(null);
-  const mainLogoPromiseRef = useRef<Promise<MediaUploadResult | null> | null>(null);
+  const mainLogoPromiseRef = useRef<Promise<string | null> | null>(null);
   const mainLogoPathRef = useRef<string | undefined>(undefined);
 
   const [brandLogoFile, setBrandLogoFile] = useState<File | null>(null);
@@ -250,7 +249,7 @@ export default function CompanySettingsView({
   const [brandLogoError, setBrandLogoError] = useState<string | undefined>(undefined);
   const [brandLogoBytes, setBrandLogoBytes] = useState<number | undefined>(undefined);
   const brandLogoAbortRef = useRef<AbortController | null>(null);
-  const brandLogoPromiseRef = useRef<Promise<MediaUploadResult | null> | null>(null);
+  const brandLogoPromiseRef = useRef<Promise<string | null> | null>(null);
   const brandLogoPathRef = useRef<string | undefined>(undefined);
 
   const [parentCreditLine, setParentCreditLine] = useState(DEFAULT_PARENT_CREDIT_LINE);
@@ -578,13 +577,12 @@ export default function CompanySettingsView({
     setLogoProgress(5);
     setLogoError(undefined);
 
-    const p = uploadImageAsset(file, {
-      folderPath: 'logos/company',
-      visibility: 'public',
-      maxDimension: 800,
-      quality: 0.85,
-      generateThumb: false,
+    let compressedSizeBytes: number | undefined;
+    const p = uploadImage(file, '/brands', {
       signal: controller.signal,
+      onMeta: (meta) => {
+        compressedSizeBytes = meta.sizeBytes;
+      },
       onPhase: (phase) => {
         if (!controller.signal.aborted) {
           setLogoStatus(phase === 'preparing' ? 'preparing' : 'uploading');
@@ -596,22 +594,20 @@ export default function CompanySettingsView({
         }
       },
     })
-      .then((res) => {
+      .then((url) => {
         if (controller.signal.aborted) {
-          if (res.storagePath) void deleteMediaObject(res.storagePath);
           return null;
         }
-        if (res.storagePath) mainLogoPathRef.current = res.storagePath;
-        setLogoUrl(res.url);
-        setLogoBytes(res.sizeBytes);
+        setLogoUrl(url);
+        setLogoBytes(compressedSizeBytes);
         setLogoStatus('done');
         setLogoProgress(100);
         setSuccessMsg(
-          res.fallbackUsed
-            ? 'Compact logo preview ready (Storage bucket unavailable). Click "Save Settings" to apply.'
-            : `Main logo uploaded (${formatBytesCompact(res.sizeBytes)}). Click "Save Settings" to apply.`
+          compressedSizeBytes
+            ? `Main logo uploaded (${formatBytesCompact(compressedSizeBytes)}). Click "Save Settings" to apply.`
+            : 'Main logo uploaded. Click "Save Settings" to apply.'
         );
-        return res;
+        return url;
       })
       .catch((err: any) => {
         if (controller.signal.aborted || err?.code === 'storage/canceled') return null;
@@ -715,13 +711,12 @@ export default function CompanySettingsView({
     setBrandLogoProgress(5);
     setBrandLogoError(undefined);
 
-    const p = uploadImageAsset(file, {
-      folderPath: 'logos/subBrands',
-      visibility: 'public',
-      maxDimension: 800,
-      quality: 0.85,
-      generateThumb: false,
+    let compressedSizeBytes: number | undefined;
+    const p = uploadImage(file, '/brands', {
       signal: controller.signal,
+      onMeta: (meta) => {
+        compressedSizeBytes = meta.sizeBytes;
+      },
       onPhase: (phase) => {
         if (!controller.signal.aborted) {
           setBrandLogoStatus(phase === 'preparing' ? 'preparing' : 'uploading');
@@ -733,17 +728,15 @@ export default function CompanySettingsView({
         }
       },
     })
-      .then((res) => {
+      .then((url) => {
         if (controller.signal.aborted) {
-          if (res.storagePath) void deleteMediaObject(res.storagePath);
           return null;
         }
-        if (res.storagePath) brandLogoPathRef.current = res.storagePath;
-        setBrandForm((prev) => ({ ...prev, logoUrl: res.url }));
-        setBrandLogoBytes(res.sizeBytes);
+        setBrandForm((prev) => ({ ...prev, logoUrl: url }));
+        setBrandLogoBytes(compressedSizeBytes);
         setBrandLogoStatus('done');
         setBrandLogoProgress(100);
-        return res;
+        return url;
       })
       .catch((err: any) => {
         if (controller.signal.aborted || err?.code === 'storage/canceled') return null;
@@ -800,12 +793,12 @@ export default function CompanySettingsView({
     try {
       let resolvedBrandLogo = brandForm.logoUrl;
       if (brandLogoFile && brandLogoStatus !== 'done') {
-        const waited = await (brandLogoPromiseRef.current || startBrandLogoUpload(brandLogoFile));
-        if (!waited) {
+        const waitedUrl = await (brandLogoPromiseRef.current || startBrandLogoUpload(brandLogoFile));
+        if (!waitedUrl) {
           setBrandModalError('Brand logo upload failed. Click Retry or Clear the logo.');
           return;
         }
-        resolvedBrandLogo = waited.url;
+        resolvedBrandLogo = waitedUrl;
       }
 
       const socialLinks = {
@@ -972,17 +965,6 @@ export default function CompanySettingsView({
     const t0 = performance.now();
 
     try {
-      const cleanCloudName = cloudinaryCloudName.trim();
-      const cleanPreset = cloudinaryUploadPreset.trim();
-      if (imageHostingProvider === 'cloudinary' && (!cleanCloudName || !cleanPreset)) {
-        setTestUploadResult({
-          ok: false,
-          provider: 'cloudinary',
-          error: 'Cloud Name and Unsigned Upload Preset are both required for Cloudinary uploads.',
-        });
-        return;
-      }
-
       // Generate tiny valid PNG test image in browser
       const canvas = document.createElement('canvas');
       canvas.width = 16;
@@ -1002,31 +984,22 @@ export default function CompanySettingsView({
       });
       const testFile = new File([blob], `sat-test-${Date.now()}.png`, { type: 'image/png' });
 
-      const res = await uploadImage(testFile, {
-        folderPath: 'products/test',
-        visibility: 'public',
+      const uploadedUrl = await uploadImage(testFile, '/misc', {
         maxDimension: 128,
-        generateThumb: false,
-        imageHostingOverride: normalizeImageHostingSettings({
-          provider: imageHostingProvider,
-          cloudName: cleanCloudName,
-          uploadPreset: cleanPreset,
-        }),
       });
 
       const durationMs = Math.round(performance.now() - t0);
       setTestUploadResult({
         ok: true,
-        url: res.url,
-        publicId: res.publicId,
-        provider: res.provider || imageHostingProvider,
+        url: uploadedUrl,
+        provider: 'ImageKit',
         durationMs,
       });
     } catch (err: any) {
       const durationMs = Math.round(performance.now() - t0);
       setTestUploadResult({
         ok: false,
-        provider: imageHostingProvider,
+        provider: 'ImageKit',
         durationMs,
         error: err?.message || 'Test upload failed.',
       });
@@ -1050,7 +1023,7 @@ export default function CompanySettingsView({
         const urls = normalizeProductImages(product);
         const legacyUrls: string[] = [];
         for (const u of urls) {
-          if (isCloudinaryUrl(u)) {
+          if (isImageKitUrl(u) || isCloudinaryUrl(u)) {
             alreadyCloudinaryCount++;
           } else if (u.toLowerCase().startsWith('https://')) {
             legacyUrls.push(u);
@@ -1152,122 +1125,9 @@ export default function CompanySettingsView({
   };
 
   const handleRunLegacyMigration = async () => {
-    if (!canManageLegacyMigration || migratingPhotos) return;
-    const scan = migrationScan || (await scanLegacyProductImages());
-    if (!scan || scan.candidates.length === 0) return;
-
-    const cleanCloudName = cloudinaryCloudName.trim() || DEFAULT_CLOUDINARY_CLOUD_NAME;
-    const cleanPreset = cloudinaryUploadPreset.trim() || DEFAULT_CLOUDINARY_UPLOAD_PRESET;
-    const completedSet = new Set(migrationProgress.completedProductIds);
-    const remaining = scan.candidates.filter((c) => !completedSet.has(c.product.id));
-
-    migrationPausedRef.current = false;
-    setMigrationPaused(false);
-    setMigratingPhotos(true);
-    const controller = new AbortController();
-    migrationAbortRef.current = controller;
-
-    let state = {
-      processedProducts: migrationProgress.completedProductIds.length,
-      totalProducts: scan.candidates.length,
-      uploadedUrls: migrationProgress.uploadedUrls,
-      totalUrls: scan.legacyUrlCount,
-      failedUrls: migrationProgress.failedUrls,
-      completedProductIds: [...migrationProgress.completedProductIds],
-      errors: [...migrationProgress.errors],
-    };
-    setMigrationProgress(state);
-    persistMigrationCheckpoint(state);
-
-    try {
-      for (const candidate of remaining) {
-        if (migrationPausedRef.current || controller.signal.aborted) break;
-
-        const { product, legacyUrls } = candidate;
-        const existingImages = normalizeProductImages(product);
-        const existingThumbs = Array.isArray(product.imageThumbs) ? product.imageThumbs : [];
-        const existingPublicIds = Array.isArray(product.imagePublicIds)
-          ? product.imagePublicIds
-          : [];
-
-        const newCloudUrls: string[] = [];
-        const newPublicIds: string[] = [];
-        let productHadError = false;
-
-        for (const oldUrl of legacyUrls) {
-          if (migrationPausedRef.current || controller.signal.aborted) break;
-          try {
-            const uploaded = await uploadRemoteImageUrlToCloudinary(
-              oldUrl,
-              {
-                provider: 'cloudinary',
-                cloudName: cleanCloudName,
-                uploadPreset: cleanPreset,
-              },
-              controller.signal
-            );
-            newCloudUrls.push(uploaded.url);
-            if (uploaded.publicId) newPublicIds.push(uploaded.publicId);
-            state = { ...state, uploadedUrls: state.uploadedUrls + 1 };
-            setMigrationProgress(state);
-          } catch (err: any) {
-            if (migrationPausedRef.current || controller.signal.aborted) break;
-            productHadError = true;
-            const errMsg = `${product.sku || product.name}: ${err?.message || 'Upload failed'}`;
-            state = {
-              ...state,
-              failedUrls: state.failedUrls + 1,
-              errors: [...state.errors.slice(-19), errMsg],
-            };
-            setMigrationProgress(state);
-          }
-        }
-
-        if (migrationPausedRef.current || controller.signal.aborted) break;
-
-        if (newCloudUrls.length > 0) {
-          // NEVER delete old Firebase Storage files or strip legacy URLs; place Cloudinary first so UI loads from fast CDN
-          const mergedImages: string[] = [];
-          for (const url of [...newCloudUrls, ...existingImages]) {
-            if (url && !mergedImages.includes(url)) mergedImages.push(url);
-          }
-          const mergedThumbs = mergedImages.map((u, idx) =>
-            isCloudinaryUrl(u) ? imgUrl(u, 'thumb') : existingThumbs[idx] || u
-          );
-          const mergedPublicIds = Array.from(
-            new Set([...newPublicIds, ...existingPublicIds].filter(Boolean))
-          );
-
-          await updateProduct(product.id, {
-            images: mergedImages,
-            imageUrls: mergedImages,
-            imageThumbs: mergedThumbs,
-            ...(mergedPublicIds.length > 0 ? { imagePublicIds: mergedPublicIds } : {}),
-          });
-        }
-
-        if (!productHadError) {
-          state = {
-            ...state,
-            processedProducts: state.processedProducts + 1,
-            completedProductIds: [...state.completedProductIds, product.id],
-          };
-          setMigrationProgress(state);
-          persistMigrationCheckpoint(state);
-        } else {
-          persistMigrationCheckpoint(state);
-        }
-      }
-
-      if (!migrationPausedRef.current && !controller.signal.aborted) {
-        setSuccessMsg(
-          `Cloudinary migration pass complete (${state.uploadedUrls} URL(s) uploaded, ${state.failedUrls} error(s)). Legacy Firebase Storage files were kept intact.`
-        );
-      }
-    } finally {
-      migrationAbortRef.current = null;
-      setMigratingPhotos(false);
-    }
+    setSuccessMsg(
+      'New image uploads automatically use ImageKit. Existing Cloudinary and Firebase Storage images remain intact and do not need migration.'
+    );
   };
 
   // Submit Save All Global Settings
@@ -1319,12 +1179,12 @@ export default function CompanySettingsView({
     try {
       let resolvedMainLogo = logoUrl;
       if (logoFile && logoStatus !== 'done') {
-        const waited = await (mainLogoPromiseRef.current || startMainLogoUpload(logoFile));
-        if (!waited) {
+        const waitedUrl = await (mainLogoPromiseRef.current || startMainLogoUpload(logoFile));
+        if (!waitedUrl) {
           setErrorMsg('Main company logo upload failed. Click Retry or Reset Default.');
           return;
         }
-        resolvedMainLogo = waited.url;
+        resolvedMainLogo = waitedUrl;
       }
 
       const nextPrefixes: Record<string, string> = {};
@@ -1941,6 +1801,7 @@ export default function CompanySettingsView({
                                   <img
                                     src={imgUrl(brand.logoUrl, 'thumb')}
                                     alt={brand.name}
+                                    loading="lazy"
                                     className="w-full h-full object-contain rounded-lg bg-white p-0.5"
                                   />
                                 ) : (
@@ -2416,7 +2277,7 @@ export default function CompanySettingsView({
                         Image Hosting (Public Photos, Avatars &amp; Logos)
                       </h3>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Uses Cloudinary unsigned uploads for instant CDN delivery of product &amp; brand images. Remember to click Save Settings after changing fields.
+                        New uploads go to ImageKit via signed server auth (<code>/api/imagekit-auth</code>). Existing Cloudinary and Firebase Storage URLs stay intact for display.
                       </p>
                     </div>
                     {!isSuperAdmin && (
@@ -2430,105 +2291,18 @@ export default function CompanySettingsView({
                   <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60 rounded-xl flex items-start gap-2 text-xs text-emerald-900 dark:text-emerald-200">
                     <ShieldCheck size={16} className="text-emerald-600 shrink-0 mt-0.5" />
                     <div className="space-y-0.5">
-                      <p className="font-bold">Zero-Secret Configuration &amp; Private Document Routing</p>
+                      <p className="font-bold">ImageKit Direct Uploads &amp; Legacy Media Compatibility</p>
                       <p className="text-[11px] leading-relaxed opacity-90">
-                        Only public Cloud Name and Unsigned Upload Preset live here — <strong>never</strong> enter a Cloudinary API key or API secret anywhere. Payment receipts, expense receipts, shipment docs, and supplier documents <strong>always stay private in Firebase Storage</strong>.
+                        All <strong>new image uploads</strong> (products, pre-orders, receipts, profiles, brands) compress client-side (WebP, max 1600px) and upload directly to <strong>ImageKit</strong> via signed short-lived tokens from <code>/api/imagekit-auth</code>. Private keys stay strictly on the server. Existing Cloudinary and Firebase Storage images remain intact and load normally.
                       </p>
                     </div>
                   </div>
 
-                  {/* Provider Radio Cards */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label
-                      className={`p-3.5 rounded-xl border transition flex items-start gap-3 ${
-                        !isSuperAdmin ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'
-                      } ${
-                        imageHostingProvider === 'cloudinary'
-                          ? 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-400 ring-1 ring-amber-400/50'
-                          : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="imageHostingProvider"
-                        checked={imageHostingProvider === 'cloudinary'}
-                        disabled={!isSuperAdmin}
-                        onChange={() => setImageHostingProvider('cloudinary')}
-                        className="mt-1 accent-amber-500"
-                      />
-                      <div>
-                        <span className="text-xs font-black text-slate-900 dark:text-white block">
-                          Cloudinary (Default — Instant CDN)
-                        </span>
-                        <span className="text-[11px] text-slate-500 block mt-0.5">
-                          Fast XHR uploads via unsigned preset with auto WebP/AVIF resizing (thumb, card, full).
-                        </span>
-                      </div>
-                    </label>
-
-                    <label
-                      className={`p-3.5 rounded-xl border transition flex items-start gap-3 ${
-                        !isSuperAdmin ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'
-                      } ${
-                        imageHostingProvider === 'firebase'
-                          ? 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-400 ring-1 ring-amber-400/50'
-                          : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="imageHostingProvider"
-                        checked={imageHostingProvider === 'firebase'}
-                        disabled={!isSuperAdmin}
-                        onChange={() => setImageHostingProvider('firebase')}
-                        className="mt-1 accent-amber-500"
-                      />
-                      <div>
-                        <span className="text-xs font-black text-slate-900 dark:text-white block">
-                          Firebase Storage
-                        </span>
-                        <span className="text-[11px] text-slate-500 block mt-0.5">
-                          Route public product &amp; profile images through Firebase Storage buckets instead of Cloudinary.
-                        </span>
-                      </div>
-                    </label>
-                  </div>
-
-                  {/* Cloud Name + Unsigned Preset */}
+                  {/* Test ImageKit Upload */}
                   <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                          Cloudinary Cloud Name (Public)
-                        </label>
-                        <input
-                          type="text"
-                          disabled={!isSuperAdmin || imageHostingProvider !== 'cloudinary'}
-                          value={cloudinaryCloudName}
-                          onChange={(e) => setCloudinaryCloudName(e.target.value)}
-                          placeholder={DEFAULT_CLOUDINARY_CLOUD_NAME}
-                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono font-bold disabled:opacity-60"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                          Unsigned Upload Preset
-                        </label>
-                        <input
-                          type="text"
-                          disabled={!isSuperAdmin || imageHostingProvider !== 'cloudinary'}
-                          value={cloudinaryUploadPreset}
-                          onChange={(e) => setCloudinaryUploadPreset(e.target.value)}
-                          placeholder={DEFAULT_CLOUDINARY_UPLOAD_PRESET}
-                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono font-bold disabled:opacity-60"
-                        />
-                      </div>
-                    </div>
-
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <p className="text-[11px] text-slate-500">
-                        Removing photos in the app unlinks them from products; files in Cloudinary stay in your media library because browsers hold no API secret.
+                        Run a live test upload through <code>/api/imagekit-auth</code> to verify server credentials (<code>IMAGEKIT_PRIVATE_KEY</code>, <code>IMAGEKIT_PUBLIC_KEY</code>, <code>IMAGEKIT_URL_ENDPOINT</code>). PDFs remain in Firebase Storage.
                       </p>
 
                       {isSuperAdmin && (
@@ -2543,7 +2317,7 @@ export default function CompanySettingsView({
                           ) : (
                             <ImageIcon size={13} />
                           )}
-                          <span>{testingImageHosting ? 'Testing Upload...' : 'Test Upload'}</span>
+                          <span>{testingImageHosting ? 'Testing Upload...' : 'Test ImageKit Upload'}</span>
                         </button>
                       )}
                     </div>
@@ -2596,20 +2370,20 @@ export default function CompanySettingsView({
                   </div>
                 </div>
 
-                {/* 5B. ADMIN MIGRATION TOOL: MOVE OLD PRODUCT IMAGES TO CLOUDINARY */}
+                {/* 5B. ADMIN READ-ONLY AUDIT: LEGACY PRODUCT IMAGE HOSTS */}
                 {canManageLegacyMigration && (
                   <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
                     <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
-                          SECTION 5B • LEGACY MEDIA TOOL
+                          SECTION 5B • LEGACY MEDIA AUDIT
                         </span>
                         <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
                           <RefreshCw size={16} className="text-amber-500" />
-                          Move Old Product Images to Cloudinary
+                          Inspect Existing Product Image Hosts
                         </h3>
                         <p className="text-xs text-slate-500 mt-0.5">
-                          Copies existing non-Cloudinary product image URLs into Cloudinary and attaches fast CDN links while keeping all original Firebase Storage files untouched.
+                          Read-only scan of product photos stored on legacy hosts. New uploads automatically use ImageKit; existing Cloudinary and Firebase Storage images remain unchanged and load normally.
                         </p>
                       </div>
 
@@ -2617,7 +2391,7 @@ export default function CompanySettingsView({
                         <button
                           type="button"
                           onClick={() => void scanLegacyProductImages()}
-                          disabled={scanningMigration || migratingPhotos}
+                          disabled={scanningMigration}
                           className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                         >
                           {scanningMigration ? (
@@ -2639,7 +2413,7 @@ export default function CompanySettingsView({
                           </span>
                         </div>
                         <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60">
-                          <span className="text-[10px] text-amber-700 dark:text-amber-300 uppercase block">Need Migration</span>
+                          <span className="text-[10px] text-amber-700 dark:text-amber-300 uppercase block">Other HTTPS Hosts</span>
                           <span className="font-mono font-black text-base text-amber-900 dark:text-amber-200">
                             {migrationScan.productsNeedingMigration}
                           </span>
@@ -2651,7 +2425,7 @@ export default function CompanySettingsView({
                           </span>
                         </div>
                         <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60">
-                          <span className="text-[10px] text-emerald-700 dark:text-emerald-300 uppercase block">On Cloudinary</span>
+                          <span className="text-[10px] text-emerald-700 dark:text-emerald-300 uppercase block">ImageKit / Cloudinary</span>
                           <span className="font-mono font-black text-base text-emerald-800 dark:text-emerald-200">
                             {migrationScan.alreadyCloudinaryCount}
                           </span>
@@ -2659,87 +2433,9 @@ export default function CompanySettingsView({
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {!migratingPhotos ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleRunLegacyMigration()}
-                          disabled={scanningMigration || (migrationScan?.productsNeedingMigration === 0)}
-                          className="px-3.5 py-2 bg-slate-950 hover:bg-slate-900 text-amber-400 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                        >
-                          <Play size={13} />
-                          <span>
-                            {migrationProgress.completedProductIds.length > 0
-                              ? 'Resume Migration'
-                              : 'Start Migration'}
-                          </span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={handlePauseMigration}
-                          className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Pause size={13} />
-                          <span>Pause</span>
-                        </button>
-                      )}
-
-                      {migrationProgress.completedProductIds.length > 0 && !migratingPhotos && (
-                        <button
-                          type="button"
-                          onClick={handleResetMigrationCheckpoint}
-                          className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl cursor-pointer"
-                        >
-                          Reset Progress
-                        </button>
-                      )}
-
-                      {migrationPaused && !migratingPhotos && (
-                        <span className="text-[11px] font-semibold text-amber-600">
-                          Paused — progress saved locally; click Resume anytime.
-                        </span>
-                      )}
-                    </div>
-
-                    {(migratingPhotos || migrationProgress.totalProducts > 0 || migrationProgress.errors.length > 0) && (
-                      <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
-                          <span>
-                            Products: <strong>{migrationProgress.processedProducts}</strong> / {migrationProgress.totalProducts || migrationScan?.productsNeedingMigration || 0}
-                          </span>
-                          <span>
-                            Uploaded: <strong>{migrationProgress.uploadedUrls}</strong> URLs
-                            {migrationProgress.failedUrls > 0 ? ` • Failed: ${migrationProgress.failedUrls}` : ''}
-                          </span>
-                        </div>
-                        <div className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-amber-500 transition-all duration-200"
-                            style={{
-                              width: `${Math.min(
-                                100,
-                                Math.round(
-                                  (migrationProgress.processedProducts /
-                                    Math.max(
-                                      1,
-                                      migrationProgress.totalProducts || migrationScan?.productsNeedingMigration || 1
-                                    )) *
-                                    100
-                                )
-                              )}%`,
-                            }}
-                          />
-                        </div>
-                        {migrationProgress.errors.length > 0 && (
-                          <div className="max-h-24 overflow-y-auto text-[11px] font-mono text-rose-600 dark:text-rose-400 space-y-0.5 pt-1">
-                            {migrationProgress.errors.map((err, i) => (
-                              <div key={i}>{err}</div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
+                    <p className="text-[11px] text-slate-500">
+                      Bulk Cloudinary migration has been retired. Existing images are preserved as-is, and all new uploads automatically store ImageKit HTTPS URLs.
+                    </p>
                   </div>
                 )}
 

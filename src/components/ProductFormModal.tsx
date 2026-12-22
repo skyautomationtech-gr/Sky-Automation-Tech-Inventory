@@ -741,7 +741,7 @@ export default function ProductFormModal({
     if (existing) {
       return existing;
     }
-    const created = await addProductColor(trimmed, '#000000');
+    const created = await addProductColor(trimmed);
     onColorAdded?.(created);
     return created;
   };
@@ -868,10 +868,16 @@ export default function ProductFormModal({
     const controller = item.abortController || new AbortController();
 
     let lastPct = item.progress ?? 0;
+    let compressedSizeBytes: number | undefined;
+    let originalSizeBytes: number | undefined;
     const promise = (async (): Promise<ProductPhotoItem | null> => {
       try {
-        const res = await uploadProductImage(file, formSku || formName || 'product', {
+        const url = await uploadProductImage(file, formSku || formName || 'product', {
           signal: controller.signal,
+          onMeta: (meta) => {
+            compressedSizeBytes = meta.sizeBytes;
+            originalSizeBytes = meta.originalSizeBytes;
+          },
           onPhase: (phase) => {
             commitPhotoItems((prev) =>
               prev.map((p) => (p.id === item.id ? { ...p, status: phase } : p))
@@ -888,18 +894,7 @@ export default function ProductFormModal({
         });
 
         if (controller.signal.aborted || !photoItemsRef.current.some((p) => p.id === item.id)) {
-          if (res.storageUploaded && (res.storagePath || res.thumbStoragePath)) {
-            void deleteMediaObject(res.storagePath, res.thumbStoragePath);
-          }
           return null;
-        }
-
-        if (res.fallbackUsed && res.errorMessage) {
-          setPhotoFallbackNotice(res.errorMessage);
-          if (!sessionBucketWarnedRef.current) {
-            sessionBucketWarnedRef.current = true;
-            toast.warning(res.errorMessage);
-          }
         }
 
         let updatedEntry: ProductPhotoItem | null = null;
@@ -908,16 +903,13 @@ export default function ProductFormModal({
             if (p.id !== item.id) return p;
             updatedEntry = {
               ...p,
-              url: res.url,
-              thumbUrl: res.thumbUrl || imgUrl(res.url, 'thumb'),
-              publicId: res.publicId,
-              storagePath: res.storagePath,
-              thumbStoragePath: res.thumbStoragePath,
+              url,
+              thumbUrl: imgUrl(url, 'thumb'),
               status: 'done',
               progress: 100,
-              sizeBytes: res.sizeBytes,
-              originalSizeBytes: res.originalSizeBytes,
-              fallbackUsed: res.fallbackUsed,
+              sizeBytes: compressedSizeBytes,
+              originalSizeBytes,
+              fallbackUsed: false,
               errorCode: undefined,
               errorMessage: undefined,
             };

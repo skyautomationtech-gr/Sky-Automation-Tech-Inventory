@@ -24,6 +24,7 @@ import { getInvoicesPage, getCollectionCount, voidInvoiceRecord, getOrdersPage, 
 import { useVirtualRows } from '../hooks/useVirtualRows';
 import { getRolePermissions, getCachedRolePermissionsSync } from '../firebase/preOrderBootstrap';
 import { getBrandLogo, getSubBrandCompanyInfo } from '../utils/brandLogos';
+import { getImageUrl } from '../utils/imgUrl';
 import { sanitizeClonedDomForHtml2Canvas } from '../utils/html2canvasColorSanitize';
 import {
   formatBrandBadgeMeta,
@@ -951,13 +952,13 @@ export default function InvoiceManagement({
                             style={{ borderColor: brandAccentHex }}
                           >
                             <img 
-                              src={subBrandInfo.logoUrl} 
+                              src={getImageUrl(subBrandInfo.logoUrl, { width: 240 })} 
                               alt={subBrandInfo.companyName} 
                               crossOrigin="anonymous"
                               className="w-full h-full object-contain"
                               onError={(e) => {
                                 e.currentTarget.onerror = null;
-                                e.currentTarget.src = getBrandLogo(selectedInvoice.subBrand, undefined, subBrands);
+                                e.currentTarget.src = getImageUrl(getBrandLogo(selectedInvoice.subBrand, undefined, subBrands), { width: 240 });
                               }}
                             />
                           </div>

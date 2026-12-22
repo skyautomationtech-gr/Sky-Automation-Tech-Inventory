@@ -69,14 +69,80 @@ export function isCloudinaryUrl(url?: string | null): boolean {
   return /^https?:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(trimmed);
 }
 
+export function isImageKitUrl(url?: string | null): boolean {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      parsed.hostname.toLowerCase() === 'ik.imagekit.io'
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Formats Cloudinary delivery URLs with size-specific on-the-fly transforms.
- * Non-Cloudinary URLs (Firebase Storage, blob:, data:, relative paths) are returned unchanged.
+ * Formats ImageKit delivery URLs with `?tr=w-XXX` ONLY for ik.imagekit.io URLs.
+ * All other URLs (Cloudinary, Firebase Storage, blob:, data:, relative paths) are returned untouched.
+ */
+export function getImageUrl(
+  url?: string | null,
+  options?: { width?: number }
+): string {
+  if (typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  if (!isImageKitUrl(trimmed)) return trimmed;
+
+  const rawWidth = options?.width;
+  if (typeof rawWidth !== 'number' || !Number.isFinite(rawWidth) || rawWidth <= 0) {
+    return trimmed;
+  }
+  const width = Math.max(1, Math.round(rawWidth));
+
+  try {
+    const parsed = new URL(trimmed);
+    const existingTr = parsed.searchParams.get('tr');
+    if (existingTr) {
+      const cleanedParts = existingTr
+        .split(',')
+        .map((p) => p.trim())
+        .filter((p) => p && !/^w-\d+$/i.test(p));
+      cleanedParts.unshift(`w-${width}`);
+      parsed.searchParams.set('tr', cleanedParts.join(','));
+      return parsed.toString();
+    }
+    parsed.searchParams.set('tr', `w-${width}`);
+    return parsed.toString();
+  } catch {
+    return trimmed;
+  }
+}
+
+const IMAGEKIT_WIDTH_BY_SIZE: Record<ImageDisplaySize, number | undefined> = {
+  thumb: 200,
+  card: 500,
+  full: undefined,
+};
+
+/**
+ * Formats ImageKit (`ik.imagekit.io`) and legacy Cloudinary (`res.cloudinary.com`) delivery URLs
+ * with size-specific on-the-fly transforms.
+ * Firebase Storage, blob:, data:, and relative paths are returned unchanged.
  */
 export function imgUrl(url?: string | null, size: ImageDisplaySize = 'card'): string {
   if (typeof url !== 'string') return '';
   const trimmed = url.trim();
   if (!trimmed) return '';
+
+  if (isImageKitUrl(trimmed)) {
+    const width = IMAGEKIT_WIDTH_BY_SIZE[size];
+    return width ? getImageUrl(trimmed, { width }) : trimmed;
+  }
+
   if (!isCloudinaryUrl(trimmed)) return trimmed;
 
   const transform = CLOUDINARY_TRANSFORM_BY_SIZE[size] || CLOUDINARY_TRANSFORM_BY_SIZE.card;

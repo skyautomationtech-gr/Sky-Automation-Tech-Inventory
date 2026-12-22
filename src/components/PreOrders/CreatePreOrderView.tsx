@@ -65,8 +65,8 @@ import {
   uploadPreOrderImage,
   validateImageFile,
 } from '../../preOrders/imageUpload';
-import { formatBytesCompact, MediaUploadResult } from '../../utils/mediaUpload';
-import { imgUrl } from '../../utils/imgUrl';
+import { formatBytesCompact } from '../../utils/mediaUpload';
+import { getImageUrl, imgUrl } from '../../utils/imgUrl';
 import { addProductColor, addProductModel, addSupplier, getProductColors, getProductModels, getSuppliers } from '../../firebase/db';
 import {
   CreatePreOrderResult,
@@ -291,9 +291,9 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
   const [receiptCompressedBytes, setReceiptCompressedBytes] = useState<number | undefined>(undefined);
   const [receiptFallbackUsed, setReceiptFallbackUsed] = useState(false);
 
-  const lineUploadPromisesRef = useRef<Map<string, Promise<MediaUploadResult | null>>>(new Map());
+  const lineUploadPromisesRef = useRef<Map<string, Promise<string | null>>>(new Map());
   const lineAbortControllersRef = useRef<Map<string, AbortController>>(new Map());
-  const receiptUploadPromiseRef = useRef<Promise<MediaUploadResult | null> | null>(null);
+  const receiptUploadPromiseRef = useRef<Promise<string | null> | null>(null);
   const receiptAbortRef = useRef<AbortController | null>(null);
   const linesRef = useRef<DraftPreOrderLine[]>(lines);
   linesRef.current = lines;
@@ -906,9 +906,12 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
       uploadErrorCode: undefined,
     });
 
+    let compressedSizeBytes: number | undefined;
     const uploadPromise = uploadPreOrderImage(file, 'products', {
       signal: controller.signal,
-      generateThumb: true,
+      onMeta: (meta) => {
+        compressedSizeBytes = meta.sizeBytes;
+      },
       onPhase: (phase) => {
         if (controller.signal.aborted) return;
         updateLine(itemId, { uploadStatus: phase === 'preparing' ? 'preparing' : 'uploading' });
@@ -920,36 +923,23 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
         });
       },
     })
-      .then((res) => {
+      .then((url) => {
         if (controller.signal.aborted) {
-          if (res.storagePath) void deleteMediaObject(res.storagePath, res.thumbStoragePath);
           return null;
-        }
-        if (res.storagePath) {
-          sessionUploadedPathsRef.current.push({
-            storagePath: res.storagePath,
-            thumbStoragePath: res.thumbStoragePath,
-          });
-        }
-        if (res.fallbackUsed && !bucketWarningShownRef.current) {
-          bucketWarningShownRef.current = true;
-          toast.warning(
-            'Firebase Storage bucket is unavailable — saved a compact 40 KB preview instead.'
-          );
         }
         updateLine(itemId, {
           uploadStatus: 'done',
           uploadProgress: 100,
-          uploadedImageUrl: res.url,
-          uploadedThumbUrl: res.thumbUrl || '',
-          storagePath: res.storagePath,
-          thumbStoragePath: res.thumbStoragePath,
-          compressedBytes: res.sizeBytes,
-          fallbackUsed: res.fallbackUsed,
+          uploadedImageUrl: url,
+          uploadedThumbUrl: getImageUrl(url, { width: 200 }),
+          storagePath: undefined,
+          thumbStoragePath: undefined,
+          compressedBytes: compressedSizeBytes,
+          fallbackUsed: false,
           uploadError: undefined,
           uploadErrorCode: undefined,
         });
-        return res;
+        return url;
       })
       .catch((err: any) => {
         if (controller.signal.aborted || err?.code === 'storage/canceled') {
@@ -1045,9 +1035,12 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
     setReceiptUploadError(undefined);
     setReceiptUploadErrorCode(undefined);
 
+    let compressedSizeBytes: number | undefined;
     const p = uploadPreOrderImage(file, 'receipts', {
       signal: controller.signal,
-      generateThumb: false,
+      onMeta: (meta) => {
+        compressedSizeBytes = meta.sizeBytes;
+      },
       onPhase: (phase) => {
         if (!controller.signal.aborted) {
           setReceiptUploadStatus(phase === 'preparing' ? 'preparing' : 'uploading');
@@ -1059,27 +1052,17 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
         }
       },
     })
-      .then((res) => {
+      .then((url) => {
         if (controller.signal.aborted) {
-          if (res.storagePath) void deleteMediaObject(res.storagePath);
           return null;
         }
-        if (res.storagePath) {
-          sessionUploadedPathsRef.current.push({ storagePath: res.storagePath });
-        }
-        if (res.fallbackUsed && !bucketWarningShownRef.current) {
-          bucketWarningShownRef.current = true;
-          toast.warning(
-            'Firebase Storage bucket is unavailable — saved a compact 40 KB receipt preview instead.'
-          );
-        }
-        setUploadedReceiptUrl(res.url);
-        setReceiptStoragePath(res.storagePath);
-        setReceiptCompressedBytes(res.sizeBytes);
-        setReceiptFallbackUsed(res.fallbackUsed);
+        setUploadedReceiptUrl(url);
+        setReceiptStoragePath(undefined);
+        setReceiptCompressedBytes(compressedSizeBytes);
+        setReceiptFallbackUsed(false);
         setReceiptUploadStatus('done');
         setReceiptUploadProgress(100);
-        return res;
+        return url;
       })
       .catch((err: any) => {
         if (controller.signal.aborted || err?.code === 'storage/canceled') {

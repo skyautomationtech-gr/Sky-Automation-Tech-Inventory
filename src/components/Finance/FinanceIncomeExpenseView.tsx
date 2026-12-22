@@ -64,7 +64,8 @@ import {
   getDhakaMonthRange,
   getDhakaWeekRange,
 } from '../../utils/dhakaDate';
-import { uploadImage, validateImageUploadFile, type MediaUploadResult } from '../../utils/mediaUpload';
+import { getImageUrl } from '../../utils/imgUrl';
+import { uploadImage, validateImageUploadFile } from '../../utils/mediaUpload';
 import { Badge, Button, Card, EmptyState, Modal, useToast } from '../../design-system';
 import { FinanceHeaderBar, FinanceTabId } from './FinanceHeaderBar';
 import { FinReceiptModal } from './FinReceiptModal';
@@ -156,8 +157,8 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   const [receiptFileName, setReceiptFileName] = useState<string>('');
   const [receiptUploadState, setReceiptUploadState] = useState<'idle' | 'uploading' | 'ready' | 'error'>('idle');
   const [receiptUploadPct, setReceiptUploadPct] = useState(0);
-  const [receiptResult, setReceiptResult] = useState<MediaUploadResult | null>(null);
-  const receiptPromiseRef = useRef<Promise<MediaUploadResult> | null>(null);
+  const [receiptResult, setReceiptResult] = useState<string | null>(null);
+  const receiptPromiseRef = useRef<Promise<string> | null>(null);
   const receiptAbortRef = useRef<AbortController | null>(null);
 
   // Batch ("Add Multiple") Modal
@@ -442,12 +443,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     const ac = new AbortController();
     receiptAbortRef.current = ac;
 
-    const uploadPromise = uploadImage(file, {
-      folderPath: 'finance/receipts',
-      visibility: 'public',
-      maxDimension: 1280,
-      quality: 0.8,
-      generateThumb: true,
+    const uploadPromise = uploadImage(file, '/receipts', {
       signal: ac.signal,
       onProgress: (pct) => setReceiptUploadPct(pct),
     });
@@ -455,9 +451,9 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     receiptPromiseRef.current = uploadPromise;
 
     uploadPromise
-      .then((res) => {
+      .then((url) => {
         if (ac.signal.aborted) return;
-        setReceiptResult(res);
+        setReceiptResult(url);
         setReceiptUploadState('ready');
         setReceiptUploadPct(100);
       })
@@ -653,7 +649,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
         return;
       }
 
-      const readyUrl = receiptResult?.url;
+      const readyUrl = receiptResult || undefined;
       const pendingUpload = receiptPromiseRef.current;
       const capturedFileName = receiptFileName;
 
@@ -674,25 +670,25 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
         user
       );
 
-      // Attach receipt in background if upload is still running or already completed with thumbUrl
+      // Attach receipt in background if upload is still running or already completed
       if (readyUrl) {
         void saveFinReceiptAttachment(
           {
             entryId: created.id,
             url: readyUrl,
-            thumbUrl: receiptResult?.thumbUrl,
+            thumbUrl: getImageUrl(readyUrl, { width: 200 }),
             fileName: capturedFileName || undefined,
           },
           user
         ).catch(() => {});
       } else if (pendingUpload && receiptUploadState === 'uploading') {
         pendingUpload
-          .then((res) =>
+          .then((url) =>
             saveFinReceiptAttachment(
               {
                 entryId: created.id,
-                url: res.url,
-                thumbUrl: res.thumbUrl,
+                url,
+                thumbUrl: getImageUrl(url, { width: 200 }),
                 fileName: capturedFileName || undefined,
               },
               user

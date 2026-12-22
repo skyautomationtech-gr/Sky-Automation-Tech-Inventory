@@ -5,8 +5,10 @@ import {
   DEFAULT_CLOUDINARY_UPLOAD_PRESET,
   DEFAULT_IMAGE_HOSTING_SETTINGS,
   getActiveImageHostingSettings,
+  getImageUrl,
   imgUrl,
   isCloudinaryUrl,
+  isImageKitUrl,
   normalizeImageHostingSettings,
   setActiveImageHostingSettings,
 } from './imgUrl';
@@ -17,16 +19,20 @@ export {
   DEFAULT_CLOUDINARY_UPLOAD_PRESET,
   DEFAULT_IMAGE_HOSTING_SETTINGS,
   getActiveImageHostingSettings,
+  getImageUrl,
   imgUrl,
   isCloudinaryUrl,
+  isImageKitUrl,
   normalizeImageHostingSettings,
   setActiveImageHostingSettings,
 };
 
 export const MAX_RAW_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB original photo cap
 export const MAX_RAW_DOCUMENT_BYTES = 5 * 1024 * 1024; // 5 MB PDF / doc cap
+export const DEFAULT_MAX_IMAGE_DIMENSION = 1600;
+export const DEFAULT_IMAGE_QUALITY = 0.8;
 export const TARGET_IMAGE_BYTES = 250 * 1024; // ~250 KB ideal target
-export const HARD_MAX_COMPRESSED_BYTES = 300 * 1024; // < 300 KB hard ceiling
+export const HARD_MAX_COMPRESSED_BYTES = 450 * 1024; // < 450 KB hard ceiling for 1600px WebP
 export const TARGET_THUMB_BYTES = 30 * 1024; // < 30 KB thumbnail
 export const COMPACT_FALLBACK_MAX_BYTES = 30 * 1024; // ~30 KB binary => ~40 KB base64 string
 export const MAX_CONCURRENT_UPLOADS = 3;
@@ -507,8 +513,8 @@ export async function compressImageVariants(
   const mimeType = supportsWebpEncode() ? 'image/webp' : 'image/jpeg';
   const specs: CompressionSpec[] = [
     {
-      maxDimension: options?.maxDimension ?? 1280,
-      initialQuality: options?.quality ?? 0.8,
+      maxDimension: options?.maxDimension ?? DEFAULT_MAX_IMAGE_DIMENSION,
+      initialQuality: options?.quality ?? DEFAULT_IMAGE_QUALITY,
       hardMaxBytes: HARD_MAX_COMPRESSED_BYTES,
       mimeType,
     },
@@ -561,8 +567,8 @@ export async function compressImageVariants(
 
 export async function compressSingleImage(
   file: File,
-  maxDimension: number = 1280,
-  quality: number = 0.8
+  maxDimension: number = DEFAULT_MAX_IMAGE_DIMENSION,
+  quality: number = DEFAULT_IMAGE_QUALITY
 ): Promise<CompressedMediaResult> {
   const { main } = await compressImageVariants(file, {
     maxDimension,
@@ -709,6 +715,38 @@ async function waitForAuthReady(timeoutMs = 3000): Promise<string> {
   return uid;
 }
 
+async function getFirebaseIdToken(timeoutMs = 3000): Promise<string> {
+  if (testAdapterOverrides?.getIdToken) {
+    const token = await testAdapterOverrides.getIdToken();
+    if (!token) {
+      throw new MediaUploadError(
+        'storage/unauthenticated',
+        'Please sign in again before uploading images.',
+        false
+      );
+    }
+    return token;
+  }
+  await waitForAuthReady(timeoutMs);
+  const currentUser = auth?.currentUser;
+  if (!currentUser || typeof currentUser.getIdToken !== 'function') {
+    throw new MediaUploadError(
+      'storage/unauthenticated',
+      'User authentication is not ready. Please sign in and retry.',
+      false
+    );
+  }
+  const token = await currentUser.getIdToken();
+  if (!token) {
+    throw new MediaUploadError(
+      'storage/unauthenticated',
+      'Could not obtain an active authentication token. Please sign in again.',
+      false
+    );
+  }
+  return token;
+}
+
 function buildUniqueFilename(uid: string, originalName: string, ext: string): string {
   const safeUid = (uid || 'user').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 12) || 'user';
   const safeBase =
@@ -843,25 +881,29 @@ async function uploadBlobResumableWithStallWatchdog(
   });
 }
 
-export interface CloudinaryUploadResponse {
-  url: string;
-  publicId: string;
-  sizeBytes: number;
+export interface ImageKitAuthResponse {
+  token: string;
+  expire: number;
+  signature: string;
+  publicKey: string;
+  urlEndpoint?: string;
 }
 
 export interface MediaUploadAdapterOverrides {
   waitForAuthReady?: () => Promise<string>;
-  resumableUpload?: typeof uploadBlobResumableWithStallWatchdog;
-  nonResumableUpload?: typeof uploadBlobNonResumableWithTimeout;
-  cloudinaryUpload?: (params: {
-    blobOrUrl: Blob | string;
-    fileName?: string;
-    cloudName: string;
-    uploadPreset: string;
+  getIdToken?: () => Promise<string>;
+  fetchImageKitAuth?: (idToken: string, signal?: AbortSignal) => Promise<ImageKitAuthResponse>;
+  imageKitUpload?: (params: {
+    blob: Blob;
+    fileName: string;
+    folder: ImageKitFolder;
+    auth: ImageKitAuthResponse;
     remainingMs: number;
     onProgress?: (pct: number) => void;
     signal?: AbortSignal;
-  }) => Promise<CloudinaryUploadResponse>;
+  }) => Promise<string>;
+  resumableUpload?: typeof uploadBlobResumableWithStallWatchdog;
+  nonResumableUpload?: typeof uploadBlobNonResumableWithTimeout;
   deletePath?: (path: string) => Promise<void>;
   compressVariants?: typeof compressImageVariants;
   stallTimeoutMs?: number;
@@ -1036,50 +1078,117 @@ async function uploadWithRetriesAndFallback(params: {
 }
 
 // ==========================================
-// ACTIVE IMAGE HOSTING SETTINGS & CLOUDINARY
+// IMAGEKIT CLIENT UPLOAD API
 // ==========================================
 
-export type UploadVisibility = 'public' | 'private';
+export const IMAGEKIT_UPLOAD_ENDPOINT = 'https://upload.imagekit.io/api/v1/files/upload';
 
-export function resolveUploadVisibility(
-  folderPath: string,
-  explicitVisibility?: UploadVisibility
-): UploadVisibility {
-  if (explicitVisibility === 'private' || explicitVisibility === 'public') {
-    return explicitVisibility;
+export const IMAGEKIT_FOLDERS = [
+  '/products',
+  '/pre-orders',
+  '/receipts',
+  '/profiles',
+  '/brands',
+  '/misc',
+] as const;
+
+export type ImageKitFolder = (typeof IMAGEKIT_FOLDERS)[number];
+
+/**
+ * Normalizes any feature folder label or legacy path strictly to one of the 6 standard ImageKit folders:
+ * /products, /pre-orders, /receipts, /profiles, /brands, /misc
+ */
+export function normalizeImageKitFolder(rawFolder?: string | null): ImageKitFolder {
+  const cleaned = String(rawFolder || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '');
+
+  if (!cleaned) return '/misc';
+
+  if (
+    cleaned === 'receipts' ||
+    cleaned.includes('receipt') ||
+    cleaned.includes('courier-statement') ||
+    cleaned.includes('supplier') ||
+    cleaned.includes('slip')
+  ) {
+    return '/receipts';
   }
-  const clean = (folderPath || '').toLowerCase();
-  if (/(?:^|\/)(?:receipts|docs|documents|private|nid|supplier)(?:\/|$)/.test(clean)) {
-    return 'private';
+  if (
+    cleaned === 'pre-orders' ||
+    cleaned === 'preorders' ||
+    cleaned.startsWith('pre-orders/') ||
+    cleaned.startsWith('preorders/') ||
+    cleaned.includes('proof-of-delivery') ||
+    cleaned.includes('delivery') ||
+    cleaned.includes('shipment') ||
+    cleaned.endsWith('/docs')
+  ) {
+    return '/pre-orders';
   }
-  return 'public';
+  if (
+    cleaned === 'profiles' ||
+    cleaned === 'profile' ||
+    cleaned.startsWith('profilephotos') ||
+    cleaned.includes('avatar') ||
+    cleaned.includes('profile')
+  ) {
+    return '/profiles';
+  }
+  if (
+    cleaned === 'brands' ||
+    cleaned === 'brand' ||
+    cleaned.startsWith('logos') ||
+    cleaned.includes('logo') ||
+    cleaned.includes('brand') ||
+    cleaned.includes('invoice')
+  ) {
+    return '/brands';
+  }
+  if (
+    cleaned === 'products' ||
+    cleaned === 'product' ||
+    cleaned.startsWith('products/') ||
+    cleaned.includes('variant') ||
+    cleaned.includes('categor')
+  ) {
+    return '/products';
+  }
+  return '/misc';
 }
 
-export function resolveEffectiveUploadProvider(options: {
-  folderPath: string;
-  visibility?: UploadVisibility;
-  imageHostingOverride?: Partial<ImageHostingSettings> | null;
-}): {
-  provider: ImageHostingProvider;
-  visibility: UploadVisibility;
-  hosting: ImageHostingSettings;
-} {
-  const visibility = resolveUploadVisibility(options.folderPath, options.visibility);
-  const currentActive = getActiveImageHostingSettings();
-  const hosting = options.imageHostingOverride
-    ? normalizeImageHostingSettings({
-        ...currentActive,
-        ...options.imageHostingOverride,
-      })
-    : currentActive;
-
-  if (visibility === 'private') {
-    return { provider: 'firebase', visibility, hosting };
+function generateShortUniqueId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+    }
+  } catch {
+    // Fallback below
   }
-  return { provider: hosting.provider, visibility, hosting };
+  return `${Math.random().toString(36).slice(2, 8)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-class CloudinaryHttpError extends MediaUploadError {
+/**
+ * Generates an opaque unique filename (no customer phone numbers or untrusted original names).
+ */
+export function buildUniqueImageKitFileName(folder: ImageKitFolder, ext: string): string {
+  const folderSlug = folder.replace(/^\/+/, '').replace(/[^a-z0-9_-]/gi, '-') || 'misc';
+  const cleanExt = ext.replace(/^\./, '').toLowerCase() || 'webp';
+  return `${folderSlug}_${Date.now()}_${generateShortUniqueId()}.${cleanExt}`;
+}
+
+function assertOnlineForUpload(): void {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new MediaUploadError(
+      'network/offline',
+      'You appear to be offline. Please check your internet connection and try again.'
+    );
+  }
+}
+
+class ImageKitHttpError extends MediaUploadError {
   isNonRetryable: boolean;
   httpStatus: number;
   constructor(code: string, message: string, httpStatus: number, isNonRetryable: boolean) {
@@ -1089,23 +1198,106 @@ class CloudinaryHttpError extends MediaUploadError {
   }
 }
 
-async function uploadToCloudinaryWithWatchdog(params: {
-  blobOrUrl: Blob | string;
-  fileName?: string;
-  cloudName: string;
-  uploadPreset: string;
+async function fetchImageKitUploadAuth(
+  idToken: string,
+  signal?: AbortSignal
+): Promise<ImageKitAuthResponse> {
+  if (testAdapterOverrides?.fetchImageKitAuth) {
+    return testAdapterOverrides.fetchImageKitAuth(idToken, signal);
+  }
+
+  assertOnlineForUpload();
+
+  let resp: Response;
+  try {
+    resp = await fetch('/api/imagekit-auth', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+      cache: 'no-store',
+      signal,
+    });
+  } catch (err: any) {
+    if (signal?.aborted || err?.name === 'AbortError') {
+      throw new MediaUploadError('storage/canceled', 'Upload cancelled.');
+    }
+    assertOnlineForUpload();
+    throw new MediaUploadError(
+      'network',
+      'Could not reach upload authorization service. Check your internet connection and retry.'
+    );
+  }
+
+  let data: any = null;
+  try {
+    data = await resp.json();
+  } catch {
+    data = null;
+  }
+
+  if (!resp.ok) {
+    const serverMsg = String(data?.error || '').trim();
+    if (resp.status === 401) {
+      throw new ImageKitHttpError(
+        'storage/unauthenticated',
+        serverMsg || 'Your session expired. Please sign in again before uploading.',
+        401,
+        true
+      );
+    }
+    if (resp.status === 429) {
+      throw new ImageKitHttpError(
+        'imagekit/rate-limited',
+        serverMsg || 'Too many upload requests (limit 20 per minute). Please wait a moment and retry.',
+        429,
+        true
+      );
+    }
+    const isClientErr = resp.status >= 400 && resp.status < 500 && resp.status !== 408;
+    throw new ImageKitHttpError(
+      String(data?.code || 'imagekit/auth-error'),
+      serverMsg || `Upload auth failed (HTTP ${resp.status}).`,
+      resp.status,
+      isClientErr
+    );
+  }
+
+  const token = String(data?.token || '').trim();
+  const expire = Number(data?.expire);
+  const signature = String(data?.signature || '').trim();
+  const publicKey = String(data?.publicKey || '').trim();
+  const urlEndpoint = typeof data?.urlEndpoint === 'string' ? data.urlEndpoint.trim() : undefined;
+
+  if (!token || !Number.isFinite(expire) || !signature || !publicKey) {
+    throw new ImageKitHttpError(
+      'imagekit/invalid-auth-response',
+      'Upload authorization response was incomplete.',
+      500,
+      true
+    );
+  }
+
+  return { token, expire, signature, publicKey, urlEndpoint };
+}
+
+async function uploadToImageKitWithWatchdog(params: {
+  blob: Blob;
+  fileName: string;
+  folder: ImageKitFolder;
+  auth: ImageKitAuthResponse;
   remainingMs: number;
   onProgress?: (pct: number) => void;
   signal?: AbortSignal;
-}): Promise<CloudinaryUploadResponse> {
-  if (testAdapterOverrides?.cloudinaryUpload) {
-    return testAdapterOverrides.cloudinaryUpload(params);
+}): Promise<string> {
+  if (testAdapterOverrides?.imageKitUpload) {
+    return testAdapterOverrides.imageKitUpload(params);
   }
-  const { blobOrUrl, fileName, cloudName, uploadPreset, remainingMs, onProgress, signal } = params;
-  const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`;
+
+  const { blob, fileName, folder, auth: ikAuth, remainingMs, onProgress, signal } = params;
   const stallMs = testAdapterOverrides?.stallTimeoutMs ?? STALL_TIMEOUT_MS;
 
-  return new Promise<CloudinaryUploadResponse>((resolve, reject) => {
+  return new Promise<string>((resolve, reject) => {
     if (signal?.aborted) {
       reject(new MediaUploadError('storage/canceled', 'Upload cancelled.'));
       return;
@@ -1142,7 +1334,7 @@ async function uploadToCloudinaryWithWatchdog(params: {
         finishReject(
           new MediaUploadError(
             'storage/stalled',
-            'Cloudinary upload stalled for 15 seconds with no progress.'
+            'Image upload stalled for 15 seconds with no progress.'
           )
         );
       }, waitMs);
@@ -1162,16 +1354,16 @@ async function uploadToCloudinaryWithWatchdog(params: {
         xhr.abort();
       } catch {}
       finishReject(
-        new CloudinaryHttpError(
+        new ImageKitHttpError(
           'storage/timeout',
-          'Cloudinary upload exceeded the 60 second time limit.',
+          'Image upload exceeded the 60 second time limit.',
           408,
           true
         )
       );
     }, Math.max(1000, remainingMs));
 
-    xhr.open('POST', endpoint, true);
+    xhr.open('POST', IMAGEKIT_UPLOAD_ENDPOINT, true);
 
     xhr.upload.onprogress = (ev: ProgressEvent) => {
       if (settled) return;
@@ -1180,7 +1372,7 @@ async function uploadToCloudinaryWithWatchdog(params: {
         resetStallTimer();
       }
       if (ev.lengthComputable && ev.total > 0) {
-        const pct = Math.min(95, Math.max(15, Math.round(15 + (ev.loaded / ev.total) * 80)));
+        const pct = Math.min(97, Math.max(15, Math.round(15 + (ev.loaded / ev.total) * 82)));
         const now = Date.now();
         if (pct !== lastReportedPct && (pct - lastReportedPct >= 3 || now - lastReportAt >= 80)) {
           lastReportedPct = pct;
@@ -1199,38 +1391,40 @@ async function uploadToCloudinaryWithWatchdog(params: {
         parsed = null;
       }
 
-      if (xhr.status >= 200 && xhr.status < 300 && parsed?.secure_url) {
+      const rawUrl = typeof parsed?.url === 'string' ? parsed.url.trim() : '';
+      if (xhr.status >= 200 && xhr.status < 300 && /^https:\/\//i.test(rawUrl)) {
         settled = true;
         cleanup();
-        resolve({
-          url: String(parsed.secure_url),
-          publicId: String(parsed.public_id || ''),
-          sizeBytes: Number(parsed.bytes || (typeof blobOrUrl === 'string' ? 0 : blobOrUrl.size)),
-        });
+        resolve(rawUrl);
         return;
       }
 
       const apiMsg = String(
-        parsed?.error?.message ||
+        parsed?.message ||
+          parsed?.help ||
           xhr.statusText ||
-          `Cloudinary rejected upload (HTTP ${xhr.status || 0}).`
+          `ImageKit rejected upload (HTTP ${xhr.status || 0}).`
       ).trim();
-      const lower = apiMsg.toLowerCase();
-      const code = lower.includes('preset')
-        ? 'cloudinary/invalid-preset'
-        : lower.includes('cloud')
-        ? 'cloudinary/invalid-cloud'
-        : 'cloudinary/upload-error';
       const isClientRejection =
         xhr.status >= 400 && xhr.status < 500 && xhr.status !== 408 && xhr.status !== 429;
-      finishReject(new CloudinaryHttpError(code, apiMsg, xhr.status || 400, isClientRejection));
+      finishReject(
+        new ImageKitHttpError(
+          xhr.status === 401 || xhr.status === 403 ? 'imagekit/unauthorized' : 'imagekit/upload-error',
+          apiMsg,
+          xhr.status || 400,
+          isClientRejection
+        )
+      );
     };
 
     xhr.onerror = () => {
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
       finishReject(
-        new CloudinaryHttpError(
-          'network',
-          'Network error uploading to Cloudinary. Check internet connection.',
+        new ImageKitHttpError(
+          offline ? 'network/offline' : 'network',
+          offline
+            ? 'You are offline. Reconnect to finish uploading the image.'
+            : 'Network error uploading image. Check your internet connection.',
           0,
           false
         )
@@ -1242,328 +1436,192 @@ async function uploadToCloudinaryWithWatchdog(params: {
     };
 
     const formData = new FormData();
-    if (typeof blobOrUrl === 'string') {
-      formData.append('file', blobOrUrl);
-    } else {
-      formData.append('file', blobOrUrl, fileName || 'image.webp');
-    }
-    // Unsigned preset configures folder ("products") and disallows public_id — NEVER send public_id or secrets.
-    formData.append('upload_preset', uploadPreset);
+    formData.append('file', blob, fileName);
+    formData.append('fileName', fileName);
+    formData.append('folder', folder);
+    formData.append('useUniqueFileName', 'false');
+    formData.append('publicKey', ikAuth.publicKey);
+    formData.append('signature', ikAuth.signature);
+    formData.append('expire', String(ikAuth.expire));
+    formData.append('token', ikAuth.token);
 
     resetStallTimer();
     xhr.send(formData);
   });
 }
 
-async function uploadToCloudinaryWithRetries(params: {
-  blobOrUrl: Blob | string;
-  fileName?: string;
-  cloudName: string;
-  uploadPreset: string;
-  onProgress?: (pct: number) => void;
-  signal?: AbortSignal;
-}): Promise<CloudinaryUploadResponse> {
-  const cleanCloudName = params.cloudName.trim();
-  const cleanPreset = params.uploadPreset.trim();
-  if (!cleanCloudName || !cleanPreset) {
-    throw new MediaUploadError(
-      'cloudinary/missing-config',
-      'Cloudinary cloud name and unsigned upload preset are required in Company Settings > Integrations > Image hosting.'
-    );
-  }
-
-  const startedAt = Date.now();
-  const maxAttempts = 3;
-  const overallTimeoutMs = testAdapterOverrides?.overallTimeoutMs ?? OVERALL_UPLOAD_TIMEOUT_MS;
-  let lastErr: any;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    if (params.signal?.aborted) {
-      throw new MediaUploadError('storage/canceled', 'Upload cancelled.');
-    }
-    const remaining = overallTimeoutMs - (Date.now() - startedAt);
-    if (remaining <= 500) {
-      throw new MediaUploadError(
-        'storage/timeout',
-        'Cloudinary upload exceeded the 60 second overall limit.'
-      );
-    }
-
-    try {
-      return await uploadToCloudinaryWithWatchdog({
-        blobOrUrl: params.blobOrUrl,
-        fileName: params.fileName,
-        cloudName: cleanCloudName,
-        uploadPreset: cleanPreset,
-        remainingMs: remaining,
-        onProgress: params.onProgress,
-        signal: params.signal,
-      });
-    } catch (err: any) {
-      lastErr = err;
-      if (!testAdapterOverrides) {
-        console.error(`[MediaUpload:Cloudinary] Attempt ${attempt}/${maxAttempts} failed:`, err);
-      }
-      const isNonRetryable =
-        err instanceof CloudinaryHttpError
-          ? err.isNonRetryable
-          : err?.code === 'storage/canceled' || err?.code === 'storage/timeout';
-
-      if (isNonRetryable || params.signal?.aborted) {
-        if (err instanceof MediaUploadError) throw err;
-        throw new MediaUploadError(
-          String(err?.code || 'cloudinary/upload-error'),
-          String(err?.message || 'Cloudinary upload failed.')
-        );
-      }
-
-      if (attempt < maxAttempts) {
-        const rawBackoff = testAdapterOverrides ? 20 : 800 * Math.pow(2, attempt - 1);
-        const backoffMs = Math.min(
-          rawBackoff,
-          Math.max(0, overallTimeoutMs - (Date.now() - startedAt) - 100)
-        );
-        if (backoffMs > 0) {
-          params.onProgress?.(15);
-          await new Promise<void>((resolve, reject) => {
-            const t = setTimeout(resolve, backoffMs);
-            params.signal?.addEventListener(
-              'abort',
-              () => {
-                clearTimeout(t);
-                reject(new MediaUploadError('storage/canceled', 'Upload cancelled.'));
-              },
-              { once: true }
-            );
-          });
-        }
-      }
-    }
-  }
-
-  if (lastErr instanceof MediaUploadError) throw lastErr;
-  throw new MediaUploadError(
-    String(lastErr?.code || 'cloudinary/upload-error'),
-    String(lastErr?.message || 'Cloudinary upload failed after retries.')
-  );
-}
-
-/**
- * Remote URL upload to Cloudinary (used by Admin migration tool; never touches Firebase Storage files).
- */
-export async function uploadRemoteImageUrlToCloudinary(
-  sourceUrl: string,
-  hostingOverride?: Partial<ImageHostingSettings> | null,
-  signal?: AbortSignal
-): Promise<CloudinaryUploadResponse & { thumbUrl: string }> {
-  const trimmedUrl = (sourceUrl || '').trim();
-  if (!/^https?:\/\//i.test(trimmedUrl)) {
-    throw new MediaUploadError(
-      'cloudinary/invalid-source-url',
-      'Only valid http(s) image URLs can be migrated to Cloudinary.'
-    );
-  }
-  const currentActive = getActiveImageHostingSettings();
-  const hosting = hostingOverride
-    ? normalizeImageHostingSettings({
-        ...currentActive,
-        ...hostingOverride,
-      })
-    : currentActive;
-
-  const releaseSlot = await acquireUploadSlot(signal);
-  try {
-    const res = await uploadToCloudinaryWithRetries({
-      blobOrUrl: trimmedUrl,
-      cloudName: hosting.cloudName,
-      uploadPreset: hosting.uploadPreset,
-      signal,
-    });
-    return {
-      ...res,
-      thumbUrl: imgUrl(res.url, 'thumb'),
-    };
-  } finally {
-    releaseSlot();
-  }
-}
-
-// ==========================================
-// UNIFIED PUBLIC & PRIVATE IMAGE UPLOAD API
-// ==========================================
-
-export interface UploadMediaOptions {
-  /** Base folder path without trailing slash, e.g. "products/SKU-1", "preOrders/products", or "receipts" */
-  folderPath: string;
-  /** Optional subfolder for Firebase Storage thumbnails; defaults to `${folderPath}/thumbs` */
-  thumbFolderPath?: string;
-  /**
-   * 'public' routes via Company Settings provider (Cloudinary default).
-   * 'private' ALWAYS uses Firebase Storage regardless of Company Settings (receipts, docs, etc.).
-   */
-  visibility?: UploadVisibility;
-  /** Optional override used by Company Settings "Test upload" button */
-  imageHostingOverride?: Partial<ImageHostingSettings> | null;
+export interface UploadImageOptions {
   maxDimension?: number;
   quality?: number;
-  generateThumb?: boolean;
   onPhase?: (phase: 'preparing' | 'uploading') => void;
   onProgress?: (pct: number) => void;
+  onMeta?: (meta: { sizeBytes: number; originalSizeBytes: number; mimeType: string }) => void;
   signal?: AbortSignal;
 }
 
 /**
- * Single unified upload entrypoint for ALL image/photo uploads in the app.
+ * Shared image uploader for the entire app (ImageKit).
+ * 1. Validates image & checks offline status
+ * 2. Compresses client-side (max 1600px side, quality 0.8, WebP when supported)
+ * 3. Fetches signed upload auth from /api/imagekit-auth using the user's Firebase ID token
+ * 4. Uploads to ImageKit with progress + stall/timeout guards and returns ONLY the final HTTPS URL string.
  */
 export async function uploadImage(
   file: File,
-  options: UploadMediaOptions
-): Promise<MediaUploadResult> {
-  const perfKey = `upload_${options.folderPath.split('/')[0] || 'media'}`;
+  folder: ImageKitFolder | string,
+  options?: UploadImageOptions
+): Promise<string> {
+  const normalizedFolder = normalizeImageKitFolder(folder);
+  const perfKey = `upload_${normalizedFolder.slice(1)}`;
   perfStartTimer(perfKey);
-  options.onPhase?.('preparing');
-  options.onProgress?.(5);
 
-  const { provider, hosting } = resolveEffectiveUploadProvider({
-    folderPath: options.folderPath,
-    visibility: options.visibility,
-    imageHostingOverride: options.imageHostingOverride,
-  });
+  const validationErr = validateImageUploadFile(file);
+  if (validationErr) {
+    throw new MediaUploadError('image/invalid-file', validationErr);
+  }
+  if (options?.signal?.aborted) {
+    throw new MediaUploadError('storage/canceled', 'Upload cancelled.');
+  }
+  assertOnlineForUpload();
 
-  const needsSeparateThumbUpload = provider === 'firebase' && Boolean(options.generateThumb);
+  options?.onPhase?.('preparing');
+  options?.onProgress?.(5);
 
   const compressFn = testAdapterOverrides?.compressVariants ?? compressImageVariants;
-  const { main, thumb, compactFallback } = await compressFn(file, {
-    maxDimension: options.maxDimension ?? 1280,
-    quality: options.quality ?? 0.8,
-    includeThumb: needsSeparateThumbUpload,
-    includeCompactFallback: provider === 'firebase',
+  const { main } = await compressFn(file, {
+    maxDimension: options?.maxDimension ?? DEFAULT_MAX_IMAGE_DIMENSION,
+    quality: options?.quality ?? DEFAULT_IMAGE_QUALITY,
+    includeThumb: false,
+    includeCompactFallback: false,
   });
 
-  if (options.signal?.aborted) {
+  if (options?.signal?.aborted) {
     throw new MediaUploadError('storage/canceled', 'Upload cancelled.');
   }
 
-  options.onPhase?.('uploading');
-  options.onProgress?.(15);
+  options?.onMeta?.({
+    sizeBytes: main.sizeBytes,
+    originalSizeBytes: file.size,
+    mimeType: main.mimeType,
+  });
 
-  const releaseSlot = await acquireUploadSlot(options.signal);
+  const ext = main.mimeType === 'image/webp' ? 'webp' : 'jpg';
+  const uniqueFileName = buildUniqueImageKitFileName(normalizedFolder, ext);
+
+  options?.onPhase?.('uploading');
+  options?.onProgress?.(12);
+
+  const releaseSlot = await acquireUploadSlot(options?.signal);
   try {
-    if (provider === 'cloudinary') {
-      const ext = main.mimeType === 'image/webp' ? 'webp' : 'jpg';
-      const baseName =
-        file.name
-          .replace(/\.[^.]+$/, '')
-          .replace(/[^a-zA-Z0-9_-]/g, '_')
-          .slice(0, 32) || 'image';
-      const cloudRes = await uploadToCloudinaryWithRetries({
-        blobOrUrl: main.blob,
-        fileName: `${baseName}.${ext}`,
-        cloudName: hosting.cloudName,
-        uploadPreset: hosting.uploadPreset,
-        onProgress: options.onProgress,
-        signal: options.signal,
-      });
+    const startedAt = Date.now();
+    const overallTimeoutMs = testAdapterOverrides?.overallTimeoutMs ?? OVERALL_UPLOAD_TIMEOUT_MS;
+    const maxAttempts = 3;
+    let lastErr: any;
 
-      options.onProgress?.(100);
-      perfEndTimer(perfKey, `cloudinary:${formatBytesCompact(main.sizeBytes)}`);
-      return {
-        url: cloudRes.url,
-        thumbUrl: imgUrl(cloudRes.url, 'thumb'),
-        publicId: cloudRes.publicId,
-        provider: 'cloudinary',
-        storageUploaded: true,
-        fallbackUsed: false,
-        sizeBytes: main.sizeBytes,
-        originalSizeBytes: file.size,
-      };
-    }
-
-    const storage = await getFirebaseStorage();
-    if (!storage) {
-      options.onProgress?.(0);
-      perfEndTimer(perfKey, 'error-no-storage');
-      throw new MediaUploadError(
-        'storage/bucket-not-found',
-        'Firebase Storage is not initialized and base64/data URLs cannot be saved to Firestore. Please select Cloudinary or configure a Firebase Storage bucket.',
-        true
-      );
-    }
-
-    const uid = await waitForAuthReady();
-    const ext = main.mimeType === 'image/webp' ? 'webp' : 'jpg';
-    const fileName = buildUniqueFilename(uid, file.name, ext);
-    const cleanFolder = options.folderPath.replace(/^\/+|\/+$/g, '');
-    const storagePath = `${cleanFolder}/${fileName}`;
-
-    try {
-      const url = await uploadWithRetriesAndFallback({
-        storagePath,
-        blob: main.blob,
-        contentType: main.mimeType,
-        onProgress: options.onProgress,
-        signal: options.signal,
-      });
-
-      let thumbUrl: string | undefined;
-      let thumbStoragePath: string | undefined;
-      if (thumb && !options.signal?.aborted) {
-        try {
-          const thumbExt = thumb.mimeType === 'image/webp' ? 'webp' : 'jpg';
-          const thumbFileName = buildUniqueFilename(uid, `${file.name}_thumb`, thumbExt);
-          const cleanThumbFolder = (options.thumbFolderPath || `${cleanFolder}/thumbs`).replace(/^\/+|\/+$/g, '');
-          thumbStoragePath = `${cleanThumbFolder}/${thumbFileName}`;
-          const nonResumableThumbFn = testAdapterOverrides?.nonResumableUpload ?? uploadBlobNonResumableWithTimeout;
-          thumbUrl = await nonResumableThumbFn(
-            thumbStoragePath,
-            thumb.blob,
-            thumb.mimeType,
-            12_000,
-            options.signal
-          );
-        } catch (thumbErr) {
-          console.warn('[MediaUpload] Optional thumbnail upload failed:', thumbErr);
-          thumbStoragePath = undefined;
-        }
-      }
-
-      if (options.signal?.aborted) {
-        await deleteMediaObject(storagePath, thumbStoragePath);
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (options?.signal?.aborted) {
         throw new MediaUploadError('storage/canceled', 'Upload cancelled.');
       }
+      assertOnlineForUpload();
 
-      options.onProgress?.(100);
-      perfEndTimer(perfKey, `firebase:${formatBytesCompact(main.sizeBytes)}`);
-      return {
-        url,
-        thumbUrl,
-        provider: 'firebase',
-        storagePath,
-        thumbStoragePath,
-        storageUploaded: true,
-        fallbackUsed: false,
-        sizeBytes: main.sizeBytes,
-        originalSizeBytes: file.size,
-        thumbSizeBytes: thumb?.sizeBytes,
-      };
-    } catch (err: any) {
-      const classified =
-        err instanceof MediaUploadError
-          ? {
-              code: err.code,
-              message: err.message,
-              isBucketUnavailable: err.isTerminalStorageUnavailable,
-            }
-          : extractStorageErrorCode(err);
+      const remaining = overallTimeoutMs - (Date.now() - startedAt);
+      if (remaining <= 500) {
+        throw new MediaUploadError(
+          'storage/timeout',
+          'Image upload exceeded the 60 second overall limit.'
+        );
+      }
 
-      throw new MediaUploadError(classified.code, classified.message, classified.isBucketUnavailable);
+      try {
+        const idToken = await getFirebaseIdToken(Math.min(3000, remaining));
+        const ikAuth = await fetchImageKitUploadAuth(idToken, options?.signal);
+
+        const afterAuthRemaining = overallTimeoutMs - (Date.now() - startedAt);
+        if (afterAuthRemaining <= 400) {
+          throw new MediaUploadError(
+            'storage/timeout',
+            'Image upload exceeded the 60 second overall limit.'
+          );
+        }
+
+        options?.onProgress?.(15);
+        const finalUrl = await uploadToImageKitWithWatchdog({
+          blob: main.blob,
+          fileName: uniqueFileName,
+          folder: normalizedFolder,
+          auth: ikAuth,
+          remainingMs: afterAuthRemaining,
+          onProgress: options?.onProgress,
+          signal: options?.signal,
+        });
+
+        const trimmedUrl = String(finalUrl || '').trim();
+        if (!/^https:\/\//i.test(trimmedUrl) || trimmedUrl.toLowerCase().startsWith('data:')) {
+          throw new ImageKitHttpError(
+            'imagekit/invalid-url',
+            'Upload succeeded without returning a valid HTTPS URL.',
+            502,
+            true
+          );
+        }
+
+        options?.onProgress?.(100);
+        perfEndTimer(perfKey, `imagekit:${formatBytesCompact(main.sizeBytes)}`);
+        return trimmedUrl;
+      } catch (err: any) {
+        lastErr = err;
+        if (!testAdapterOverrides) {
+          console.error(`[MediaUpload:ImageKit] Attempt ${attempt}/${maxAttempts} failed:`, err);
+        }
+        const isNonRetryable =
+          err instanceof ImageKitHttpError
+            ? err.isNonRetryable
+            : err?.code === 'storage/canceled' ||
+              err?.code === 'storage/timeout' ||
+              err?.code === 'storage/unauthenticated' ||
+              err?.code === 'network/offline';
+
+        if (isNonRetryable || options?.signal?.aborted) {
+          if (err instanceof MediaUploadError) throw err;
+          throw new MediaUploadError(
+            String(err?.code || 'imagekit/upload-error'),
+            String(err?.message || 'Image upload failed.')
+          );
+        }
+
+        if (attempt < maxAttempts) {
+          const rawBackoff = testAdapterOverrides ? 20 : 800 * Math.pow(2, attempt - 1);
+          const backoffMs = Math.min(
+            rawBackoff,
+            Math.max(0, overallTimeoutMs - (Date.now() - startedAt) - 100)
+          );
+          if (backoffMs > 0) {
+            options?.onProgress?.(12);
+            await new Promise<void>((resolve, reject) => {
+              const t = setTimeout(resolve, backoffMs);
+              options?.signal?.addEventListener(
+                'abort',
+                () => {
+                  clearTimeout(t);
+                  reject(new MediaUploadError('storage/canceled', 'Upload cancelled.'));
+                },
+                { once: true }
+              );
+            });
+          }
+        }
+      }
     }
+
+    if (lastErr instanceof MediaUploadError) throw lastErr;
+    throw new MediaUploadError(
+      String(lastErr?.code || 'imagekit/upload-error'),
+      String(lastErr?.message || 'Image upload failed after retries.')
+    );
   } finally {
     releaseSlot();
   }
 }
-
-export const uploadImageAsset = uploadImage;
 
 export async function uploadDocumentAsset(
   file: File,
@@ -1591,26 +1649,25 @@ export async function uploadDocumentAsset(
     file.name.toLowerCase().endsWith('.pdf');
 
   if (!isPdf) {
-    // Private documents (receipts, supplier docs, shipment docs) ALWAYS use Firebase Storage.
-    const imgRes = await uploadImage(file, {
-      folderPath,
-      visibility: 'private',
-      maxDimension: 1280,
-      quality: 0.8,
-      generateThumb: false,
+    let sizeBytes = file.size;
+    let mimeType = file.type || 'image/webp';
+    const targetFolder = normalizeImageKitFolder(folderPath);
+    const url = await uploadImage(file, targetFolder, {
       onPhase: options?.onPhase,
       onProgress: options?.onProgress,
       signal: options?.signal,
+      onMeta: (meta) => {
+        sizeBytes = meta.sizeBytes;
+        mimeType = meta.mimeType;
+      },
     });
     return {
-      url: imgRes.url,
-      storagePath: imgRes.storagePath || '',
-      contentType: imgRes.storageUploaded ? 'image/webp' : 'image/jpeg',
-      fileSize: imgRes.sizeBytes,
+      url,
+      storagePath: '',
+      contentType: mimeType,
+      fileSize: sizeBytes,
       fileName: file.name,
-      fallbackUsed: imgRes.fallbackUsed,
-      errorCode: imgRes.errorCode,
-      errorMessage: imgRes.errorMessage,
+      fallbackUsed: false,
     };
   }
 

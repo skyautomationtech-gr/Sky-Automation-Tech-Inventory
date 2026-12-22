@@ -451,6 +451,7 @@ export default function PendingProductReviewModal({
                           <img
                             src={toSizedImgUrl(imgUrl, 'thumb')}
                             alt={`Thumbnail ${idx + 1}`}
+                            loading="lazy"
                             referrerPolicy="no-referrer"
                             onError={() =>
                               setBrokenImages((prev) => ({ ...prev, [idx]: true }))
@@ -776,6 +777,7 @@ export default function PendingProductReviewModal({
                   <img
                     src={toSizedImgUrl(submitterPhoto, 'thumb')}
                     alt={submitterName}
+                    loading="lazy"
                     referrerPolicy="no-referrer"
                     onError={() => setAvatarFailed(true)}
                     className="w-11 h-11 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
@@ -1134,6 +1136,7 @@ export default function PendingProductReviewModal({
                     <img
                       src={toSizedImgUrl(imgUrl, 'thumb')}
                       alt={`Thumb ${idx + 1}`}
+                      loading="lazy"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />

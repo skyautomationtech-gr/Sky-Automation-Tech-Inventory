@@ -19,6 +19,7 @@ import {
   getSellingSubBrands,
   getUserAllowedSubBrandIds,
 } from '../utils/subBrands';
+import { getImageUrl } from '../utils/imgUrl';
 
 interface SidebarProps {
   currentTab: string;
@@ -278,8 +279,9 @@ export default function Sidebar({
               >
                 <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center p-1 shrink-0 shadow-xs">
                   <img
-                    src={logoUrl || '/sat_logo.jpg'}
+                    src={logoUrl ? getImageUrl(logoUrl, { width: 120 }) : '/sat_logo.jpg'}
                     alt="Sky Automation Tech"
+                    loading="lazy"
                     className="w-full h-full rounded-lg object-contain bg-white p-0.5"
                     onError={(e) => {
                       e.currentTarget.onerror = null;
@@ -317,8 +319,9 @@ export default function Sidebar({
                 title="Expand sidebar"
               >
                 <img
-                  src={logoUrl || '/sat_logo.jpg'}
+                  src={logoUrl ? getImageUrl(logoUrl, { width: 120 }) : '/sat_logo.jpg'}
                   alt="Sky Automation Tech"
+                  loading="lazy"
                   className="w-full h-full rounded-lg object-contain bg-white p-0.5"
                   onError={(e) => {
                     e.currentTarget.onerror = null;

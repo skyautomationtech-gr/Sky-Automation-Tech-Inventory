@@ -72,8 +72,7 @@ import {
 import {
   deleteMediaObject,
   formatBytesCompact,
-  MediaUploadResult,
-  uploadImageAsset,
+  uploadImage,
   validateImageUploadFile,
 } from '../utils/mediaUpload';
 import { imgUrl } from '../utils/imgUrl';
@@ -174,7 +173,7 @@ export default function UserManagement({
   const [photoError, setPhotoError] = useState<string | undefined>(undefined);
   const [photoBytes, setPhotoBytes] = useState<number | undefined>(undefined);
   const photoAbortRef = useRef<AbortController | null>(null);
-  const photoPromiseRef = useRef<Promise<MediaUploadResult | null> | null>(null);
+  const photoPromiseRef = useRef<Promise<string | null> | null>(null);
   const sessionPhotoPathRef = useRef<string | undefined>(undefined);
   const photoSavedRef = useRef(false);
 
@@ -379,13 +378,12 @@ export default function UserManagement({
     setPhotoProgress(5);
     setPhotoError(undefined);
 
-    const p = uploadImageAsset(file, {
-      folderPath: 'operator_avatars',
-      visibility: 'public',
-      maxDimension: 1280,
-      quality: 0.8,
-      generateThumb: false,
+    let compressedSizeBytes: number | undefined;
+    const p = uploadImage(file, '/profiles', {
       signal: controller.signal,
+      onMeta: (meta) => {
+        compressedSizeBytes = meta.sizeBytes;
+      },
       onPhase: (phase) => {
         if (!controller.signal.aborted) {
           setPhotoStatus(phase === 'preparing' ? 'preparing' : 'uploading');
@@ -397,20 +395,16 @@ export default function UserManagement({
         }
       },
     })
-      .then((res) => {
+      .then((url) => {
         if (controller.signal.aborted) {
-          if (res.storagePath) void deleteMediaObject(res.storagePath);
           return null;
         }
-        if (res.storagePath) {
-          sessionPhotoPathRef.current = res.storagePath;
-        }
-        setUploadedPhotoUrl(res.url);
-        setPhotoStoragePath(res.storagePath);
-        setPhotoBytes(res.sizeBytes);
+        setUploadedPhotoUrl(url);
+        setPhotoStoragePath(undefined);
+        setPhotoBytes(compressedSizeBytes);
         setPhotoStatus('done');
         setPhotoProgress(100);
-        return res;
+        return url;
       })
       .catch((err: any) => {
         if (controller.signal.aborted || err?.code === 'storage/canceled') return null;
@@ -574,11 +568,11 @@ export default function UserManagement({
 
       let photoUrl = uploadedPhotoUrl;
       if (photoFile && !photoUrl) {
-        const waited = await (photoPromiseRef.current || startOperatorPhotoUpload(photoFile));
-        if (!waited) {
+        const waitedUrl = await (photoPromiseRef.current || startOperatorPhotoUpload(photoFile));
+        if (!waitedUrl) {
           throw new Error('Operator photo upload failed. Please Retry or Remove the photo.');
         }
-        photoUrl = waited.url;
+        photoUrl = waitedUrl;
       }
       photoSavedRef.current = true;
       sessionPhotoPathRef.current = undefined;
@@ -1815,6 +1809,7 @@ export default function UserManagement({
                                   <img
                                     src={imgUrl(u.photoUrl, 'thumb')}
                                     alt={u.name}
+                                    loading="lazy"
                                     className="w-full h-full object-cover rounded-full"
                                   />
                                 ) : (
@@ -2143,6 +2138,7 @@ export default function UserManagement({
                           <img
                             src={imgUrl(u.photoUrl, 'thumb')}
                             alt={u.name}
+                            loading="lazy"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />

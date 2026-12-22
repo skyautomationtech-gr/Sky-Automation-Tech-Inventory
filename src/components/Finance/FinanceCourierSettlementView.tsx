@@ -53,7 +53,8 @@ import {
 import type { FinanceTabCommonProps } from '../../finance/tabRegistry';
 import { formatBDTAmount, formatDigits, formatFinDateLabel, roundMoney2 } from '../../finance/format';
 import { getDhakaIsoDate } from '../../utils/dhakaDate';
-import { uploadImage, validateImageUploadFile, type MediaUploadResult } from '../../utils/mediaUpload';
+import { getImageUrl } from '../../utils/imgUrl';
+import { uploadImage, validateImageUploadFile } from '../../utils/mediaUpload';
 import { formatBrandBadgeMeta, getSellingSubBrands, normalizeSubBrandCode } from '../../utils/subBrands';
 import { Badge, Button, Card, EmptyState, Modal, useToast } from '../../design-system';
 import { FinanceHeaderBar } from './FinanceHeaderBar';
@@ -130,8 +131,8 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
   const [receiptFileName, setReceiptFileName] = useState('');
   const [receiptUploadState, setReceiptUploadState] = useState<'idle' | 'uploading' | 'ready' | 'error'>('idle');
   const [receiptUploadPct, setReceiptUploadPct] = useState(0);
-  const [receiptResult, setReceiptResult] = useState<MediaUploadResult | null>(null);
-  const receiptPromiseRef = useRef<Promise<MediaUploadResult> | null>(null);
+  const [receiptResult, setReceiptResult] = useState<string | null>(null);
+  const receiptPromiseRef = useRef<Promise<string> | null>(null);
   const receiptAbortRef = useRef<AbortController | null>(null);
 
   // Resolve Dispute Modal
@@ -418,21 +419,16 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
 
     const ac = new AbortController();
     receiptAbortRef.current = ac;
-    const uploadPromise = uploadImage(file, {
-      folderPath: 'finance/courier-statements',
-      visibility: 'public',
-      maxDimension: 1280,
-      quality: 0.8,
-      generateThumb: true,
+    const uploadPromise = uploadImage(file, '/receipts', {
       signal: ac.signal,
       onProgress: (pct) => setReceiptUploadPct(pct),
     });
     receiptPromiseRef.current = uploadPromise;
 
     uploadPromise
-      .then((res) => {
+      .then((url) => {
         if (ac.signal.aborted) return;
-        setReceiptResult(res);
+        setReceiptResult(url);
         setReceiptUploadState('ready');
         setReceiptUploadPct(100);
       })
@@ -524,14 +520,14 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
     setSettleSubmitting(true);
     setSettleError(null);
     try {
-      let resolvedReceiptUrl = receiptResult?.url || undefined;
+      let resolvedReceiptUrl = receiptResult || undefined;
       if (!resolvedReceiptUrl && receiptUploadState === 'uploading' && receiptPromiseRef.current) {
         try {
-          const uploaded = await Promise.race([
+          const uploadedUrl = await Promise.race([
             receiptPromiseRef.current,
             new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
           ]);
-          if (uploaded?.url) resolvedReceiptUrl = uploaded.url;
+          if (uploadedUrl) resolvedReceiptUrl = uploadedUrl;
         } catch {
           // Non-fatal
         }
@@ -556,14 +552,14 @@ export const FinanceCourierSettlementView: React.FC<FinanceTabCommonProps> = ({
       );
 
       if (resolvedReceiptUrl && res.ledgerIds.length > 0) {
+        const thumbUrl = getImageUrl(resolvedReceiptUrl, { width: 200 });
         await Promise.allSettled(
           res.ledgerIds.map((lid) =>
             saveFinReceiptAttachment(
               {
                 entryId: lid,
                 url: resolvedReceiptUrl!,
-                ...(receiptResult?.deleteUrl ? { deleteUrl: receiptResult.deleteUrl } : {}),
-                ...(receiptResult?.thumbUrl ? { thumbUrl: receiptResult.thumbUrl } : {}),
+                ...(thumbUrl ? { thumbUrl } : {}),
                 ...(receiptFileName ? { fileName: receiptFileName } : {}),
               },
               user

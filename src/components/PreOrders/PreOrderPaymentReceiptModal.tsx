@@ -3,6 +3,7 @@ import { Download, Printer, X } from 'lucide-react';
 import { CompanySettings, PreOrder, PreOrderPayment, SubBrand } from '../../types';
 import { getCompanySettings } from '../../firebase/db';
 import { getSubBrandCompanyInfo } from '../../utils/brandLogos';
+import { getImageUrl } from '../../utils/imgUrl';
 import { formatBrandBadgeMeta } from '../../utils/subBrands';
 import { sanitizeClonedDomForHtml2Canvas } from '../../utils/html2canvasColorSanitize';
 import {
@@ -269,7 +270,7 @@ export const PreOrderPaymentReceiptModal: React.FC<PreOrderPaymentReceiptModalPr
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <img
-                src={brandInfo.logoUrl}
+                src={getImageUrl(brandInfo.logoUrl, { width: 160 })}
                 alt={brandInfo.companyName}
                 crossOrigin="anonymous"
                 style={{

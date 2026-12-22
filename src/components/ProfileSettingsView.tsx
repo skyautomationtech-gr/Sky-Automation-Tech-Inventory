@@ -19,7 +19,7 @@ import { auth } from '../firebase/config';
 import {
   deleteMediaObject,
   formatBytesCompact,
-  uploadImageAsset,
+  uploadImage,
   validateImageUploadFile,
 } from '../utils/mediaUpload';
 import { imgUrl } from '../utils/imgUrl';
@@ -132,36 +132,34 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
     setPhotoError(null);
 
     try {
-      const uploaded = await uploadImageAsset(file, {
-        folderPath: `profilePhotos/${user.id}`,
-        visibility: 'public',
-        maxDimension: 1280,
-        quality: 0.8,
-        generateThumb: false,
+      let compressedSizeBytes: number | undefined;
+      const uploadedUrl = await uploadImage(file, '/profiles', {
         signal: controller.signal,
+        onMeta: (meta) => {
+          compressedSizeBytes = meta.sizeBytes;
+        },
         onProgress: (pct) => {
           if (!controller.signal.aborted) setPhotoProgress(pct);
         },
       });
       if (controller.signal.aborted) {
-        if (uploaded.storagePath) void deleteMediaObject(uploaded.storagePath);
         return;
       }
 
-      await updateUserProfile(user.id, { photoUrl: uploaded.url });
+      await updateUserProfile(user.id, { photoUrl: uploadedUrl });
       if (previewBlobRef.current === blobUrl) {
         URL.revokeObjectURL(blobUrl);
         previewBlobRef.current = null;
       }
-      setPhotoUrl(uploaded.url);
+      setPhotoUrl(uploadedUrl);
       setPendingPhotoFile(null);
       setPhotoProgress(100);
       await onRefreshUser();
-      if (uploaded.fallbackUsed) {
-        toastSuccess('Profile photo saved as compact preview (Storage bucket unavailable).');
-      } else {
-        toastSuccess(`Profile photo updated (${formatBytesCompact(uploaded.sizeBytes)})!`);
-      }
+      toastSuccess(
+        compressedSizeBytes
+          ? `Profile photo updated (${formatBytesCompact(compressedSizeBytes)})!`
+          : 'Profile photo updated!'
+      );
     } catch (err: any) {
       if (controller.signal.aborted || err?.code === 'storage/canceled') return;
       const code = err?.code || 'upload-failed';

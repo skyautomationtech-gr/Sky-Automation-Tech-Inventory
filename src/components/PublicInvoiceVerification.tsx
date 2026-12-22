@@ -16,6 +16,7 @@ import {
 import { findInvoiceForVerification } from '../firebase/db';
 import { Invoice, Order } from '../types';
 import { getSubBrandCompanyInfo } from '../utils/brandLogos';
+import { getImageUrl } from '../utils/imgUrl';
 import { DEFAULT_SELLING_SUB_BRANDS, formatBrandBadgeMeta } from '../utils/subBrands';
 
 interface PublicInvoiceVerificationProps {
@@ -159,7 +160,7 @@ export const PublicInvoiceVerification: React.FC<PublicInvoiceVerificationProps>
           <div className="flex items-center justify-center gap-3 mb-3">
             <div className="w-12 h-12 rounded-xl bg-white p-1 border border-emerald-500/40 shadow-md flex items-center justify-center overflow-hidden">
               <img 
-                src={brandMeta.logoUrl} 
+                src={getImageUrl(brandMeta.logoUrl, { width: 160 })} 
                 alt={brandMeta.name} 
                 crossOrigin="anonymous"
                 className="w-full h-full object-contain"

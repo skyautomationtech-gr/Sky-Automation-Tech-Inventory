@@ -1,6 +1,7 @@
 import express, { type Request, type Response } from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
+import { handleImageKitAuthRequest } from "./api/_imagekit.js";
 import {
   handleEmailStatus,
   handleSendOtpRequest,
@@ -29,6 +30,22 @@ async function startServer() {
   app.post("/api/email/send-welcome", async (req: Request, res: Response) => {
     const result = await handleSendWelcomeRequest(req, req.body);
     res.setHeader("Cache-Control", "no-store");
+    res.status(result.status).json(result.body);
+  });
+
+  app.all("/api/imagekit-auth", async (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "OPTIONS") {
+      res.setHeader("Allow", "GET, POST, OPTIONS");
+      res.status(204).end();
+      return;
+    }
+    if (req.method !== "GET" && req.method !== "POST") {
+      res.setHeader("Allow", "GET, POST, OPTIONS");
+      res.status(405).json({ ok: false, code: "METHOD_NOT_ALLOWED", error: "Method not allowed" });
+      return;
+    }
+    const result = await handleImageKitAuthRequest(req);
     res.status(result.status).json(result.body);
   });
 

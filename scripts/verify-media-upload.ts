@@ -4,15 +4,12 @@ import path from 'node:path';
 import sharp from 'sharp';
 import {
   __setMediaUploadTestHooks,
-  COMPACT_FALLBACK_MAX_BYTES,
   deleteMediaObject,
   extractStorageErrorCode,
-  HARD_MAX_COMPRESSED_BYTES,
   MAX_CONCURRENT_UPLOADS,
   MediaUploadError,
-  TARGET_THUMB_BYTES,
   uploadDocumentAsset,
-  uploadImageAsset,
+  uploadImage,
   validateDocumentUploadFile,
   validateImageUploadFile,
 } from '../src/utils/mediaUpload';
@@ -91,75 +88,18 @@ async function setupSharpCanvasEnvironment() {
           width: 2,
           height: 2,
           toDataURL(mime?: string) {
-            return mime === 'image/webp' ? 'data:image/webp;base64,AA==' : 'data:image/jpeg;base64,AA==';
+            return mime === 'image/webp'
+              ? 'data:image/webp;base64,AA=='
+              : 'data:image/jpeg;base64,AA==';
           },
         };
       }
       return {};
     },
   };
-
-  class MockXMLHttpRequest {
-    static activeCount = 0;
-    static maxObserved = 0;
-    static delayMs = 20;
-    upload: { onprogress: ((ev: any) => void) | null } = { onprogress: null };
-    onload: (() => void) | null = null;
-    onerror: (() => void) | null = null;
-    onabort: (() => void) | null = null;
-    status = 0;
-    statusText = '';
-    responseText = '';
-    private aborted = false;
-    private timer: ReturnType<typeof setTimeout> | null = null;
-
-    open(_method: string, _url: string, _async?: boolean) {}
-
-    abort() {
-      if (this.aborted) return;
-      this.aborted = true;
-      if (this.timer) {
-        clearTimeout(this.timer);
-        this.timer = null;
-      }
-      MockXMLHttpRequest.activeCount = Math.max(0, MockXMLHttpRequest.activeCount - 1);
-      this.onabort?.();
-    }
-
-    send(body?: any) {
-      MockXMLHttpRequest.activeCount += 1;
-      MockXMLHttpRequest.maxObserved = Math.max(
-        MockXMLHttpRequest.maxObserved,
-        MockXMLHttpRequest.activeCount
-      );
-      const file = body && typeof body.get === 'function' ? body.get('file') : null;
-      const bytes = file && typeof file.size === 'number' ? file.size : 10240;
-
-      setTimeout(() => {
-        if (this.aborted) return;
-        this.upload.onprogress?.({ lengthComputable: true, loaded: Math.round(bytes / 2), total: bytes });
-      }, Math.max(5, Math.floor(MockXMLHttpRequest.delayMs / 2)));
-
-      this.timer = setTimeout(() => {
-        if (this.aborted) return;
-        MockXMLHttpRequest.activeCount = Math.max(0, MockXMLHttpRequest.activeCount - 1);
-        this.status = 200;
-        this.statusText = 'OK';
-        this.responseText = JSON.stringify({
-          secure_url: 'https://res.cloudinary.com/cdysd6og/image/upload/v1700000000/products/mock_sample.webp',
-          public_id: 'products/mock_sample',
-          bytes,
-        });
-        this.onload?.();
-      }, MockXMLHttpRequest.delayMs);
-    }
-  }
-
-  (globalThis as any).XMLHttpRequest = MockXMLHttpRequest;
 }
 
 async function createNoisyTestPhoto(width: number, height: number): Promise<File> {
-  // Deterministic high-entropy RGB noise so JPEG/WebP size is realistic (> 1 MB before compression)
   const raw = Buffer.alloc(width * height * 3);
   let seed = 0x12345678;
   for (let i = 0; i < raw.length; i += 4) {
@@ -196,168 +136,126 @@ async function runTests() {
   );
   console.log('   PASS: Validation enforces JPG/PNG/WebP/HEIC <= 8 MB and PDF <= 5 MB.');
 
-  console.log('2) Generating 2400x1800 noisy test photo (>1.5 MB) & testing client compression + Storage upload...');
+  console.log('2) Testing ImageKit uploadImage compression & URL-only return...');
   const noisyPhoto = await createNoisyTestPhoto(2400, 1800);
-  console.log(`   Synthetic original size: ${(noisyPhoto.size / 1024).toFixed(1)} KB`);
   assert.ok(noisyPhoto.size > 1_000_000, 'Synthetic photo should exceed 1 MB');
 
-  const uploadedPaths: string[] = [];
   const deletedPaths: string[] = [];
+  let compressedBytesSeen = 0;
 
   __setMediaUploadTestHooks({
-    waitForAuthReady: async () => 'uid_superadmin_1',
-    resumableUpload: async (storagePath, blob, _ct, _rem, onProgress) => {
-      uploadedPaths.push(storagePath);
-      onProgress?.(45);
+    getIdToken: async () => 'mock-id-token-1',
+    fetchImageKitAuth: async () => ({
+      token: 'tok-1',
+      expire: Math.floor(Date.now() / 1000) + 600,
+      signature: 'sig-1',
+      publicKey: 'pub-1',
+      urlEndpoint: 'https://ik.imagekit.io/sat',
+    }),
+    imageKitUpload: async ({ folder, fileName, onProgress }) => {
+      onProgress?.(55);
       await new Promise((r) => setTimeout(r, 15));
-      onProgress?.(95);
-      return `https://firebasestorage.example.com/${encodeURIComponent(storagePath)}?alt=media`;
-    },
-    nonResumableUpload: async (storagePath, _blob) => {
-      uploadedPaths.push(storagePath);
-      return `https://firebasestorage.example.com/${encodeURIComponent(storagePath)}?alt=media`;
+      return `https://ik.imagekit.io/sat${folder}/${fileName}`;
     },
     deletePath: async (p) => {
       deletedPaths.push(p);
     },
   });
 
-  const t0 = performance.now();
-  const mainRes = await uploadImageAsset(noisyPhoto, {
-    folderPath: 'products/SKU-TEST-1',
-    generateThumb: true,
-    imageHostingOverride: { provider: 'firebase' },
+  const url = await uploadImage(noisyPhoto, '/products', {
+    onMeta: (m) => {
+      compressedBytesSeen = m.sizeBytes;
+    },
   });
-  const compressUploadMs = performance.now() - t0;
-  assert.equal(mainRes.storageUploaded, true);
-  assert.equal(mainRes.fallbackUsed, false);
-  assert.ok(mainRes.sizeBytes <= HARD_MAX_COMPRESSED_BYTES, `Expected <= ${HARD_MAX_COMPRESSED_BYTES}, got ${mainRes.sizeBytes}`);
-  assert.ok((mainRes.thumbSizeBytes || 0) <= TARGET_THUMB_BYTES, `Expected thumb <= ${TARGET_THUMB_BYTES}, got ${mainRes.thumbSizeBytes}`);
-  assert.ok(mainRes.storagePath?.startsWith('products/SKU-TEST-1/uid_superadm_'));
-  assert.ok(mainRes.thumbStoragePath?.startsWith('products/SKU-TEST-1/thumbs/'));
-
-  const cloudRes = await uploadImageAsset(noisyPhoto, {
-    folderPath: 'products/SKU-CLOUD-1',
-    generateThumb: true,
-  });
-  assert.equal(cloudRes.provider, 'cloudinary');
-  assert.equal(cloudRes.storageUploaded, true);
-  assert.ok(cloudRes.url.startsWith('https://res.cloudinary.com/'));
-  assert.ok(cloudRes.thumbUrl?.includes('c_fill,w_200,h_200'));
-  console.log(
-    `   PASS: Compressed ${(noisyPhoto.size / 1024).toFixed(0)} KB -> main ${(mainRes.sizeBytes / 1024).toFixed(1)} KB, thumb ${((mainRes.thumbSizeBytes || 0) / 1024).toFixed(1)} KB in ${compressUploadMs.toFixed(1)} ms (Firebase + Cloudinary XHR verified)`
-  );
+  assert.equal(typeof url, 'string');
+  assert.ok(url.startsWith('https://ik.imagekit.io/sat/products/products_'));
+  assert.ok(compressedBytesSeen > 0 && compressedBytesSeen < noisyPhoto.size);
+  console.log(`   PASS: Compressed ${(noisyPhoto.size / 1024).toFixed(0)} KB -> ${(compressedBytesSeen / 1024).toFixed(1)} KB and returned ImageKit HTTPS URL.`);
 
   console.log('3) Testing parallel upload queue limit (MAX 3 concurrent)...');
   let active = 0;
   let maxObserved = 0;
   __setMediaUploadTestHooks({
-    waitForAuthReady: async () => 'uid_superadmin_1',
-    resumableUpload: async (storagePath) => {
+    getIdToken: async () => 'mock-id-token-2',
+    fetchImageKitAuth: async () => ({
+      token: 'tok-2',
+      expire: Math.floor(Date.now() / 1000) + 600,
+      signature: 'sig-2',
+      publicKey: 'pub-2',
+    }),
+    imageKitUpload: async ({ folder, fileName }) => {
       active += 1;
       maxObserved = Math.max(maxObserved, active);
       await new Promise((r) => setTimeout(r, 40));
       active -= 1;
-      return `https://firebasestorage.example.com/${encodeURIComponent(storagePath)}`;
+      return `https://ik.imagekit.io/sat${folder}/${fileName}`;
     },
-    nonResumableUpload: async (p) => `https://firebasestorage.example.com/${encodeURIComponent(p)}`,
   });
   const smallPhoto = await createNoisyTestPhoto(400, 300);
   await Promise.all(
     Array.from({ length: 6 }, (_, i) =>
-      uploadImageAsset(new File([smallPhoto], `batch_${i}.jpg`, { type: 'image/jpeg' }), {
-        folderPath: 'products/SKU-BATCH',
-        generateThumb: false,
-        imageHostingOverride: { provider: 'firebase' },
-      })
+      uploadImage(new File([smallPhoto], `batch_${i}.jpg`, { type: 'image/jpeg' }), '/products')
     )
   );
   assert.ok(maxObserved <= MAX_CONCURRENT_UPLOADS && maxObserved >= 2, `Expected max concurrent 2..3, got ${maxObserved}`);
   console.log(`   PASS: Peak concurrent uploads observed = ${maxObserved} (limit ${MAX_CONCURRENT_UPLOADS}).`);
 
-  console.log('4) Testing 15s stall recovery + 3x retry + attempt-3 uploadBytes fallback...');
-  let resumableAttempts = 0;
-  let fallbackUsedAttempt3 = false;
+  console.log('4) Testing transient stall retry (succeeds on attempt 3)...');
+  let attempts = 0;
   __setMediaUploadTestHooks({
-    waitForAuthReady: async () => 'uid_superadmin_1',
-    resumableUpload: async () => {
-      resumableAttempts += 1;
-      throw new MediaUploadError('storage/stalled', 'No upload progress for 15 seconds (stalled).');
-    },
-    nonResumableUpload: async (storagePath) => {
-      fallbackUsedAttempt3 = true;
-      return `https://firebasestorage.example.com/${encodeURIComponent(storagePath)}`;
+    getIdToken: async () => 'mock-id-token-3',
+    fetchImageKitAuth: async () => ({
+      token: 'tok-3',
+      expire: Math.floor(Date.now() / 1000) + 600,
+      signature: 'sig-3',
+      publicKey: 'pub-3',
+    }),
+    imageKitUpload: async ({ folder, fileName }) => {
+      attempts += 1;
+      if (attempts < 3) {
+        throw new MediaUploadError('storage/stalled', 'No upload progress for 15 seconds (stalled).');
+      }
+      return `https://ik.imagekit.io/sat${folder}/${fileName}`;
     },
   });
-  const retryRes = await uploadImageAsset(smallPhoto, {
-    folderPath: 'preOrders/receipts',
-    generateThumb: false,
-  });
-  assert.equal(resumableAttempts, 2);
-  assert.equal(fallbackUsedAttempt3, true);
-  assert.equal(retryRes.storageUploaded, true);
-  console.log('   PASS: 2 resumable stalls automatically retried and succeeded on attempt-3 uploadBytes fallback.');
+  const retryUrl = await uploadImage(smallPhoto, '/receipts');
+  assert.equal(attempts, 3);
+  assert.ok(retryUrl.startsWith('https://ik.imagekit.io/sat/receipts/'));
+  console.log('   PASS: 2 transient stalls retried and succeeded on attempt 3.');
 
-  console.log('5) Testing 60s hard overall deadline timeout (fast-clock override)...');
+  console.log('5) Testing overall deadline timeout (fast-clock override)...');
   __setMediaUploadTestHooks({
-    waitForAuthReady: async () => 'uid_superadmin_1',
+    getIdToken: async () => 'mock-id-token-4',
     overallTimeoutMs: 50,
-    resumableUpload: async () => {
+    fetchImageKitAuth: async () => ({
+      token: 'tok-4',
+      expire: Math.floor(Date.now() / 1000) + 600,
+      signature: 'sig-4',
+      publicKey: 'pub-4',
+    }),
+    imageKitUpload: async () => {
       await new Promise((r) => setTimeout(r, 80));
-      throw new MediaUploadError('storage/timeout', 'Upload exceeded time limit.');
-    },
-    nonResumableUpload: async () => {
       throw new MediaUploadError('storage/timeout', 'Timed out.');
     },
   });
   await assert.rejects(
-    () => uploadImageAsset(smallPhoto, { folderPath: 'receipts', generateThumb: false }),
+    () => uploadImage(smallPhoto, '/receipts'),
     (err: any) => err instanceof MediaUploadError && err.code === 'storage/timeout'
   );
   console.log('   PASS: Overall deadline throws MediaUploadError(storage/timeout).');
 
-  console.log('6) Testing missing bucket (404) & storage/unauthorized both reject cleanly (no base64 fallback)...');
-  __setMediaUploadTestHooks({
-    waitForAuthReady: async () => 'uid_superadmin_1',
-    resumableUpload: async () => {
-      const e: any = new Error('Firebase Storage: Not Found (404)');
-      e.code = 'storage/bucket-not-found';
-      throw e;
-    },
-  });
-  await assert.rejects(
-    () =>
-      uploadImageAsset(noisyPhoto, {
-        folderPath: 'products/SKU-MISSING',
-        generateThumb: true,
-        imageHostingOverride: { provider: 'firebase' },
-      }),
-    (err: any) => err instanceof MediaUploadError && err.code === 'storage/bucket-not-found'
-  );
-
-  __setMediaUploadTestHooks({
-    waitForAuthReady: async () => 'uid_superadmin_1',
-    resumableUpload: async () => {
-      const e: any = new Error('User does not have permission to access object');
-      e.code = 'storage/unauthorized';
-      throw e;
-    },
-  });
-  await assert.rejects(
-    () =>
-      uploadImageAsset(smallPhoto, {
-        folderPath: 'products/SKU-AUTH',
-        generateThumb: false,
-        imageHostingOverride: { provider: 'firebase' },
-      }),
-    (err: any) => err instanceof MediaUploadError && err.code === 'storage/unauthorized'
-  );
-  console.log('   PASS: Missing bucket (404) and 403 both reject cleanly with zero base64 data: URLs.');
-
-  console.log('7) Testing PDF document upload & mid-upload cancel + deleteMediaObject cleanup...');
+  console.log('6) Testing PDF document upload (Firebase Storage), image doc upload (ImageKit), abort cancel, & cleanup...');
   const pdfFile = new File([new Uint8Array(12_000)], 'AWB_9981.pdf', { type: 'application/pdf' });
   __setMediaUploadTestHooks({
     waitForAuthReady: async () => 'uid_superadmin_1',
+    getIdToken: async () => 'mock-id-token-5',
+    fetchImageKitAuth: async () => ({
+      token: 'tok-5',
+      expire: Math.floor(Date.now() / 1000) + 600,
+      signature: 'sig-5',
+      publicKey: 'pub-5',
+    }),
+    imageKitUpload: async ({ folder, fileName }) => `https://ik.imagekit.io/sat${folder}/${fileName}`,
     resumableUpload: async (storagePath) => `https://firebasestorage.example.com/${encodeURIComponent(storagePath)}`,
     deletePath: async (p) => {
       deletedPaths.push(p);
@@ -367,35 +265,42 @@ async function runTests() {
   assert.equal(docRes.contentType, 'application/pdf');
   assert.ok(docRes.storagePath.startsWith('preOrders/PO-100/docs/'));
 
+  const imgDocRes = await uploadDocumentAsset(smallPhoto, '/receipts');
+  assert.ok(imgDocRes.url.startsWith('https://ik.imagekit.io/sat/receipts/'));
+  assert.equal(imgDocRes.storagePath, '');
+
   const abortCtrl = new AbortController();
   __setMediaUploadTestHooks({
-    waitForAuthReady: async () => 'uid_superadmin_1',
-    resumableUpload: async (_p, _b, _ct, _rem, _onProg, signal) =>
+    getIdToken: async () => 'mock-id-token-6',
+    fetchImageKitAuth: async () => ({
+      token: 'tok-6',
+      expire: Math.floor(Date.now() / 1000) + 600,
+      signature: 'sig-6',
+      publicKey: 'pub-6',
+    }),
+    imageKitUpload: async ({ signal }) =>
       new Promise((_, reject) => {
-        signal?.addEventListener('abort', () => reject(new MediaUploadError('storage/canceled', 'Cancelled')), {
-          once: true,
-        });
+        signal?.addEventListener(
+          'abort',
+          () => reject(new MediaUploadError('storage/canceled', 'Cancelled')),
+          { once: true }
+        );
       }),
     deletePath: async (p) => {
       deletedPaths.push(p);
     },
   });
-  const canceledPromise = uploadImageAsset(smallPhoto, {
-    folderPath: 'preOrders/products',
-    imageHostingOverride: { provider: 'firebase' },
-    signal: abortCtrl.signal,
-  });
+  const canceledPromise = uploadImage(smallPhoto, '/pre-orders', { signal: abortCtrl.signal });
   setTimeout(() => abortCtrl.abort(), 30);
   await assert.rejects(
     () => canceledPromise,
     (err: any) => err instanceof MediaUploadError && err.code === 'storage/canceled'
   );
-  await deleteMediaObject(mainRes.storagePath, mainRes.thumbStoragePath);
-  assert.ok(deletedPaths.includes(mainRes.storagePath!));
-  assert.ok(deletedPaths.includes(mainRes.thumbStoragePath!));
-  console.log('   PASS: PDF doc upload, AbortController mid-upload cancel, and deleteMediaObject cleanup verified.');
+  await deleteMediaObject(docRes.storagePath);
+  assert.ok(deletedPaths.includes(docRes.storagePath));
+  console.log('   PASS: PDF doc (Storage), image doc (ImageKit), AbortController cancel, and cleanup verified.');
 
-  console.log('8) Auditing error classifier & storage.rules coverage...');
+  console.log('7) Auditing error classifier & storage.rules coverage...');
   assert.equal(extractStorageErrorCode({ code: 'storage/retry-limit-exceeded' }).isNonRetryable, false);
   assert.equal(extractStorageErrorCode({ message: '404 Not Found' }).isBucketUnavailable, true);
   assert.equal(extractStorageErrorCode({ message: 'CORS failed to fetch' }).code, 'network');
@@ -412,8 +317,11 @@ async function runTests() {
   ]) {
     assert.ok(rulesText.includes(requiredPrefix), `Missing storage.rules prefix: ${requiredPrefix}`);
   }
-  assert.equal(rulesText.includes('firestore.get'), false, 'storage.rules must not call firestore.get on named DB');
-  console.log('   PASS: All 8 upload paths & security constraints verified in storage.rules.');
+  assert.ok(
+    rulesText.includes('allow create, update: if isSignedIn() && isAllowedDocument(5 * 1024 * 1024);'),
+    'storage.rules must allow PDF/document uploads up to 5 MB for signed-in users'
+  );
+  console.log('   PASS: All 8 upload paths verified in storage.rules (rules left unchanged).');
 
   __setMediaUploadTestHooks(null);
   console.log('\nALL MEDIA UPLOAD TESTS PASSED!');

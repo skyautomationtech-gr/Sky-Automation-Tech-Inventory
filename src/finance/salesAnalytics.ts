@@ -20,6 +20,7 @@ import {
   getDhakaWeekRange,
 } from '../utils/dhakaDate';
 import { sanitizeClonedDomForHtml2Canvas } from '../utils/html2canvasColorSanitize';
+import { getImageUrl } from '../utils/imgUrl';
 import {
   PARENT_COMPANY_NAME,
   formatBrandBadgeMeta,
@@ -1305,7 +1306,7 @@ export async function exportFinanceTableToPdf(params: {
 
       const safeLogoUrl =
         brand.logoUrl && (brand.logoUrl.startsWith('/') || brand.logoUrl.startsWith('https://'))
-          ? brand.logoUrl
+          ? getImageUrl(brand.logoUrl, { width: 160 })
           : '/sat_logo.jpg';
 
       pageEl.innerHTML = `

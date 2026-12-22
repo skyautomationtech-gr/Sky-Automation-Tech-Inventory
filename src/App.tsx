@@ -979,17 +979,18 @@ function AppContent() {
 
   const handleColorMutated = (color: ProductColor, action: 'upsert' | 'remove') => {
     if (!color?.id) return;
+    const cleanColor: ProductColor = { id: color.id, name: color.name };
     setProductColors((prev) => {
       if (action === 'remove') {
-        return prev.filter((c) => c.id !== color.id);
+        return prev.filter((c) => c.id !== cleanColor.id);
       }
-      const idx = prev.findIndex((c) => c.id === color.id);
+      const idx = prev.findIndex((c) => c.id === cleanColor.id);
       if (idx !== -1) {
         const next = [...prev];
-        next[idx] = { ...next[idx], ...color };
+        next[idx] = cleanColor;
         return next;
       }
-      return [...prev, color];
+      return [...prev, cleanColor];
     });
   };
 

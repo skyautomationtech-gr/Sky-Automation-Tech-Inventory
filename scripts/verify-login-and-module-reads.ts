@@ -144,6 +144,8 @@ function verifyServiceWorkerAndVersionConfig() {
     'firebasestorage.googleapis.com',
     'res.cloudinary.com',
     'api.cloudinary.com',
+    'ik.imagekit.io',
+    'upload.imagekit.io',
     'googleapis.com',
   ]) {
     assert.ok(
@@ -157,7 +159,7 @@ function verifyServiceWorkerAndVersionConfig() {
   assert.ok(mainSrc.includes('sat-sw-update-available'), 'main.tsx must emit sat-sw-update-available');
   assert.ok(toastSrc.includes('sat-sw-update-available'), 'VersionUpdateToast.tsx must listen for sat-sw-update-available');
 
-  console.log('✓ Service worker dist/sw.js & version prompt verified (zero Google/Firebase/Cloudinary interception)');
+  console.log('✓ Service worker dist/sw.js & version prompt verified (zero Google/Firebase/Cloudinary/ImageKit interception)');
 }
 
 function verifyStaticCodeCutoffGuards() {

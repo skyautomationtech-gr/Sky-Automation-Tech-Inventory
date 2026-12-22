@@ -18,7 +18,7 @@ Web and mobile (Capacitor + PWA) inventory, order, invoice, pre-order, warranty,
   - `src/firebase/db.ts`: Catalog, inventory, stock logs, orders, invoices, customers, suppliers, and accounting ledgers.
   - `src/firebase/preOrderDb.ts` & `src/firebase/preOrderBootstrap.ts`: Pre-order lifecycle, payments, supplier settlements, and role permission matrix.
   - `src/firebase/publicTrackingClient.ts`: Minimal zero-auth single-document client for `/track/:token`.
-- **Media Hosting**: `src/utils/mediaUpload.ts` & `src/utils/imgUrl.ts` (Cloudinary unsigned preset primary with client-side image compression; Firebase Storage fallback and private document storage).
+- **Media Hosting**: `src/utils/mediaUpload.ts` & `src/utils/imgUrl.ts` (ImageKit direct uploads for all new images via `/api/imagekit-auth` with client-side WebP compression; existing Cloudinary and Firebase Storage URLs kept intact for display; PDF documents remain in Firebase Storage).
 - **Server**: `server.ts` (Express + Vite middlewares in development; serves static `dist/` in production).
 
 ## Environment Setup
@@ -44,4 +44,14 @@ firebase deploy --only firestore:rules,firestore:indexes,storage
 
 ## Vercel Deployment
 
-`vercel.json` serves the built static Vite bundle (`dist/`) with SPA fallback rewrites to `index.html`. Ensure `npm run build` outputs `dist/` cleanly with zero TypeScript errors before deploying.
+`vercel.json` serves the built static Vite bundle (`dist/`) with SPA fallback rewrites to `index.html` and serverless API routes under `/api/*`. Ensure `npm run build` outputs `dist/` cleanly with zero TypeScript errors before deploying.
+
+### Vercel Environment Variables (ImageKit Uploads)
+
+Configure these 3 environment variables in your Vercel project settings (and in your local server environment for development):
+
+- `IMAGEKIT_PRIVATE_KEY` — Server-only ImageKit private API key used by `api/imagekit-auth.ts` to sign short-lived upload tokens. Never commit this key or expose it with a `VITE_` prefix.
+- `IMAGEKIT_PUBLIC_KEY` — ImageKit public key returned alongside signed upload parameters.
+- `IMAGEKIT_URL_ENDPOINT` — ImageKit delivery endpoint URL (e.g. `https://ik.imagekit.io/<your_id>`).
+
+Existing Cloudinary settings and image URLs are retained for displaying older images without migration.

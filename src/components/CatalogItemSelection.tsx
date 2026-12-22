@@ -485,6 +485,7 @@ export default function CatalogItemSelection({
                       <img 
                         src={imgUrl(product.images[0], 'card')} 
                         alt={product.name} 
+                        loading="lazy"
                         className="w-full h-full object-cover group-hover:scale-102 transition-transform duration-200" 
                       />
                     ) : (
@@ -563,7 +564,7 @@ export default function CatalogItemSelection({
                     )}
                   </div>
 
-                  {/* Compact Variant Swatches if available */}
+                  {/* Compact Variant Options if available */}
                   {availVariants.length > 0 && (
                     <div className="mb-2 space-y-1">
                       {uniqueColors.length > 0 && (
@@ -937,7 +938,7 @@ export default function CatalogItemSelection({
                           modalImageIndex === i ? 'border-amber-500 ring-2 ring-amber-400/40' : 'border-slate-200 opacity-70 hover:opacity-100'
                         }`}
                       >
-                        <img src={imgUrl(img, 'thumb')} alt="" className="w-full h-full object-cover" />
+                        <img src={imgUrl(img, 'thumb')} alt="" loading="lazy" className="w-full h-full object-cover" />
                       </button>
                     ))}
                   </div>
@@ -980,7 +981,7 @@ export default function CatalogItemSelection({
                       </div>
                     </div>
 
-                    {/* Variant Swatches inside Modal */}
+                    {/* Variant Options inside Modal */}
                     {modalAvailVariants.length > 0 && (
                       <div className="space-y-2 bg-slate-50 border border-slate-200 rounded-lg p-2.5">
                         <span className="text-xs font-bold text-slate-700 block">Select Variant:</span>

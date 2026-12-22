@@ -263,6 +263,7 @@ export const RecordSupplierPaymentModal: React.FC<RecordSupplierPaymentModalProp
       selectedOrderIds.length === 1 ? selectedOrderIds[0] : `supplier_${supplier.id}`;
 
     const p = uploadPreOrderDocument(uploadTarget, file, {
+      folder: '/receipts',
       signal: controller.signal,
       onPhase: (phase) => {
         if (!controller.signal.aborted) {

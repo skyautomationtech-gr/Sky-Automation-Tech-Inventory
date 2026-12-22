@@ -16,7 +16,6 @@ import {
   Coins,
   ChevronRight,
   RefreshCw,
-  Database,
   X,
 } from 'lucide-react';
 import {
@@ -33,15 +32,12 @@ import {
 } from '../firebase/db';
 import {
   aggregateSalesFromDailyDocs,
-  estimateRebuildSummaryReads,
   getCachedDashboardInventorySummary,
   loadDashboardInventorySummaryOnce,
   loadDashboardSalesLast7Days,
-  rebuildDashboardSummariesManual,
   subscribeDashboardInventorySummary,
   type DashboardInventorySummaryDoc,
   type DashboardSalesDailyDoc,
-  type RebuildSummaryEstimate,
 } from '../firebase/dashboardSummary';
 import { auth, db } from '../firebase/config';
 import {
@@ -113,12 +109,6 @@ export default function DashboardView({
   const [lastUpdatedMs, setLastUpdatedMs] = useState<number>(
     () => getCachedDashboardInventorySummary()?.updatedAt || 0
   );
-
-  // Super Admin manual rebuild modal state (never runs automatically)
-  const [showRebuildModal, setShowRebuildModal] = useState(false);
-  const [rebuildEstimate, setRebuildEstimate] = useState<RebuildSummaryEstimate | null>(null);
-  const [estimatingRebuild, setEstimatingRebuild] = useState(false);
-  const [rebuildingSummary, setRebuildingSummary] = useState(false);
 
   // Low stock preview modal (reads directly from invSummary.lowStockList, 0 extra reads)
   const [showLowStockPreview, setShowLowStockPreview] = useState(false);
@@ -230,42 +220,6 @@ export default function DashboardView({
       setRefreshingDashboard(false);
     }
   }, [user?.id, refreshingDashboard, showToast]);
-
-  // Super Admin ONLY: open manual Rebuild summary confirmation modal with read estimate
-  const handleOpenRebuildModal = useCallback(async () => {
-    if (!isSuperAdmin || estimatingRebuild || rebuildingSummary) return;
-    setShowRebuildModal(true);
-    setEstimatingRebuild(true);
-    setRebuildEstimate(null);
-    try {
-      const est = await estimateRebuildSummaryReads();
-      setRebuildEstimate(est);
-    } catch {
-      setRebuildEstimate(null);
-    } finally {
-      setEstimatingRebuild(false);
-    }
-  }, [isSuperAdmin, estimatingRebuild, rebuildingSummary]);
-
-  const handleConfirmRebuildSummary = useCallback(async () => {
-    if (!isSuperAdmin || !user?.id || rebuildingSummary) return;
-    setRebuildingSummary(true);
-    try {
-      const res = await rebuildDashboardSummariesManual(user.id);
-      setInvSummary(res.inventory);
-      setSalesDailyDocs(res.salesDailyDocs);
-      setLastUpdatedMs(res.inventory.updatedAt || Date.now());
-      setShowRebuildModal(false);
-      showToast(
-        `Summary rebuilt (${res.productsRead} products, ${res.ordersRead} orders read).`,
-        'success'
-      );
-    } catch (err: any) {
-      showToast(err?.message || 'Failed to rebuild dashboard summary.', 'error');
-    } finally {
-      setRebuildingSummary(false);
-    }
-  }, [isSuperAdmin, user?.id, rebuildingSummary, showToast]);
 
   // Manual-only live login codes check (0 reads on mount)
   const handleFetchLiveLoginCodes = useCallback(async () => {
@@ -574,18 +528,6 @@ export default function DashboardView({
             <RefreshCw size={14} className={refreshingDashboard ? 'animate-spin' : ''} />
             Refresh
           </button>
-          {isSuperAdmin && (
-            <button
-              type="button"
-              onClick={() => void handleOpenRebuildModal()}
-              disabled={rebuildingSummary}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 hover:bg-amber-100 dark:hover:bg-amber-900/40 rounded-xl transition-colors cursor-pointer disabled:opacity-60"
-              title="Manually rebuild summary documents from source data"
-            >
-              <Database size={14} />
-              Rebuild summary
-            </button>
-          )}
           <button
             onClick={() => onNavigateToTab('orders', 'create')}
             className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-900 bg-gold-400 hover:bg-gold-500 rounded-xl shadow-xs transition-colors cursor-pointer"
@@ -686,15 +628,6 @@ export default function DashboardView({
                 </span>
               ) : (
                 <span>Parent inventory (SAT) · read-only</span>
-              )}
-              {isSuperAdmin && !invSummary && (
-                <button
-                  type="button"
-                  onClick={() => void handleOpenRebuildModal()}
-                  className="text-[11px] font-bold text-amber-600 hover:underline cursor-pointer shrink-0"
-                >
-                  Rebuild
-                </button>
               )}
             </div>
             {!isSuperAdmin && (
@@ -1167,70 +1100,6 @@ export default function DashboardView({
           )}
         </div>
       </div>
-
-      {/* Super Admin Manual Rebuild Summary Confirmation Modal */}
-      {showRebuildModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-xl">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Database size={18} className="text-amber-500" />
-                  Rebuild Dashboard Summary
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Super Admin manual recompute of parent inventory and last 7 days of sales.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => !rebuildingSummary && setShowRebuildModal(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="mt-4 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs text-amber-900 dark:text-amber-200">
-              {estimatingRebuild ? (
-                <span>Estimating document reads...</span>
-              ) : rebuildEstimate ? (
-                <span>
-                  This will read about{' '}
-                  <strong className="font-mono">{rebuildEstimate.estimatedTotalReads}</strong>{' '}
-                  documents ({rebuildEstimate.estimatedProducts} products and{' '}
-                  {rebuildEstimate.estimatedOrders} orders from the last 7 days; capped at{' '}
-                  {rebuildEstimate.productsLimit} / {rebuildEstimate.ordersLimit}).
-                </span>
-              ) : (
-                <span>
-                  This will read up to <strong>500</strong> products and up to <strong>500</strong>{' '}
-                  orders from the last 7 days.
-                </span>
-              )}
-            </div>
-
-            <div className="mt-5 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowRebuildModal(false)}
-                disabled={rebuildingSummary}
-                className="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleConfirmRebuildSummary()}
-                disabled={estimatingRebuild || rebuildingSummary}
-                className="px-4 py-2 text-xs font-bold rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 cursor-pointer disabled:opacity-50"
-              >
-                {rebuildingSummary ? 'Rebuilding…' : 'Confirm Rebuild'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Low Stock Top 20 Preview Modal */}
       {showLowStockPreview && (

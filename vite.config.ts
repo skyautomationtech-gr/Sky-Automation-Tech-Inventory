@@ -77,7 +77,7 @@ export default defineConfig(() => {
             '**/*.map',
           ],
           // Never register runtimeCaching routes for googleapis.com, identitytoolkit, securetoken,
-          // firestore, firebasestorage, or cloudinary — let the browser hit them directly with zero SW interception.
+          // firestore, firebasestorage, cloudinary, or imagekit — let the browser hit them directly with zero SW interception.
           runtimeCaching: [
             {
               urlPattern: ({ sameOrigin, url }) =>
