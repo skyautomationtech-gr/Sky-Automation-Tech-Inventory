@@ -55,7 +55,7 @@ export const TAB_DIRECTORY: Record<string, TabMeta> = {
   preorder_reminders: { group: 'Pre-Order Management', label: 'Notifications & Reminders', icon: Bell },
   preorder_reports: { group: 'Pre-Order Management', label: 'Reports & History', icon: BarChart3 },
   preorder_help: { group: 'Pre-Order Management', label: 'Help & Guide', icon: HelpCircle },
-  stock: { group: 'Inventory', label: 'Master Stock Ledger', icon: ArrowUpDown },
+  stock: { group: 'Inventory', label: 'Stock Operations', icon: ArrowUpDown },
   orders: { group: 'Sales', label: 'Orders', icon: ShoppingBag },
   invoices: { group: 'Sales', label: 'Invoices', icon: Receipt },
   receivables: { group: 'Sales', label: 'Due Payments', icon: Coins },

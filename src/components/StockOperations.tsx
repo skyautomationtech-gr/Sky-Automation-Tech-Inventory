@@ -3,18 +3,20 @@ import {
   ArrowUpRight, 
   ArrowDownRight, 
   SlidersHorizontal, 
-  Search, 
-  Calendar, 
-  User, 
-  FileText, 
-  Truck, 
-  Plus, 
   AlertCircle,
   Clock,
-  Coins,
 } from 'lucide-react';
-import { Product, Variant, StockLog, StockLogType, UserProfile, RolePermissionsMap } from '../types';
-import { addStockLog, updateProduct, getStockLogs, getVariantAvailableStock, getProductsPage, getProductById, findProductInLocalCaches, normalizeProduct } from '../firebase/db';
+import { Product, Variant, UserProfile, RolePermissionsMap } from '../types';
+import {
+  addStockLog,
+  updateProduct,
+  invalidateProductStockHistoryCache,
+  getVariantAvailableStock,
+  getProductsPage,
+  getProductById,
+  findProductInLocalCaches,
+  normalizeProduct,
+} from '../firebase/db';
 import { auth } from '../firebase/config';
 import { matchesGlobalBrandFilter } from '../utils/subBrands';
 import {
@@ -32,8 +34,8 @@ interface StockOperationsProps {
   rolePermissions?: RolePermissionsMap | null;
   onRefreshData?: () => Promise<void>;
   onProductMutated?: (product: Product, action: 'upsert' | 'remove') => void;
-  initialAction?: string; // e.g. "in", "out", "adjust", "ledger"
-  onActionChange?: (action: 'in' | 'out' | 'adjust' | 'ledger') => void;
+  initialAction?: string; // e.g. "in", "out", "adjust"
+  onActionChange?: (action: 'in' | 'out' | 'adjust') => void;
   initialProductId?: string;
   globalBrandFilter?: string;
 }
@@ -109,24 +111,19 @@ export default function StockOperations({
   const isStaff = user?.role === 'staff';
   const canViewCost = canViewProductCost(user, rolePermissions) && (!isStaff || user?.permissionOverrides?.viewProductCost === true);
 
-  const normalizeAction = (act?: string): 'in' | 'out' | 'adjust' | 'ledger' => {
-    if (act === 'in' || act === 'out' || act === 'adjust' || act === 'ledger') return act;
-    return 'ledger';
+  const normalizeAction = (act?: string): 'in' | 'out' | 'adjust' => {
+    if (act === 'in' || act === 'out' || act === 'adjust') return act;
+    return 'in';
   };
 
   // Tabs for action selection
-  const [activeAction, setActiveAction] = useState<'in' | 'out' | 'adjust' | 'ledger'>(
+  const [activeAction, setActiveAction] = useState<'in' | 'out' | 'adjust'>(
     normalizeAction(initialAction)
   );
 
   useEffect(() => {
     setActiveAction(normalizeAction(initialAction));
   }, [initialAction]);
-
-  // Global Ledger Master List
-  const [ledgerLogs, setLedgerLogs] = useState<StockLog[]>([]);
-  const [ledgerSearch, setLedgerSearch] = useState('');
-  const [ledgerLoading, setLedgerLoading] = useState(false);
 
   // Selector choices
   const [selectedProductId, setSelectedProductId] = useState(initialProductId);
@@ -148,20 +145,6 @@ export default function StockOperations({
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  // Refresh active logs list
-  const refreshLedger = async (forceRefresh: boolean = false) => {
-    if (!auth?.currentUser || !user?.id) return;
-    setLedgerLoading(true);
-    const logs = await getStockLogs(undefined, 80, forceRefresh);
-    setLedgerLogs(logs);
-    setLedgerLoading(false);
-  };
-
-  useEffect(() => {
-    if (!auth?.currentUser || !user?.id) return;
-    refreshLedger();
-  }, [user?.id]);
 
   // Pre-fill variant prices on selection
   const selectedProduct = mergedProducts.find(p => p.id === selectedProductId);
@@ -317,7 +300,7 @@ export default function StockOperations({
       });
 
       // Log Stock Entry
-      const createdLog = await addStockLog({
+      await addStockLog({
         productId: selectedProduct.id,
         variantId: selectedVariant.id,
         productName: `${selectedProduct.name} (${formatVariantLabel(selectedVariant)})`,
@@ -332,6 +315,7 @@ export default function StockOperations({
         supplierName: activeAction === 'in' ? supplierName || '' : '',
         purchasePrice: activeAction === 'in' && canViewCost ? (parsedCost ?? resolveVariantCostPrice(selectedProduct, selectedVariant)) : undefined
       });
+      invalidateProductStockHistoryCache(selectedProduct.id);
 
       const updatedProduct =
         findProductInLocalCaches(selectedProduct.id) ||
@@ -346,7 +330,6 @@ export default function StockOperations({
           : [updatedProduct, ...prev];
       });
       onProductMutated?.(updatedProduct, 'upsert');
-      setLedgerLogs((prev) => [createdLog, ...prev.filter((l) => l.id !== createdLog.id)].slice(0, 80));
 
       setSuccess(`Successfully executed inventory transaction! Stock updated.`);
       resetForm();
@@ -356,15 +339,6 @@ export default function StockOperations({
       setSubmitting(false);
     }
   };
-
-  // Filter master log
-  const filteredLedger = ledgerLogs.filter((log) => {
-    const term = ledgerSearch.toLowerCase();
-    return log.productName.toLowerCase().includes(term) ||
-           log.userName.toLowerCase().includes(term) ||
-           (log.refNo && log.refNo.toLowerCase().includes(term)) ||
-           log.reason.toLowerCase().includes(term);
-  });
 
   return (
     <div className="space-y-6">
@@ -385,160 +359,8 @@ export default function StockOperations({
         </div>
       )}
 
-      {/* Master Ledger List View */}
-      {activeAction === 'ledger' ? (
-        <div className="space-y-4">
-          <div className="bg-white p-4 rounded-2xl shadow-xs border border-slate-100 flex flex-col sm:flex-row justify-between gap-4">
-            <div className="relative flex-1">
-              <Search className="absolute top-2.5 left-3 text-slate-400" size={16} />
-              <input
-                type="text"
-                placeholder="Search ledger by Product, Operator, Ref..."
-                value={ledgerSearch}
-                onChange={(e) => setLedgerSearch(e.target.value)}
-                className="pl-9 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 text-sm focus:outline-hidden"
-              />
-            </div>
-            <button
-              onClick={() => refreshLedger(true)}
-              className="py-2 px-4 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl text-sm text-slate-700 cursor-pointer font-bold transition-all"
-            >
-              Sync Records
-            </button>
-          </div>
-
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-            <div className="overflow-x-auto">
-              {ledgerLoading ? (
-                <div className="py-12 text-center text-slate-400 text-sm animate-pulse">
-                  Synchronizing records with secure cloud vault...
-                </div>
-              ) : filteredLedger.length === 0 ? (
-                <div className="py-12 text-center text-slate-400 italic text-sm">
-                  No catalog stock logs found matching the search parameters.
-                </div>
-              ) : (
-                <>
-                  {/* Desktop Table View */}
-                  <table className="w-full text-left border-collapse hidden md:table">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-100 text-sm font-mono tracking-wider text-slate-400 uppercase">
-                        <th className="py-3 px-4 font-bold">Timestamp</th>
-                        <th className="py-3 px-3 font-bold">Product Variant</th>
-                        <th className="py-3 px-3 font-bold">Action Type</th>
-                        <th className="py-3 px-3 font-bold text-center">Change Qty</th>
-                        <th className="py-3 px-3 font-bold text-right">Running Stock</th>
-                        <th className="py-3 px-3 font-bold text-center">Reason</th>
-                        <th className="py-3 px-4 font-bold text-right">Operator / Ref</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 text-sm text-slate-600">
-                      {filteredLedger.map((log) => {
-                        const isAddition = log.type === 'in' || (log.type === 'adjustment' && log.qty > 0);
-                        const isReduction = log.type === 'out' || (log.type === 'adjustment' && log.qty < 0);
-
-                        return (
-                          <tr key={log.id} className="hover:bg-slate-50/50 transition-colors">
-                            <td className="py-3 px-4 font-mono text-sm text-slate-400">
-                              {new Date(log.timestamp).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
-                            </td>
-                            <td className="py-3 px-3">
-                              <span className="font-bold text-slate-900 leading-tight">{log.productName}</span>
-                            </td>
-                            <td className="py-3 px-3 uppercase text-sm font-mono font-bold">
-                              <span className={`inline-block px-2 py-0.5 rounded-full ${
-                                log.type === 'in' 
-                                  ? 'bg-teal-50 text-teal-700' 
-                                  : log.type === 'out' 
-                                  ? 'bg-red-50 text-red-700' 
-                                  : 'bg-slate-100 text-slate-700'
-                              }`}>
-                                {log.type === 'in' ? 'Stock IN' : log.type === 'out' ? 'Stock OUT' : 'Adjustment'}
-                              </span>
-                            </td>
-                            <td className={`py-3 px-3 text-center font-mono font-black ${
-                              isAddition ? 'text-teal-600' : isReduction ? 'text-red-600' : 'text-slate-700'
-                            }`}>
-                              {isAddition ? `+${log.qty}` : log.qty} units
-                            </td>
-                            <td className="py-3 px-3 text-right font-mono text-slate-500 whitespace-nowrap">
-                              <span className="text-slate-400">{log.beforeQty}</span> → <span className="font-bold text-slate-800">{log.afterQty}</span>
-                            </td>
-                            <td className="py-3 px-3 text-center font-medium">
-                              {log.reason}
-                            </td>
-                            <td className="py-3 px-4 text-right">
-                              <p className="font-bold text-slate-800">{log.userName}</p>
-                              {log.refNo && <p className="text-sm text-slate-400 font-mono">Ref: {log.refNo}</p>}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-
-                  {/* Mobile Card View */}
-                  <div className="md:hidden divide-y divide-slate-100">
-                    {filteredLedger.map((log) => {
-                      const isAddition = log.type === 'in' || (log.type === 'adjustment' && log.qty > 0);
-                      const isReduction = log.type === 'out' || (log.type === 'adjustment' && log.qty < 0);
-
-                      return (
-                        <div key={log.id} className="p-4 space-y-3">
-                          <div className="flex justify-between items-start">
-                            <div className="space-y-0.5">
-                              <p className="text-sm font-mono text-slate-400">
-                                {new Date(log.timestamp).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
-                              </p>
-                              <p className="font-bold text-slate-900 text-sm leading-tight">{log.productName}</p>
-                            </div>
-                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider ${
-                              log.type === 'in' 
-                                ? 'bg-teal-50 text-teal-700' 
-                                : log.type === 'out' 
-                                ? 'bg-red-50 text-red-700' 
-                                : 'bg-slate-100 text-slate-700'
-                            }`}>
-                              {log.type}
-                            </span>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                            <div className="text-center border-r border-slate-200">
-                              <p className="text-[9px] font-bold text-slate-400 uppercase">Change</p>
-                              <p className={`text-sm font-black font-mono ${isAddition ? 'text-teal-600' : isReduction ? 'text-red-600' : 'text-slate-700'}`}>
-                                {isAddition ? `+${log.qty}` : log.qty}
-                              </p>
-                            </div>
-                            <div className="text-center">
-                              <p className="text-[9px] font-bold text-slate-400 uppercase">Stock</p>
-                              <p className="text-sm font-mono font-bold text-slate-800">
-                                {log.beforeQty} → {log.afterQty}
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="flex justify-between items-center text-sm">
-                            <div>
-                              <p className="font-bold text-slate-800">{log.userName}</p>
-                              {log.refNo && <p className="text-slate-400">Ref: {log.refNo}</p>}
-                            </div>
-                            <div className="text-right italic text-slate-500 font-medium">
-                              {log.reason}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : (
-        /* TRANSACTION FORMS */
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* TRANSACTION FORMS */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           
           {/* Main Entry form card */}
           <div className="lg:col-span-7 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
@@ -812,8 +634,6 @@ export default function StockOperations({
           </div>
 
         </div>
-      )}
-
     </div>
   );
 }

@@ -37,6 +37,7 @@ import { exportProductsToCSV, exportBrandsToCSV, exportCategoriesToCSV, exportPr
 import { ResellerSyncModal } from './ResellerSyncModal';
 import ProductFormModal from './ProductFormModal';
 import PendingProductReviewModal from './PendingProductReviewModal';
+import ProductStockHistoryTab from './ProductStockHistoryTab';
 import Barcode from './Barcode';
 import { LazyQRCodeSVG } from './LazyQRCodeSVG';
 import { generateBarcodePDF } from '../utils/barcodePdf';
@@ -70,7 +71,6 @@ import {
   Category,
   Brand,
   UserProfile,
-  StockLog,
   ProductColor,
   ProductModel,
   ProductEditHistoryEntry,
@@ -99,7 +99,6 @@ import {
   addBrand, 
   deleteBrand,
   updateBrand,
-  getStockLogs,
   checkProductReferencesQuick,
   getOrders,
   getInvoices,
@@ -460,7 +459,7 @@ export default function ProductManagement({
 
   // Detail / Action States
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
-  const [productLogs, setProductLogs] = useState<StockLog[]>([]);
+  const [detailModalTab, setDetailModalTab] = useState<'overview' | 'stock_history'>('overview');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [editModeProduct, setEditModeProduct] = useState<Product | null>(null);
 
@@ -1093,16 +1092,10 @@ export default function ProductManagement({
     };
   }, [initialProductId, effectiveProducts, clearInitialProductId, isSuperAdmin, user?.id]);
 
-  // Fetch product logs on product selection
+  // Reset product detail modal to Overview on every product open/change (0 stockLogs reads on open)
   useEffect(() => {
-    if (selectedProduct) {
-      getStockLogs(selectedProduct.id).then(logs => {
-        setProductLogs(logs);
-      });
-    } else {
-      setProductLogs([]);
-    }
-  }, [selectedProduct]);
+    setDetailModalTab('overview');
+  }, [selectedProduct?.id]);
 
   // Open Add Product Modal
   const openAddDrawer = () => {
@@ -3038,46 +3031,82 @@ export default function ProductManagement({
                 <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[92vh] overflow-y-auto flex flex-col">
                   
                   {/* Modal Header */}
-                  <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200 px-6 py-4 flex items-center justify-between gap-2">
-                    <div>
-                      <span className="text-[10px] font-mono tracking-widest font-extrabold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-full uppercase">
-                        {formatBrandBadgeMeta(liveSelectedProduct.subBrand, subBrands, companySettings).shortLabel} Product Overview
-                      </span>
-                      <h2 className="text-xl sm:text-2xl font-black text-slate-900 mt-1">{liveSelectedProduct.name}</h2>
-                      <p className="text-xs font-mono text-slate-500">SKU: {liveSelectedProduct.sku}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {isAdminOrOwner && (liveSelectedProduct.variants || []).length > 0 && (
+                  <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200 px-6 py-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-mono tracking-widest font-extrabold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-full uppercase">
+                          {formatBrandBadgeMeta(liveSelectedProduct.subBrand, subBrands, companySettings).shortLabel} Product Overview
+                        </span>
+                        <h2 className="text-xl sm:text-2xl font-black text-slate-900 mt-1 truncate">{liveSelectedProduct.name}</h2>
+                        <p className="text-xs font-mono text-slate-500">SKU: {liveSelectedProduct.sku}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isAdminOrOwner && (liveSelectedProduct.variants || []).length > 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleOpenVariantPriceEditor(liveSelectedProduct, e)}
+                            className="px-3.5 py-2 bg-amber-400 hover:bg-amber-500 text-slate-950 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                          >
+                            <Coins size={14} /> <span className="hidden sm:inline">Set Variant Prices</span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={(e) => handleOpenVariantPriceEditor(liveSelectedProduct, e)}
-                          className="px-3.5 py-2 bg-amber-400 hover:bg-amber-500 text-slate-950 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                          onClick={() => {
+                            const prod = liveSelectedProduct;
+                            setSelectedProduct(null);
+                            openEditDrawer(prod);
+                          }}
+                          className="px-3.5 sm:px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
                         >
-                          <Coins size={14} /> Set Variant Prices
+                          <Edit3 size={14} /> <span className="hidden sm:inline">Edit Product</span>
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const prod = liveSelectedProduct;
-                          setSelectedProduct(null);
-                          openEditDrawer(prod);
-                        }}
-                        className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
-                      >
-                        <Edit3 size={14} /> Edit Product
-                      </button>
-                      <button
-                        onClick={() => setSelectedProduct(null)}
-                        className="p-2 bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200 rounded-full transition-colors cursor-pointer flex items-center justify-center"
-                        title="Close Full Screen View"
-                      >
-                        <X size={20} />
-                      </button>
+                        <button
+                          onClick={() => setSelectedProduct(null)}
+                          className="p-2 bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200 rounded-full transition-colors cursor-pointer flex items-center justify-center"
+                          title="Close Full Screen View"
+                        >
+                          <X size={20} />
+                        </button>
+                      </div>
                     </div>
+
+                    {/* Super Admin-only tab bar (completely hidden for all other roles) */}
+                    {isSuperAdmin && (
+                      <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200/70">
+                        <button
+                          type="button"
+                          onClick={() => setDetailModalTab('overview')}
+                          className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            detailModalTab === 'overview'
+                              ? 'bg-white text-slate-900 shadow-xs'
+                              : 'text-slate-500 hover:text-slate-800'
+                          }`}
+                        >
+                          Overview
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDetailModalTab('stock_history')}
+                          className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                            detailModalTab === 'stock_history'
+                              ? 'bg-white text-slate-900 shadow-xs'
+                              : 'text-slate-500 hover:text-slate-800'
+                          }`}
+                        >
+                          <History size={13} className="text-teal-600" />
+                          Stock History
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Modal Content */}
+                  {isSuperAdmin && detailModalTab === 'stock_history' ? (
+                    <div className="p-4 sm:p-6">
+                      <ProductStockHistoryTab product={liveSelectedProduct} isSuperAdmin={isSuperAdmin} />
+                    </div>
+                  ) : (
                   <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
                     
                     {/* Left Column: Barcode & Label Station */}
@@ -3291,42 +3320,10 @@ export default function ProductManagement({
                         </div>
                       </div>
 
-                      {/* Live Stock Ledger History */}
-                      <div className="space-y-3">
-                        <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                          <History size={16} className="text-teal-600" />
-                          <span>Live Stock Ledger History & Audit Trail</span>
-                        </div>
-                        <div className="overflow-y-auto max-h-[220px] pr-1 space-y-2">
-                          {productLogs.length === 0 ? (
-                            <p className="text-sm text-slate-400 italic text-center py-6 bg-slate-50 rounded-2xl border border-slate-200">No stock operations logged yet.</p>
-                          ) : (
-                            productLogs.map((log) => (
-                              <div key={log.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-sm shadow-3xs">
-                                <div className="flex justify-between text-[11px] font-mono text-slate-500">
-                                  <span className="font-semibold">{new Date(log.timestamp).toLocaleString()}</span>
-                                  <span className="font-bold uppercase tracking-wider bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700">{log.reason}</span>
-                                </div>
-                                <div className="flex justify-between items-center mt-2">
-                                  <span className="font-bold text-slate-800">Operator: {log.userName}</span>
-                                  <span className={`font-mono font-black text-base ${
-                                    log.qty > 0 ? 'text-teal-700' : 'text-rose-600'
-                                  }`}>
-                                    {log.qty > 0 ? `+${log.qty}` : log.qty} pcs
-                                  </span>
-                                </div>
-                                <div className="text-[11px] font-mono text-slate-400 text-right mt-1">
-                                  Before: {log.beforeQty} ➔ After: {log.afterQty}
-                                </div>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </div>
-
                     </div>
 
                   </div>
+                  )}
 
                   {/* Modal Footer Actions */}
                   <div className="bg-slate-50 border-t border-slate-200 px-6 py-4 flex items-center justify-between">

@@ -58,10 +58,10 @@ export function normalizeDefaultSubAction(tab: string, subAction?: string): stri
     return 'catalog';
   }
   if (tab === 'stock') {
-    if (subAction === 'in' || subAction === 'out' || subAction === 'adjust' || subAction === 'ledger') {
+    if (subAction === 'in' || subAction === 'out' || subAction === 'adjust') {
       return subAction;
     }
-    return 'ledger';
+    return 'in';
   }
   if (tab === 'orders') {
     if (subAction === 'create' || subAction === 'new') return 'create';
@@ -162,13 +162,6 @@ export function buildSidebarGroups({
           tab: 'stock',
           subAction: 'adjust',
           keywords: 'stock adjustment audit reconciliation',
-        },
-        {
-          id: 'inventory_stock_ledger',
-          label: 'Master Stock Ledger',
-          tab: 'stock',
-          subAction: 'ledger',
-          keywords: 'stock operations ledger history',
         },
         {
           id: 'inventory_out_of_stock',

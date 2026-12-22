@@ -49,6 +49,7 @@ import {
   getProducts,
   getSuppliers,
   getUniqueBarcodeValue,
+  invalidateProductStockHistoryCache,
   localStore,
   sanitizeData,
 } from './db';
@@ -8160,6 +8161,7 @@ export async function receivePreOrderStock(
 
   dbCache.products = null;
   dbCache.productsArchived = null;
+  invalidateProductStockHistoryCache();
 
   invalidatePreOrderDetailCache(preOrderId, ['order', 'receipts', 'statusHistory', 'auditLogs', 'accountingPostings']);
   invalidatePreOrderStatsSummaryCache();
@@ -8899,6 +8901,7 @@ export async function convertPreOrderToSale(
   dbCache.invoices = null;
   dbCache.products = null;
   dbCache.productsArchived = null;
+  invalidateProductStockHistoryCache();
   invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
   dbCache.customers = null;
 
@@ -9614,6 +9617,7 @@ export async function cancelAndReconcilePreOrder(
 
   dbCache.products = null;
   dbCache.productsArchived = null;
+  invalidateProductStockHistoryCache();
 
   if (postedFinanceOnCancel) {
     invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);

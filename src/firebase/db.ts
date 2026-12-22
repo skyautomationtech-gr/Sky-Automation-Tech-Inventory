@@ -1992,6 +1992,9 @@ export async function updateProduct(id: string, updatedFields: Partial<Product>)
     if (basePrev) {
       upsertProductInCaches(normalizeProduct(id, { ...basePrev, ...sanitizedData }));
     }
+    if (payload.variants !== undefined || payload.totalStock !== undefined) {
+      invalidateProductStockHistoryCache(id);
+    }
 
     // Auto Push Product-Only update to Sky Reseller App if Enabled
     const updatedObj = { id, ...payload } as Product;
@@ -2233,12 +2236,176 @@ export async function checkProductReferencesQuick(
 const stockLogsMemoryCache = new Map<string, { logs: StockLog[]; ts: number }>();
 const STOCK_LOGS_CACHE_TTL_MS = 3 * 60 * 1000;
 
+export interface ProductStockHistoryPage {
+  items: StockLog[];
+  nextCursor: any | null;
+  hasMore: boolean;
+  fromCache: boolean;
+  indexMissing?: boolean;
+  error?: string;
+}
+
+const PRODUCT_STOCK_HISTORY_CACHE_TTL_MS = 2 * 60 * 1000;
+const productStockHistoryCache = new Map<
+  string,
+  { items: StockLog[]; nextCursor: any | null; hasMore: boolean; ts: number; pageSize: number }
+>();
+
+export function invalidateProductStockHistoryCache(productId?: string): void {
+  if (productId) {
+    productStockHistoryCache.delete(productId);
+  } else {
+    productStockHistoryCache.clear();
+  }
+}
+
 export function invalidateStockLogsCache(): void {
   stockLogsMemoryCache.clear();
+  productStockHistoryCache.clear();
+}
+
+function isMissingIndexError(err: unknown): boolean {
+  const code = String((err as any)?.code || '').toLowerCase();
+  const msg = String((err as any)?.message || '').toLowerCase();
+  return code === 'failed-precondition' || msg.includes('requires an index') || msg.includes('need an index') || (msg.includes('index') && msg.includes('create'));
+}
+
+/**
+ * Paginated per-product Stock History query (Super Admin UI).
+ * Uses ONLY the composite index (productId ASC, timestamp DESC).
+ * Strictly NO silent fallback to unfiltered stockLogs reads.
+ */
+export async function getProductStockHistoryPage({
+  productId,
+  pageSize = 30,
+  cursor = null,
+  forceRefresh = false,
+}: {
+  productId: string;
+  pageSize?: number;
+  cursor?: any | null;
+  forceRefresh?: boolean;
+}): Promise<ProductStockHistoryPage> {
+  const cleanId = String(productId || '').trim();
+  if (!cleanId) {
+    return { items: [], nextCursor: null, hasMore: false, fromCache: false };
+  }
+  const safePageSize = Math.max(1, Math.min(Number(pageSize) || 30, 50));
+  const isFirstPage = !cursor;
+
+  if (isFirstPage && !forceRefresh) {
+    const cached = productStockHistoryCache.get(cleanId);
+    if (
+      cached &&
+      cached.pageSize === safePageSize &&
+      Date.now() - cached.ts < PRODUCT_STOCK_HISTORY_CACHE_TTL_MS
+    ) {
+      return {
+        items: cached.items,
+        nextCursor: cached.nextCursor,
+        hasMore: cached.hasMore,
+        fromCache: true,
+      };
+    }
+  }
+
+  if (!auth?.currentUser) {
+    return { items: [], nextCursor: null, hasMore: false, fromCache: false };
+  }
+
+  try {
+    const constraints: any[] = [
+      where('productId', '==', cleanId),
+      orderBy('timestamp', 'desc'),
+    ];
+    if (cursor) {
+      if (
+        typeof cursor === 'object' &&
+        cursor !== null &&
+        '_sortCursor' in cursor &&
+        cursor._sortCursor !== undefined
+      ) {
+        constraints.push(startAfter(cursor._sortCursor));
+      } else {
+        constraints.push(startAfter(cursor));
+      }
+    }
+    constraints.push(limit(safePageSize + 1));
+
+    const q = query(collection(db, 'stockLogs'), ...constraints);
+    const snap = await getDocs(q);
+    perfTrackRead('stockLogs/getProductHistoryPage', snap.size || 0);
+
+    const docs = snap.docs;
+    const hasMore = docs.length > safePageSize;
+    const pageDocs = hasMore ? docs.slice(0, safePageSize) : docs;
+    const pageItems: StockLog[] = pageDocs.map((d) => ({ id: d.id, ...(d.data() as any) } as StockLog));
+    const lastDoc = hasMore && pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null;
+    const lastItem = hasMore && pageItems.length > 0 ? pageItems[pageItems.length - 1] : null;
+    const nextCursor = lastDoc
+      ? typeof lastDoc.exists === 'function'
+        ? lastDoc
+        : lastItem?.timestamp !== undefined
+        ? { _sortCursor: lastItem.timestamp }
+        : null
+      : null;
+
+    const nowTs = Date.now();
+    if (isFirstPage) {
+      productStockHistoryCache.set(cleanId, {
+        items: pageItems,
+        nextCursor,
+        hasMore,
+        ts: nowTs,
+        pageSize: safePageSize,
+      });
+    } else {
+      const existing = productStockHistoryCache.get(cleanId);
+      const baseItems = existing && existing.pageSize === safePageSize ? existing.items : [];
+      const seenIds = new Set(baseItems.map((it) => it.id));
+      const mergedItems = [...baseItems, ...pageItems.filter((it) => !seenIds.has(it.id))];
+      productStockHistoryCache.set(cleanId, {
+        items: mergedItems,
+        nextCursor,
+        hasMore,
+        ts: nowTs,
+        pageSize: safePageSize,
+      });
+    }
+
+    return {
+      items: pageItems,
+      nextCursor,
+      hasMore,
+      fromCache: false,
+    };
+  } catch (error: any) {
+    if (isMissingIndexError(error)) {
+      return {
+        items: [],
+        nextCursor: null,
+        hasMore: false,
+        fromCache: false,
+        indexMissing: true,
+        error: 'Stock history needs an index',
+      };
+    }
+    console.error('Error fetching product stock history page:', error);
+    return {
+      items: [],
+      nextCursor: null,
+      hasMore: false,
+      fromCache: false,
+      error: error?.message || 'Failed to load stock history.',
+    };
+  }
 }
 
 function prependStockLogToCaches(createdLog: StockLog): void {
   const nowTs = Date.now();
+  if (createdLog.productId) {
+    productStockHistoryCache.delete(createdLog.productId);
+  }
   stockLogsMemoryCache.forEach((entry, key) => {
     const [scopeKey, limitStr] = key.split('_');
     if (scopeKey === 'ALL' || scopeKey === createdLog.productId) {
@@ -3769,7 +3936,10 @@ export async function updateOrderAndHandleStock(
     invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     dbCache.orders = null;
     dbCache.invoices = null;
-    updatedOrderProductsForCache.forEach((p) => upsertProductInCaches(p));
+    updatedOrderProductsForCache.forEach((p) => {
+      upsertProductInCaches(p);
+      invalidateProductStockHistoryCache(p.id);
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, 'orders/' + orderId);
   }
@@ -3976,7 +4146,10 @@ export async function updateOrderFullDetails(
     // Invalidate caches
     dbCache.orders = null;
     dbCache.invoices = null;
-    editedOrderProductsForCache.forEach((p) => upsertProductInCaches(p));
+    editedOrderProductsForCache.forEach((p) => {
+      upsertProductInCaches(p);
+      invalidateProductStockHistoryCache(p.id);
+    });
 
     return resultOrder!;
   } catch (error: any) {

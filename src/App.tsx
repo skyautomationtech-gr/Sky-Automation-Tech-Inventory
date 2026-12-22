@@ -1643,14 +1643,18 @@ function AppContent() {
     }
 
     if (resolvedTab === 'stock') {
-      const targetAction =
-        normalizedSub === 'in' || normalizedSub === 'out' || normalizedSub === 'adjust' || normalizedSub === 'ledger'
-          ? normalizedSub
-          : 'ledger';
-      setInitialStockAction(targetAction);
-      setCurrentSubAction(targetAction);
+      if (normalizedSub === 'in' || normalizedSub === 'out' || normalizedSub === 'adjust') {
+        setInitialStockAction(normalizedSub);
+        setCurrentSubAction(normalizedSub);
+      } else {
+        // Legacy "Master Stock Ledger" route redirects to Products & Stock
+        setCurrentTab('products');
+        setProductSubTab('catalog');
+        setCurrentSubAction('catalog');
+        setInitialStockAction('in');
+      }
     } else {
-      setInitialStockAction('ledger');
+      setInitialStockAction('in');
     }
 
     if (resolvedTab === 'orders') {
