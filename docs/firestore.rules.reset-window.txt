@@ -1108,7 +1108,9 @@ service cloud.firestore {
     }
 
     match /monthlyClosingLocks/{lockId} {
-      allow read, create, update, delete: if isSuperAdmin() && isValidId(lockId);
+      allow read: if isVerifiedOwnerReset() || (isSuperAdmin() && isValidId(lockId));
+      allow create, update: if isSuperAdmin() && isValidId(lockId);
+      allow delete: if isVerifiedOwnerReset() || (isSuperAdmin() && isValidId(lockId));
     }
 
     // ==========================================
