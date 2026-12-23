@@ -242,6 +242,36 @@ export const localStore = {
       localStorage.removeItem(STORAGE_PREFIX + key);
     } catch {}
   },
+  removeMatching: (predicate: (key: string) => boolean): number => {
+    let removed = 0;
+    const keysToDelete = new Set<string>();
+    for (const k of memoryLocalCache.keys()) {
+      if (predicate(k)) keysToDelete.add(k);
+    }
+    for (const k of memorySyncTimestamps.keys()) {
+      if (predicate(k)) keysToDelete.add(k);
+    }
+    if (typeof localStorage !== 'undefined') {
+      try {
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const storageKey = localStorage.key(i);
+          if (!storageKey) continue;
+          if (storageKey.startsWith(STORAGE_PREFIX)) {
+            const logicalKey = storageKey.slice(STORAGE_PREFIX.length);
+            if (predicate(logicalKey)) keysToDelete.add(logicalKey);
+          } else if (storageKey.startsWith(SYNC_TS_PREFIX)) {
+            const logicalKey = storageKey.slice(SYNC_TS_PREFIX.length);
+            if (predicate(logicalKey)) keysToDelete.add(logicalKey);
+          }
+        }
+      } catch {}
+    }
+    for (const k of keysToDelete) {
+      localStore.remove(k);
+      removed += 1;
+    }
+    return removed;
+  },
 };
 
 export interface LimitedQueryCacheEntry<T> {

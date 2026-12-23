@@ -114,10 +114,10 @@ export default function DashboardView({
   const [showLowStockPreview, setShowLowStockPreview] = useState(false);
 
   // Secondary cards use only already-cached localStore (0 Firestore reads on mount)
-  const [cachedOrders] = useState<Order[]>(
+  const [cachedOrders, setCachedOrders] = useState<Order[]>(
     () => localStore.get<Order[]>('orders')?.slice(0, 60) || []
   );
-  const [cachedInvoices] = useState<Invoice[]>(
+  const [cachedInvoices, setCachedInvoices] = useState<Invoice[]>(
     () => localStore.get<Invoice[]>('invoices')?.slice(0, 10) || []
   );
   const [liveLoginCodes, setLiveLoginCodes] = useState<any[]>([]);
@@ -198,10 +198,10 @@ export default function DashboardView({
         loadDashboardInventorySummaryOnce(true),
         loadDashboardSalesLast7Days({ forceRefresh: true }),
       ]);
-      if (invDoc) {
-        setInvSummary(invDoc);
-      }
+      setInvSummary(invDoc);
       setSalesDailyDocs(dailyDocs);
+      setCachedOrders(localStore.get<Order[]>('orders')?.slice(0, 60) || []);
+      setCachedInvoices(localStore.get<Invoice[]>('invoices')?.slice(0, 10) || []);
       const latestTs = Math.max(
         invDoc?.updatedAt || 0,
         dailyDocs.reduce((max, d) => Math.max(max, d.updatedAt || 0), 0),
@@ -220,6 +220,28 @@ export default function DashboardView({
       setRefreshingDashboard(false);
     }
   }, [user?.id, refreshingDashboard, showToast]);
+
+  // Immediately clear stale dashboard state if Business Reset clears caches in the same tab
+  useEffect(() => {
+    const onResetCleared = () => {
+      setInvSummary(null);
+      setSalesDailyDocs([]);
+      setCachedOrders([]);
+      setCachedInvoices([]);
+      setLastUpdatedMs(Date.now());
+      if (auth?.currentUser && user?.id) {
+        void Promise.all([
+          loadDashboardInventorySummaryOnce(true).catch(() => null),
+          loadDashboardSalesLast7Days({ forceRefresh: true }).catch(() => []),
+        ]).then(([invDoc, dailyDocs]) => {
+          setInvSummary(invDoc);
+          setSalesDailyDocs(dailyDocs);
+        });
+      }
+    };
+    window.addEventListener('sat:business-reset-cleared', onResetCleared);
+    return () => window.removeEventListener('sat:business-reset-cleared', onResetCleared);
+  }, [user?.id]);
 
   // Manual-only live login codes check (0 reads on mount)
   const handleFetchLiveLoginCodes = useCallback(async () => {

@@ -925,6 +925,20 @@ function AppContent() {
     });
   }, []);
 
+  // Immediately clear in-memory business state when Business Reset finishes in this tab
+  useEffect(() => {
+    const onResetCleared = () => {
+      setProducts([]);
+      setHasFullCatalog(false);
+      setProductBadgeCounts(null);
+      setInventorySummary(null);
+      setDashboardInventorySummary(null);
+      setProductsRefreshNonce((n) => n + 1);
+    };
+    window.addEventListener('sat:business-reset-cleared', onResetCleared);
+    return () => window.removeEventListener('sat:business-reset-cleared', onResetCleared);
+  }, []);
+
   // Surgical state mutators (used after saves instead of full-app re-fetches)
   const handleProductMutated = (product: Product, action: 'upsert' | 'remove') => {
     if (!product?.id) return;
