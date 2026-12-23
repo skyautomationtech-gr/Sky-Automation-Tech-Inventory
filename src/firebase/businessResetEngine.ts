@@ -31,6 +31,7 @@ import { auth, db } from './config';
 import { dbCache, isPermanentSuperAdminEmail, localStore } from './sessionProfile';
 import { invalidateHrStaffCache } from './hrDb';
 import { invalidateHrReviewsCache } from './hrReviewsDb';
+import { resetDashboardSummaryCache } from './dashboardSummary';
 import {
   PENDING_APPROVAL_STATUS,
   SPARK_SAFE_DAILY_DELETE_LIMIT,
@@ -373,9 +374,30 @@ function defaultClearAllBusinessCaches(): number {
     cleared += 1;
   } catch {}
   try {
+    resetDashboardSummaryCache();
+    cleared += 1;
+  } catch {}
+  try {
     invalidateHrStaffCache();
     invalidateHrReviewsCache();
     cleared += 1;
+  } catch {}
+
+  const preserveLocalStoreKeys = (k: string): boolean => {
+    if (k.startsWith('user_')) return true;
+    return [
+      'company_settings',
+      'role_permissions',
+      'sub_brands',
+      'categories',
+      'brands',
+      'product_colors',
+      'product_models',
+    ].includes(k);
+  };
+
+  try {
+    cleared += localStore.removeMatching((k) => !preserveLocalStoreKeys(k));
   } catch {}
 
   if (typeof localStorage !== 'undefined') {
@@ -385,6 +407,24 @@ function defaultClearAllBusinessCaches(): number {
       'sat_theme',
       'theme',
       'sat_dev_fs_meter',
+      'sat_otp_verified',
+      'sat_login_',
+      'sat_cache_user_',
+      'sat_sync_ts_user_',
+      'sat_cache_company_settings',
+      'sat_sync_ts_company_settings',
+      'sat_cache_role_permissions',
+      'sat_sync_ts_role_permissions',
+      'sat_cache_sub_brands',
+      'sat_sync_ts_sub_brands',
+      'sat_cache_categories',
+      'sat_sync_ts_categories',
+      'sat_cache_brands',
+      'sat_sync_ts_brands',
+      'sat_cache_product_colors',
+      'sat_sync_ts_product_colors',
+      'sat_cache_product_models',
+      'sat_sync_ts_product_models',
     ];
     const cachePrefixes = [
       'sat_',
@@ -414,21 +454,48 @@ function defaultClearAllBusinessCaches(): number {
   }
 
   try {
-    localStore.invalidate('products');
-    localStore.invalidate('products_archived');
-    localStore.invalidate('orders');
-    localStore.invalidate('orders_page');
-    localStore.invalidate('customers');
-    localStore.invalidate('customers_page');
-    localStore.invalidate('invoices');
-    localStore.invalidate('invoices_page');
-    localStore.invalidate('suppliers');
-    localStore.invalidate('suppliers_page');
-    localStore.invalidate('hr_staff_list');
-    cleared += 11;
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('sat:business-reset-cleared'));
+    }
   } catch {}
 
   return cleared;
+}
+
+export async function zeroDashboardSummaryAndCaches(
+  user: UserProfile | null | undefined
+): Promise<{ pendingProductsCount: number; cachesCleared: number }> {
+  assertSuperAdminOwner(user);
+  const nowMs = Date.now();
+  let pendingProductsCount = 0;
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'products'), where('status', '==', PENDING_APPROVAL_STATUS), limit(300))
+    );
+    pendingProductsCount = snap.size;
+  } catch {
+    pendingProductsCount = 0;
+  }
+
+  const zeroSummary = {
+    id: 'inventory',
+    totalValuation: 0,
+    totalUnits: 0,
+    skuCount: 0,
+    lowStockCount: 0,
+    lowStockList: [],
+    categoryCounts: {},
+    outOfStockCount: 0,
+    archiveCount: 0,
+    pendingProductsCount,
+    deletionRequestsCount: 0,
+    updatedAt: nowMs,
+    updatedBy: user!.id,
+  };
+
+  await setDoc(doc(db, 'dashboard_summary', 'inventory'), zeroSummary, { merge: false });
+  const cachesCleared = defaultClearAllBusinessCaches();
+  return { pendingProductsCount, cachesCleared };
 }
 
 const defaultWriteAdapter: BusinessResetWriteAdapter = {
@@ -517,45 +584,17 @@ function computeInventorySummaryFromPendingProducts(
   actorUid: string,
   nowMs: number
 ) {
-  let totalValuation = 0;
-  let totalUnits = 0;
-  let lowStockCount = 0;
-  const lowStockList: Array<{ id: string; name: string; qty: number; reorderLevel: number }> = [];
-  const categoryCounts: Record<string, number> = {};
-
-  for (const p of products) {
-    const data = p.data || {};
-    const qty = Array.isArray(data.variants) && data.variants.length > 0
-      ? data.variants.reduce((acc: number, v: any) => acc + Math.max(0, Number(v?.quantity ?? v?.stock ?? 0)), 0)
-      : Math.max(0, Number(data.quantity ?? data.stock ?? data.totalStock ?? 0));
-    const cost = Math.max(0, Number(data.costPrice ?? data.purchasePrice ?? data.price ?? 0));
-    const reorder = Math.max(0, Number(data.reorderLevel ?? data.minStock ?? 5));
-    totalUnits += qty;
-    totalValuation += qty * cost;
-    const cat = String(data.category || 'Uncategorized');
-    categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
-    if (qty <= reorder) {
-      lowStockCount += 1;
-      if (lowStockList.length < 20) {
-        lowStockList.push({
-          id: p.id,
-          name: String(data.name || p.id),
-          qty,
-          reorderLevel: reorder,
-        });
-      }
-    }
-  }
-
+  // Pending-approval products are NEVER counted in live Dashboard inventory KPIs
+  // (matches src/firebase/dashboardSummary.ts: product.status !== 'approved' is excluded).
   return {
     id: 'inventory',
-    totalValuation: Math.round(totalValuation * 100) / 100,
-    totalUnits,
-    skuCount: products.length,
-    lowStockCount,
-    lowStockList,
-    categoryCounts,
-    outOfStockCount: products.filter((p) => Number(p.data?.quantity ?? p.data?.stock ?? 0) <= 0).length,
+    totalValuation: 0,
+    totalUnits: 0,
+    skuCount: 0,
+    lowStockCount: 0,
+    lowStockList: [],
+    categoryCounts: {},
+    outOfStockCount: 0,
     archiveCount: 0,
     pendingProductsCount: products.length,
     deletionRequestsCount: 0,

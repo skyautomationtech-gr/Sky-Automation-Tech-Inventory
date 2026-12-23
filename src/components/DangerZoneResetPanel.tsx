@@ -49,6 +49,7 @@ import {
   loadSavedResetState,
   runBusinessDataResetEngine,
   sendOwnerVerificationEmail,
+  zeroDashboardSummaryAndCaches,
   type ResetEngineController,
   type ResetFinalReport,
   type ResetRulesCheckResult,
@@ -161,7 +162,28 @@ export const DangerZoneResetPanel: React.FC<DangerZoneResetPanelProps> = ({
   const [rulesCheckResult, setRulesCheckResult] = useState<ResetRulesCheckResult | null>(null);
   const [sendingVerification, setSendingVerification] = useState(false);
   const [verificationMsg, setVerificationMsg] = useState('');
+  const [clearingDashboard, setClearingDashboard] = useState(false);
+  const [clearDashboardMsg, setClearDashboardMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const resetControllerRef = useRef<ResetEngineController | null>(null);
+
+  const handleZeroDashboardAndCache = async () => {
+    setClearingDashboard(true);
+    setClearDashboardMsg(null);
+    try {
+      const res = await zeroDashboardSummaryAndCaches(user);
+      setClearDashboardMsg({
+        ok: true,
+        text: `Dashboard reset to 0! Pending approval products kept: ${res.pendingProductsCount}. Caches cleared: ${res.cachesCleared}. Open Dashboard to verify.`,
+      });
+    } catch (err: any) {
+      setClearDashboardMsg({
+        ok: false,
+        text: err?.message || 'Failed to clear dashboard summary & cache.',
+      });
+    } finally {
+      setClearingDashboard(false);
+    }
+  };
 
   const handleCheckResetRules = async () => {
     setCheckingRules(true);
@@ -821,6 +843,15 @@ export const DangerZoneResetPanel: React.FC<DangerZoneResetPanelProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => void handleZeroDashboardAndCache()}
+              disabled={clearingDashboard || runningReset}
+              className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-700 hover:bg-emerald-600 text-white border border-emerald-600 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {clearingDashboard ? <Loader2 size={12} className="animate-spin" /> : <RotateCcw size={12} />}
+              <span>{clearingDashboard ? 'Clearing…' : 'Zero Dashboard & Clear Cache'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => void handleCheckResetRules()}
               disabled={checkingRules || runningReset}
               className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-amber-400 border border-slate-700 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -833,6 +864,18 @@ export const DangerZoneResetPanel: React.FC<DangerZoneResetPanelProps> = ({
             </span>
           </div>
         </div>
+
+        {clearDashboardMsg && (
+          <div
+            className={`p-3 rounded-xl border text-xs font-semibold ${
+              clearDashboardMsg.ok
+                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                : 'bg-rose-50 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+            }`}
+          >
+            {clearDashboardMsg.text}
+          </div>
+        )}
 
         {rulesCheckResult && (
           <div

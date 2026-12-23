@@ -86,18 +86,14 @@ import {
 import type { ProductSubTab } from './components/ProductManagement';
 import ErrorBoundary from './components/ErrorBoundary';
 import { lazyWithRetry } from './utils/lazyWithRetry';
+import SplashAndAuth from './components/SplashAndAuth';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { VersionUpdateToast } from './components/VersionUpdateToast';
 import { ThemeProvider } from './design-system/ThemeContext';
 import { ToastProvider, useToast } from './design-system/Toast';
 import { ConfirmDialog, DialogProvider } from './design-system/Modal';
 
-// Lazy-loaded chrome & standalone portals (keeps initial login shell ultra-small, with retry fallback)
-const SplashAndAuth = lazyWithRetry(
-  () => import('./components/SplashAndAuth'),
-  'src/components/SplashAndAuth.tsx',
-  { label: 'Sign-In Screen' }
-);
+// Lazy-loaded chrome & standalone portals (keeps initial shell lean, with retry fallback)
 const OnboardingWizard = lazyWithRetry(
   () => import('./components/OnboardingWizard'),
   'src/components/OnboardingWizard.tsx',

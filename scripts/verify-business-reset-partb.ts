@@ -353,11 +353,12 @@ async function run() {
   assert.equal(findReset('fin_accounts', 'city_bank')?.patch.openingBalance, 0);
   assert.equal(findReset('fin_accounts', 'bkash')?.patch.currentBalance, 0);
 
-  // Summaries recomputed
+  // Summaries recomputed (pending_review products stay out of live inventory KPIs)
   const invSum = findReset('dashboard_summary', 'inventory')?.patch;
-  assert.equal(invSum?.skuCount, 2);
-  assert.equal(invSum?.totalUnits, 6);
-  assert.equal(invSum?.totalValuation, 1200);
+  assert.equal(invSum?.skuCount, 0);
+  assert.equal(invSum?.totalUnits, 0);
+  assert.equal(invSum?.totalValuation, 0);
+  assert.equal(invSum?.pendingProductsCount, 2);
   assert.equal(findReset('preOrderStats', 'summary')?.patch.totalOrders, 0);
   assert.equal(findReset('fin_summary', 'global')?.patch.ledgerCount, 0);
   assert.equal(findReset('fin_summary', 'global')?.patch.lastLedgerEntryId, 'reset_init');

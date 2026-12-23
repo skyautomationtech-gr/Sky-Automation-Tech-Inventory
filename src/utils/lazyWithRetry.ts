@@ -17,14 +17,21 @@ export function lazyWithRetry<T extends ComponentType<any>>(
 
     try {
       const mod = await importFn();
+      const resolved =
+        exportName && mod && typeof mod === 'object' && exportName in mod
+          ? mod[exportName]
+          : mod && typeof mod === 'object' && 'default' in mod
+          ? mod.default
+          : mod;
+
+      if (!resolved) {
+        throw new Error(
+          `Stale or invalid module export for "${label}" (expected ${exportName || 'default'} component, received ${String(resolved)}).`
+        );
+      }
+
       window.sessionStorage.removeItem(storageKey);
-      if (exportName && mod && typeof mod === 'object' && exportName in mod) {
-        return { default: mod[exportName] };
-      }
-      if (mod && typeof mod === 'object' && 'default' in mod) {
-        return mod;
-      }
-      return { default: mod };
+      return { default: resolved };
     } catch (error: any) {
       const msg = String(error?.message || error || '').toLowerCase();
       const isChunkError =
@@ -32,6 +39,7 @@ export function lazyWithRetry<T extends ComponentType<any>>(
         msg.includes('importing a module script failed') ||
         msg.includes('chunkloaderror') ||
         msg.includes('mime type text/html') ||
+        msg.includes('stale or invalid module export') ||
         msg.includes('networkerror when attempting to fetch resource');
 
       if (isChunkError && !hasReloaded) {
