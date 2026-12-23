@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useState, useMemo, useRef } from 'react';
 import { updateUserProfile } from '../firebase/sessionProfile';
 
 export type Theme = 'light' | 'dark';
@@ -17,6 +17,7 @@ interface ThemeProviderProps {
   children: React.ReactNode;
   userId?: string | null;
   initialUserPreference?: ThemePreference;
+  onThemePersisted?: (pref: ThemePreference) => void;
 }
 
 const STORAGE_KEY = 'sat_theme_preference';
@@ -25,6 +26,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
   children,
   userId,
   initialUserPreference,
+  onThemePersisted,
 }) => {
   // Determine initial preference: user profile > localStorage > 'system'
   const [preference, setPreference] = useState<ThemePreference>(() => {
@@ -37,6 +39,10 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     }
     return 'system';
   });
+
+  // Track last persisted preference and serialize writes (never triggers writes from effects/renders)
+  const lastPersistedPrefRef = useRef<ThemePreference | undefined>(initialUserPreference);
+  const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   // Track system dark mode query
   const [systemIsDark, setSystemIsDark] = useState<boolean>(() => {
@@ -55,10 +61,13 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     return () => mediaQuery.removeEventListener('change', handler);
   }, []);
 
-  // Sync preference if user profile changes
+  // Sync local display state when user profile prop updates (never writes back to Firestore)
   useEffect(() => {
-    if (initialUserPreference && initialUserPreference !== preference) {
-      setPreference(initialUserPreference);
+    if (initialUserPreference) {
+      lastPersistedPrefRef.current = initialUserPreference;
+      if (initialUserPreference !== preference) {
+        setPreference(initialUserPreference);
+      }
     }
   }, [initialUserPreference]);
 
@@ -83,22 +92,34 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     }
   }, [resolvedTheme]);
 
-  // Set and persist preference
+  // Set and persist preference ONLY on explicit user toggle/selection
   const handleSetPreference = async (newPref: ThemePreference) => {
     setPreference(newPref);
     try {
       localStorage.setItem(STORAGE_KEY, newPref);
-    } catch (e) {
+    } catch {
       // Ignore local storage error
     }
 
-    if (userId) {
+    if (!userId) return;
+
+    // Serialize writes and skip redundant writes when value matches last persisted preference
+    const nextPersist = persistQueueRef.current.then(async () => {
+      if (lastPersistedPrefRef.current === newPref) {
+        return;
+      }
+      const prevPersisted = lastPersistedPrefRef.current;
+      lastPersistedPrefRef.current = newPref;
       try {
         await updateUserProfile(userId, { themePreference: newPref });
+        onThemePersisted?.(newPref);
       } catch (err) {
+        lastPersistedPrefRef.current = prevPersisted;
         console.warn('Failed to persist theme preference to user profile:', err);
       }
-    }
+    });
+    persistQueueRef.current = nextPersist.catch(() => {});
+    await nextPersist;
   };
 
   const handleToggle = async () => {

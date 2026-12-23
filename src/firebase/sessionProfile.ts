@@ -514,6 +514,79 @@ export function isPermanentSuperAdminEmail(email?: string | null): boolean {
   return (email || '').toLowerCase().trim() === PERMANENT_SUPERADMIN_EMAIL;
 }
 
+const syncedPermanentSuperAdminUids = new Set<string>();
+
+function getPermSyncSessionKey(uid: string): string {
+  return `sat_perm_sa_synced_${uid}`;
+}
+
+export function hasPermanentSuperAdminSyncedThisSession(uid: string): boolean {
+  if (!uid) return false;
+  if (syncedPermanentSuperAdminUids.has(uid)) return true;
+  try {
+    if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(getPermSyncSessionKey(uid)) === '1') {
+      syncedPermanentSuperAdminUids.add(uid);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+function markPermanentSuperAdminSyncedThisSession(uid: string): void {
+  if (!uid) return;
+  syncedPermanentSuperAdminUids.add(uid);
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(getPermSyncSessionKey(uid), '1');
+    }
+  } catch {}
+}
+
+export function resetPermanentSuperAdminSessionGuard(uid?: string): void {
+  if (uid) {
+    syncedPermanentSuperAdminUids.delete(uid);
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(getPermSyncSessionKey(uid));
+      }
+    } catch {}
+    return;
+  }
+  syncedPermanentSuperAdminUids.clear();
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith('sat_perm_sa_synced_')) {
+          sessionStorage.removeItem(k);
+        }
+      }
+    }
+  } catch {}
+}
+
+export function areProfileValuesEqual(a: any, b: any): boolean {
+  if (Object.is(a, b)) return true;
+  if (a === undefined && b === undefined) return true;
+  if (a === null || b === null || typeof a !== typeof b) return false;
+  if (typeof a !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!areProfileValuesEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const keysA = Object.keys(a).filter((k) => a[k] !== undefined);
+  const keysB = Object.keys(b).filter((k) => b[k] !== undefined);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
+    if (!areProfileValuesEqual(a[k], b[k])) return false;
+  }
+  return true;
+}
+
 export async function ensurePermanentSuperAdminProfile(
   uid: string,
   email?: string | null,
@@ -523,6 +596,11 @@ export async function ensurePermanentSuperAdminProfile(
   const cleanEmail = (email || auth?.currentUser?.email || '').toLowerCase().trim();
   if (!cleanUid || !isPermanentSuperAdminEmail(cleanEmail) || !auth?.currentUser) {
     return null;
+  }
+
+  const cachedExisting = localStore.get<UserProfile>('user_' + cleanUid);
+  if (hasPermanentSuperAdminSyncedThisSession(cleanUid) && cachedExisting) {
+    return cachedExisting;
   }
 
   let existing: UserProfile | null = null;
@@ -537,7 +615,7 @@ export async function ensurePermanentSuperAdminProfile(
     console.warn('ensurePermanentSuperAdminProfile read by UID failed:', err);
   }
 
-  if (!existing) {
+  if (!existing && !hasPermanentSuperAdminSyncedThisSession(cleanUid)) {
     try {
       const q = query(
         collection(db, 'users'),
@@ -565,16 +643,7 @@ export async function ensurePermanentSuperAdminProfile(
     .map((b) => b.shortCode);
   const requiredBrands = activeSellingCodes.length > 0 ? activeSellingCodes : ['GZ', 'RTX'];
   const currentAccess = (existing?.subBrandAccess || []).filter((b) => !isLegacySatCode(b));
-  const hasAllBrands =
-    requiredBrands.every((b) => currentAccess.includes(b)) &&
-    !(existing?.subBrandAccess || []).some((b) => isLegacySatCode(b));
-  const needsRepair =
-    !existing ||
-    existing.id !== cleanUid ||
-    existing.role !== 'superadmin' ||
-    existing.active !== true ||
-    existing.status !== 'approved' ||
-    !hasAllBrands;
+  const mergedAccess = Array.from(new Set([...requiredBrands, ...currentAccess]));
 
   const permanentProfile: UserProfile = stripPasswordFields({
     ...(existing || {}),
@@ -584,15 +653,36 @@ export async function ensurePermanentSuperAdminProfile(
     role: 'superadmin',
     status: 'approved',
     active: true,
-    subBrandAccess: Array.from(new Set([...requiredBrands, ...currentAccess])),
+    subBrandAccess: mergedAccess,
     createdAt: existing?.createdAt || Date.now(),
-    updatedAt: Date.now(),
+    updatedAt: existing?.updatedAt || Date.now(),
   });
 
-  if (needsRepair) {
-    const sanitized = sanitizeData(stripPasswordFields(permanentProfile));
-    await setDoc(doc(db, 'users', cleanUid), sanitized, { merge: true });
-    upsertUserInCache(permanentProfile);
+  if (!hasPermanentSuperAdminSyncedThisSession(cleanUid)) {
+    let repairPatch: Partial<UserProfile> | null = null;
+    if (!existing || existing.id !== cleanUid) {
+      repairPatch = { ...permanentProfile, updatedAt: Date.now() };
+    } else {
+      const diff: Partial<UserProfile> = {};
+      if (existing.email !== PERMANENT_SUPERADMIN_EMAIL) diff.email = PERMANENT_SUPERADMIN_EMAIL;
+      if (existing.role !== 'superadmin') diff.role = 'superadmin';
+      if (existing.status !== 'approved') diff.status = 'approved';
+      if (existing.active !== true) diff.active = true;
+      if (!areProfileValuesEqual(existing.subBrandAccess || [], mergedAccess)) {
+        diff.subBrandAccess = mergedAccess;
+      }
+      if (Object.keys(diff).length > 0) {
+        diff.updatedAt = Date.now();
+        repairPatch = diff;
+      }
+    }
+
+    if (repairPatch) {
+      const sanitized = sanitizeData(stripPasswordFields(repairPatch));
+      await setDoc(doc(db, 'users', cleanUid), sanitized, { merge: true });
+      upsertUserInCache(permanentProfile);
+    }
+    markPermanentSuperAdminSyncedThisSession(cleanUid);
   }
 
   localStore.set('user_' + cleanUid, permanentProfile);
@@ -690,6 +780,7 @@ export async function getUserProfile(
         let profile = stripPasswordFields({ id: docSnap.id, ...(data as any) } as UserProfile);
         if (
           isPermanentSuperAdminEmail(profile.email) &&
+          !hasPermanentSuperAdminSyncedThisSession(docSnap.id) &&
           (profile.role !== 'superadmin' ||
             profile.active !== true ||
             profile.status !== 'approved')
@@ -975,7 +1066,13 @@ export async function updateUserProfile(
   userId: string,
   data: Partial<UserProfile>
 ): Promise<void> {
-  const existing = localStore.get<UserProfile>('user_' + userId);
+  const existingFromSingle = localStore.get<UserProfile>('user_' + userId);
+  const existingFromList =
+    existingFromSingle ||
+    (dbCache.users || localStore.get<UserProfile[]>('all_users') || []).find((u) => u.id === userId) ||
+    null;
+  const existing = existingFromList;
+
   const isPermanent =
     isPermanentSuperAdminEmail(existing?.email) || isPermanentSuperAdminEmail(data.email);
   const activeSellingCodes = getRegistrySubBrandsSync()
@@ -989,28 +1086,54 @@ export async function updateUserProfile(
     );
   }
 
-  const sanitizedData = sanitizeData(
-    stripPasswordFields(
-      isPermanent
-        ? {
-            ...sanitizedInput,
-            email: PERMANENT_SUPERADMIN_EMAIL,
-            role: 'superadmin',
-            status: 'approved',
-            active: true,
-            subBrandAccess: defaultBrands,
-          }
-        : sanitizedInput
-    )
-  );
+  const candidateData: Record<string, any> = sanitizeData(stripPasswordFields(sanitizedInput));
+  if (isPermanent) {
+    if (!existing || existing.email !== PERMANENT_SUPERADMIN_EMAIL) {
+      candidateData.email = PERMANENT_SUPERADMIN_EMAIL;
+    }
+    if (!existing || existing.role !== 'superadmin') {
+      candidateData.role = 'superadmin';
+    }
+    if (!existing || existing.status !== 'approved') {
+      candidateData.status = 'approved';
+    }
+    if (!existing || existing.active !== true) {
+      candidateData.active = true;
+    }
+    if (!existing || !areProfileValuesEqual(existing.subBrandAccess || [], defaultBrands)) {
+      const mergedBrands = Array.from(
+        new Set([...(existing?.subBrandAccess || []).filter((b) => !isLegacySatCode(b)), ...defaultBrands])
+      );
+      if (!existing || !areProfileValuesEqual(existing.subBrandAccess || [], mergedBrands)) {
+        candidateData.subBrandAccess = mergedBrands;
+      }
+    }
+  }
 
-  if (existing) {
-    localStore.set('user_' + userId, stripPasswordFields({ ...existing, ...sanitizedData }));
+  // Only write fields that actually differ from the known cached profile (never write identical values)
+  const changedPatch: Record<string, any> = {};
+  for (const [key, value] of Object.entries(candidateData)) {
+    if (value === undefined) continue;
+    if (!existing || !areProfileValuesEqual((existing as any)[key], value)) {
+      changedPatch[key] = value;
+    }
+  }
+
+  if (existing && Object.keys(changedPatch).length === 0) {
+    // Nothing changed — skip Firestore write completely and keep in-memory cache intact
+    return;
+  }
+
+  const nextProfile = existing
+    ? stripPasswordFields({ ...existing, ...changedPatch, id: userId } as UserProfile)
+    : undefined;
+  if (nextProfile) {
+    localStore.set('user_' + userId, nextProfile);
   }
   const docRef = doc(db, 'users', userId);
   try {
-    await setDoc(docRef, sanitizedData as any, { merge: true });
-    upsertUserInCache({ ...(existing || {}), ...sanitizedData, id: userId });
+    await setDoc(docRef, changedPatch as any, { merge: true });
+    upsertUserInCache({ ...(existing || {}), ...changedPatch, id: userId });
   } catch (error) {
     console.warn('updateUserProfile remote write failed, saved locally:', error);
     if (!isQuotaErrorMessage((error as any)?.message || String(error))) {

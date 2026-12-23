@@ -1053,16 +1053,18 @@ export function resetCircuitBreaker(callSite?: string): void {
       if (key === callSite || trip.callSite === callSite) {
         trippedCallSites.delete(key);
         callSiteTimestamps.delete(key);
+        collectionOpTimestamps.delete(`${trip.collection}::${trip.op}`);
       }
     });
     callSiteReadTimestamps.delete(callSite);
+    scheduleNotify();
   } else {
     trippedCallSites.clear();
     callSiteTimestamps.clear();
     collectionOpTimestamps.clear();
     callSiteReadTimestamps.clear();
+    resetFirestoreMeter();
   }
-  scheduleNotify();
 }
 
 export function getReadSpikeAlerts(): ReadSpikeAlert[] {

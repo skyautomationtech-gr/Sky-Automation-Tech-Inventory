@@ -269,8 +269,11 @@ export default function NotificationCenter({
       setHasLoadedOnce(true);
     } catch (err: any) {
       console.error('Failed to load notifications:', err);
+      const isSuperAdmin = user?.role === 'superadmin';
       const message = isBreakerOrQuotaStopError(err)
-        ? err?.message || 'Firestore safety circuit breaker stopped repeated reads.'
+        ? isSuperAdmin
+          ? err?.message || 'Firestore safety circuit breaker stopped repeated reads.'
+          : 'Notifications are temporarily paused. Please wait a moment and try again.'
         : err?.code === 'permission-denied' ||
             String(err?.message || '').toLowerCase().includes('permission')
           ? 'Unable to load notifications due to missing permissions.'

@@ -15,6 +15,7 @@ import {
   updateUserProfile, getLoginHistory, revokeAllSessions,
   sanitizeData
 } from '../firebase/db';
+import { isBreakerOrQuotaStopError } from '../firebase/meteredFirestore';
 import { auth } from '../firebase/config';
 import {
   deleteMediaObject,
@@ -27,9 +28,17 @@ import {
   updatePassword, EmailAuthProvider, reauthenticateWithCredential
 } from 'firebase/auth';
 
+const DEFAULT_NOTIFICATION_PREFS = {
+  orderUpdates: true,
+  lowStockAlerts: true,
+  pendingApprovals: true,
+  duePaymentReminders: true,
+  systemAnnouncements: true,
+};
+
 interface ProfileSettingsViewProps {
   user: UserProfile;
-  onRefreshUser: () => Promise<void>;
+  onRefreshUser: (patch?: Partial<UserProfile>) => Promise<void> | void;
 }
 
 type TabType = 'personal' | 'employment' | 'security' | 'account' | 'notifications';
@@ -74,25 +83,29 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
   const [loadingHistory, setLoadingHistory] = useState(false);
 
   // Notifications State
-  const [notifPrefs, setNotifPrefs] = useState(user.notificationPrefs || {
-    orderUpdates: true,
-    lowStockAlerts: true,
-    pendingApprovals: true,
-    duePaymentReminders: true,
-    systemAnnouncements: true
-  });
+  const [notifPrefs, setNotifPrefs] = useState(() => ({
+    ...DEFAULT_NOTIFICATION_PREFS,
+    ...(user.notificationPrefs || {}),
+  }));
 
-  // Track changes
+  // Track changes (pure UI check; never triggers any Firestore write)
   useEffect(() => {
-    const hasChanges = 
+    const baselineNotifPrefs = {
+      ...DEFAULT_NOTIFICATION_PREFS,
+      ...(user.notificationPrefs || {}),
+    };
+    const notifChanged = (Object.keys(DEFAULT_NOTIFICATION_PREFS) as Array<keyof typeof DEFAULT_NOTIFICATION_PREFS>).some(
+      (k) => Boolean((notifPrefs as any)[k]) !== Boolean((baselineNotifPrefs as any)[k])
+    );
+    const hasChanges =
       name !== (user.name || '') ||
       phone !== (user.phone || '') ||
       address !== (user.address || '') ||
       dob !== (user.dob || '') ||
       gender !== (user.gender || '') ||
       twoFactorEnabled !== (user.twoFactorEnabled || false) ||
-      JSON.stringify(notifPrefs) !== JSON.stringify(user.notificationPrefs || {});
-    
+      notifChanged;
+
     setIsDirty(hasChanges);
   }, [name, phone, address, dob, gender, twoFactorEnabled, notifPrefs, user]);
 
@@ -146,7 +159,8 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
         return;
       }
 
-      await updateUserProfile(user.id, { photoUrl: uploadedUrl });
+      const photoPatch: Partial<UserProfile> = { photoUrl: uploadedUrl };
+      await updateUserProfile(user.id, photoPatch);
       if (previewBlobRef.current === blobUrl) {
         URL.revokeObjectURL(blobUrl);
         previewBlobRef.current = null;
@@ -154,7 +168,7 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
       setPhotoUrl(uploadedUrl);
       setPendingPhotoFile(null);
       setPhotoProgress(100);
-      await onRefreshUser();
+      await onRefreshUser(photoPatch);
       toastSuccess(
         compressedSizeBytes
           ? `Profile photo updated (${formatBytesCompact(compressedSizeBytes)})!`
@@ -162,11 +176,14 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
       );
     } catch (err: any) {
       if (controller.signal.aborted || err?.code === 'storage/canceled') return;
+      const isHiddenStop = isBreakerOrQuotaStopError(err) && user.role !== 'superadmin';
       const code = err?.code || 'upload-failed';
-      const msg = err?.message || 'Failed to upload photo';
+      const msg = isHiddenStop
+        ? 'Action temporarily paused. Please wait a moment and try again.'
+        : err?.message || 'Failed to upload photo';
       console.error('Photo upload failed:', code, err);
-      setPhotoError(`${code}: ${msg}`);
-      toastError(`Photo upload failed (${code}): ${msg}`);
+      setPhotoError(isHiddenStop ? msg : `${code}: ${msg}`);
+      toastError(isHiddenStop ? msg : `Photo upload failed (${code}): ${msg}`);
     } finally {
       if (photoAbortRef.current === controller) {
         photoAbortRef.current = null;
@@ -187,6 +204,7 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
   };
 
   const handleUpdateProfile = async () => {
+    if (!isDirty) return;
     setIsSaving(true);
     try {
       const updatedData: Partial<UserProfile> = {
@@ -200,12 +218,16 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
       };
       
       await updateUserProfile(user.id, updatedData);
-      await onRefreshUser();
+      await onRefreshUser(updatedData);
       toastSuccess('Profile updated successfully!');
       setIsDirty(false);
     } catch (err: any) {
       console.error('Update profile failed:', err);
-      toastError(err.message || 'Failed to update profile');
+      const msg =
+        isBreakerOrQuotaStopError(err) && user.role !== 'superadmin'
+          ? 'Action temporarily paused. Please wait a moment and try again.'
+          : err.message || 'Failed to update profile';
+      toastError(msg);
     } finally {
       setIsSaving(false);
     }
@@ -258,7 +280,11 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
       await revokeAllSessions(user.id);
       toastSuccess('All other sessions have been revoked.');
     } catch (err: any) {
-      toastError(err.message || 'Failed to revoke sessions');
+      const msg =
+        isBreakerOrQuotaStopError(err) && user.role !== 'superadmin'
+          ? 'Action temporarily paused. Please wait a moment and try again.'
+          : err.message || 'Failed to revoke sessions';
+      toastError(msg);
     } finally {
       setIsSaving(false);
     }
@@ -727,12 +753,9 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
                     setDob(user.dob || '');
                     setGender(user.gender || '');
                     setTwoFactorEnabled(user.twoFactorEnabled || false);
-                    setNotifPrefs(user.notificationPrefs || {
-                      orderUpdates: true,
-                      lowStockAlerts: true,
-                      pendingApprovals: true,
-                      duePaymentReminders: true,
-                      systemAnnouncements: true
+                    setNotifPrefs({
+                      ...DEFAULT_NOTIFICATION_PREFS,
+                      ...(user.notificationPrefs || {}),
                     });
                   }}
                   className="text-white hover:bg-white/10 dark:text-slate-950 dark:hover:bg-slate-950/10"

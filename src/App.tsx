@@ -10,6 +10,9 @@ import {
   saveCompanySettings,
   isPermanentSuperAdminEmail,
   ensurePermanentSuperAdminProfile,
+  hasPermanentSuperAdminSyncedThisSession,
+  stripPasswordFields,
+  upsertUserInCache,
   addLoginHistory,
   localStore,
   dbCache,
@@ -76,6 +79,8 @@ import {
   AlertCircle,
   Send,
   X,
+  Copy,
+  Check,
 } from 'lucide-react';
 
 import type { ProductSubTab } from './components/ProductManagement';
@@ -316,6 +321,8 @@ function AppContent() {
   const [circuitBreakerTrips, setCircuitBreakerTrips] = useState<CircuitBreakerTrip[]>(() =>
     getCircuitBreakerTrips()
   );
+  const [breakerToastDismissed, setBreakerToastDismissed] = useState(false);
+  const [breakerCopied, setBreakerCopied] = useState(false);
 
   const checkIfQuotaError = (err: any): boolean => {
     const msg = err?.message || String(err);
@@ -550,6 +557,8 @@ function AppContent() {
     };
     const handleBreakerEvent = () => {
       setCircuitBreakerTrips(getCircuitBreakerTrips());
+      setBreakerToastDismissed(false);
+      setBreakerCopied(false);
     };
     window.addEventListener('firestore-quota-exceeded', handleQuotaEvent);
     window.addEventListener('sat-firestore-circuit-breaker', handleBreakerEvent);
@@ -653,7 +662,11 @@ function AppContent() {
       }
     }
 
-    if (!firestoreError && isPermanentSuperAdminEmail(firebaseUser.email)) {
+    if (
+      !firestoreError &&
+      isPermanentSuperAdminEmail(firebaseUser.email) &&
+      !hasPermanentSuperAdminSyncedThisSession(firebaseUser.uid)
+    ) {
       if (!profile || profile.role !== 'superadmin' || profile.active !== true || profile.status !== 'approved') {
         try {
           const ensured = await ensurePermanentSuperAdminProfile(
@@ -1067,26 +1080,22 @@ function AppContent() {
     return run;
   };
 
-  // Fetch user profile again
-  const refreshUserProfile = async () => {
-    if (user?.id) {
-      try {
-        let profile = await getUserProfile(user.id);
-        if (!profile && user.email) {
-          profile = await findUserProfileByEmail(user.email);
-        }
-        if (profile) {
-          setUser(profile);
-          try {
-            localStorage.setItem('sat_user_session', JSON.stringify(profile));
-          } catch (e) {}
-        }
-      } catch (error: any) {
-        if (checkIfQuotaError(error)) {
-          setIsQuotaExceeded(true);
-        }
-      }
-    }
+  // Sync in-memory user & caches after profile/theme/photo save with 0 extra Firestore reads
+  const refreshUserProfile = async (patch?: Partial<UserProfile>) => {
+    if (!user?.id) return;
+    const cached = localStore.get<UserProfile>('user_' + user.id);
+    const baseProfile = cached && cached.id === user.id ? cached : user;
+    const nextProfile: UserProfile = stripPasswordFields({
+      ...baseProfile,
+      ...(patch || {}),
+      id: user.id,
+    });
+    setUser(nextProfile);
+    localStore.set('user_' + user.id, nextProfile);
+    upsertUserInCache(nextProfile);
+    try {
+      localStorage.setItem('sat_user_session', JSON.stringify(nextProfile));
+    } catch {}
   };
 
   const isWorkspaceReady = Boolean(
@@ -2058,7 +2067,13 @@ function AppContent() {
   }
 
   return (
-    <ThemeProvider userId={user.id} initialUserPreference={user.themePreference}>
+    <ThemeProvider
+      userId={user.id}
+      initialUserPreference={user.themePreference}
+      onThemePersisted={(newPref) => {
+        void refreshUserProfile({ themePreference: newPref });
+      }}
+    >
       <TrackingSyncWarningBridge />
       <div className="h-screen w-full max-w-full bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col lg:flex-row transition-colors">
           
@@ -2124,34 +2139,77 @@ function AppContent() {
             <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6 lg:p-8 bg-slate-50 dark:bg-slate-950 w-full max-w-full min-w-0">
               <Suspense fallback={<RouteSkeleton />}>
           
-          {/* Circuit Breaker Runaway Loop Alert Banner (Super Admin) */}
-          {isUserSuperAdmin && circuitBreakerTrips.length > 0 && (
-            <div className="mb-4 bg-red-600 text-white rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md border border-red-400">
-              <div className="space-y-0.5 text-xs">
-                <p className="font-extrabold flex items-center gap-1.5">
-                  <ShieldAlert size={15} className="shrink-0" />
-                  <span>
-                    FIRESTORE CIRCUIT BREAKER TRIPPED — Runaway loop halted automatically ({circuitBreakerTrips[0].callsIn10s} calls in 10s)
-                  </span>
-                </p>
-                <p className="text-[11px] font-mono text-red-100">
-                  Call site: {circuitBreakerTrips[0].callSite} · Op: {circuitBreakerTrips[0].op} · Collection: {circuitBreakerTrips[0].collection} · Blocked: {circuitBreakerTrips[0].blockedAttempts}
-                </p>
+          {/* Compact Dismissible Circuit Breaker Toast (Super Admin Only — never shown to normal staff) */}
+          {isUserSuperAdmin && circuitBreakerTrips.length > 0 && !breakerToastDismissed && (() => {
+            const activeTrip = circuitBreakerTrips[0];
+            const copyText = [
+              `Call site: ${activeTrip.callSite}`,
+              `Function: ${activeTrip.functionName} (${activeTrip.file}:${activeTrip.line})`,
+              `Op: ${activeTrip.op}`,
+              `Collection: ${activeTrip.collection}`,
+              `Screen: ${activeTrip.screen}`,
+              `Calls in 10s: ${activeTrip.callsIn10s}`,
+              `Blocked attempts: ${activeTrip.blockedAttempts}`,
+            ].join('\n');
+            return (
+              <div
+                role="status"
+                aria-live="polite"
+                className="fixed bottom-4 right-4 z-50 w-[min(390px,calc(100vw-2rem))] rounded-2xl bg-slate-900 text-slate-100 border border-amber-400/40 shadow-2xl p-3.5 space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <ShieldAlert size={16} className="text-amber-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white leading-snug">
+                        Firestore Loop Breaker Paused Writes/Reads
+                      </p>
+                      <p className="text-[11px] font-mono text-amber-200/90 break-all mt-0.5">
+                        {activeTrip.callSite} · {activeTrip.op} ({activeTrip.collection}) · {activeTrip.callsIn10s}/10s
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Dismiss circuit breaker notice"
+                    onClick={() => setBreakerToastDismissed(true)}
+                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                        navigator.clipboard.writeText(copyText).then(() => {
+                          setBreakerCopied(true);
+                          setTimeout(() => setBreakerCopied(false), 2000);
+                        }).catch(() => {});
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-[11px] flex items-center gap-1.5 cursor-pointer border border-slate-700"
+                  >
+                    {breakerCopied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                    <span>{breakerCopied ? 'Copied' : 'Copy details'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetCircuitBreaker();
+                      setCircuitBreakerTrips([]);
+                      setBreakerToastDismissed(false);
+                      setBreakerCopied(false);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] cursor-pointer"
+                  >
+                    Re-arm Breaker
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetCircuitBreaker();
-                    setCircuitBreakerTrips([]);
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white font-semibold text-xs cursor-pointer"
-                >
-                  Re-arm Breaker
-                </button>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {isQuotaExceeded && (
             <div className="mb-6 bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 flex items-center justify-between gap-3">
