@@ -547,12 +547,36 @@ function haltListenersForCallSite(callSite: string): void {
   });
 }
 
+let maintenanceExemptionActive = false;
+let maintenanceExemptionLabel = '';
+
+export async function runWithMaintenanceExemption<T>(
+  label: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const prevActive = maintenanceExemptionActive;
+  const prevLabel = maintenanceExemptionLabel;
+  maintenanceExemptionActive = true;
+  maintenanceExemptionLabel = label || 'maintenance';
+  try {
+    return await fn();
+  } finally {
+    maintenanceExemptionActive = prevActive;
+    maintenanceExemptionLabel = prevLabel;
+  }
+}
+
+export function isMaintenanceExemptionActive(): boolean {
+  return maintenanceExemptionActive;
+}
+
 function checkCircuitBreaker(
   site: ParsedCallSite,
   op: string,
   collectionName: string,
   screenName: string
 ): void {
+  if (maintenanceExemptionActive) return;
   const breakerKey = `${site.callSite}::${collectionName}::${op}`;
   const existingTrip = trippedCallSites.get(breakerKey) || trippedCallSites.get(site.callSite);
   if (existingTrip) {
@@ -724,6 +748,7 @@ function emitSpikeAlert(screen: string, readsLastMinute: number, collectionName:
 }
 
 function checkFinanceQuotaCap(screen: string, collectionName: string): void {
+  if (maintenanceExemptionActive) return;
   const now = Date.now();
   const globalLast10m = getGlobalReadsLast10Minutes(now);
   if (globalLast10m >= GLOBAL_MAX_READS_PER_10_MIN) {

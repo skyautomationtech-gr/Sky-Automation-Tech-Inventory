@@ -1,0 +1,1708 @@
+// ============================================================================
+// TEMPORARY RESET WINDOW RULES — DO NOT KEEP PUBLISHED PERMANENTLY!
+// Target Project : sky-automation-tech-inventory
+// Target Database: ai-studio-6630a5d3-18da-424e-ba5b-db65e1dcfa41
+// Verified Owner : skyautomationtech@gmail.com (email_verified == true)
+//
+// HOW TO USE:
+//   1. Copy ALL text in this file into Firebase Console > Firestore > Rules > Publish.
+//   2. Run Company Settings > Danger Zone > Business Reset (Part B).
+//   3. IMMEDIATELY copy the normal permanent firestore.rules back and Publish!
+// ============================================================================
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ==========================================
+    // CORE AUTH & ROLE / PERMISSION / GATE HELPERS
+    // ==========================================
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function userRole() {
+      return hasUserDoc() ? userData().get('role', 'staff') : '';
+    }
+
+    function isActiveUser() {
+      return hasUserDoc() && userData().get('active', true) != false;
+    }
+
+    function isOwnerEmailSuperAdmin() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        request.auth.token.email.lower() == 'skyautomationtech@gmail.com';
+    }
+
+    // TEMPORARY RESET-WINDOW SHORT-CIRCUIT (0 extra Firestore rule reads — token only!)
+    function isVerifiedOwnerReset() {
+      return request.auth != null &&
+        'email' in request.auth.token &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email.lower() == 'skyautomationtech@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isOwnerEmailSuperAdmin() || (isActiveUser() && userRole() in ['superadmin', 'super_admin']);
+    }
+
+    function isAdmin() {
+      return isOwnerEmailSuperAdmin() || (isActiveUser() && userRole() in ['superadmin', 'super_admin', 'admin']);
+    }
+
+    function hasCompanySettingsDoc() {
+      return exists(/databases/$(database)/documents/settings/company);
+    }
+
+    function companySettingsData() {
+      return get(/databases/$(database)/documents/settings/company).data;
+    }
+
+    // Active-user gate (attendance/check-in enforcement permanently removed)
+    function isWorkingOrExempt() {
+      return isOwnerEmailSuperAdmin() || isActiveUser();
+    }
+
+    function isAdminWorking() {
+      return isWorkingOrExempt() && isAdmin();
+    }
+
+    function hasRolePermsDoc() {
+      return exists(/databases/$(database)/documents/settings/rolePermissions);
+    }
+
+    function rolePermsData() {
+      return get(/databases/$(database)/documents/settings/rolePermissions).data;
+    }
+
+    function hasPreOrderPerm(permKey) {
+      return isSuperAdmin() || (
+        isWorkingOrExempt() && (
+          (userData().keys().hasAny(['permissionOverrides']) &&
+           userData().permissionOverrides is map &&
+           userData().permissionOverrides.keys().hasAny([permKey]))
+            ? userData().permissionOverrides[permKey] == true
+            : (hasRolePermsDoc() &&
+               rolePermsData().keys().hasAny([userRole()]) &&
+               rolePermsData()[userRole()] is map &&
+               rolePermsData()[userRole()].keys().hasAny([permKey])
+                ? rolePermsData()[userRole()][permKey] == true
+                : (userRole() == 'admin' ||
+                   (userRole() == 'manager' && permKey in [
+                     'preOrderView', 'preOrderCreate', 'preOrderEdit', 'preOrderUpdateStatus',
+                     'preOrderCollectPayment', 'preOrderVerifyPayment', 'preOrderReceiveStock',
+                     'preOrderConvertSale', 'preOrderManageTracking', 'preOrderSupplier', 'preOrderReports'
+                   ]) ||
+                   (userRole() == 'staff' && permKey in [
+                     'preOrderView', 'preOrderCreate', 'preOrderUpdateStatus',
+                     'preOrderCollectPayment', 'preOrderReceiveStock'
+                   ])))
+        )
+      );
+    }
+
+    // Finance Summary strict gate: ONLY Super Admin or an active checked-in/exempt Admin
+    // explicitly granted `viewFinanceSummary`. Staff, Manager, and Reseller are always denied.
+    function hasAdminFinanceSummaryPerm() {
+      return isAdminWorking() && userRole() == 'admin' && (
+        (userData().keys().hasAny(['permissionOverrides']) &&
+         userData().permissionOverrides is map &&
+         userData().permissionOverrides.keys().hasAny(['viewFinanceSummary']))
+          ? userData().permissionOverrides['viewFinanceSummary'] == true
+          : (hasRolePermsDoc() &&
+             rolePermsData().keys().hasAny(['admin']) &&
+             rolePermsData()['admin'] is map &&
+             rolePermsData()['admin'].keys().hasAny(['viewFinanceSummary']) &&
+             rolePermsData()['admin']['viewFinanceSummary'] == true)
+      );
+    }
+
+    function canAccessFinanceSummary() {
+      return isSuperAdmin() || hasAdminFinanceSummaryPerm();
+    }
+
+    // ==========================================
+    // PRE-ORDER VALIDATION BLUEPRINTS
+    // ==========================================
+    function hasForbiddenCostFields(data) {
+      return data.keys().hasAny([
+        'chinaUnitCost', 'shippingCost', 'expectedProfit', 'internalNotes', 'supplierUnitCost',
+        'actualShippingCost', 'internationalFreight', 'customsDuty', 'localTransport', 'handlingOther', 'shippingExpenses'
+      ]);
+    }
+
+    function isValidSellingSubBrandId(brandId) {
+      return isValidId(brandId) &&
+        brandId != 'SAT' &&
+        exists(/databases/$(database)/documents/subBrands/$(brandId));
+    }
+
+    function isValidSubBrand(data, brandId) {
+      return isValidId(brandId) &&
+        brandId != 'SAT' &&
+        brandId != 'PARENT' &&
+        data.id == brandId &&
+        data.shortCode is string &&
+        data.shortCode.size() >= 2 &&
+        data.shortCode.size() <= 16 &&
+        data.shortCode != 'SAT' &&
+        data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 100 &&
+        data.invoicePrefix is string &&
+        data.invoicePrefix.size() >= 2 &&
+        data.invoicePrefix.size() <= 24 &&
+        data.invoicePrefix != 'SAT-INV' &&
+        data.accentColor is string &&
+        data.accentColor.size() == 7 &&
+        data.accentColor.matches('^#[0-9A-Fa-f]{6}$') &&
+        data.isSellingBrand == true &&
+        data.active is bool &&
+        (!('skuPrefix' in data) || (data.skuPrefix is string && data.skuPrefix.size() <= 24)) &&
+        (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 200)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('whatsapp' in data) || (data.whatsapp is string && data.whatsapp.size() <= 40)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 400)) &&
+        (!('website' in data) || (data.website is string && data.website.size() <= 240)) &&
+        (!('invoiceTerms' in data) || (data.invoiceTerms is string && data.invoiceTerms.size() <= 2000)) &&
+        (!('invoiceFooterNote' in data) || (data.invoiceFooterNote is string && data.invoiceFooterNote.size() <= 500)) &&
+        (!('warrantyPolicyText' in data) || (data.warrantyPolicyText is string && data.warrantyPolicyText.size() <= 2000));
+    }
+
+    function hasValidProductVariants(data) {
+      return data.variants is list &&
+        data.variants.size() >= 1 &&
+        data.variants.size() <= 100 &&
+        data.variants[0] is map;
+    }
+
+    function isValidProductColorCreate(data) {
+      return data.keys().hasAll(['name']) &&
+        data.keys().hasOnly(['name', 'hexCode']) &&
+        data.name is string &&
+        data.name.size() > 0 &&
+        data.name.size() <= 80 &&
+        (!('hexCode' in data) || (data.hexCode is string && data.hexCode.size() <= 20));
+    }
+
+    function isValidProductModelCreate(data) {
+      return data.keys().hasAll(['name']) &&
+        data.keys().hasOnly(['name']) &&
+        data.name is string &&
+        data.name.size() > 0 &&
+        data.name.size() <= 80;
+    }
+
+    function hasValidPreOrderBase(data) {
+      return data.preOrderNumber is string &&
+        data.preOrderNumber.size() > 0 &&
+        data.preOrderNumber.size() <= 40 &&
+        data.subBrand is string &&
+        data.subBrand.size() >= 2 &&
+        data.subBrand.size() <= 20 &&
+        data.customerName is string &&
+        data.customerName.size() > 0 &&
+        data.customerName.size() <= 200 &&
+        data.customerPhone is string &&
+        data.customerPhone.size() > 0 &&
+        data.customerPhone.size() <= 30 &&
+        data.qty is number &&
+        data.qty > 0 &&
+        data.totalAmount is number &&
+        data.totalAmount >= 0 &&
+        !hasForbiddenCostFields(data) &&
+        (!('searchKeywords' in data) || (
+          data.searchKeywords is list &&
+          data.searchKeywords.size() <= 250
+        ));
+    }
+
+    function hasValidPreOrderItemsArray(data) {
+      return data.items is list &&
+        data.items.size() >= 1 &&
+        data.items.size() <= 50 &&
+        data.items[0] is map &&
+        data.itemCount is number &&
+        data.itemCount == data.items.size() &&
+        data.totalQty is number &&
+        data.totalQty > 0;
+    }
+
+    function isValidPreOrderCreate(data) {
+      return hasValidPreOrderBase(data) &&
+        isValidSellingSubBrandId(data.subBrand) &&
+        hasValidPreOrderItemsArray(data) &&
+        data.subtotal is number &&
+        data.subtotal >= 0 &&
+        data.deliveryCharge is number &&
+        data.deliveryCharge >= 0 &&
+        data.discount is number &&
+        data.discount >= 0;
+    }
+
+    function isValidPreOrderUpdate(data) {
+      return hasValidPreOrderBase(data) &&
+        (data.subBrand == resource.data.subBrand || isValidSellingSubBrandId(data.subBrand)) &&
+        (!('items' in data) || (
+          data.items is list &&
+          data.items.size() >= 1 &&
+          data.items.size() <= 50 &&
+          data.items[0] is map
+        )) &&
+        (!('itemCount' in data) || (data.itemCount is number && data.itemCount >= 1 && data.itemCount <= 50)) &&
+        (!('totalQty' in data) || (data.totalQty is number && data.totalQty > 0));
+    }
+
+    function isAdminLegacyItemsMigration() {
+      return isAdminWorking() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'items', 'itemCount', 'totalQty', 'searchKeywords', 'updatedAt', 'updatedBy'
+        ]) &&
+        hasValidPreOrderItemsArray(request.resource.data) &&
+        request.resource.data.totalQty == resource.data.qty &&
+        request.resource.data.totalAmount == resource.data.totalAmount &&
+        request.resource.data.subtotal == resource.data.subtotal;
+    }
+
+    function isReceiptItemsProgressUpdate() {
+      return (hasPreOrderPerm('preOrderReceiveStock') || isAdminWorking()) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'items', 'linkedProductId', 'linkedVariantId',
+          'stockReceivedQty', 'damagedQty', 'stockReceived', 'stockReceivedAt',
+          'unitLandedCost', 'landedCostTotal', 'status', 'updatedAt', 'updatedBy'
+        ]);
+    }
+
+    function isConvertItemsProgressUpdate() {
+      return (hasPreOrderPerm('preOrderConvertSale') || isAdminWorking()) &&
+        resource.data.get('convertedSaleId', '') == '' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'items', 'convertedOrderId', 'convertedSaleId', 'convertedInvoiceId',
+          'convertedInvoiceNumber', 'convertedAt', 'status',
+          'unitLandedCost', 'landedCostTotal', 'updatedAt', 'updatedBy'
+        ]);
+    }
+
+    // ==========================================
+    // USERS, PRIVATE EMPLOYMENT, LOGIN HISTORY, PRESENCE & ATTENDANCE
+    // ==========================================
+    function isProtectedOwnerDoc(data) {
+      return ('email' in data) &&
+        data.email is string &&
+        data.email.lower() == 'skyautomationtech@gmail.com';
+    }
+
+    function hasForbiddenPasswordKeys(data) {
+      return data.keys().hasAny([
+        'customPassword', 'tempPassword', 'initialPassword',
+        'password', 'plainPassword', 'rawPassword', 'credentials', 'plainCredentials'
+      ]);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && !hasForbiddenPasswordKeys(request.resource.data) && (
+        (
+          isOwnerEmailSuperAdmin() &&
+          isOwner(userId) &&
+          request.resource.data.role in ['superadmin', 'super_admin'] &&
+          request.resource.data.get('active', true) != false &&
+          request.resource.data.get('status', 'approved') == 'approved'
+        ) || isAdmin() || (
+          isOwner(userId) &&
+          !isProtectedOwnerDoc(request.resource.data)
+        )
+      );
+      // Self-update allowed fields only; permanent owner stays superadmin/active/approved
+      allow update: if isValidId(userId) && !hasForbiddenPasswordKeys(request.resource.data) && (
+        (isSignedIn() && isOwner(userId) && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'phone', 'address', 'dob', 'gender', 'photoUrl',
+            'notificationPrefs', 'twoFactorEnabled', 'lastLoginAt', 'sessionsRevokedAt',
+            'themePreference'
+          ]) ||
+          (
+            isOwnerEmailSuperAdmin() &&
+            request.resource.data.role in ['superadmin', 'super_admin'] &&
+            request.resource.data.get('active', true) != false &&
+            request.resource.data.get('status', 'approved') == 'approved' &&
+            isProtectedOwnerDoc(request.resource.data)
+          )
+        )) ||
+        (isAdmin() && (
+          !isProtectedOwnerDoc(resource.data) ||
+          (
+            isOwnerEmailSuperAdmin() &&
+            request.resource.data.role in ['superadmin', 'super_admin'] &&
+            request.resource.data.get('active', true) != false &&
+            request.resource.data.get('status', 'approved') == 'approved' &&
+            isProtectedOwnerDoc(request.resource.data)
+          )
+        ))
+      );
+      allow delete: if isValidId(userId) && isSuperAdmin() && !isProtectedOwnerDoc(resource.data);
+    }
+
+    match /users/{userId}/loginHistory/{loginId} {
+      allow read: if isSignedIn() && (isOwner(userId) || isSuperAdmin());
+      allow create: if isSignedIn() && isValidId(loginId) && (isOwner(userId) || isOwnerEmailSuperAdmin());
+    }
+
+    match /users/{userId}/private/{docId} {
+      allow read: if isSignedIn() && (isOwner(userId) || isSuperAdmin());
+      allow write: if isValidId(docId) && isSuperAdmin() && !hasForbiddenPasswordKeys(request.resource.data);
+    }
+
+    // Legacy attendance/presence collections kept untouched in Firestore (Super Admin read-only, zero client writes)
+    match /presence/{userId} {
+      allow read: if isVerifiedOwnerReset() || isSuperAdmin();
+      allow create, update: if false;
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    match /attendance/{attendanceId} {
+      allow read: if isVerifiedOwnerReset() || isSuperAdmin();
+      allow create, update: if false;
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    match /liveLoginCodes/{codeId} {
+      allow read: if isSuperAdmin();
+      allow create, update: if isValidId(codeId) && (isSuperAdmin() || (
+        isSignedIn() &&
+        isOwner(codeId) &&
+        request.resource.data.keys().hasOnly([
+          'staffUid', 'staffName', 'email', 'otpCode', 'generatedAt', 'expiresAt'
+        ]) &&
+        request.resource.data.staffUid == request.auth.uid &&
+        request.resource.data.otpCode is string &&
+        request.resource.data.otpCode.matches('^[0-9]{6}$') &&
+        request.resource.data.generatedAt is number &&
+        request.resource.data.expiresAt is number &&
+        request.resource.data.expiresAt > request.resource.data.generatedAt &&
+        request.resource.data.expiresAt <= request.resource.data.generatedAt + 300000
+      ));
+      allow delete: if isValidId(codeId) && (isSuperAdmin() || (isSignedIn() && isOwner(codeId)));
+    }
+
+    // ==========================================
+    // SETTINGS & SEQUENTIAL COUNTERS
+    // ==========================================
+    match /settings/rolePermissions {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin();
+    }
+
+    match /settings/preOrderCounter {
+      allow read: if isVerifiedOwnerReset() || (isWorkingOrExempt() && (hasPreOrderPerm('preOrderView') || hasPreOrderPerm('preOrderCreate')));
+      allow create, update: if isVerifiedOwnerReset() || (isWorkingOrExempt() && hasPreOrderPerm('preOrderCreate'));
+      allow delete: if false;
+    }
+
+    match /settings/customerCounter {
+      allow read: if isVerifiedOwnerReset() || isWorkingOrExempt();
+      allow create, update: if isVerifiedOwnerReset() || (isWorkingOrExempt() && (isAdminWorking() || hasPreOrderPerm('preOrderCreate')));
+      allow delete: if false;
+    }
+
+    match /settings/supplierCounter {
+      allow read: if isVerifiedOwnerReset() || isWorkingOrExempt();
+      allow create, update: if isVerifiedOwnerReset() || (isWorkingOrExempt() && (isAdminWorking() || hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderSupplier')));
+      allow delete: if false;
+    }
+
+    match /settings/invoiceCounters {
+      allow read: if isVerifiedOwnerReset() || isWorkingOrExempt();
+      allow create, update: if isVerifiedOwnerReset() || (isWorkingOrExempt() && (isAdminWorking() || hasPreOrderPerm('preOrderConvertSale')));
+      allow delete: if false;
+    }
+
+    match /settings/preOrderSettings {
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isWorkingOrExempt() && (isAdminWorking() || (isActiveUser() && userRole() == 'manager'));
+      allow delete: if false;
+    }
+
+    match /settings/accountingBaseline {
+      allow read: if isVerifiedOwnerReset() || canAccessFinanceSummary();
+      allow write: if isVerifiedOwnerReset() || isSuperAdmin();
+    }
+
+    function isValidAccountingAllocationSettings(data) {
+      return data.keys().hasAll(['defaultRule']) &&
+        data.keys().hasOnly(['defaultRule', 'categoryRules', 'monthlySnapshots', 'updatedAt', 'updatedBy']) &&
+        data.defaultRule is map &&
+        data.defaultRule.keys().hasAny(['basis']) &&
+        data.defaultRule.basis in ['revenue', 'cogs', 'equal', 'custom'] &&
+        (!('categoryRules' in data) || data.categoryRules is map) &&
+        (!('monthlySnapshots' in data) || data.monthlySnapshots is map) &&
+        (!('updatedAt' in data) || data.updatedAt is number) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 160));
+    }
+
+    match /settings/accountingAllocation {
+      allow read: if isVerifiedOwnerReset() || isSuperAdmin() || isAdminWorking() || (isWorkingOrExempt() && hasPreOrderPerm('preOrderReports'));
+      allow create, update: if isSuperAdmin() && isValidAccountingAllocationSettings(request.resource.data);
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    match /settings/cashBalance {
+      allow read: if isVerifiedOwnerReset() || canAccessFinanceSummary();
+      allow write: if isVerifiedOwnerReset() || isSuperAdmin();
+    }
+
+    function isValidCompanyImageHosting(data) {
+      return !('imageHosting' in data) || (
+        data.imageHosting is map &&
+        data.imageHosting.keys().hasOnly([
+          'provider', 'cloudName', 'uploadPreset', 'updatedAt', 'updatedBy'
+        ]) &&
+        !data.imageHosting.keys().hasAny([
+          'apiKey', 'apiSecret', 'secret', 'api_key', 'api_secret'
+        ]) &&
+        data.imageHosting.provider in ['cloudinary', 'firebase'] &&
+        (!('cloudName' in data.imageHosting) || (data.imageHosting.cloudName is string && data.imageHosting.cloudName.size() <= 120)) &&
+        (!('uploadPreset' in data.imageHosting) || (data.imageHosting.uploadPreset is string && data.imageHosting.uploadPreset.size() <= 120)) &&
+        (!('updatedBy' in data.imageHosting) || (data.imageHosting.updatedBy is string && data.imageHosting.updatedBy.size() <= 120)) &&
+        (!('updatedAt' in data.imageHosting) || data.imageHosting.updatedAt is number)
+      );
+    }
+
+    match /settings/company {
+      allow read: if isSignedIn();
+      allow create, update: if isSuperAdmin() &&
+        isValidCompanyImageHosting(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /subBrands/{brandId} {
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isAdminWorking() && isValidSubBrand(request.resource.data, brandId);
+      allow delete: if isValidId(brandId) && isSuperAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow read: if isWorkingOrExempt() && !(settingId in ['rolePermissions', 'preOrderCounter', 'customerCounter', 'supplierCounter', 'invoiceCounters', 'preOrderSettings', 'accountingBaseline', 'accountingAllocation', 'cashBalance', 'company']);
+      allow write: if isAdminWorking() && isValidId(settingId) && !(settingId in ['rolePermissions', 'preOrderCounter', 'customerCounter', 'supplierCounter', 'invoiceCounters', 'preOrderSettings', 'accountingBaseline', 'accountingAllocation', 'cashBalance', 'company']);
+    }
+
+    // ==========================================
+    // PRE-ORDER MANAGEMENT SYSTEM
+    // ==========================================
+    match /{path=**}/payments/{paymentId} {
+      allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+    }
+
+    match /preOrders/{preOrderId} {
+      allow read: if (isWorkingOrExempt() && hasPreOrderPerm('preOrderView')) || canAccessFinanceSummary();
+
+      allow create: if isWorkingOrExempt() &&
+        hasPreOrderPerm('preOrderCreate') &&
+        isValidId(preOrderId) &&
+        isValidPreOrderCreate(request.resource.data);
+
+      allow update: if isWorkingOrExempt() &&
+        isValidId(preOrderId) &&
+        isValidPreOrderUpdate(request.resource.data) && (
+          isAdminLegacyItemsMigration() ||
+          (
+            (
+              hasPreOrderPerm('preOrderEdit') ||
+              hasPreOrderPerm('preOrderUpdateStatus') ||
+              hasPreOrderPerm('preOrderCollectPayment') ||
+              hasPreOrderPerm('preOrderVerifyPayment') ||
+              hasPreOrderPerm('preOrderRefund') ||
+              hasPreOrderPerm('preOrderReceiveStock') ||
+              hasPreOrderPerm('preOrderConvertSale') ||
+              hasPreOrderPerm('preOrderManageTracking')
+            ) &&
+            request.resource.data.preOrderNumber == resource.data.preOrderNumber &&
+            request.resource.data.createdBy == resource.data.createdBy &&
+            request.resource.data.createdAt == resource.data.createdAt &&
+            (
+              !(resource.data.status in ['Delivered', 'Cancelled', 'Refunded']) ||
+              (resource.data.status == 'Cancelled' &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status', 'advancePaid', 'pendingAmount', 'refundedAmount', 'dueAmount',
+                  'paymentCount', 'paymentState', 'isCancelled', 'cancellation', 'receivedQty',
+                  'updatedAt', 'updatedBy', 'updatedByName',
+                  'lastStatusChangeAt', 'lastStatusNote'
+                ])) ||
+              ((hasPreOrderPerm('preOrderManageTracking') || isAdminWorking()) &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'trackingToken', 'trackingTokenId', 'trackingEnabled',
+                  'trackingCreatedAt', 'trackingCreatedBy', 'trackingLastRegeneratedAt',
+                  'trackingHistory', 'showCourierTrackingToCustomer',
+                  'updatedAt', 'updatedBy'
+                ]))
+            ) &&
+            (
+              resource.data.get('convertedSaleId', '') == '' ||
+              (
+                request.resource.data.get('convertedSaleId', '') == resource.data.get('convertedSaleId', '') &&
+                !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                  'qty', 'sellingUnitPrice', 'subtotal', 'deliveryCharge', 'discount', 'totalAmount',
+                  'cancellation', 'isCancelled', 'items', 'itemCount', 'totalQty'
+                ])
+              )
+            ) &&
+            (
+              request.resource.data.status == resource.data.status ||
+              (
+                (request.resource.data.status != 'Delivered' || request.resource.data.dueAmount <= 0 || isAdminWorking()) &&
+                (request.resource.data.status != 'Cancelled' || resource.data.get('advancePaid', 0) <= 0 || isAdminWorking())
+              )
+            ) &&
+            (
+              isAdminWorking() ||
+              !(
+                (resource.data.get('paymentCount', 0) > 0 ||
+                 resource.data.get('advancePaid', 0) > 0 ||
+                 resource.data.get('pendingAmount', 0) > 0) &&
+                (
+                  request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                    'qty', 'sellingUnitPrice', 'subtotal', 'deliveryCharge', 'discount', 'totalAmount',
+                    'itemCount', 'totalQty'
+                  ]) ||
+                  (
+                    request.resource.data.diff(resource.data).affectedKeys().hasAny(['items']) &&
+                    !isReceiptItemsProgressUpdate() &&
+                    !isConvertItemsProgressUpdate()
+                  )
+                )
+              )
+            )
+          )
+        );
+
+      allow delete: if isVerifiedOwnerReset();
+
+      match /private/cost {
+        allow read: if isWorkingOrExempt() && (hasPreOrderPerm('preOrderSupplier') || hasPreOrderPerm('preOrderViewProfit'));
+        allow create: if isWorkingOrExempt() &&
+          (hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderSupplier') || hasPreOrderPerm('preOrderViewProfit')) &&
+          (!('itemCosts' in request.resource.data) ||
+            (request.resource.data.itemCosts is list && request.resource.data.itemCosts.size() <= 50));
+        allow update: if isWorkingOrExempt() &&
+          (hasPreOrderPerm('preOrderSupplier') || hasPreOrderPerm('preOrderViewProfit')) &&
+          (hasPreOrderPerm('preOrderEdit') || hasPreOrderPerm('preOrderManageTracking') || hasPreOrderPerm('preOrderSupplier') || isAdminWorking()) &&
+          (!('itemCosts' in request.resource.data) ||
+            (request.resource.data.itemCosts is list && request.resource.data.itemCosts.size() <= 50));
+        allow delete: if isVerifiedOwnerReset();
+      }
+
+      match /payments/{paymentId} {
+        allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+        allow create: if isWorkingOrExempt() &&
+          isValidId(paymentId) &&
+          request.resource.data.amount is number &&
+          request.resource.data.amount > 0 &&
+          request.resource.data.idempotencyKey is string &&
+          request.resource.data.idempotencyKey.size() > 0 &&
+          (
+            (request.resource.data.type == 'refund' &&
+              hasPreOrderPerm('preOrderRefund') &&
+              request.resource.data.status == 'verified') ||
+            (request.resource.data.type == 'reversal' &&
+              isAdminWorking() &&
+              request.resource.data.status == 'verified' &&
+              request.resource.data.reversesPaymentId is string) ||
+            (request.resource.data.type in ['advance', 'installment', 'additional'] &&
+              (hasPreOrderPerm('preOrderCollectPayment') || hasPreOrderPerm('preOrderCreate')) &&
+              (request.resource.data.status == 'pending' ||
+               (request.resource.data.status == 'verified' &&
+                request.resource.data.method == 'Cash' &&
+                isAdminWorking())))
+          );
+
+        allow update: if isWorkingOrExempt() &&
+          isValidId(paymentId) &&
+          hasPreOrderPerm('preOrderVerifyPayment') &&
+          resource.data.status == 'pending' &&
+          request.resource.data.status in ['verified', 'rejected'] &&
+          (
+            request.auth.uid != resource.data.recordedBy ||
+            (
+              isSuperAdmin() &&
+              request.resource.data.get('verifyNote', '') is string &&
+              request.resource.data.get('verifyNote', '').size() > 0 &&
+              (request.resource.data.status == 'rejected' || request.resource.data.get('selfVerified', false) == true)
+            )
+          ) &&
+          (request.resource.data.get('selfVerified', false) == false || isSuperAdmin()) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'verifiedBy', 'verifiedByName', 'verifiedAt', 'rejectionReason', 'verifyNote', 'selfVerified'
+          ]) &&
+          request.resource.data.amount == resource.data.amount &&
+          request.resource.data.type == resource.data.type &&
+          request.resource.data.preOrderId == resource.data.preOrderId;
+
+        allow delete: if isVerifiedOwnerReset();
+      }
+
+      match /statusHistory/{historyId} {
+        allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+        allow create: if isWorkingOrExempt() && isValidId(historyId) && (hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderUpdateStatus'));
+        allow update: if false;
+        allow delete: if isVerifiedOwnerReset();
+      }
+
+      match /shipment/{docId} {
+        allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+        allow create, update: if isWorkingOrExempt() &&
+          isValidId(docId) &&
+          (hasPreOrderPerm('preOrderManageTracking') || hasPreOrderPerm('preOrderUpdateStatus')) &&
+          !hasForbiddenCostFields(request.resource.data);
+        allow delete: if isVerifiedOwnerReset();
+      }
+
+      match /shipmentDocs/{docId} {
+        allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+        allow create: if isWorkingOrExempt() &&
+          isValidId(docId) &&
+          hasPreOrderPerm('preOrderManageTracking') &&
+          request.resource.data.fileUrl is string &&
+          request.resource.data.fileName is string &&
+          request.resource.data.get('isDeleted', false) == false;
+        allow update: if isWorkingOrExempt() &&
+          isValidId(docId) &&
+          isAdminWorking() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'isDeleted', 'deletedBy', 'deletedByName', 'deletedAt', 'deleteReason'
+          ]) &&
+          request.resource.data.isDeleted == true;
+        allow delete: if isVerifiedOwnerReset();
+      }
+
+      match /shipmentEvents/{eventId} {
+        allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+        allow create: if isWorkingOrExempt() &&
+          isValidId(eventId) &&
+          request.resource.data.id == eventId &&
+          request.resource.data.preOrderId == preOrderId &&
+          request.resource.data.staffId is string &&
+          request.resource.data.staffId.size() > 0 &&
+          request.resource.data.staffId.size() <= 128 &&
+          request.resource.data.staffName is string &&
+          request.resource.data.staffName.size() > 0 &&
+          request.resource.data.staffName.size() <= 150 &&
+          request.resource.data.timestamp is number &&
+          request.resource.data.text is string &&
+          request.resource.data.text.size() > 0 &&
+          request.resource.data.text.size() <= 2000 &&
+          request.resource.data.showToCustomer is bool &&
+          request.resource.data.get('eventType', 'shipment_update') in ['shipment_update', 'customer_message_prepared'] &&
+          request.resource.data.get('source', 'manual') in ['auto', 'manual'] &&
+          (
+            request.resource.data.showToCustomer == false ||
+            isAdminWorking() ||
+            hasPreOrderPerm('preOrderManageTracking')
+          ) &&
+          (
+            isAdminWorking() ||
+            hasPreOrderPerm('preOrderManageTracking') ||
+            hasPreOrderPerm('preOrderUpdateStatus') ||
+            (
+              (hasPreOrderPerm('preOrderView') || hasPreOrderPerm('preOrderCollectPayment')) &&
+              request.resource.data.showToCustomer == false &&
+              request.resource.data.get('eventType', '') == 'customer_message_prepared' &&
+              request.resource.data.get('source', '') == 'manual' &&
+              request.resource.data.get('publicMessage', '') == '' &&
+              request.resource.data.text.matches('^Message prepared/sent by .*')
+            )
+          );
+        allow update: if false;
+        allow delete: if isVerifiedOwnerReset();
+      }
+
+      match /receipts/{receiptId} {
+        allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
+        allow create: if isWorkingOrExempt() &&
+          isValidId(receiptId) &&
+          (hasPreOrderPerm('preOrderReceiveStock') || isAdminWorking()) &&
+          request.resource.data.receivedQty is number &&
+          request.resource.data.receivedQty >= 0 &&
+          request.resource.data.get('damagedQty', 0) >= 0 &&
+          (request.resource.data.get('damagedQty', 0) == 0 || isAdminWorking()) &&
+          (!('itemsBreakdown' in request.resource.data) || (
+            request.resource.data.itemsBreakdown is list &&
+            request.resource.data.itemsBreakdown.size() >= 1 &&
+            request.resource.data.itemsBreakdown.size() <= 50
+          ));
+        allow update: if false;
+        allow delete: if isVerifiedOwnerReset();
+      }
+    }
+
+    match /preOrderSupplierPayments/{paymentId} {
+      allow read: if isWorkingOrExempt() && (hasPreOrderPerm('preOrderSupplier') || isAdminWorking());
+      allow create: if isWorkingOrExempt() &&
+        isValidId(paymentId) && (
+          (request.resource.data.get('type', 'payment') == 'reversal' &&
+            isAdminWorking() &&
+            request.resource.data.reversesPaymentId is string &&
+            request.resource.data.reversesPaymentId.size() > 0) ||
+          (request.resource.data.get('type', 'payment') == 'payment' &&
+            hasPreOrderPerm('preOrderSupplier'))
+        ) &&
+        request.resource.data.amount is number &&
+        request.resource.data.amount > 0 &&
+        request.resource.data.amountBdt is number &&
+        request.resource.data.amountBdt > 0 &&
+        request.resource.data.idempotencyKey is string &&
+        request.resource.data.idempotencyKey.size() > 0 &&
+        (!request.resource.data.keys().hasAny(['allocations']) ||
+          (request.resource.data.allocations is list && request.resource.data.allocations.size() <= 50));
+      allow update: if false;
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    function isValidPublicTrackingDoc(data) {
+      return data.enabled is bool &&
+        data.updatedAt is number &&
+        data.keys().hasOnly([
+          'enabled', 'preOrderNo', 'subBrand', 'brandName', 'brandLogoUrl', 'accentColor',
+          'parentCreditLine', 'showParentCreditLine', 'warrantyPolicyText',
+          'productName', 'productImageUrl', 'productThumbUrl', 'variant', 'color', 'model', 'qty',
+          'items', 'status', 'statusHistory', 'shipmentEvents', 'estimatedArrivalDate',
+          'totalAmount', 'advancePaid', 'dueAmount', 'refundedAmount', 'paymentHistory',
+          'publicNote', 'supportContact', 'customerName', 'customerFirstName',
+          'phoneMasked', 'deliveryAddress', 'courier', 'trackingNumber', 'carrierTrackingUrl',
+          'updatedAt'
+        ]) &&
+        !data.keys().hasAny([
+          'customerPhone', 'customerWhatsapp', 'customerEmail', 'customerId', 'customerCode',
+          'preOrderId', 'chinaUnitCost', 'shippingCost', 'expectedProfit', 'internalNotes',
+          'supplierId', 'supplierName', 'referenceNo', 'receiptUrl', 'staffName',
+          'recordedBy', 'verifiedBy', 'actualShippingCost', 'shippingExpenses'
+        ]) &&
+        (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 200)) &&
+        (!('phoneMasked' in data) || (data.phoneMasked is string && data.phoneMasked.size() <= 30)) &&
+        (!('deliveryAddress' in data) || (data.deliveryAddress is string && data.deliveryAddress.size() <= 500)) &&
+        (!('items' in data) || (data.items is list && data.items.size() <= 50));
+    }
+
+    // Public Customer Tracking Links (unauthenticated single-doc GET when enabled == true)
+    match /publicTracking/{token} {
+      allow get: if isVerifiedOwnerReset() || (resource != null && resource.data.enabled == true);
+      allow list: if isVerifiedOwnerReset();
+      allow create, update: if isWorkingOrExempt() &&
+        isValidId(token) &&
+        (hasPreOrderPerm('preOrderManageTracking') || isSuperAdmin()) &&
+        isValidPublicTrackingDoc(request.resource.data);
+      allow delete: if isVerifiedOwnerReset() || (isWorkingOrExempt() &&
+        isValidId(token) &&
+        (hasPreOrderPerm('preOrderManageTracking') || isSuperAdmin()));
+    }
+
+    match /preOrderAudit/{auditId} {
+      allow read: if isVerifiedOwnerReset() || (isWorkingOrExempt() && (hasPreOrderPerm('preOrderReports') || isAdminWorking()));
+      allow create: if isWorkingOrExempt() && (hasPreOrderPerm('preOrderView') || hasPreOrderPerm('preOrderCreate'));
+      allow update: if false;
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    match /preOrderNotifications/{notificationId} {
+      allow read: if isVerifiedOwnerReset() || isSuperAdmin();
+      allow create, update: if false;
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    match /preOrderStats/{docId} {
+      allow read: if isVerifiedOwnerReset() || (isWorkingOrExempt() && hasPreOrderPerm('preOrderView'));
+      allow create, update: if isVerifiedOwnerReset() || (isWorkingOrExempt() &&
+        docId == 'summary' &&
+        request.resource.data.id == 'summary' &&
+        request.resource.data.totalOrders is number &&
+        (
+          isAdminWorking() ||
+          hasPreOrderPerm('preOrderCreate') ||
+          hasPreOrderPerm('preOrderEdit') ||
+          hasPreOrderPerm('preOrderUpdateStatus') ||
+          hasPreOrderPerm('preOrderCollectPayment') ||
+          hasPreOrderPerm('preOrderVerifyPayment') ||
+          hasPreOrderPerm('preOrderRefund') ||
+          hasPreOrderPerm('preOrderReceiveStock') ||
+          hasPreOrderPerm('preOrderConvertSale') ||
+          hasPreOrderPerm('preOrderSupplier')
+        ));
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    match /accountingPostings/{postingId} {
+      allow read: if isWorkingOrExempt() && (hasPreOrderPerm('preOrderView') || hasPreOrderPerm('preOrderReports') || isAdminWorking());
+      allow create: if isWorkingOrExempt() &&
+        request.resource.data.preOrderId is string &&
+        request.resource.data.type is string &&
+        (
+          isAdminWorking() ||
+          hasPreOrderPerm('preOrderCollectPayment') ||
+          hasPreOrderPerm('preOrderVerifyPayment') ||
+          hasPreOrderPerm('preOrderReceiveStock') ||
+          hasPreOrderPerm('preOrderConvertSale') ||
+          hasPreOrderPerm('preOrderSupplier') ||
+          hasPreOrderPerm('preOrderRefund') ||
+          hasPreOrderPerm('preOrderUpdateStatus')
+        );
+      allow update: if isSuperAdmin() &&
+        isValidId(postingId) &&
+        resource.data.get('subBrand', '') in ['', 'SAT'] &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['subBrand', 'updatedAt', 'taggedBy']) &&
+        request.resource.data.subBrand is string &&
+        request.resource.data.subBrand.size() >= 2 &&
+        request.resource.data.subBrand.size() <= 32 &&
+        request.resource.data.subBrand != 'SAT' &&
+        (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is number) &&
+        (!('taggedBy' in request.resource.data) || (request.resource.data.taggedBy is string && request.resource.data.taggedBy.size() <= 160));
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    match /preOrderConversions/{preOrderId} {
+      allow read: if isVerifiedOwnerReset() || (isWorkingOrExempt() && (hasPreOrderPerm('preOrderView') || isAdminWorking()));
+      allow create: if isWorkingOrExempt() &&
+        (hasPreOrderPerm('preOrderConvertSale') || isAdminWorking()) &&
+        request.resource.data.preOrderId == preOrderId &&
+        request.resource.data.orderId is string;
+      allow update: if false;
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    match /payments_txn_locks/{lockId} {
+      allow read: if isWorkingOrExempt() && (
+        hasPreOrderPerm('preOrderView') ||
+        hasPreOrderPerm('preOrderCreate') ||
+        hasPreOrderPerm('preOrderCollectPayment') ||
+        hasPreOrderPerm('preOrderVerifyPayment') ||
+        isAdminWorking()
+      );
+      allow create: if isWorkingOrExempt() &&
+        isValidId(lockId) &&
+        (hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderCollectPayment') || hasPreOrderPerm('preOrderVerifyPayment') || isAdminWorking()) &&
+        request.resource.data.id == lockId &&
+        request.resource.data.method is string &&
+        request.resource.data.normalizedReferenceNo is string &&
+        request.resource.data.paymentId is string &&
+        request.resource.data.status in ['pending', 'verified'];
+      allow update: if isWorkingOrExempt() &&
+        isValidId(lockId) &&
+        request.resource.data.id == lockId &&
+        request.resource.data.paymentId is string &&
+        request.resource.data.status in ['pending', 'verified'] &&
+        (resource.data.status != 'verified' || request.resource.data.paymentId == resource.data.paymentId) &&
+        (
+          hasPreOrderPerm('preOrderVerifyPayment') ||
+          isAdminWorking() ||
+          ((hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderCollectPayment')) && resource.data.status == 'rejected')
+        );
+      allow delete: if isVerifiedOwnerReset() || (isWorkingOrExempt() &&
+        isValidId(lockId) &&
+        (hasPreOrderPerm('preOrderVerifyPayment') || isAdminWorking()));
+    }
+
+    // ==========================================
+    // OPERATIONAL & REPORTING COLLECTIONS (GATE-ENFORCED)
+    // ==========================================
+    match /products/{docId} {
+      allow read: if isWorkingOrExempt();
+      allow create: if isWorkingOrExempt() && hasValidProductVariants(request.resource.data) && (
+        isAdminWorking() || (
+          request.resource.data.status == 'pending_review' &&
+          !request.resource.data.get('archived', false)
+        )
+      );
+      allow update: if isWorkingOrExempt() && (
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['variants']) ||
+        hasValidProductVariants(request.resource.data)
+      ) && (
+        isAdminWorking() ||
+        hasPreOrderPerm('preOrderReceiveStock') ||
+        hasPreOrderPerm('preOrderConvertSale') ||
+        hasPreOrderPerm('preOrderUpdateStatus') ||
+        (
+          resource.data.status == 'pending_review' &&
+          request.resource.data.status == 'pending_review' &&
+          !request.resource.data.get('archived', false) &&
+          (
+            resource.data.get('createdById', '') == request.auth.uid ||
+            (
+              resource.data.get('submittedBy', {}) is map &&
+              resource.data.submittedBy.get('uid', '') == request.auth.uid
+            )
+          )
+        )
+      );
+      allow delete: if isAdminWorking();
+    }
+    match /categories/{docId} { allow read: if isWorkingOrExempt(); allow write: if isAdminWorking(); }
+    match /brands/{docId} { allow read: if isWorkingOrExempt(); allow write: if isAdminWorking(); }
+    match /productColors/{docId} {
+      allow read: if isWorkingOrExempt();
+      allow create: if isWorkingOrExempt() && isValidProductColorCreate(request.resource.data);
+      allow update, delete: if isAdminWorking();
+    }
+    match /productModels/{docId} {
+      allow read: if isWorkingOrExempt();
+      allow create: if isWorkingOrExempt() && isValidProductModelCreate(request.resource.data);
+      allow update, delete: if isAdminWorking();
+    }
+    match /orders/{docId} {
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isAdminWorking() || hasPreOrderPerm('preOrderConvertSale');
+      allow delete: if isAdminWorking();
+    }
+    match /invoices/{docId} {
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isAdminWorking() || hasPreOrderPerm('preOrderConvertSale');
+      allow delete: if isAdminWorking();
+    }
+    match /customers/{docId} {
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isAdminWorking() || hasPreOrderPerm('preOrderCreate') || hasPreOrderPerm('preOrderEdit');
+      allow delete: if isAdminWorking();
+    }
+    match /customerPhones/{phone} {
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isAdminWorking() || hasPreOrderPerm('preOrderCreate');
+      allow delete: if isAdminWorking();
+    }
+    match /suppliers/{docId} {
+      allow read: if isWorkingOrExempt();
+      allow create: if isAdminWorking() || hasPreOrderPerm('preOrderSupplier') || hasPreOrderPerm('preOrderCreate');
+      allow update, delete: if isAdminWorking() || hasPreOrderPerm('preOrderSupplier');
+    }
+    match /supplierPayments/{docId} { allow read: if isWorkingOrExempt(); allow write: if isAdminWorking(); }
+    match /stockLogs/{docId} {
+      allow read: if isWorkingOrExempt();
+      allow create: if isAdminWorking() || hasPreOrderPerm('preOrderReceiveStock') || hasPreOrderPerm('preOrderConvertSale') || hasPreOrderPerm('preOrderUpdateStatus');
+      allow update, delete: if isAdminWorking();
+    }
+    match /stockPurchases/{docId} { allow read: if isWorkingOrExempt(); allow write: if isAdminWorking(); }
+    match /expenses/{docId} { allow read: if canAccessFinanceSummary(); allow write: if isSuperAdmin(); }
+    match /incomes/{docId} { allow read: if canAccessFinanceSummary(); allow write: if isSuperAdmin(); }
+    match /notifications/{docId} {
+      allow read: if isWorkingOrExempt();
+      allow create: if !hasForbiddenPasswordKeys(request.resource.data) && (
+        isAdminWorking() || (
+          isActiveUser() &&
+          request.resource.data.type in ['pending_approval']
+        )
+      );
+      allow delete: if isAdminWorking();
+      allow update: if !hasForbiddenPasswordKeys(request.resource.data) && (
+        isAdminWorking() || (
+          isWorkingOrExempt() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readBy', 'dismissedBy'])
+        )
+      );
+    }
+    match /branches/{docId} { allow read: if isWorkingOrExempt(); allow write: if isAdminWorking(); }
+    // Legacy auditLogs collection kept untouched in Firestore (Super Admin read-only, zero client writes)
+    match /auditLogs/{docId} {
+      allow read: if isVerifiedOwnerReset() || isSuperAdmin();
+      allow create, update: if false;
+      allow delete: if isVerifiedOwnerReset();
+    }
+    match /investments/{docId} { allow read: if canAccessFinanceSummary(); allow write: if isSuperAdmin(); }
+    match /companyPurchases/{docId} { allow read: if canAccessFinanceSummary(); allow write: if isSuperAdmin(); }
+    match /companyLosses/{docId} {
+      allow read: if isWorkingOrExempt();
+      allow create: if isAdminWorking() || hasPreOrderPerm('preOrderReceiveStock') || hasPreOrderPerm('preOrderUpdateStatus') || hasPreOrderPerm('preOrderRefund');
+      allow update, delete: if isAdminWorking();
+    }
+    match /cashReconciliations/{docId} { allow read, write: if isSuperAdmin(); }
+    match /otherReceivables/{docId} {
+      allow read: if isWorkingOrExempt();
+      allow create: if isAdminWorking() || hasPreOrderPerm('preOrderUpdateStatus') || hasPreOrderPerm('preOrderRefund') || hasPreOrderPerm('preOrderSupplier');
+      allow update, delete: if isAdminWorking();
+    }
+    match /paymentPlatformLedger/{docId} { allow read: if canAccessFinanceSummary(); allow write: if isSuperAdmin(); }
+    match /importShippingCosts/{docId} { allow read, write: if isSuperAdmin(); }
+    match /chartOfAccounts/{docId} { allow read, write: if isSuperAdmin(); }
+    match /accountingVouchers/{docId} { allow read, write: if isSuperAdmin(); }
+    match /cashTransactions/{docId} { allow read: if canAccessFinanceSummary(); allow write: if isSuperAdmin(); }
+
+    // ==========================================
+    // FINANCE SUMMARY DAILY AGGREGATIONS & CASH SNAPSHOTS
+    // ==========================================
+    function isValidFinanceDaily(data, recordId) {
+      return data.id == recordId &&
+        data.date is string &&
+        data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.subBrand is string &&
+        data.subBrand.size() >= 1 &&
+        data.subBrand.size() <= 40 &&
+        data.salesRevenue is number &&
+        data.cogs is number &&
+        data.expensesTotal is number &&
+        data.lossesTotal is number &&
+        data.updatedAt is number;
+    }
+
+    function isValidFinanceSnapshot(data, dateIso) {
+      return dateIso.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.id == dateIso &&
+        data.date == dateIso &&
+        data.openingCash is number &&
+        data.closingCash is number &&
+        data.recordedAt is number;
+    }
+
+    match /financeDaily/{recordId} {
+      allow read: if canAccessFinanceSummary();
+      allow create, update: if canAccessFinanceSummary() &&
+        isValidId(recordId) &&
+        isValidFinanceDaily(request.resource.data, recordId);
+      allow delete: if canAccessFinanceSummary() && isValidId(recordId);
+    }
+
+    match /financeSnapshots/{dateIso} {
+      allow read: if canAccessFinanceSummary();
+      allow create, update: if canAccessFinanceSummary() &&
+        isValidFinanceSnapshot(request.resource.data, dateIso);
+      allow delete: if isSuperAdmin();
+    }
+
+    // ==========================================
+    // MONTHLY CLOSING REPORTS (SUPER ADMIN ONLY, IMMUTABLE VERSIONS)
+    // ==========================================
+    match /monthlyClosings/{docId} {
+      allow read: if isSuperAdmin();
+      allow create, update: if isSuperAdmin() &&
+        isValidId(docId) &&
+        request.resource.data.id == docId &&
+        request.resource.data.yearMonth is string &&
+        request.resource.data.yearMonth.matches('^[0-9]{4}-[0-9]{2}$') &&
+        request.resource.data.brandScope is string &&
+        request.resource.data.latestVersion is number &&
+        request.resource.data.latestVersion >= 1;
+      allow delete: if isVerifiedOwnerReset();
+
+      match /versions/{versionId} {
+        allow read: if isSuperAdmin();
+        allow create: if isSuperAdmin() &&
+          isValidId(docId) &&
+          isValidId(versionId) &&
+          request.resource.data.docId == docId &&
+          request.resource.data.version is number &&
+          request.resource.data.version >= 1;
+        allow update: if false;
+        allow delete: if isVerifiedOwnerReset();
+      }
+    }
+
+    match /monthlyClosingLocks/{lockId} {
+      allow read, create, update, delete: if isSuperAdmin() && isValidId(lockId);
+    }
+
+    // ==========================================
+    // NEW FINANCE MODULE (fin_* — SUPER ADMIN ONLY)
+    // ==========================================
+    function hasCreatedLedgerInSameBatch(ledgerId) {
+      return ledgerId is string &&
+        ledgerId.size() > 0 &&
+        ledgerId.size() <= 128 &&
+        !exists(/databases/$(database)/documents/fin_ledger/$(ledgerId)) &&
+        existsAfter(/databases/$(database)/documents/fin_ledger/$(ledgerId));
+    }
+
+    function isValidFinAccount(data, accountId) {
+      return data.keys().hasAll([
+          'id', 'name', 'type', 'role', 'openingBalance', 'currentBalance',
+          'active', 'isSystemSeeded', 'sortOrder', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'type', 'role', 'openingBalance', 'currentBalance',
+          'active', 'isSystemSeeded', 'sortOrder', 'note', 'lastLedgerEntryId',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        data.id == accountId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.type in ['bank', 'cash', 'mfs'] &&
+        data.role in ['main_bank', 'cash', 'collection_wallet', 'reserve', 'other'] &&
+        data.openingBalance is number && data.openingBalance >= 0 &&
+        data.currentBalance is number &&
+        data.active is bool &&
+        data.isSystemSeeded is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 200)) &&
+        (!('lastLedgerEntryId' in data) || (data.lastLedgerEntryId is string && data.lastLedgerEntryId.size() <= 128)) &&
+        data.createdAt is number &&
+        data.updatedAt is number &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.updatedBy is string && data.updatedBy.size() <= 128;
+    }
+
+    function isValidFinLedgerEntry(data, entryId) {
+      return data.keys().hasAll([
+          'id', 'date', 'type', 'description', 'lines', 'totalDebit', 'totalCredit',
+          'accountIds', 'isPreOpening', 'isOpening', 'source', 'createdAt', 'createdBy', 'createdByName'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'date', 'type', 'amount', 'category', 'description', 'note', 'lines', 'totalDebit', 'totalCredit',
+          'accountIds', 'isPreOpening', 'isOpening', 'sellingBrand', 'reversesEntryId', 'reversesEntryType',
+          'reversesEntryDate', 'reversedByEntryId', 'reversalReason', 'pairedEntryId', 'batchId',
+          'receiptUrl', 'receiptAttached', 'source', 'createdAt', 'createdBy', 'createdByName'
+        ]) &&
+        data.id == entryId &&
+        data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.type in [
+          'opening', 'capital', 'income', 'expense', 'loss', 'transfer', 'reversal',
+          'sale', 'advance', 'courier_settlement', 'supplier_payment', 'adjustment'
+        ] &&
+        (!('amount' in data) || (data.amount is number && data.amount > 0)) &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 120)) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+        (!('sellingBrand' in data) || (data.sellingBrand is string && data.sellingBrand.size() <= 40)) &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 400 &&
+        data.lines is list && data.lines.size() >= 2 && data.lines.size() <= 30 &&
+        data.totalDebit is number && data.totalDebit > 0 &&
+        data.totalCredit is number && data.totalCredit == data.totalDebit &&
+        data.accountIds is list && data.accountIds.size() <= 15 &&
+        data.isPreOpening is bool &&
+        data.isOpening is bool &&
+        data.source is map &&
+        (!('reversesEntryId' in data) || (data.reversesEntryId is string && data.reversesEntryId.size() <= 128)) &&
+        (!('reversesEntryType' in data) || data.reversesEntryType in [
+          'opening', 'capital', 'income', 'expense', 'loss', 'transfer', 'reversal',
+          'sale', 'advance', 'courier_settlement', 'supplier_payment', 'adjustment'
+        ]) &&
+        (!('reversesEntryDate' in data) || (data.reversesEntryDate is string && data.reversesEntryDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
+        (!('reversalReason' in data) || (data.reversalReason is string && data.reversalReason.size() <= 250)) &&
+        (!('pairedEntryId' in data) || (data.pairedEntryId is string && data.pairedEntryId.size() <= 128)) &&
+        (!('batchId' in data) || (data.batchId is string && data.batchId.size() <= 128)) &&
+        (!('receiptUrl' in data) || (data.receiptUrl is string && data.receiptUrl.size() <= 1000)) &&
+        (!('receiptAttached' in data) || data.receiptAttached is bool) &&
+        data.createdAt is number &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() <= 120;
+    }
+
+    function isValidFinAuditEntry(data, auditId) {
+      return data.keys().hasAll([
+          'id', 'action', 'targetCollection', 'targetId', 'summary',
+          'actorUid', 'actorEmail', 'actorName', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'action', 'targetCollection', 'targetId', 'summary', 'details',
+          'actorUid', 'actorEmail', 'actorName', 'createdAt'
+        ]) &&
+        data.id == auditId &&
+        data.action in [
+          'OPENING_CONFIRMED', 'ACCOUNT_CREATED', 'ACCOUNT_UPDATED', 'TRANSFER_POSTED',
+          'SWEEP_POSTED', 'ENTRY_REVERSED', 'COURIER_CREATED', 'COURIER_UPDATED',
+          'CATEGORY_UPDATED', 'SETTINGS_UPDATED', 'RECEIVABLE_CREATED',
+          'RECEIVABLE_UPDATED', 'RECEIVABLE_PAYMENT_RECEIVED', 'BATCH_LEDGER_POSTED',
+          'RECEIPT_ATTACHED', 'LEDGER_POSTED', 'BALANCE_RECOMPUTED',
+          'CORRECTION_APPLIED', 'OVERRIDDEN_NEGATIVE_BALANCE'
+        ] &&
+        data.targetCollection is string && data.targetCollection.size() <= 64 &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
+        (!('details' in data) || data.details is map) &&
+        data.actorUid is string && data.actorUid.size() <= 128 &&
+        data.actorEmail is string && data.actorEmail.size() <= 160 &&
+        data.actorName is string && data.actorName.size() <= 120 &&
+        data.createdAt is number;
+    }
+
+    function isValidFinSettings(data, configId) {
+      return configId == 'config' &&
+        data.keys().hasAll(['id', 'numberFormat', 'autoPosting', 'openingConfirmed', 'openingDate', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'numberFormat', 'defaultCashAccountId', 'saleRecognitionPoint', 'legacyAccountingPostingsEnabled',
+          'courierUnsettledThresholdDays', 'autoPosting', 'openingConfirmed', 'openingDate',
+          'openingConfirmedAt', 'openingConfirmedBy', 'openingConfirmedByName', 'updatedAt', 'updatedBy'
+        ]) &&
+        data.id == 'config' &&
+        data.numberFormat in ['bn', 'en'] &&
+        (!('defaultCashAccountId' in data) || (
+          data.defaultCashAccountId is string &&
+          data.defaultCashAccountId.size() >= 1 &&
+          data.defaultCashAccountId.size() <= 128 &&
+          data.defaultCashAccountId != 'cash_in_hand'
+        )) &&
+        (!('saleRecognitionPoint' in data) || data.saleRecognitionPoint in ['confirmation', 'delivered']) &&
+        (!('legacyAccountingPostingsEnabled' in data) || data.legacyAccountingPostingsEnabled is bool) &&
+        (!('courierUnsettledThresholdDays' in data) || (data.courierUnsettledThresholdDays is number && data.courierUnsettledThresholdDays >= 1 && data.courierUnsettledThresholdDays <= 90)) &&
+        data.autoPosting is map &&
+        data.autoPosting.keys().hasAll(['salesPayments', 'advances', 'courierSettlement', 'supplierPayments']) &&
+        data.autoPosting.salesPayments is bool &&
+        data.autoPosting.advances is bool &&
+        data.autoPosting.courierSettlement is bool &&
+        data.autoPosting.supplierPayments is bool &&
+        data.openingConfirmed is bool &&
+        data.openingDate is string && data.openingDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.updatedAt is number;
+    }
+
+    function isValidFinCourier(data, courierId) {
+      return data.keys().hasAll([
+          'id', 'name', 'coverageNote', 'deliveryType',
+          'defaultSettlementAccountId', 'active', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'coverageNote', 'deliveryType',
+          'defaultSettlementAccountId', 'active', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == courierId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.coverageNote is string && data.coverageNote.size() <= 160 &&
+        data.deliveryType in ['external_courier', 'own_delivery'] &&
+        data.defaultSettlementAccountId is string && data.defaultSettlementAccountId.size() <= 128 &&
+        data.active is bool &&
+        data.sortOrder is number &&
+        data.createdAt is number &&
+        data.updatedAt is number;
+    }
+
+    function isValidFinReceivable(data, entryId) {
+      return data.keys().hasAll([
+          'id', 'type', 'personName', 'description', 'amount', 'status',
+          'isOpening', 'date', 'createdAt', 'updatedAt', 'createdBy'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'type', 'personName', 'description', 'amount', 'status',
+          'isOpening', 'date', 'createdAt', 'updatedAt', 'createdBy'
+        ]) &&
+        data.id == entryId &&
+        data.type in [
+          'other_receivable', 'customer_due_opening', 'supplier_payable_opening', 'courier_receivable_opening'
+        ] &&
+        data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 120 &&
+        data.description is string && data.description.size() <= 300 &&
+        (data.amount == null || (data.amount is number && data.amount >= 0)) &&
+        data.status in ['open', 'settled', 'void'] &&
+        data.isOpening is bool &&
+        data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.createdAt is number &&
+        data.updatedAt is number &&
+        data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidFinCategory(data, categoryId) {
+      return data.keys().hasAll([
+          'id', 'name', 'group', 'coaCode', 'active', 'isDefault', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'group', 'coaCode', 'active', 'isDefault', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == categoryId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.group in ['expense', 'income', 'loss'] &&
+        data.coaCode is string && data.coaCode.size() >= 3 && data.coaCode.size() <= 16 &&
+        data.active is bool &&
+        data.isDefault is bool &&
+        data.sortOrder is number &&
+        data.createdAt is number &&
+        data.updatedAt is number;
+    }
+
+    function isValidFinReceipt(data, entryId) {
+      return data.keys().hasAll([
+          'id', 'entryId', 'url', 'uploadedAt', 'uploadedBy'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'entryId', 'url', 'thumbUrl', 'fileName', 'uploadedAt', 'uploadedBy'
+        ]) &&
+        data.id == entryId &&
+        data.entryId == entryId &&
+        data.url is string && data.url.size() >= 1 && data.url.size() <= 1000 &&
+        (!('thumbUrl' in data) || (data.thumbUrl is string && data.thumbUrl.size() <= 1000)) &&
+        (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 200)) &&
+        data.uploadedAt is number &&
+        data.uploadedBy is string && data.uploadedBy.size() <= 128;
+    }
+
+    match /fin_accounts/{accountId} {
+      allow get: if isVerifiedOwnerReset() || isSuperAdmin() || (isValidId(accountId) && isWorkingOrExempt());
+      allow list: if isVerifiedOwnerReset() || isSuperAdmin();
+      allow create: if isSuperAdmin() &&
+        isValidId(accountId) &&
+        isValidFinAccount(request.resource.data, accountId) &&
+        (
+          request.resource.data.currentBalance == 0 ||
+          hasCreatedLedgerInSameBatch(request.resource.data.get('lastLedgerEntryId', ''))
+        );
+      allow update: if (isVerifiedOwnerReset() &&
+          request.resource.data.currentBalance == 0 &&
+          request.resource.data.openingBalance == 0) || (isValidId(accountId) &&
+        isValidFinAccount(request.resource.data, accountId) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        (
+          request.resource.data.currentBalance == resource.data.currentBalance ||
+          hasCreatedLedgerInSameBatch(request.resource.data.get('lastLedgerEntryId', ''))
+        ) &&
+        (
+          (isSuperAdmin() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'name', 'type', 'role', 'currentBalance', 'active', 'note', 'lastLedgerEntryId', 'sortOrder', 'updatedAt', 'updatedBy'
+            ])
+          ) ||
+          (isWorkingOrExempt() &&
+            request.resource.data.updatedBy == request.auth.uid &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'currentBalance', 'lastLedgerEntryId', 'updatedAt', 'updatedBy'
+            ])
+          )
+        ));
+      allow delete: if false;
+    }
+
+    match /fin_ledger/{entryId} {
+      allow get: if isVerifiedOwnerReset() || isSuperAdmin() || (isValidId(entryId) && isWorkingOrExempt());
+      allow list: if isVerifiedOwnerReset() || isSuperAdmin();
+      allow create: if isValidId(entryId) &&
+        isValidFinLedgerEntry(request.resource.data, entryId) &&
+        (
+          isSuperAdmin() ||
+          (isWorkingOrExempt() &&
+            request.resource.data.createdBy == request.auth.uid &&
+            request.resource.data.isPreOpening == false &&
+            request.resource.data.isOpening == false &&
+            request.resource.data.type in ['sale', 'advance', 'reversal', 'adjustment', 'supplier_payment'] &&
+            request.resource.data.source.type in ['order', 'pre_order_payment', 'supplier_payment']
+          )
+        );
+      allow update: if false;
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    match /fin_audit/{auditId} {
+      allow read: if isVerifiedOwnerReset() || isSuperAdmin();
+      allow create: if isValidId(auditId) &&
+        isValidFinAuditEntry(request.resource.data, auditId) &&
+        (
+          isSuperAdmin() ||
+          (isWorkingOrExempt() &&
+            request.resource.data.actorUid == request.auth.uid &&
+            request.resource.data.action == 'LEDGER_POSTED' &&
+            request.resource.data.targetCollection == 'fin_ledger'
+          )
+        );
+      allow update: if false;
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    match /fin_settings/{configId} {
+      allow get: if isVerifiedOwnerReset() || isSuperAdmin() || (configId == 'config' && isWorkingOrExempt());
+      allow list: if isVerifiedOwnerReset() || isSuperAdmin();
+      allow create, update: if isVerifiedOwnerReset() || (isSuperAdmin() &&
+        isValidId(configId) &&
+        isValidFinSettings(request.resource.data, configId));
+      allow delete: if false;
+    }
+
+    match /fin_couriers/{courierId} {
+      allow get: if isSuperAdmin() || (isValidId(courierId) && isWorkingOrExempt());
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() &&
+        isValidId(courierId) &&
+        isValidFinCourier(request.resource.data, courierId);
+      allow update: if isSuperAdmin() &&
+        isValidId(courierId) &&
+        isValidFinCourier(request.resource.data, courierId) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
+    }
+
+    match /fin_receivables/{entryId} {
+      allow read: if isVerifiedOwnerReset() || isSuperAdmin();
+      allow create: if isSuperAdmin() &&
+        isValidId(entryId) &&
+        isValidFinReceivable(request.resource.data, entryId);
+      allow update: if isSuperAdmin() &&
+        isValidId(entryId) &&
+        isValidFinReceivable(request.resource.data, entryId) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    match /fin_categories/{categoryId} {
+      allow read: if isSuperAdmin();
+      allow create: if isSuperAdmin() &&
+        isValidId(categoryId) &&
+        isValidFinCategory(request.resource.data, categoryId);
+      allow update: if isSuperAdmin() &&
+        isValidId(categoryId) &&
+        isValidFinCategory(request.resource.data, categoryId) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
+    }
+
+    match /fin_receipts/{entryId} {
+      allow read: if isVerifiedOwnerReset() || isSuperAdmin();
+      allow create, update: if isSuperAdmin() &&
+        isValidId(entryId) &&
+        isValidFinReceipt(request.resource.data, entryId);
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    function isValidFinSummary(data, summaryId) {
+      return data.id == summaryId &&
+        data.updatedAt is number &&
+        data.lastLedgerEntryId is string &&
+        data.lastLedgerEntryId.size() > 0 &&
+        data.lastLedgerEntryId.size() <= 128 &&
+        (
+          (summaryId == 'global' &&
+            data.coa1300Balance is number &&
+            data.coa2100Balance is number &&
+            data.coa2150Balance is number &&
+            data.coa2300Balance is number &&
+            data.ledgerCount is number
+          ) ||
+          (summaryId.matches('^daily_[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+            data.date is string &&
+            data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+            data.productSalesRevenue is number &&
+            data.cogs is number &&
+            data.totalCollected is number
+          )
+        );
+    }
+
+    match /fin_summary/{summaryId} {
+      allow get: if isVerifiedOwnerReset() || isSuperAdmin() || (isValidId(summaryId) && isWorkingOrExempt());
+      allow list: if isVerifiedOwnerReset() || isSuperAdmin();
+      allow create, update: if isVerifiedOwnerReset() || (isValidId(summaryId) &&
+        (isSuperAdmin() || isWorkingOrExempt()) &&
+        isValidFinSummary(request.resource.data, summaryId) &&
+        hasCreatedLedgerInSameBatch(request.resource.data.get('lastLedgerEntryId', '')));
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    function isValidDashboardInventorySummary(data) {
+      return data.totalValuation is number && data.totalValuation >= 0 &&
+        data.totalUnits is number && data.totalUnits >= 0 &&
+        data.skuCount is number && data.skuCount >= 0 &&
+        data.lowStockCount is number && data.lowStockCount >= 0 &&
+        data.lowStockList is list && data.lowStockList.size() <= 20 &&
+        data.categoryCounts is map &&
+        data.updatedAt is number;
+    }
+
+    function isValidDashboardSalesDaily(data, summaryId) {
+      return data.date is string &&
+        data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        summaryId == 'sales_daily_' + data.date &&
+        data.brands is map &&
+        data.updatedAt is number;
+    }
+
+    match /dashboard_summary/{summaryId} {
+      allow get: if isWorkingOrExempt() &&
+        (summaryId == 'inventory' || summaryId.matches('^sales_daily_[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+      allow list: if isSuperAdmin() ||
+        (isWorkingOrExempt() && request.query.limit <= 7);
+      allow create, update: if isWorkingOrExempt() &&
+        (
+          isSuperAdmin() ||
+          isAdminWorking() ||
+          hasPreOrderPerm('preOrderReceiveStock') ||
+          hasPreOrderPerm('preOrderConvertSale') ||
+          hasPreOrderPerm('preOrderUpdateStatus')
+        ) &&
+        (
+          (summaryId == 'inventory' && isValidDashboardInventorySummary(request.resource.data)) ||
+          (summaryId.matches('^sales_daily_[0-9]{4}-[0-9]{2}-[0-9]{2}$') && isValidDashboardSalesDaily(request.resource.data, summaryId))
+        );
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    // ==========================================
+    // HR MANAGEMENT (PART 1 & PART 2: PROFILES, CONTRACTS & 40-DAY REVIEWS)
+    // ==========================================
+    function hasHrPerm(permKey) {
+      return isSuperAdmin() || (
+        permKey != 'hrManage' &&
+        isWorkingOrExempt() && (
+          (userData().keys().hasAny(['permissionOverrides']) &&
+           userData().permissionOverrides is map &&
+           userData().permissionOverrides.keys().hasAny([permKey]))
+            ? userData().permissionOverrides[permKey] == true
+            : (hasRolePermsDoc() &&
+               rolePermsData().keys().hasAny([userRole()]) &&
+               rolePermsData()[userRole()] is map &&
+               rolePermsData()[userRole()].keys().hasAny([permKey])
+                ? rolePermsData()[userRole()][permKey] == true
+                : (userRole() == 'admin' && permKey in ['hrView', 'hrReview']))
+        )
+      );
+    }
+
+    function hasForbiddenHrSensitiveKeys(data) {
+      return hasForbiddenPasswordKeys(data) || data.keys().hasAny([
+        'salary', 'basicSalary', 'grossSalary', 'wage', 'compensation',
+        'nid', 'nidNumber', 'nationalId',
+        'bank', 'bankName', 'bankAccount', 'bankDetails', 'accountNumber', 'routingNumber', 'iban'
+      ]);
+    }
+
+    function isLinkedHrSelf(hrId) {
+      return exists(/databases/$(database)/documents/hr_staff/$(hrId)) &&
+        get(/databases/$(database)/documents/hr_staff/$(hrId)).data.get('linkedUserUid', '') == request.auth.uid;
+    }
+
+    function isValidHrStaffPayload(data) {
+      return !hasForbiddenHrSensitiveKeys(data) &&
+        data.keys().hasAll([
+          'hrId', 'fullName', 'phone', 'joiningDate',
+          'contractStartDate', 'contractEndDate', 'contractMonths',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'hrId', 'fullName', 'photoUrl', 'phone', 'email',
+          'emergencyContactName', 'emergencyContactPhone',
+          'joiningDate', 'contractStartDate', 'contractEndDate', 'contractMonths',
+          'status', 'linkedUserUid', 'linkedUserName',
+          'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid', 'reviewIndex'
+        ]) &&
+        data.hrId is string &&
+        data.hrId.matches('^HR-[0-9]{4,}$') &&
+        data.fullName is string &&
+        data.fullName.size() >= 2 &&
+        data.fullName.size() <= 120 &&
+        data.phone is string &&
+        data.phone.size() >= 6 &&
+        data.phone.size() <= 30 &&
+        data.joiningDate is string &&
+        data.joiningDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.contractStartDate is string &&
+        data.contractStartDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.contractEndDate is string &&
+        data.contractEndDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.contractEndDate > data.contractStartDate &&
+        data.contractMonths is number &&
+        data.contractMonths > 0 &&
+        data.status in ['Active', 'Inactive', 'Suspended'] &&
+        data.createdAt is number &&
+        data.updatedAt is number &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000 && !data.photoUrl.matches('^data:.*'))) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+        (!('emergencyContactName' in data) || (data.emergencyContactName is string && data.emergencyContactName.size() <= 120)) &&
+        (!('emergencyContactPhone' in data) || (data.emergencyContactPhone is string && data.emergencyContactPhone.size() <= 30)) &&
+        (!('linkedUserUid' in data) || (data.linkedUserUid is string && data.linkedUserUid.size() <= 128)) &&
+        (!('linkedUserName' in data) || (data.linkedUserName is string && data.linkedUserName.size() <= 120)) &&
+        (!('createdByUid' in data) || (data.createdByUid is string && data.createdByUid.size() <= 128)) &&
+        (!('updatedByUid' in data) || (data.updatedByUid is string && data.updatedByUid.size() <= 128)) &&
+        (!('reviewIndex' in data) || (data.reviewIndex is list && data.reviewIndex.size() <= 40));
+    }
+
+    function isValidHrReviewCreate(data) {
+      return !hasForbiddenHrSensitiveKeys(data) &&
+        data.keys().hasAll([
+          'goodPoints', 'badPoints', 'improvement', 'description',
+          'rating', 'reviewerUid', 'reviewerName', 'reviewDate',
+          'createdAt', 'expiresAt'
+        ]) &&
+        data.keys().hasOnly([
+          'goodPoints', 'badPoints', 'improvement', 'description',
+          'rating', 'reviewerUid', 'reviewerName', 'reviewDate',
+          'createdAt', 'expiresAt'
+        ]) &&
+        data.goodPoints is string && data.goodPoints.size() <= 1500 &&
+        data.badPoints is string && data.badPoints.size() <= 1500 &&
+        data.improvement is string && data.improvement.size() <= 1500 &&
+        data.description is string && data.description.size() <= 2000 &&
+        (
+          data.goodPoints.size() > 0 ||
+          data.badPoints.size() > 0 ||
+          data.improvement.size() > 0 ||
+          data.description.size() > 0
+        ) &&
+        data.rating is int &&
+        data.rating >= 1 &&
+        data.rating <= 5 &&
+        data.reviewerUid is string &&
+        data.reviewerUid == request.auth.uid &&
+        data.reviewerName is string &&
+        data.reviewerName.size() >= 1 &&
+        data.reviewerName.size() <= 120 &&
+        data.reviewDate is string &&
+        data.reviewDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.createdAt == request.time &&
+        data.expiresAt is timestamp &&
+        data.expiresAt >= (request.time + duration.value(40, 'd')) - duration.value(5, 'm') &&
+        data.expiresAt <= (request.time + duration.value(40, 'd')) + duration.value(5, 'm');
+    }
+
+    match /hr_counters/{counterId} {
+      allow read: if isVerifiedOwnerReset() || (isSuperAdmin() && counterId == 'main');
+      allow create, update: if isVerifiedOwnerReset() || (isSuperAdmin() &&
+        counterId == 'main' &&
+        !hasForbiddenHrSensitiveKeys(request.resource.data) &&
+        request.resource.data.keys().hasAll(['nextNumber']) &&
+        request.resource.data.keys().hasOnly(['id', 'nextNumber', 'lastHrId', 'updatedAt']) &&
+        request.resource.data.nextNumber is number &&
+        request.resource.data.nextNumber >= 1 &&
+        (!('id' in request.resource.data) || request.resource.data.id == 'main') &&
+        (!('lastHrId' in request.resource.data) || (request.resource.data.lastHrId is string && request.resource.data.lastHrId.matches('^HR-[0-9]{4,}$'))) &&
+        (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is number));
+      allow delete: if isVerifiedOwnerReset();
+    }
+
+    match /hr_staff/{hrId} {
+      allow get: if isVerifiedOwnerReset() || (isValidId(hrId) && hasHrPerm('hrView'));
+      allow list: if isVerifiedOwnerReset() || (hasHrPerm('hrView') && (isSuperAdmin() || request.query.limit <= 100));
+      allow create: if isValidId(hrId) &&
+        isSuperAdmin() &&
+        isValidHrStaffPayload(request.resource.data);
+      allow update: if isValidId(hrId) &&
+        !hasForbiddenHrSensitiveKeys(request.resource.data) && (
+          (
+            isSuperAdmin() &&
+            isValidHrStaffPayload(request.resource.data) &&
+            request.resource.data.hrId == resource.data.hrId &&
+            request.resource.data.createdAt == resource.data.createdAt &&
+            (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['reviewIndex']) ||
+             resource.data.get('linkedUserUid', '') != request.auth.uid)
+          ) ||
+          (
+            isAdminWorking() &&
+            hasHrPerm('hrReview') &&
+            resource.data.get('linkedUserUid', '') != request.auth.uid &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reviewIndex']) &&
+            request.resource.data.reviewIndex is list &&
+            request.resource.data.reviewIndex.size() <= 40
+          )
+        );
+      allow delete: if isVerifiedOwnerReset();
+
+      match /reviews/{reviewId} {
+        allow get: if isVerifiedOwnerReset() || (isValidId(hrId) &&
+          isValidId(reviewId) &&
+          hasHrPerm('hrView') &&
+          !isLinkedHrSelf(hrId));
+        allow list: if isVerifiedOwnerReset() || (isValidId(hrId) &&
+          hasHrPerm('hrView') &&
+          request.query.limit <= 20 &&
+          !isLinkedHrSelf(hrId));
+        allow create: if isValidId(hrId) &&
+          isValidId(reviewId) &&
+          hasHrPerm('hrReview') &&
+          !isLinkedHrSelf(hrId) &&
+          isValidHrReviewCreate(request.resource.data);
+        allow update: if false;
+        allow delete: if isVerifiedOwnerReset();
+      }
+    }
+  }
+}

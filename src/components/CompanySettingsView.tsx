@@ -69,6 +69,7 @@ import {
   Play,
   Pause,
   ExternalLink,
+  ShieldAlert,
 } from 'lucide-react';
 import {
   getProducts,
@@ -118,6 +119,10 @@ import {
   estimateDataUrlScanPlan,
   scanFirestoreForLargeBlobs,
 } from '../firebase/dataUrlScanner';
+import { FieldHealthScannerCard } from './FieldHealthScannerCard';
+import { DangerZoneResetPanel } from './DangerZoneResetPanel';
+import { isPermanentSuperAdminEmail } from '../firebase/sessionProfile';
+import appletConfig from '../../firebase-applet-config.json';
 
 interface CompanySettingsViewProps {
   user: UserProfile | null;
@@ -183,7 +188,10 @@ export default function CompanySettingsView({
   subBrands: propSubBrands,
   onSubBrandsUpdated,
 }: CompanySettingsViewProps) {
-  const isSuperAdmin = user?.role === 'superadmin';
+  const isSuperAdmin =
+    String(user?.role || '').toLowerCase() === 'superadmin' ||
+    String(user?.role || '').toLowerCase() === 'super_admin' ||
+    isPermanentSuperAdminEmail(user?.email);
 
   // Active Tab
   const [activeTab, setActiveTab] = useState<
@@ -194,6 +202,7 @@ export default function CompanySettingsView({
     | 'integrations'
     | 'tracking'
     | 'preview'
+    | 'danger'
   >('main');
 
   // Dynamic Sub-Brands Registry State
@@ -1476,6 +1485,9 @@ export default function CompanySettingsView({
             { id: 'integrations', label: 'EmailJS Notifications', num: '05', icon: Bell },
             { id: 'tracking', label: 'Public Tracking Portal', num: '06', icon: Link2 },
             { id: 'preview', label: 'Live Invoice Preview', num: '07', icon: Eye },
+            ...(isSuperAdmin
+              ? [{ id: 'danger', label: 'Danger Zone', num: '08', icon: ShieldAlert }]
+              : []),
           ].map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -2695,6 +2707,9 @@ export default function CompanySettingsView({
                     )}
                   </div>
                 )}
+
+                {/* 5E. SUPER ADMIN MISSING REQUIRED FIELD SCANNER & SAFE REPAIR */}
+                {isSuperAdmin && <FieldHealthScannerCard user={user} />}
               </div>
             )}
 
@@ -3169,7 +3184,7 @@ export default function CompanySettingsView({
             )}
 
             {/* Global Floating Bottom Save Bar */}
-            {isSuperAdmin && (
+            {isSuperAdmin && activeTab !== 'danger' && (
               <div className="pt-2 flex justify-end">
                 <button
                   type="button"
@@ -3187,6 +3202,15 @@ export default function CompanySettingsView({
               </div>
             )}
           </form>
+
+          {activeTab === 'danger' && isSuperAdmin && (
+            <div className="mt-2">
+              <DangerZoneResetPanel
+                user={user}
+                databaseId={(appletConfig as any)?.firestoreDatabaseId}
+              />
+            </div>
+          )}
 
           {/* Keyboard Shortcuts Help Footer */}
           <div className="mt-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
