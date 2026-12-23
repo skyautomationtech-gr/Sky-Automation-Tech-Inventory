@@ -2,6 +2,7 @@
  * Static Analysis Script: check-firestore-usage.mjs
  * Scans src/ files for Firestore violations:
  * 1. getDoc inside map/forEach/for loops (N+1 query anti-pattern)
+ * 2. Runtime references to removed Pre-Order Reminders, Reports, Help, or preOrderNotifications
  */
 
 import fs from 'fs';
@@ -9,6 +10,16 @@ import path from 'path';
 
 const SRC_DIR = path.resolve('src');
 let violationsCount = 0;
+
+const FORBIDDEN_REMOVED_PREORDER_TOKENS = [
+  'preOrderNotifications',
+  'syncDailyTimeBasedReminders',
+  'loadPreOrderReportsDataset',
+  'evaluateTimeBasedReminderCandidates',
+  'RemindersCenterView',
+  'PreOrderReportsView',
+  'PreOrderHelpView',
+];
 
 function walkDir(dir, fileList = []) {
   const files = fs.readdirSync(dir);
@@ -42,6 +53,13 @@ function checkFile(filePath) {
     ) {
       if (!trimmed.includes('// firestore-ok')) {
         console.error(`[Firestore Linter ERROR] ${relPath}:${lineNum}: N+1 getDoc inside loop: "${trimmed}"`);
+        violationsCount++;
+      }
+    }
+
+    for (const token of FORBIDDEN_REMOVED_PREORDER_TOKENS) {
+      if (line.includes(token)) {
+        console.error(`[Firestore Linter ERROR] ${relPath}:${lineNum}: Forbidden removed Pre-Order reference "${token}"`);
         violationsCount++;
       }
     }

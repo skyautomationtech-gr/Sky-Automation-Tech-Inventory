@@ -47,7 +47,6 @@ import {
   dbCache,
   getCompanySettings,
   getProducts,
-  getSuppliers,
   getUniqueBarcodeValue,
   invalidateProductStockHistoryCache,
   localStore,
@@ -84,7 +83,6 @@ import {
   PreOrderCustomsStatus,
   PreOrderIntegrityReport,
   PreOrderItem,
-  PreOrderNotification,
   PreOrderPayment,
   PreOrderPaymentMethod,
   PreOrderPaymentState,
@@ -112,7 +110,6 @@ import {
   PublicTrackingRecord,
   RolePermissionsMap,
   StockLog,
-  Supplier,
   UserProfile,
   Variant,
   FinAccount,
@@ -220,7 +217,6 @@ import {
   computePreOrderStatsFromData,
   createEmptyPreOrderStats,
   diffPreOrderStats,
-  evaluateTimeBasedReminderCandidates,
   isActivePreOrderStatus,
 } from '../preOrders/stats';
 import {
@@ -514,40 +510,6 @@ function writeStatsDeltaInTxn(
   }
 
   txn.set(doc(db, 'preOrderStats', 'summary'), sanitizeData(next));
-}
-
-function mapStatusToNotificationType(status: PreOrderStatus): {
-  type: PreOrderNotification['type'];
-  severity: 'info' | 'warning' | 'urgent';
-  targetTab: string;
-} {
-  switch (status) {
-    case 'Advance Received':
-      return { type: 'advance_received', severity: 'info', targetTab: 'preorder_payments' };
-    case 'Order Confirmed':
-      return { type: 'order_confirmed', severity: 'info', targetTab: 'preorder_list' };
-    case 'Ordered from China':
-    case 'China Warehouse':
-    case 'International Shipment':
-    case 'Customs Clearance':
-      return { type: 'shipment_updated', severity: 'info', targetTab: 'preorder_tracking' };
-    case 'Arrived in Bangladesh':
-      return { type: 'product_arrived', severity: 'warning', targetTab: 'preorder_list' };
-    case 'Received in Stock':
-      return { type: 'stock_received', severity: 'info', targetTab: 'preorder_list' };
-    case 'Ready for Delivery':
-      return { type: 'ready_for_delivery', severity: 'warning', targetTab: 'preorder_list' };
-    case 'Out for Delivery':
-      return { type: 'out_for_delivery', severity: 'info', targetTab: 'preorder_list' };
-    case 'Delivered':
-      return { type: 'delivered', severity: 'info', targetTab: 'preorder_list' };
-    case 'Cancelled':
-      return { type: 'cancelled', severity: 'warning', targetTab: 'preorder_list' };
-    case 'Refunded':
-      return { type: 'refund_recorded', severity: 'warning', targetTab: 'preorder_payments' };
-    default:
-      return { type: 'status_update', severity: 'info', targetTab: 'preorder_list' };
-  }
 }
 
 // ==========================================
@@ -1377,33 +1339,6 @@ export async function createPreOrder(
       customerAdvanceLiabilityDelta: shouldAutoVerify ? initialAdvanceAmount : 0,
       now,
     });
-
-    const notifMeta = mapStatusToNotificationType(startStatus);
-    const evNotifRef = doc(db, 'preOrderNotifications', generateId('NTF'));
-    txn.set(
-      evNotifRef,
-      sanitizeData({
-        id: evNotifRef.id,
-        preOrderId,
-        preOrderNumber: createdNumber,
-        subBrand: preOrderDoc.subBrand,
-        type: notifMeta.type,
-        category: 'event',
-        severity: notifMeta.severity,
-        title: `New Pre-Order · ${createdNumber}`,
-        message: `${preOrderDoc.customerName} ordered ${formatPreOrderProductLabel(preOrderDoc)} (${totalQty} pcs, ${startStatus}).`,
-        targetTab: notifMeta.targetTab,
-        forRoles: ['superadmin', 'admin', 'manager', 'staff'],
-        readBy: [],
-        customerPhone: preOrderDoc.customerPhone,
-        customerName: preOrderDoc.customerName,
-        dueAmount: preOrderDoc.dueAmount,
-        estimatedArrivalDate: preOrderDoc.estimatedDeliveryDate,
-        preOrderStatus: startStatus,
-        createdAt: now,
-        createdBy: actor.id,
-      } as PreOrderNotification)
-    );
   });
 
   if (createdNewCustomerRecord) {
@@ -2627,7 +2562,6 @@ export async function collectPreOrderPayment(
   const lockId = buildPaymentTxnLockId(input.method, trimmedRef);
   const lockRef = lockId ? doc(db, 'payments_txn_locks', lockId) : null;
   const auditRef = doc(db, 'preOrderAudit', generateId('AUD'));
-  const notifRef = doc(db, 'preOrderNotifications', generateId('NTF'));
 
   let resultPayment!: PreOrderPayment;
   let resultOrder!: PreOrder;
@@ -2936,56 +2870,6 @@ export async function collectPreOrderPayment(
         timestamp: now,
       })
     );
-
-    if (nextStatus === 'pending') {
-      txn.set(
-        notifRef,
-        sanitizeData({
-          id: notifRef.id,
-          preOrderId,
-          preOrderNumber: order.preOrderNumber,
-          subBrand: order.subBrand,
-          type: 'payment_pending',
-          category: 'event',
-          severity: 'warning',
-          title: `Payment Pending Verification · ${order.preOrderNumber}`,
-          message: `${order.preOrderNumber}: ৳${safeAmount.toLocaleString()} via ${input.method} recorded by ${actor.name} awaiting verification.`,
-          targetTab: 'preorder_payments',
-          forRoles: ['superadmin', 'admin', 'manager'],
-          readBy: [],
-          customerPhone: order.customerPhone,
-          customerName: order.customerName,
-          dueAmount: patch.dueAmount,
-          preOrderStatus: order.status,
-          createdAt: now,
-          createdBy: actor.id,
-        } as PreOrderNotification)
-      );
-    } else {
-      txn.set(
-        notifRef,
-        sanitizeData({
-          id: notifRef.id,
-          preOrderId,
-          preOrderNumber: order.preOrderNumber,
-          subBrand: order.subBrand,
-          type: 'advance_received',
-          category: 'event',
-          severity: 'info',
-          title: `Advance Received · ${order.preOrderNumber}`,
-          message: `৳${safeAmount.toLocaleString()} (${input.method}) verified for ${order.customerName}. Remaining due: ৳${patch.dueAmount.toLocaleString()}.`,
-          targetTab: 'preorder_payments',
-          forRoles: ['superadmin', 'admin', 'manager', 'staff'],
-          readBy: [],
-          customerPhone: order.customerPhone,
-          customerName: order.customerName,
-          dueAmount: patch.dueAmount,
-          preOrderStatus: order.status,
-          createdAt: now,
-          createdBy: actor.id,
-        } as PreOrderNotification)
-      );
-    }
 
     resultPayment = paymentDoc;
     resultOrder = { ...order, ...patch };
@@ -3435,46 +3319,6 @@ export async function verifyPreOrderPayment(
           : 0,
       now,
     });
-
-    const vNotifRef = doc(db, 'preOrderNotifications', generateId('NTF'));
-    txn.set(
-      vNotifRef,
-      sanitizeData({
-        id: vNotifRef.id,
-        preOrderId,
-        preOrderNumber: order.preOrderNumber,
-        subBrand: order.subBrand,
-        type: decision === 'verified' ? 'payment_verified' : 'payment_rejected',
-        category: 'event',
-        severity: decision === 'verified' ? 'info' : 'warning',
-        title: `${
-          isSelf
-            ? decision === 'verified'
-              ? 'Payment Self-Verified (Super Admin)'
-              : 'Payment Self-Rejected (Super Admin)'
-            : decision === 'verified'
-            ? 'Payment Verified'
-            : opts.isDuplicateMark
-            ? 'Duplicate Payment Rejected'
-            : 'Payment Rejected'
-        } · ${order.preOrderNumber}`,
-        message:
-          decision === 'verified'
-            ? `৳${payment.amount.toLocaleString()} (${payment.method}) ${
-                isSelf ? 'self-verified by Super Admin' : `verified by ${actor.name}`
-              }.`
-            : `৳${payment.amount.toLocaleString()} rejected by ${actor.name}: ${paymentPatch.rejectionReason}`,
-        targetTab: 'preorder_payments',
-        forRoles: ['superadmin', 'admin', 'manager', 'staff'],
-        readBy: [],
-        customerPhone: order.customerPhone,
-        customerName: order.customerName,
-        dueAmount: patch.dueAmount,
-        preOrderStatus: order.status,
-        createdAt: now,
-        createdBy: actor.id,
-      } as PreOrderNotification)
-    );
   });
 
   if (postedFinanceOnVerify) {
@@ -4103,7 +3947,6 @@ export async function refundPreOrderPayment(
   const preOrderRef = doc(db, 'preOrders', preOrderId);
   const paymentRef = doc(db, 'preOrders', preOrderId, 'payments', paymentId);
   const auditRef = doc(db, 'preOrderAudit', generateId('AUD'));
-  const notifRef = doc(db, 'preOrderNotifications', generateId('NTF'));
 
   let resultPayment!: PreOrderPayment;
   let resultOrder!: PreOrder;
@@ -4295,30 +4138,6 @@ export async function refundPreOrderPayment(
         userRole: actor.role,
         timestamp: now,
       })
-    );
-
-    txn.set(
-      notifRef,
-      sanitizeData({
-        id: notifRef.id,
-        preOrderId,
-        preOrderNumber: order.preOrderNumber,
-        subBrand: order.subBrand,
-        type: 'refund_recorded',
-        category: 'event',
-        severity: 'warning',
-        title: `Customer Refund Recorded · ${order.preOrderNumber}`,
-        message: `${order.preOrderNumber}: ৳${safeAmount.toLocaleString()} refunded via ${input.method} by ${actor.name}.`,
-        targetTab: 'preorder_payments',
-        forRoles: ['superadmin', 'admin', 'manager', 'staff'],
-        readBy: [],
-        customerPhone: order.customerPhone,
-        customerName: order.customerName,
-        dueAmount: patch.dueAmount,
-        preOrderStatus: order.status,
-        createdAt: now,
-        createdBy: actor.id,
-      } as PreOrderNotification)
     );
 
     resultPayment = refundDoc;
@@ -5073,35 +4892,6 @@ export async function transitionPreOrderStatus(
       afterOrder: updatedOrder,
       now,
     });
-
-    const stMeta = mapStatusToNotificationType(toStatus);
-    const stNotifRef = doc(db, 'preOrderNotifications', generateId('NTF'));
-    txn.set(
-      stNotifRef,
-      sanitizeData({
-        id: stNotifRef.id,
-        preOrderId,
-        preOrderNumber: order.preOrderNumber,
-        subBrand: order.subBrand,
-        type: stMeta.type,
-        category: 'event',
-        severity: stMeta.severity,
-        title: `${toStatus} · ${order.preOrderNumber}`,
-        message: `${formatPreOrderProductLabel(order)} for ${order.customerName} moved from ${order.status} to ${toStatus}.${
-          noteTrimmed ? ` Note: ${noteTrimmed}` : ''
-        }`,
-        targetTab: stMeta.targetTab,
-        forRoles: ['superadmin', 'admin', 'manager', 'staff'],
-        readBy: [],
-        customerPhone: order.customerPhone,
-        customerName: order.customerName,
-        dueAmount: updatedOrder.dueAmount,
-        estimatedArrivalDate: updatedOrder.estimatedDeliveryDate,
-        preOrderStatus: toStatus,
-        createdAt: now,
-        createdBy: actor.id,
-      } as PreOrderNotification)
-    );
   });
 
   invalidatePreOrderDetailCache(preOrderId, ['order', 'statusHistory', 'auditLogs', 'accountingPostings']);
@@ -7292,15 +7082,6 @@ export async function getPreOrderAuditLogs(
   }
 }
 
-export async function markPreOrderNotificationRead(
-  notificationId: string,
-  userId: string
-): Promise<void> {
-  await updateDoc(doc(db, 'preOrderNotifications', notificationId), {
-    readBy: arrayUnion(userId),
-  });
-}
-
 // ==========================================
 // PART 6: RECEIVE STOCK, CONVERT TO SALE, CANCEL & RECONCILE, POSTINGS & INTEGRITY
 // ==========================================
@@ -8124,31 +7905,6 @@ export async function receivePreOrderStock(
       now,
     });
 
-    const recNotifRef = doc(db, 'preOrderNotifications', generateId('NTF'));
-    txn.set(
-      recNotifRef,
-      sanitizeData({
-        id: recNotifRef.id,
-        preOrderId,
-        preOrderNumber: prelimOrder.preOrderNumber,
-        subBrand: prelimOrder.subBrand,
-        type: 'stock_received',
-        category: 'event',
-        severity: 'info',
-        title: `Stock Received · ${prelimOrder.preOrderNumber}`,
-        message: `Received ${totalGoodUnits} good${totalDamagedUnits > 0 ? `, ${totalDamagedUnits} damaged` : ''} unit(s) for ${formatPreOrderProductLabel(updatedReceiveOrder)}. Status: ${nextStatus}.`,
-        targetTab: 'preorder_list',
-        forRoles: ['superadmin', 'admin', 'manager', 'staff'],
-        readBy: [],
-        customerPhone: prelimOrder.customerPhone,
-        customerName: prelimOrder.customerName,
-        dueAmount: prelimOrder.dueAmount,
-        preOrderStatus: nextStatus,
-        createdAt: now,
-        createdBy: actor.id,
-      } as PreOrderNotification)
-    );
-
     result = {
       receipt: receiptDoc,
       order: updatedReceiveOrder,
@@ -8861,31 +8617,6 @@ export async function convertPreOrderToSale(
       now,
     });
 
-    const convNotifRef = doc(db, 'preOrderNotifications', generateId('NTF'));
-    txn.set(
-      convNotifRef,
-      sanitizeData({
-        id: convNotifRef.id,
-        preOrderId,
-        preOrderNumber: po.preOrderNumber,
-        subBrand: po.subBrand,
-        type: 'ready_for_delivery',
-        category: 'event',
-        severity: 'info',
-        title: `Converted to Invoice ${invoiceNumber}`,
-        message: `${po.preOrderNumber} (${formatPreOrderProductLabel(po)}) for ${po.customerName} converted to Sales Order & Invoice ${invoiceNumber} (Due: ৳${conversionCalc.remainingDue.toLocaleString()}).`,
-        targetTab: 'preorder_list',
-        forRoles: ['superadmin', 'admin', 'manager', 'staff'],
-        readBy: [],
-        customerPhone: po.customerPhone,
-        customerName: po.customerName,
-        dueAmount: conversionCalc.remainingDue,
-        preOrderStatus: nextStatus,
-        createdAt: now,
-        createdBy: actor.id,
-      } as PreOrderNotification)
-    );
-
     result = {
       orderId,
       invoiceId,
@@ -9584,31 +9315,6 @@ export async function cancelAndReconcilePreOrder(
       now,
     });
 
-    const cancelNotifRef = doc(db, 'preOrderNotifications', generateId('NTF'));
-    txn.set(
-      cancelNotifRef,
-      sanitizeData({
-        id: cancelNotifRef.id,
-        preOrderId,
-        preOrderNumber: po.preOrderNumber,
-        subBrand: po.subBrand,
-        type: nextStatus === 'Refunded' ? 'refund_recorded' : 'cancelled',
-        category: 'event',
-        severity: 'warning',
-        title: `${nextStatus} · ${po.preOrderNumber}`,
-        message: `${po.preOrderNumber} (${po.customerName}) cancelled & reconciled. Refund: ৳${refundAmount.toLocaleString()}, Retained: ৳${retainedChargeAmount.toLocaleString()}.`,
-        targetTab: 'preorder_list',
-        forRoles: ['superadmin', 'admin', 'manager'],
-        readBy: [],
-        customerPhone: po.customerPhone,
-        customerName: po.customerName,
-        dueAmount: 0,
-        preOrderStatus: nextStatus,
-        createdAt: now,
-        createdBy: actor.id,
-      } as PreOrderNotification)
-    );
-
     result = {
       order: updatedCancelledOrder,
       cancellation: cancellationSummary,
@@ -9738,10 +9444,9 @@ export async function runPreOrderIntegrityCheck(): Promise<PreOrderIntegrityRepo
 }
 
 // ==========================================
-// PART 7: SETTINGS, OVERVIEW STATS, REMINDERS, CUSTOMER MESSAGES, REPORTS & SEARCH
+// PART 7: SETTINGS, OVERVIEW STATS, CUSTOMER MESSAGES & SEARCH
 // ==========================================
 
-let lastReminderSyncSessionKey = '';
 let preOrderSettingsMemory: { data: PreOrderSettings; ts: number } | null = null;
 let preOrderSettingsInFlight: Promise<PreOrderSettings> | null = null;
 const PRE_ORDER_SETTINGS_TTL_MS = 15 * 60 * 1000;
@@ -9866,117 +9571,6 @@ export async function rebuildPreOrderStats(
   ).catch(() => {});
 
   return { before: beforeStats, stats: nextStats, diffs };
-}
-
-export async function queryPreOrderNotifications(options?: {
-  limitCount?: number;
-  cursor?: QueryDocumentSnapshot<DocumentData> | null;
-}): Promise<{
-  items: PreOrderNotification[];
-  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
-  hasMore: boolean;
-}> {
-  if (!auth?.currentUser) {
-    return { items: [], lastDoc: null, hasMore: false };
-  }
-  const pageSize = Math.min(Math.max(Number(options?.limitCount) || 30, 1), 100);
-  const constraints: any[] = [orderBy('createdAt', 'desc')];
-  if (options?.cursor) {
-    constraints.push(startAfter(options.cursor));
-  }
-  constraints.push(limit(pageSize + 1));
-
-  const snap = await getDocs(query(collection(db, 'preOrderNotifications'), ...constraints));
-  const hasMore = snap.docs.length > pageSize;
-  const sliced = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
-  const items = sliced.map((d) => ({ ...(d.data() as PreOrderNotification), id: d.id }));
-  const lastDoc = sliced.length > 0 ? sliced[sliced.length - 1] : null;
-  return { items, lastDoc, hasMore };
-}
-
-export async function markAllPreOrderNotificationsRead(
-  notificationIds: string[],
-  userId: string
-): Promise<void> {
-  if (!notificationIds.length || !userId) return;
-  const unique = Array.from(new Set(notificationIds));
-  for (let i = 0; i < unique.length; i += 400) {
-    const chunk = unique.slice(i, i + 400);
-    const batch = writeBatch(db);
-    chunk.forEach((id) => {
-      batch.update(doc(db, 'preOrderNotifications', id), {
-        readBy: arrayUnion(userId),
-      });
-    });
-    await batch.commit();
-  }
-}
-
-export async function snoozePreOrderNotification(
-  notificationId: string,
-  userId: string,
-  durationDays: 1 | 3
-): Promise<number> {
-  const snoozedUntil = Date.now() + durationDays * 86400000;
-  await updateDoc(doc(db, 'preOrderNotifications', notificationId), {
-    [`snoozedUntilBy.${userId}`]: snoozedUntil,
-  });
-  return snoozedUntil;
-}
-
-export async function syncDailyTimeBasedReminders(options: {
-  settings?: PreOrderSettings;
-  actor: PreOrderActor;
-  allowedSubBrands?: string[];
-  force?: boolean;
-}): Promise<{ created: number; evaluated: number; skippedSessionGuard?: boolean }> {
-  if (!auth?.currentUser) return { created: 0, evaluated: 0 };
-  const todayIso = getTodayIsoDate();
-  const sessionKey = `${auth.currentUser.uid}_${todayIso}`;
-  if (!options.force && lastReminderSyncSessionKey === sessionKey) {
-    return { created: 0, evaluated: 0, skippedSessionGuard: true };
-  }
-
-  const settings = options.settings || (await getPreOrderSettings());
-  const activeSnap = await getDocs(
-    query(collection(db, 'preOrders'), orderBy('updatedAt', 'desc'), limit(250))
-  );
-  let orders = activeSnap.docs.map((d) => ({ ...(d.data() as PreOrder), id: d.id }));
-  if (options.allowedSubBrands && options.allowedSubBrands.length > 0) {
-    orders = orders.filter((o) => options.allowedSubBrands!.includes(o.subBrand));
-  }
-
-  const candidates = evaluateTimeBasedReminderCandidates(orders, settings, todayIso, Date.now());
-  if (candidates.length === 0) {
-    lastReminderSyncSessionKey = sessionKey;
-    return { created: 0, evaluated: orders.length };
-  }
-
-  // Check already-existing reminders for today in one query so we never overwrite user readBy/snoozedUntilBy
-  const dayKey = todayIso.replace(/-/g, '');
-  const existingTodaySnap = await getDocs(
-    query(collection(db, 'preOrderNotifications'), where('dayKey', '==', dayKey), limit(500))
-  ).catch(() => null);
-  const existingIds = new Set<string>();
-  existingTodaySnap?.forEach((d) => existingIds.add(d.id));
-
-  const missing = candidates.filter((c) => !existingIds.has(c.id));
-  let created = 0;
-
-  if (missing.length > 0) {
-    for (let i = 0; i < missing.length; i += 250) {
-      const chunk = missing.slice(i, i + 250);
-      const batch = writeBatch(db);
-      for (const rem of chunk) {
-        batch.set(doc(db, 'preOrderNotifications', rem.id), sanitizeData(rem));
-        created += 1;
-      }
-      await batch.commit().catch(() => {});
-    }
-  }
-
-  lastReminderSyncSessionKey = sessionKey;
-  return { created, evaluated: orders.length };
 }
 
 export async function logCustomerMessagePrepared(
@@ -10254,113 +9848,6 @@ export async function loadMorePreOrderAuditFeed(
     }
     throw err;
   }
-}
-
-export interface PreOrderReportsDataset {
-  preOrders: PreOrder[];
-  payments: PreOrderPayment[];
-  privateCostsByOrder: Record<string, PreOrderPrivateCost | null>;
-  suppliers: Supplier[];
-  supplierPayments: PreOrderSupplierPayment[];
-  postings: AccountingPosting[];
-  auditLogs: PreOrderAuditEntry[];
-}
-
-let preOrderReportsCache: {
-  key: string;
-  ts: number;
-  data: PreOrderReportsDataset;
-} | null = null;
-const preOrderReportsInFlight = new Map<string, Promise<PreOrderReportsDataset>>();
-
-export async function loadPreOrderReportsDataset(options: {
-  canViewProfit: boolean;
-  canViewSupplier: boolean;
-  allowedSubBrands?: string[];
-  forceRefresh?: boolean;
-}): Promise<PreOrderReportsDataset> {
-  if (!auth?.currentUser) {
-    return {
-      preOrders: [],
-      payments: [],
-      privateCostsByOrder: {},
-      suppliers: [],
-      supplierPayments: [],
-      postings: [],
-      auditLogs: [],
-    };
-  }
-  const cacheKey = `${auth.currentUser.uid}:${options.canViewProfit ? 1 : 0}:${options.canViewSupplier ? 1 : 0}:${(options.allowedSubBrands || []).join(',')}`;
-  if (
-    !options.forceRefresh &&
-    preOrderReportsCache &&
-    preOrderReportsCache.key === cacheKey &&
-    Date.now() - preOrderReportsCache.ts < PRE_ORDER_AUX_CACHE_TTL_MS
-  ) {
-    return preOrderReportsCache.data;
-  }
-
-  if (!options.forceRefresh) {
-    const existing = preOrderReportsInFlight.get(cacheKey);
-    if (existing) return existing;
-  }
-
-  const run = (async (): Promise<PreOrderReportsDataset> => {
-    const [ordersSnap, paymentsSnap, suppliers, supPays, postings, auditLogs] = await Promise.all([
-      getDocs(query(collection(db, 'preOrders'), orderBy('createdAt', 'desc'), limit(200))),
-      getDocs(query(collectionGroup(db, 'payments'), orderBy('createdAt', 'desc'), limit(250))).catch(
-        () => null
-      ),
-      options.canViewSupplier
-        ? getSuppliers().catch(() => [] as Supplier[])
-        : Promise.resolve([] as Supplier[]),
-      options.canViewSupplier
-        ? getPreOrderSupplierPayments(undefined, 150).catch(() => [] as PreOrderSupplierPayment[])
-        : Promise.resolve([] as PreOrderSupplierPayment[]),
-      options.canViewProfit
-        ? getPreOrderAccountingPostings(undefined, 200).catch(() => [] as AccountingPosting[])
-        : Promise.resolve([] as AccountingPosting[]),
-      getPreOrderAuditLogs(undefined, 100).catch(() => [] as PreOrderAuditEntry[]),
-    ]);
-
-    let preOrders = ordersSnap.docs.map((d) =>
-      withNormalizedPreOrderItems({ ...(d.data() as PreOrder), id: d.id })
-    );
-    if (options.allowedSubBrands && options.allowedSubBrands.length > 0) {
-      preOrders = preOrders.filter((o) => options.allowedSubBrands!.includes(o.subBrand));
-    }
-
-    let payments = paymentsSnap
-      ? paymentsSnap.docs.map((d) => ({ ...(d.data() as PreOrderPayment), id: d.id }))
-      : [];
-    if (options.allowedSubBrands && options.allowedSubBrands.length > 0) {
-      payments = payments.filter((p) => !p.subBrand || options.allowedSubBrands!.includes(p.subBrand));
-    }
-
-    const privateCostsByOrder =
-      options.canViewProfit || options.canViewSupplier
-        ? await getPreOrderPrivateCostsMap(preOrders.slice(0, 25).map((o) => o.id), { maxUncached: 25 })
-        : {};
-
-    const result: PreOrderReportsDataset = {
-      preOrders,
-      payments,
-      privateCostsByOrder,
-      suppliers,
-      supplierPayments: supPays,
-      postings,
-      auditLogs,
-    };
-    preOrderReportsCache = { key: cacheKey, ts: Date.now(), data: result };
-    return result;
-  })().finally(() => {
-    if (preOrderReportsInFlight.get(cacheKey) === run) {
-      preOrderReportsInFlight.delete(cacheKey);
-    }
-  });
-
-  preOrderReportsInFlight.set(cacheKey, run);
-  return run;
 }
 
 export async function getPreOrdersByCustomer(

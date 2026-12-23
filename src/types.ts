@@ -856,7 +856,6 @@ export type PreOrderPermissionKey =
   | 'preOrderConvertSale'
   | 'preOrderManageTracking'
   | 'preOrderSupplier'
-  | 'preOrderReports'
   | 'preOrderViewProfit';
 
 export type LegacyRolePermissionKey =
@@ -1400,56 +1399,6 @@ export interface PreOrderAuditEntry {
   timestamp: number;
 }
 
-export type PreOrderNotificationType =
-  | 'payment_pending'
-  | 'advance_received'
-  | 'payment_verified'
-  | 'payment_rejected'
-  | 'order_confirmed'
-  | 'status_update'
-  | 'shipment_updated'
-  | 'shipment_delayed'
-  | 'arrival_alert'
-  | 'arrival_soon'
-  | 'arrival_today'
-  | 'product_arrived'
-  | 'stock_received'
-  | 'due_payment_reminder'
-  | 'ready_for_delivery'
-  | 'out_for_delivery'
-  | 'delivered'
-  | 'cancelled'
-  | 'refund_alert'
-  | 'refund_recorded'
-  | 'link_sync_failed'
-  | 'general';
-
-export interface PreOrderNotification {
-  id: string;
-  preOrderId: string;
-  preOrderNumber: string;
-  subBrand?: string;
-  type: PreOrderNotificationType;
-  category?: 'event' | 'reminder';
-  severity?: 'info' | 'warning' | 'urgent';
-  title: string;
-  message: string;
-  targetTab: string;
-  forRoles?: string[];
-  forUserIds?: string[];
-  readBy: string[];
-  snoozedUntilBy?: Record<string, number>;
-  dayKey?: string;
-  reminderType?: string;
-  customerPhone?: string;
-  customerName?: string;
-  dueAmount?: number;
-  estimatedArrivalDate?: string;
-  preOrderStatus?: PreOrderStatus;
-  createdAt: number;
-  createdBy: string;
-}
-
 export interface PreOrderReceiptItemBreakdown {
   itemId: string;
   productId: string;
@@ -1676,15 +1625,6 @@ export type PreOrderMessageTemplatesMap = Record<PreOrderMessageTemplateKey, Bil
 
 export interface PreOrderSettings {
   id: string; // 'preOrderSettings'
-  enableArrivalSoonReminder: boolean;
-  enableArrivalTodayReminder: boolean;
-  enableDelayReminder: boolean;
-  enableDueReminder: boolean;
-  enableReadyDeliveryReminder: boolean;
-  arrivalReminderDays: number; // default 3
-  dueReminderDays: number; // default 7
-  delayGraceDays: number; // default 0
-  readyWaitingDays: number; // default 2
   receivedNotConvertedDays: number; // default 3 (Needs Attention N days)
   messageTemplates: PreOrderMessageTemplatesMap;
   updatedAt: number;

@@ -794,17 +794,8 @@ service cloud.firestore {
     }
 
     match /preOrderNotifications/{notificationId} {
-      allow read: if isWorkingOrExempt() && hasPreOrderPerm('preOrderView');
-      allow create: if isWorkingOrExempt() &&
-        (hasPreOrderPerm('preOrderView') || hasPreOrderPerm('preOrderCreate')) &&
-        request.resource.data.id == notificationId &&
-        request.resource.data.type is string &&
-        request.resource.data.title is string &&
-        request.resource.data.createdAt is number;
-      allow update: if isWorkingOrExempt() &&
-        hasPreOrderPerm('preOrderView') &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy', 'snoozedUntilBy']);
-      allow delete: if isSuperAdmin();
+      allow read: if isSuperAdmin();
+      allow write: if false;
     }
 
     match /preOrderStats/{docId} {

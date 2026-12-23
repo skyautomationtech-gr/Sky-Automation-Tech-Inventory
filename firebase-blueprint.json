@@ -1463,7 +1463,7 @@
     },
     "/preOrderNotifications/{notificationId}": {
       "schema": "PreOrderNotification",
-      "description": "Pre-order workflow notifications"
+      "description": "Legacy pre-order notifications (read-only for Super Admin; client writes blocked)"
     },
     "/preOrders/{preOrderId}/receipts/{receiptId}": {
       "schema": "PreOrderReceipt",
@@ -1475,7 +1475,7 @@
     },
     "/settings/preOrderSettings": {
       "schema": "PreOrderSettings",
-      "description": "Pre-Order reminder thresholds and EN/BN message templates settings document"
+      "description": "Pre-Order Needs Attention threshold and EN/BN message templates settings document"
     },
     "/preOrderStats/{docId}": {
       "schema": "PreOrderStats",

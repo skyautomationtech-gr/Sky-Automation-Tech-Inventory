@@ -226,21 +226,6 @@ const CustomerTrackingLinksView = lazyWithRetry(
   'src/components/PreOrders/CustomerTrackingLinksView.tsx',
   { label: 'Customer Tracking Links' }
 );
-const RemindersCenterView = lazyWithRetry(
-  () => import('./components/PreOrders/RemindersCenterView'),
-  'src/components/PreOrders/RemindersCenterView.tsx',
-  { label: 'Pre-Order Reminders' }
-);
-const PreOrderReportsView = lazyWithRetry(
-  () => import('./components/PreOrders/PreOrderReportsView'),
-  'src/components/PreOrders/PreOrderReportsView.tsx',
-  { label: 'Pre-Order Reports' }
-);
-const PreOrderHelpView = lazyWithRetry(
-  () => import('./components/PreOrders/PreOrderHelpView'),
-  'src/components/PreOrders/PreOrderHelpView.tsx',
-  { label: 'Pre-Order Guide' }
-);
 
 const RouteSkeleton: React.FC = () => (
   <div className="space-y-4 animate-pulse p-2">
@@ -1056,8 +1041,7 @@ function AppContent() {
         } else if (
           targetTab === 'preorder_overview' ||
           targetTab === 'preorder_list' ||
-          targetTab === 'preorder_payments' ||
-          targetTab === 'preorder_reminders'
+          targetTab === 'preorder_payments'
         ) {
           if (hasPermission(user, rolePermissions, 'preOrderView')) {
             const stats = await getPreOrderStatsSummary({ forceRefresh });
@@ -1429,6 +1413,11 @@ function AppContent() {
     'reports',
     'monthly_reports',
   ]);
+  const REMOVED_PREORDER_TABS = new Set([
+    'preorder_reminders',
+    'preorder_reports',
+    'preorder_help',
+  ]);
   const SUPERADMIN_ONLY_TABS = new Set([
     'settings',
     'finance',
@@ -1544,6 +1533,23 @@ function AppContent() {
         return;
       }
 
+      if (
+        REMOVED_PREORDER_TABS.has(queryTab) ||
+        REMOVED_PREORDER_TABS.has(hashTab) ||
+        REMOVED_PREORDER_TABS.has(pathSeg)
+      ) {
+        url.searchParams.delete('tab');
+        url.searchParams.delete('page');
+        url.hash = '';
+        if (REMOVED_PREORDER_TABS.has(pathSeg)) {
+          url.pathname = '/';
+        }
+        window.history.replaceState({}, '', url.pathname + url.search);
+        setCurrentTab('preorder_overview');
+        setCurrentSubAction(undefined);
+        return;
+      }
+
       const parsedFin = parseFinanceRouteFromUrl(window.location);
       if (parsedFin) {
         if (isUserSuperAdmin && hasPermission(user, rolePermissions, 'finView')) {
@@ -1568,6 +1574,11 @@ function AppContent() {
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
       showToast('Finance section was removed', 'info');
+    } else if (REMOVED_PREORDER_TABS.has(currentTab)) {
+      perfSetScreen('preorder_overview');
+      setMeterScreen('preorder_overview');
+      setCurrentTab('preorder_overview');
+      setCurrentSubAction(undefined);
     } else if (!isUserSuperAdmin && SUPERADMIN_ONLY_TABS.has(currentTab)) {
       clearFinanceBrowserUrlIfActive('dashboard');
       setCurrentTab('dashboard');
@@ -1583,6 +1594,9 @@ function AppContent() {
       setCurrentSubAction(undefined);
       showToast('Finance section was removed', 'info');
       return;
+    }
+    if (REMOVED_PREORDER_TABS.has(resolvedTab)) {
+      resolvedTab = 'preorder_overview';
     }
 
     if (resolvedTab === 'finance') {
@@ -2352,42 +2366,6 @@ function AppContent() {
               subBrands={subBrands}
               globalBrandFilter={globalBrandFilter}
               onNavigateSettings={isUserSuperAdmin ? () => navigateToTab('settings') : undefined}
-            />
-          </ErrorBoundary>
-        )}
-
-        {currentTab === 'preorder_reminders' && (
-          <ErrorBoundary fallbackTitle="Notifications & Reminders Center encountered an issue">
-            <RemindersCenterView
-              user={user}
-              rolePermissions={rolePermissions}
-              companySettings={companySettings}
-              subBrands={subBrands}
-              globalBrandFilter={globalBrandFilter}
-              onNavigate={navigateToTab}
-            />
-          </ErrorBoundary>
-        )}
-
-        {currentTab === 'preorder_reports' && (
-          <ErrorBoundary fallbackTitle="Pre-Order Reports encountered an issue">
-            <PreOrderReportsView
-              user={user}
-              rolePermissions={rolePermissions}
-              companySettings={companySettings}
-              subBrands={subBrands}
-              globalBrandFilter={globalBrandFilter}
-              onNavigate={navigateToTab}
-            />
-          </ErrorBoundary>
-        )}
-
-        {currentTab === 'preorder_help' && (
-          <ErrorBoundary fallbackTitle="Pre-Order Quick Guide encountered an issue">
-            <PreOrderHelpView
-              user={user}
-              rolePermissions={rolePermissions}
-              onNavigate={navigateToTab}
             />
           </ErrorBoundary>
         )}

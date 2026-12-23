@@ -5,12 +5,10 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
-  Bell,
   Boxes,
   CheckCircle2,
   Clock,
   CreditCard,
-  FileBarChart2,
   Link2Off,
   PackageCheck,
   Plane,
@@ -47,9 +45,11 @@ import {
   PRE_ORDER_STATUSES,
   formatBDT,
   getTodayIsoDate,
+  getPreOrderDay,
   hasPermission,
   isPreOrderAdminRole,
   isPreOrderOverdue,
+  toIsoDayFromTimestamp,
 } from '../../preOrders/constants';
 import { toPaisa } from '../../preOrders/calculations';
 import {
@@ -58,7 +58,6 @@ import {
   createEmptyPreOrderStats,
 } from '../../preOrders/stats';
 import { DEFAULT_PRE_ORDER_SETTINGS } from '../../preOrders/templates';
-import { getPreOrderDay, toIsoDayFromTimestamp } from '../../preOrders/reports';
 import {
   PreOrderDashboardData,
   actorFromUser,
@@ -182,7 +181,6 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
   const toast = useToast();
   const isAdmin = isPreOrderAdminRole(user.role);
   const canCreate = hasPermission(user, rolePermissions, 'preOrderCreate');
-  const canViewReports = hasPermission(user, rolePermissions, 'preOrderReports');
   const canViewProfit = hasPermission(user, rolePermissions, 'preOrderViewProfit');
   const canViewSupplier = hasPermission(user, rolePermissions, 'preOrderSupplier') || isAdmin;
 
@@ -723,24 +721,6 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
         >
           Update Tracking
         </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => onNavigate('preorder_reminders')}
-          leftIcon={<Bell size={14} />}
-        >
-          Reminders ({needsAttention.totalAlerts})
-        </Button>
-        {canViewReports && (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => onNavigate('preorder_reports')}
-            leftIcon={<FileBarChart2 size={14} />}
-          >
-            Reports &amp; Export
-          </Button>
-        )}
       </div>
 
       {/* 13 Core KPI Cards + Permitted Admin Finance Liability Cards */}
@@ -925,7 +905,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
             subtitle="Unconverted deposits held"
             icon={Wallet}
             accentClass="bg-purple-50 text-purple-600 dark:bg-purple-950/50 dark:text-purple-400"
-            onClick={() => onNavigate('preorder_reports')}
+            onClick={() => onNavigate('preorder_payments')}
           />
         )}
 
@@ -1140,7 +1120,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
                   },
                   {
                     key: 'duePast',
-                    label: `Orders with unpaid due ≥ ${settings.dueReminderDays} days`,
+                    label: 'Orders with unpaid due ≥ 7 days',
                     count: needsAttention.duePastDays.length,
                     badge: 'Follow-up',
                     badgeCls: 'bg-orange-50 text-orange-700 dark:bg-orange-950/50 dark:text-orange-300',

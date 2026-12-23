@@ -54,15 +54,6 @@ export const DEFAULT_PRE_ORDER_MESSAGE_TEMPLATES: PreOrderMessageTemplatesMap = 
 
 export const DEFAULT_PRE_ORDER_SETTINGS: PreOrderSettings = {
   id: 'preOrderSettings',
-  enableArrivalSoonReminder: true,
-  enableArrivalTodayReminder: true,
-  enableDelayReminder: true,
-  enableDueReminder: true,
-  enableReadyDeliveryReminder: true,
-  arrivalReminderDays: 3,
-  dueReminderDays: 7,
-  delayGraceDays: 0,
-  readyWaitingDays: 2,
   receivedNotConvertedDays: 3,
   messageTemplates: DEFAULT_PRE_ORDER_MESSAGE_TEMPLATES,
   updatedAt: 0,
@@ -83,15 +74,11 @@ export function mergeWithDefaultPreOrderSettings(raw?: Partial<PreOrderSettings>
   }
 
   return {
-    ...DEFAULT_PRE_ORDER_SETTINGS,
-    ...(raw || {}),
     id: 'preOrderSettings',
-    arrivalReminderDays: Math.max(1, Math.round(Number(raw?.arrivalReminderDays ?? DEFAULT_PRE_ORDER_SETTINGS.arrivalReminderDays))),
-    dueReminderDays: Math.max(1, Math.round(Number(raw?.dueReminderDays ?? DEFAULT_PRE_ORDER_SETTINGS.dueReminderDays))),
-    delayGraceDays: Math.max(0, Math.round(Number(raw?.delayGraceDays ?? DEFAULT_PRE_ORDER_SETTINGS.delayGraceDays))),
-    readyWaitingDays: Math.max(1, Math.round(Number(raw?.readyWaitingDays ?? DEFAULT_PRE_ORDER_SETTINGS.readyWaitingDays))),
     receivedNotConvertedDays: Math.max(1, Math.round(Number(raw?.receivedNotConvertedDays ?? DEFAULT_PRE_ORDER_SETTINGS.receivedNotConvertedDays))),
     messageTemplates: mergedTemplates,
+    updatedAt: Number(raw?.updatedAt ?? DEFAULT_PRE_ORDER_SETTINGS.updatedAt),
+    ...(raw?.updatedBy ? { updatedBy: raw.updatedBy } : {}),
   };
 }
 

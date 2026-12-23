@@ -1,7 +1,6 @@
 import {
   AccountingPosting,
   PreOrder,
-  PreOrderNotification,
   PreOrderPayment,
   PreOrderPrivateCost,
   PreOrderSettings,
@@ -11,10 +10,8 @@ import {
   PreOrderSupplierPayment,
 } from '../types';
 import {
-  PRE_ORDER_NOT_OVERDUE_STATUSES,
   PRE_ORDER_STATUSES,
   computeItemCostMap,
-  formatPreOrderProductLabel,
   getTodayIsoDate,
   isPreOrderOverdue,
   normalizePreOrderItems,
@@ -300,17 +297,10 @@ export interface NeedsAttentionBuckets {
   totalAlerts: number;
 }
 
-function diffDaysFromIso(isoDate: string, todayIso: string): number {
-  const a = new Date(`${isoDate}T00:00:00Z`).getTime();
-  const b = new Date(`${todayIso}T00:00:00Z`).getTime();
-  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
-  return Math.round((b - a) / 86400000);
-}
-
 export function computeNeedsAttentionBuckets(
   preOrders: PreOrder[],
   settings: PreOrderSettings,
-  todayIso: string = getTodayIsoDate(),
+  _todayIso: string = getTodayIsoDate(),
   nowMs: number = Date.now()
 ): NeedsAttentionBuckets {
   const overdueArrivals: PreOrder[] = [];
@@ -321,7 +311,7 @@ export function computeNeedsAttentionBuckets(
   const receivedNotDelivered: PreOrder[] = [];
   const trackingDisabledOrFailed: PreOrder[] = [];
 
-  const dueThresholdMs = Math.max(1, settings.dueReminderDays || 7) * 86400000;
+  const dueThresholdMs = 7 * 86400000;
   const recNotConvThresholdMs = Math.max(1, settings.receivedNotConvertedDays || 3) * 86400000;
 
   for (const po of preOrders || []) {
@@ -379,185 +369,4 @@ export function computeNeedsAttentionBuckets(
       receivedNotDelivered.length +
       trackingDisabledOrFailed.length,
   };
-}
-
-/**
- * Pure deterministic time-based reminder evaluator.
- * Produces one deterministic ID per (preOrderId + reminderType + YYYYMMDD) so client refreshes
- * never create duplicate notifications.
- */
-export function evaluateTimeBasedReminderCandidates(
-  preOrders: PreOrder[],
-  settings: PreOrderSettings,
-  todayIso: string = getTodayIsoDate(),
-  nowMs: number = Date.now()
-): PreOrderNotification[] {
-  const dayKey = todayIso.replace(/-/g, '');
-  const list: PreOrderNotification[] = [];
-
-  for (const po of preOrders || []) {
-    if (!po) continue;
-    const isTerminal = po.status === 'Delivered' || po.status === 'Cancelled' || po.status === 'Refunded';
-    if (isTerminal) continue;
-    const productLabel = formatPreOrderProductLabel(po);
-
-    // 1 & 2 & 3. Arrival soon, arrival today, shipment delay
-    if (po.estimatedDeliveryDate && !po.stockReceived && !PRE_ORDER_NOT_OVERDUE_STATUSES.includes(po.status)) {
-      const daysUntilArrival = diffDaysFromIso(todayIso, po.estimatedDeliveryDate); // positive = future
-      const daysLate = diffDaysFromIso(po.estimatedDeliveryDate, todayIso); // positive = past
-
-      if (settings.enableArrivalTodayReminder && daysUntilArrival === 0) {
-        const id = `REM_${po.id}_arrival_today_${dayKey}`;
-        list.push({
-          id,
-          preOrderId: po.id,
-          preOrderNumber: po.preOrderNumber,
-          subBrand: po.subBrand,
-          type: 'arrival_today',
-          category: 'reminder',
-          severity: 'warning',
-          title: `Expected Arrival Today · ${po.preOrderNumber}`,
-          message: `${productLabel} for ${po.customerName} is scheduled to arrive today (${po.estimatedDeliveryDate}).`,
-          targetTab: 'preorder_tracking',
-          forRoles: ['superadmin', 'admin', 'manager', 'staff'],
-          readBy: [],
-          dayKey,
-          reminderType: 'arrival_today',
-          customerPhone: po.customerPhone,
-          customerName: po.customerName,
-          dueAmount: po.dueAmount,
-          estimatedArrivalDate: po.estimatedDeliveryDate,
-          preOrderStatus: po.status,
-          createdAt: nowMs,
-          createdBy: 'system_reminder',
-        });
-      } else if (
-        settings.enableArrivalSoonReminder &&
-        daysUntilArrival > 0 &&
-        daysUntilArrival <= settings.arrivalReminderDays
-      ) {
-        const id = `REM_${po.id}_arrival_soon_${dayKey}`;
-        list.push({
-          id,
-          preOrderId: po.id,
-          preOrderNumber: po.preOrderNumber,
-          subBrand: po.subBrand,
-          type: 'arrival_soon',
-          category: 'reminder',
-          severity: 'info',
-          title: `Arrival in ${daysUntilArrival} day(s) · ${po.preOrderNumber}`,
-          message: `${productLabel} for ${po.customerName} is expected on ${po.estimatedDeliveryDate}.`,
-          targetTab: 'preorder_tracking',
-          forRoles: ['superadmin', 'admin', 'manager', 'staff'],
-          readBy: [],
-          dayKey,
-          reminderType: 'arrival_soon',
-          customerPhone: po.customerPhone,
-          customerName: po.customerName,
-          dueAmount: po.dueAmount,
-          estimatedArrivalDate: po.estimatedDeliveryDate,
-          preOrderStatus: po.status,
-          createdAt: nowMs,
-          createdBy: 'system_reminder',
-        });
-      } else if (settings.enableDelayReminder && daysLate > settings.delayGraceDays) {
-        const id = `REM_${po.id}_shipment_delayed_${dayKey}`;
-        list.push({
-          id,
-          preOrderId: po.id,
-          preOrderNumber: po.preOrderNumber,
-          subBrand: po.subBrand,
-          type: 'shipment_delayed',
-          category: 'reminder',
-          severity: 'urgent',
-          title: `Shipment Delayed (${daysLate}d late) · ${po.preOrderNumber}`,
-          message: `${productLabel} (${po.status}) missed ETA ${po.estimatedDeliveryDate}. Notify customer or update ETA.`,
-          targetTab: 'preorder_tracking',
-          forRoles: ['superadmin', 'admin', 'manager', 'staff'],
-          readBy: [],
-          dayKey,
-          reminderType: 'shipment_delayed',
-          customerPhone: po.customerPhone,
-          customerName: po.customerName,
-          dueAmount: po.dueAmount,
-          estimatedArrivalDate: po.estimatedDeliveryDate,
-          preOrderStatus: po.status,
-          createdAt: nowMs,
-          createdBy: 'system_reminder',
-        });
-      }
-    }
-
-    // 4. Due payment reminder
-    const ageDays = Math.floor((nowMs - (po.createdAt || nowMs)) / 86400000);
-    if (
-      settings.enableDueReminder &&
-      toPaisa(po.dueAmount) > 0 &&
-      (po.status === 'Arrived in Bangladesh' ||
-        po.status === 'Received in Stock' ||
-        po.status === 'Ready for Delivery' ||
-        ageDays >= settings.dueReminderDays)
-    ) {
-      const id = `REM_${po.id}_due_payment_${dayKey}`;
-      list.push({
-        id,
-        preOrderId: po.id,
-        preOrderNumber: po.preOrderNumber,
-        subBrand: po.subBrand,
-        type: 'due_payment_reminder',
-        category: 'reminder',
-        severity: po.status === 'Ready for Delivery' ? 'urgent' : 'warning',
-        title: `Due Payment Reminder · ${po.preOrderNumber}`,
-        message: `${po.customerName} has ৳${Number(po.dueAmount || 0).toLocaleString()} remaining due (${po.status}).`,
-        targetTab: 'preorder_payments',
-        forRoles: ['superadmin', 'admin', 'manager', 'staff'],
-        readBy: [],
-        dayKey,
-        reminderType: 'due_payment',
-        customerPhone: po.customerPhone,
-        customerName: po.customerName,
-        dueAmount: po.dueAmount,
-        estimatedArrivalDate: po.estimatedDeliveryDate,
-        preOrderStatus: po.status,
-        createdAt: nowMs,
-        createdBy: 'system_reminder',
-      });
-    }
-
-    // 5. Ready for delivery waiting too long
-    const lastStageTs = (po as any).lastStatusChangeAt || po.updatedAt || po.createdAt || nowMs;
-    const daysAtReady = Math.floor((nowMs - lastStageTs) / 86400000);
-    if (
-      settings.enableReadyDeliveryReminder &&
-      po.status === 'Ready for Delivery' &&
-      daysAtReady >= settings.readyWaitingDays
-    ) {
-      const id = `REM_${po.id}_ready_waiting_${dayKey}`;
-      list.push({
-        id,
-        preOrderId: po.id,
-        preOrderNumber: po.preOrderNumber,
-        subBrand: po.subBrand,
-        type: 'ready_for_delivery',
-        category: 'reminder',
-        severity: 'warning',
-        title: `Ready for Delivery Waiting (${daysAtReady}d) · ${po.preOrderNumber}`,
-        message: `${productLabel} for ${po.customerName} has been Ready for Delivery for ${daysAtReady} day(s).`,
-        targetTab: 'preorder_list',
-        forRoles: ['superadmin', 'admin', 'manager', 'staff'],
-        readBy: [],
-        dayKey,
-        reminderType: 'ready_waiting',
-        customerPhone: po.customerPhone,
-        customerName: po.customerName,
-        dueAmount: po.dueAmount,
-        estimatedArrivalDate: po.estimatedDeliveryDate,
-        preOrderStatus: po.status,
-        createdAt: nowMs,
-        createdBy: 'system_reminder',
-      });
-    }
-  }
-
-  return list;
 }

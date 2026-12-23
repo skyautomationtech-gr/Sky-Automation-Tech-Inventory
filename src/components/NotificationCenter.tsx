@@ -8,23 +8,15 @@ import {
   ShoppingBag,
   Clock,
   UserCheck,
-  ExternalLink,
-  Plane,
   RefreshCw,
   CheckCircle2,
   XCircle,
 } from 'lucide-react';
 import {
-  collection,
-  getDocs,
-  limit,
-  orderBy,
-  query,
   isBreakerOrQuotaStopError,
 } from '../firebase/meteredFirestore';
 import type {
   AppNotification,
-  PreOrderNotification,
   Product,
   RolePermissionsMap,
   UserProfile,
@@ -37,10 +29,7 @@ import {
   getPendingApprovalUsers,
   getProductAvailableStock,
 } from '../firebase/db';
-import { hasPermission } from '../preOrders/constants';
-import { auth, db } from '../firebase/config';
-import { perfTrackRead } from '../utils/perfLogger';
-import { formatBrandBadgeMeta, getUserAllowedSubBrandIds, isLegacySatCode } from '../utils/subBrands';
+import { auth } from '../firebase/config';
 
 interface NotificationCenterProps {
   user: UserProfile | null;
@@ -54,7 +43,7 @@ interface NotificationCenterProps {
 
 interface UnifiedNotificationItem {
   id: string;
-  source: 'erp' | 'preorder';
+  source: 'erp';
   type: string;
   title: string;
   message: string;
@@ -63,9 +52,6 @@ interface UnifiedNotificationItem {
   targetScreen?: string;
   subAction?: string;
   targetId?: string;
-  preOrderId?: string;
-  subBrand?: string;
-  severity?: 'info' | 'warning' | 'urgent';
 }
 
 interface PanelPosition {
@@ -164,25 +150,11 @@ export default function NotificationCenter({
   const pendingApprovalCacheRef = useRef<{ ts: number; count: number }>({ ts: 0, count: 0 });
 
   const isSuperAdmin = user?.role === 'superadmin' || (user?.role as string) === 'super_admin';
-  const isAdminOrOwner = isSuperAdmin || user?.role === 'admin';
-  const canViewPreOrders =
-    Boolean(user) &&
-    (isSuperAdmin || rolePermissionsReady) &&
-    hasPermission(user, rolePermissions, 'preOrderView');
 
-  const subBrandAccessKey = Array.isArray(user?.subBrandAccess)
-    ? user.subBrandAccess.join(',')
-    : '';
-  const allowedSubBrands = useMemo<string[] | null>(() => {
-    if (!user?.id || isAdminOrOwner) return null; // null = unrestricted (all selling + legacy)
-    return getUserAllowedSubBrandIds(user);
-  }, [user?.id, subBrandAccessKey, isAdminOrOwner]);
-
-  // Compile unified notifications from Firestore docs + Inventory alerts + User approvals + Pre-Order reminders
+  // Compile unified notifications from Firestore docs + Inventory alerts + User approvals
   const compileNotificationsList = useCallback(
     async (
-      dbNotifs: AppNotification[],
-      poNotifs: PreOrderNotification[]
+      dbNotifs: AppNotification[]
     ): Promise<UnifiedNotificationItem[]> => {
       if (!user) return [];
       const readSet = locallyReadRef.current;
@@ -270,50 +242,13 @@ export default function NotificationCenter({
         }
       }
 
-      // 4. Pre-Order Notifications & Reminders
-      if (canViewPreOrders) {
-        const nowMs = Date.now();
-        poNotifs.forEach((poNotif) => {
-          if (
-            allowedSubBrands !== null &&
-            poNotif.subBrand &&
-            !isLegacySatCode(poNotif.subBrand) &&
-            !allowedSubBrands.includes(poNotif.subBrand)
-          ) {
-            return;
-          }
-          if (allowedSubBrands !== null && poNotif.subBrand && isLegacySatCode(poNotif.subBrand)) {
-            return;
-          }
-          const snoozedUntil = poNotif.snoozedUntilBy?.[user.id] || 0;
-          if (snoozedUntil > nowMs) return;
-
-          mergedMap.set(`po_${poNotif.id}`, {
-            id: poNotif.id,
-            source: 'preorder',
-            type: poNotif.type,
-            title: poNotif.title,
-            message: poNotif.message,
-            createdAt: poNotif.createdAt,
-            read: Boolean(poNotif.readBy?.includes(user.id)),
-            targetScreen: poNotif.targetTab || 'preorder_list',
-            preOrderId: poNotif.preOrderId,
-            subBrand: poNotif.subBrand
-              ? formatBrandBadgeMeta(poNotif.subBrand).shortLabel
-              : undefined,
-            severity: poNotif.severity,
-          });
-        });
-      }
-
       return Array.from(mergedMap.values()).sort((a, b) => b.createdAt - a.createdAt);
     },
-    [user, isSuperAdmin, propProducts, canViewPreOrders, allowedSubBrands]
+    [user, isSuperAdmin, propProducts]
   );
 
-  // Latest snapshot refs so realtime listeners & product updates NEVER tear down Firestore subscriptions
+  // Latest snapshot refs so product updates NEVER trigger Firestore reads
   const latestErpRef = useRef<AppNotification[]>([]);
-  const latestPoRef = useRef<PreOrderNotification[]>([]);
   const compileFnRef = useRef(compileNotificationsList);
   compileFnRef.current = compileNotificationsList;
 
@@ -325,28 +260,11 @@ export default function NotificationCenter({
       pendingApprovalCacheRef.current.ts = 0; // force fresh pending-users check on explicit refresh
     }
     try {
-      const [dbNotifs, poSnap] = await Promise.all([
-        getNotifications(true, { limitCount: 15, forceRefresh }),
-        canViewPreOrders
-          ? getDocs(
-              query(
-                collection(db, 'preOrderNotifications'),
-                orderBy('createdAt', 'desc'),
-                limit(10)
-              )
-            )
-          : Promise.resolve(null),
-      ]);
-
-      const poItems: PreOrderNotification[] = poSnap
-        ? poSnap.docs.map((d) => ({ ...(d.data() as PreOrderNotification), id: d.id }))
-        : [];
-      if (poSnap) perfTrackRead('preOrderNotifications/manualFetch', poSnap.size || 1);
+      const dbNotifs = await getNotifications(true, { limitCount: 15, forceRefresh });
 
       latestErpRef.current = dbNotifs;
-      latestPoRef.current = poItems;
 
-      const compiled = await compileFnRef.current(dbNotifs, poItems);
+      const compiled = await compileFnRef.current(dbNotifs);
       setNotifications(compiled);
       setHasLoadedOnce(true);
     } catch (err: any) {
@@ -361,19 +279,12 @@ export default function NotificationCenter({
     } finally {
       setLoading(false);
     }
-  }, [user?.id, canViewPreOrders]);
-
-  // Zero background listeners: only reset pre-order cache if permission is lost
-  useEffect(() => {
-    if (!canViewPreOrders) {
-      latestPoRef.current = [];
-    }
-  }, [canViewPreOrders]);
+  }, [user?.id]);
 
   // Re-compile locally from in-memory refs when products array updates (0 Firestore reads)
   useEffect(() => {
     if (!auth?.currentUser || !user?.id || !hasLoadedOnce) return;
-    compileFnRef.current(latestErpRef.current, latestPoRef.current)
+    compileFnRef.current(latestErpRef.current)
       .then((compiled) => setNotifications(compiled))
       .catch(() => {});
   }, [propProducts, hasLoadedOnce, user?.id]);
@@ -514,51 +425,28 @@ export default function NotificationCenter({
     const erpUnreadIds = unread
       .filter(
         (n) =>
-          n.source === 'erp' &&
           !n.id.startsWith('low_stock') &&
           !n.id.startsWith('pending')
       )
-      .map((n) => n.id);
-    const poUnreadIds = unread
-      .filter((n) => n.source === 'preorder')
       .map((n) => n.id);
 
     markSyntheticIdsRead(syntheticIds);
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
 
-    await Promise.all([
-      erpUnreadIds.length > 0
-        ? markAllNotificationsRead(erpUnreadIds, user.id).catch(() => {})
-        : Promise.resolve(),
-      poUnreadIds.length > 0
-        ? import('../firebase/preOrderDb')
-            .then((m) => m.markAllPreOrderNotificationsRead(poUnreadIds, user.id))
-            .catch(() => {})
-        : Promise.resolve(),
-    ]);
+    if (erpUnreadIds.length > 0) {
+      await markAllNotificationsRead(erpUnreadIds, user.id).catch(() => {});
+    }
   };
 
   const handleItemClick = async (notif: UnifiedNotificationItem) => {
     if (!notif.read && user) {
-      if (
-        notif.source === 'erp' &&
-        (notif.id.startsWith('low_stock') || notif.id.startsWith('pending'))
-      ) {
+      if (notif.id.startsWith('low_stock') || notif.id.startsWith('pending')) {
         markSyntheticIdsRead([notif.id]);
       }
       setNotifications((prev) =>
-        prev.map((n) =>
-          n.id === notif.id && n.source === notif.source ? { ...n, read: true } : n
-        )
+        prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n))
       );
-      if (notif.source === 'preorder') {
-        await import('../firebase/preOrderDb')
-          .then((m) => m.markAllPreOrderNotificationsRead([notif.id], user.id))
-          .catch(() => {});
-      } else if (
-        !notif.id.startsWith('low_stock') &&
-        !notif.id.startsWith('pending')
-      ) {
+      if (!notif.id.startsWith('low_stock') && !notif.id.startsWith('pending')) {
         await markNotificationRead(notif.id, user.id).catch(() => {});
       }
     }
@@ -571,28 +459,12 @@ export default function NotificationCenter({
         (notif.type === 'pending_approval' && (targetTab === 'users' || targetTab === 'products')
           ? 'pending'
           : undefined);
-      onNavigate(
-        targetTab,
-        targetSubAction,
-        notif.source === 'preorder' ? notif.preOrderId || null : notif.targetId || null
-      );
+      onNavigate(targetTab, targetSubAction, notif.targetId || null);
       setIsOpen(false);
     }
   };
 
   const getIconForItem = (item: UnifiedNotificationItem) => {
-    if (item.source === 'preorder') {
-      if (item.severity === 'urgent') {
-        return <AlertTriangle size={16} className="text-rose-500" />;
-      }
-      if (item.type.includes('arrival') || item.type.includes('delay')) {
-        return <Plane size={16} className="text-[#D4AF37]" />;
-      }
-      if (item.type.includes('payment') || item.type.includes('due')) {
-        return <Clock size={16} className="text-amber-500" />;
-      }
-      return <ShoppingBag size={16} className="text-blue-500" />;
-    }
     switch (item.type) {
       case 'low_stock':
         return <AlertTriangle size={16} className="text-amber-500" />;
@@ -674,20 +546,6 @@ export default function NotificationCenter({
                   >
                     <CheckCheck size={13} />
                     <span>Mark all read</span>
-                  </button>
-                )}
-
-                {canViewPreOrders && onNavigate && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsOpen(false);
-                      onNavigate('preorder_reminders');
-                    }}
-                    className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-[#D4AF37] flex items-center gap-1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40 rounded px-1 py-0.5"
-                  >
-                    <span>Reminder Center</span>
-                    <ExternalLink size={11} />
                   </button>
                 )}
               </div>

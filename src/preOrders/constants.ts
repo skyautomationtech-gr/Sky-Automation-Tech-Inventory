@@ -441,11 +441,6 @@ export const PRE_ORDER_PERMISSION_META: Array<{
     description: 'Manage pre-order China suppliers and supplier payment ledgers',
   },
   {
-    key: 'preOrderReports',
-    label: 'Pre-Order Reports',
-    description: 'View Pre-Order analytics, audit logs, and export history',
-  },
-  {
     key: 'preOrderViewProfit',
     label: 'View Cost, Profit & Internal Notes',
     description: 'Access restricted China cost, shipping cost, profit margin & internal notes',
@@ -465,7 +460,6 @@ export const DEFAULT_PRE_ORDER_PERMISSIONS: Record<'superadmin' | 'admin' | 'man
     preOrderConvertSale: true,
     preOrderManageTracking: true,
     preOrderSupplier: true,
-    preOrderReports: true,
     preOrderViewProfit: true,
   },
   admin: {
@@ -480,7 +474,6 @@ export const DEFAULT_PRE_ORDER_PERMISSIONS: Record<'superadmin' | 'admin' | 'man
     preOrderConvertSale: true,
     preOrderManageTracking: true,
     preOrderSupplier: true,
-    preOrderReports: true,
     preOrderViewProfit: true,
   },
   manager: {
@@ -495,7 +488,6 @@ export const DEFAULT_PRE_ORDER_PERMISSIONS: Record<'superadmin' | 'admin' | 'man
     preOrderConvertSale: true,
     preOrderManageTracking: true,
     preOrderSupplier: true,
-    preOrderReports: true,
     preOrderViewProfit: false,
   },
   staff: {
@@ -510,7 +502,6 @@ export const DEFAULT_PRE_ORDER_PERMISSIONS: Record<'superadmin' | 'admin' | 'man
     preOrderConvertSale: false,
     preOrderManageTracking: false,
     preOrderSupplier: false,
-    preOrderReports: false,
     preOrderViewProfit: false,
   },
 };
@@ -631,10 +622,7 @@ export type PreOrderTabId =
   | 'preorder_payments'
   | 'preorder_tracking'
   | 'preorder_links'
-  | 'preorder_suppliers'
-  | 'preorder_reminders'
-  | 'preorder_reports'
-  | 'preorder_help';
+  | 'preorder_suppliers';
 
 export interface PreOrderNavItemMeta {
   id: PreOrderTabId;
@@ -685,24 +673,6 @@ export const PRE_ORDER_NAV_ITEMS: readonly PreOrderNavItemMeta[] = [
     label: 'Supplier Management',
     description: 'Record China supplier disbursements, RMB/USD conversions, and procurement references.',
     requiredPermission: 'preOrderSupplier',
-  },
-  {
-    id: 'preorder_reminders',
-    label: 'Notifications & Reminders',
-    description: 'Review event alerts, time-based arrival/due reminders, snoozes, and customer message templates.',
-    requiredPermission: 'preOrderView',
-  },
-  {
-    id: 'preorder_reports',
-    label: 'Reports & History',
-    description: 'Analyze pre-order volume, dues, profit margins, and immutable audit trails.',
-    requiredPermission: 'preOrderReports',
-  },
-  {
-    id: 'preorder_help',
-    label: 'Help & Guide',
-    description: 'Workflow steps, status definitions, advance/refund policies, and tracking link security.',
-    requiredPermission: 'preOrderView',
   },
 ] as const;
 
@@ -913,5 +883,14 @@ export function computeItemCostMap(
     };
   }
   return map;
+}
+
+export function toIsoDayFromTimestamp(ts?: number): string {
+  if (!ts || !Number.isFinite(ts)) return getTodayIsoDate();
+  return getDhakaIsoDate(ts);
+}
+
+export function getPreOrderDay(po: Pick<PreOrder, 'orderDate' | 'createdAt'>): string {
+  return po.orderDate || toIsoDayFromTimestamp(po.createdAt);
 }
 

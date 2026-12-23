@@ -2038,7 +2038,7 @@ export default function UserManagement({
             {/* Pre-Order Permissions Section */}
             <div className="space-y-2">
               <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-amber-700">
-                Pre-Order Management Permissions (13)
+                Pre-Order Management Permissions ({PRE_ORDER_PERMISSION_META.length})
               </h3>
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-left border-collapse">
