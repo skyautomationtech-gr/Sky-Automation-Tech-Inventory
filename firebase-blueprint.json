@@ -1314,6 +1314,56 @@
         "updatedAt": { "type": "number" }
       },
       "required": ["id", "date", "productSalesRevenue", "cogs", "totalCollected", "lastLedgerEntryId", "updatedAt"]
+    },
+    "HRStaff": {
+      "title": "HRStaff",
+      "description": "HR staff profile and contract timeline record (no salary, NID, bank, or password fields)",
+      "type": "object",
+      "properties": {
+        "hrId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "emergencyContactName": { "type": "string" },
+        "emergencyContactPhone": { "type": "string" },
+        "joiningDate": { "type": "string" },
+        "contractStartDate": { "type": "string" },
+        "contractEndDate": { "type": "string" },
+        "contractMonths": { "type": "number" },
+        "status": { "type": "string", "enum": ["Active", "Inactive", "Suspended"] },
+        "linkedUserUid": { "type": "string" },
+        "linkedUserName": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "createdByUid": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "reviewIndex": { "type": "object" }
+      },
+      "required": [
+        "hrId",
+        "fullName",
+        "phone",
+        "joiningDate",
+        "contractStartDate",
+        "contractEndDate",
+        "contractMonths",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HRCounter": {
+      "title": "HRCounter",
+      "description": "Sequential HR-0001 ID counter document",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "nextNumber": { "type": "number" },
+        "lastHrId": { "type": "string" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["nextNumber"]
     }
   },
   "firestore": {
@@ -1564,6 +1614,14 @@
     "/fin_summary/{summaryId}": {
       "schema": "FinGlobalSummary",
       "description": "New Finance Module: Pre-aggregated global and daily_{YYYY-MM-DD} financial summary documents updated atomically inside ledger transactions"
+    },
+    "/hr_staff/{hrId}": {
+      "schema": "HRStaff",
+      "description": "HR Management staff profiles and contracts (Super Admin write; Admin reviewIndex-only update for Part 2; hrView read)"
+    },
+    "/hr_counters/{counterId}": {
+      "schema": "HRCounter",
+      "description": "HR Management ID counter (main doc only; Super Admin read/write inside create transaction)"
     }
   }
 }

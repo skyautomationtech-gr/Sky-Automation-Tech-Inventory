@@ -425,6 +425,7 @@ export const dbCache = {
     _colorsCache = null;
     _modelsCache = null;
     _settingsCache = null;
+    localStore.invalidate('hr_staff_list');
   },
 };
 

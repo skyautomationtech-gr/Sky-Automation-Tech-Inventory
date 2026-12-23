@@ -874,7 +874,13 @@ export type LegacyRolePermissionKey =
 
 export type FinPermissionKey = 'finView' | 'finManage';
 
-export type AppPermissionKey = LegacyRolePermissionKey | PreOrderPermissionKey | FinPermissionKey;
+export type HrPermissionKey = 'hrView' | 'hrManage' | 'hrReview';
+
+export type AppPermissionKey =
+  | LegacyRolePermissionKey
+  | PreOrderPermissionKey
+  | FinPermissionKey
+  | HrPermissionKey;
 
 export type RolePermissionSet = Record<AppPermissionKey, boolean>;
 
@@ -2748,5 +2754,37 @@ export interface FinBalanceIntegrityReport {
   checkedAt: number;
 }
 
+export type HrStaffStatus = 'Active' | 'Inactive' | 'Suspended';
+export type HrDisplayStatus = HrStaffStatus | 'Contract Expired';
 
+export interface HrStaffProfile {
+  id: string;
+  hrId: string;
+  fullName: string;
+  photoUrl?: string;
+  phone: string;
+  email?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  joiningDate: string; // YYYY-MM-DD (Asia/Dhaka)
+  contractStartDate: string; // YYYY-MM-DD
+  contractEndDate: string; // YYYY-MM-DD
+  contractMonths: number;
+  status: HrStaffStatus;
+  linkedUserUid?: string;
+  linkedUserName?: string;
+  createdAt: number;
+  updatedAt: number;
+  createdByUid?: string;
+  updatedByUid?: string;
+  reviewIndex?: Record<string, unknown>;
+}
 
+export interface HrDashboardMetrics {
+  total: number;
+  active: number;
+  inactive: number;
+  contractExpired: number;
+  suspended: number;
+  endingWithin30Days: number;
+}

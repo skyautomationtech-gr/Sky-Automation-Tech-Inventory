@@ -506,6 +506,59 @@ export const DEFAULT_PRE_ORDER_PERMISSIONS: Record<'superadmin' | 'admin' | 'man
   },
 };
 
+export interface HrPermissionMetaItem {
+  key: 'hrView' | 'hrReview' | 'hrManage';
+  label: string;
+  description: string;
+  superAdminOnly?: boolean;
+}
+
+export const HR_PERMISSION_META: HrPermissionMetaItem[] = [
+  {
+    key: 'hrView',
+    label: 'View HR Management',
+    description: 'Read-only access to HR profiles, contracts, and dashboard metrics',
+  },
+  {
+    key: 'hrReview',
+    label: 'Submit HR Reviews',
+    description: 'Submit and view HR performance reviews (Part 2)',
+  },
+  {
+    key: 'hrManage',
+    label: 'Manage HR Profiles & Contracts',
+    description: 'Create or edit HR profiles, contracts, joining dates, and statuses (Super Admin only)',
+    superAdminOnly: true,
+  },
+];
+
+export const DEFAULT_HR_PERMISSIONS: Record<'superadmin' | 'admin' | 'manager' | 'staff', {
+  hrView: boolean;
+  hrManage: boolean;
+  hrReview: boolean;
+}> = {
+  superadmin: {
+    hrView: true,
+    hrManage: true,
+    hrReview: true,
+  },
+  admin: {
+    hrView: true,
+    hrManage: false,
+    hrReview: true,
+  },
+  manager: {
+    hrView: false,
+    hrManage: false,
+    hrReview: false,
+  },
+  staff: {
+    hrView: false,
+    hrManage: false,
+    hrReview: false,
+  },
+};
+
 export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
   superadmin: {
     addProduct: true,
@@ -521,6 +574,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     viewFinanceSummary: true,
     finView: true,
     finManage: true,
+    ...DEFAULT_HR_PERMISSIONS.superadmin,
     ...DEFAULT_PRE_ORDER_PERMISSIONS.superadmin,
   },
   admin: {
@@ -537,6 +591,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     viewFinanceSummary: false,
     finView: false,
     finManage: false,
+    ...DEFAULT_HR_PERMISSIONS.admin,
     ...DEFAULT_PRE_ORDER_PERMISSIONS.admin,
   },
   manager: {
@@ -553,6 +608,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     viewFinanceSummary: false,
     finView: false,
     finManage: false,
+    ...DEFAULT_HR_PERMISSIONS.manager,
     ...DEFAULT_PRE_ORDER_PERMISSIONS.manager,
   },
   staff: {
@@ -569,16 +625,25 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     viewFinanceSummary: false,
     finView: false,
     finManage: false,
+    ...DEFAULT_HR_PERMISSIONS.staff,
     ...DEFAULT_PRE_ORDER_PERMISSIONS.staff,
   },
 };
 
 export function mergeWithDefaultRolePermissions(raw?: RolePermissionsMap | null): RolePermissionsMap {
   return {
-    superadmin: { ...DEFAULT_ROLE_PERMISSIONS.superadmin, ...(raw?.superadmin || {}), finView: true, finManage: true },
-    admin: { ...DEFAULT_ROLE_PERMISSIONS.admin, ...(raw?.admin || {}), finView: false, finManage: false },
-    manager: { ...DEFAULT_ROLE_PERMISSIONS.manager, ...(raw?.manager || {}), viewFinanceSummary: false, finView: false, finManage: false },
-    staff: { ...DEFAULT_ROLE_PERMISSIONS.staff, ...(raw?.staff || {}), viewFinanceSummary: false, finView: false, finManage: false },
+    superadmin: {
+      ...DEFAULT_ROLE_PERMISSIONS.superadmin,
+      ...(raw?.superadmin || {}),
+      finView: true,
+      finManage: true,
+      hrView: true,
+      hrManage: true,
+      hrReview: true,
+    },
+    admin: { ...DEFAULT_ROLE_PERMISSIONS.admin, ...(raw?.admin || {}), finView: false, finManage: false, hrManage: false },
+    manager: { ...DEFAULT_ROLE_PERMISSIONS.manager, ...(raw?.manager || {}), viewFinanceSummary: false, finView: false, finManage: false, hrManage: false },
+    staff: { ...DEFAULT_ROLE_PERMISSIONS.staff, ...(raw?.staff || {}), viewFinanceSummary: false, finView: false, finManage: false, hrManage: false },
   };
 }
 
@@ -590,8 +655,8 @@ export function hasPermission(
   if (!user) return false;
   const normalizedRole = user.role === ('super_admin' as any) ? 'superadmin' : user.role;
 
-  // Hard RBAC lock: Finance permissions are strictly Super Admin only (granted to nobody else).
-  if (key === 'finView' || key === 'finManage') {
+  // Hard RBAC lock: Finance & HR Manage permissions are strictly Super Admin only (granted to nobody else).
+  if (key === 'finView' || key === 'finManage' || key === 'hrManage') {
     return normalizedRole === 'superadmin';
   }
 

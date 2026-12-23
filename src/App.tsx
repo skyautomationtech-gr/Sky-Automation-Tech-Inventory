@@ -175,6 +175,11 @@ const SupplierManagement = lazyWithRetry(
   'src/components/SupplierManagement.tsx',
   { label: 'Supplier Directory' }
 );
+const HrManagementView = lazyWithRetry(
+  () => import('./components/HR/HrManagementView'),
+  'src/components/HR/HrManagementView.tsx',
+  { label: 'HR Management' }
+);
 const CompanySettingsView = lazyWithRetry(
   () => import('./components/CompanySettingsView'),
   'src/components/CompanySettingsView.tsx',
@@ -1633,6 +1638,13 @@ function AppContent() {
       clearFinanceBrowserUrlIfActive(resolvedTab);
     }
 
+    if (resolvedTab === 'hr' && !hasPermission(user, rolePermissions, 'hrView')) {
+      clearFinanceBrowserUrlIfActive('dashboard');
+      setCurrentTab('dashboard');
+      setCurrentSubAction(undefined);
+      return;
+    }
+
     const normalizedSub = normalizeDefaultSubAction(resolvedTab, subAction);
     perfSetScreen(resolvedTab);
     setMeterScreen(resolvedTab);
@@ -2521,6 +2533,16 @@ function AppContent() {
               subBrands={subBrands}
               companySettings={companySettings}
               globalBrandFilter={globalBrandFilter}
+            />
+          </ErrorBoundary>
+        )}
+
+        {/* Tab HR: HR Management View */}
+        {currentTab === 'hr' && (
+          <ErrorBoundary fallbackTitle="HR Management encountered an issue">
+            <HrManagementView
+              user={user}
+              rolePermissions={rolePermissions}
             />
           </ErrorBoundary>
         )}

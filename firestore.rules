@@ -1492,5 +1492,118 @@ service cloud.firestore {
         );
       allow delete: if false;
     }
+
+    // ==========================================
+    // HR MANAGEMENT (PART 1: PROFILES & CONTRACTS)
+    // ==========================================
+    function hasHrPerm(permKey) {
+      return isSuperAdmin() || (
+        permKey != 'hrManage' &&
+        isWorkingOrExempt() && (
+          (userData().keys().hasAny(['permissionOverrides']) &&
+           userData().permissionOverrides is map &&
+           userData().permissionOverrides.keys().hasAny([permKey]))
+            ? userData().permissionOverrides[permKey] == true
+            : (hasRolePermsDoc() &&
+               rolePermsData().keys().hasAny([userRole()]) &&
+               rolePermsData()[userRole()] is map &&
+               rolePermsData()[userRole()].keys().hasAny([permKey])
+                ? rolePermsData()[userRole()][permKey] == true
+                : (userRole() == 'admin' && permKey in ['hrView', 'hrReview']))
+        )
+      );
+    }
+
+    function hasForbiddenHrSensitiveKeys(data) {
+      return hasForbiddenPasswordKeys(data) || data.keys().hasAny([
+        'salary', 'basicSalary', 'grossSalary', 'wage', 'compensation',
+        'nid', 'nidNumber', 'nationalId',
+        'bank', 'bankName', 'bankAccount', 'bankDetails', 'accountNumber', 'routingNumber', 'iban'
+      ]);
+    }
+
+    function isValidHrStaffPayload(data) {
+      return !hasForbiddenHrSensitiveKeys(data) &&
+        data.keys().hasAll([
+          'hrId', 'fullName', 'phone', 'joiningDate',
+          'contractStartDate', 'contractEndDate', 'contractMonths',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'hrId', 'fullName', 'photoUrl', 'phone', 'email',
+          'emergencyContactName', 'emergencyContactPhone',
+          'joiningDate', 'contractStartDate', 'contractEndDate', 'contractMonths',
+          'status', 'linkedUserUid', 'linkedUserName',
+          'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid', 'reviewIndex'
+        ]) &&
+        data.hrId is string &&
+        data.hrId.matches('^HR-[0-9]{4,}$') &&
+        data.fullName is string &&
+        data.fullName.size() >= 2 &&
+        data.fullName.size() <= 120 &&
+        data.phone is string &&
+        data.phone.size() >= 6 &&
+        data.phone.size() <= 30 &&
+        data.joiningDate is string &&
+        data.joiningDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.contractStartDate is string &&
+        data.contractStartDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.contractEndDate is string &&
+        data.contractEndDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.contractEndDate > data.contractStartDate &&
+        data.contractMonths is number &&
+        data.contractMonths > 0 &&
+        data.status in ['Active', 'Inactive', 'Suspended'] &&
+        data.createdAt is number &&
+        data.updatedAt is number &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000 && !data.photoUrl.matches('^data:.*'))) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+        (!('emergencyContactName' in data) || (data.emergencyContactName is string && data.emergencyContactName.size() <= 120)) &&
+        (!('emergencyContactPhone' in data) || (data.emergencyContactPhone is string && data.emergencyContactPhone.size() <= 30)) &&
+        (!('linkedUserUid' in data) || (data.linkedUserUid is string && data.linkedUserUid.size() <= 128)) &&
+        (!('linkedUserName' in data) || (data.linkedUserName is string && data.linkedUserName.size() <= 120)) &&
+        (!('createdByUid' in data) || (data.createdByUid is string && data.createdByUid.size() <= 128)) &&
+        (!('updatedByUid' in data) || (data.updatedByUid is string && data.updatedByUid.size() <= 128)) &&
+        (!('reviewIndex' in data) || data.reviewIndex is map);
+    }
+
+    match /hr_counters/{counterId} {
+      allow read: if isSuperAdmin() && counterId == 'main';
+      allow create, update: if isSuperAdmin() &&
+        counterId == 'main' &&
+        !hasForbiddenHrSensitiveKeys(request.resource.data) &&
+        request.resource.data.keys().hasAll(['nextNumber']) &&
+        request.resource.data.keys().hasOnly(['id', 'nextNumber', 'lastHrId', 'updatedAt']) &&
+        request.resource.data.nextNumber is number &&
+        request.resource.data.nextNumber >= 1 &&
+        (!('id' in request.resource.data) || request.resource.data.id == 'main') &&
+        (!('lastHrId' in request.resource.data) || (request.resource.data.lastHrId is string && request.resource.data.lastHrId.matches('^HR-[0-9]{4,}$'))) &&
+        (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is number);
+      allow delete: if false;
+    }
+
+    match /hr_staff/{hrId} {
+      allow get: if isValidId(hrId) && hasHrPerm('hrView');
+      allow list: if hasHrPerm('hrView') && (isSuperAdmin() || request.query.limit <= 100);
+      allow create: if isValidId(hrId) &&
+        isSuperAdmin() &&
+        isValidHrStaffPayload(request.resource.data);
+      allow update: if isValidId(hrId) &&
+        !hasForbiddenHrSensitiveKeys(request.resource.data) && (
+          (
+            isSuperAdmin() &&
+            isValidHrStaffPayload(request.resource.data) &&
+            request.resource.data.hrId == resource.data.hrId &&
+            request.resource.data.createdAt == resource.data.createdAt
+          ) ||
+          (
+            isAdminWorking() &&
+            hasHrPerm('hrReview') &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reviewIndex']) &&
+            (!('reviewIndex' in request.resource.data) || request.resource.data.reviewIndex is map)
+          )
+        );
+      allow delete: if false;
+    }
   }
 }

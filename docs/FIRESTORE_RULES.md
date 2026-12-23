@@ -56,4 +56,11 @@ Every developer and future change to Sky Automation Tech must strictly adhere to
   - **Manual Tools & Migrations**: Integrity Check, Rebuild Stats, Backfill Locks, Tracking Bulk Sync, Legacy Migrations, and Excel/CSV Exports all require confirmation displaying **"will read about N documents"**. Integrity Check skips subcollections for reconciled orders. `deleteCategory`, `migrateProductBarcodes`, and `applyHistoricalBrandReassignment` use `writeBatch`.
   - **Firestore Index & Rule Hygiene**: Every runtime `query()` is bounded with `limit(...)` (except `getCountFromServer`/`getAggregateFromServer` server aggregates and `where(documentId(), 'in', chunk)` capped at 30 IDs). Only **1** `onSnapshot` listener is mounted at runtime (`DashboardView` -> `dashboard_summary/inventory`) and is properly unsubscribed on unmount.
 
-*(Updated: Pre-Order Cleanup Verification — 2026-12-23)*
+- **HR Management (Part 1: Profiles, Contracts, Dashboard)**:
+  - **Open HR Management**: **1 query** (`hr_staff` ordered by `hrId`, `limit(100)`) cold -> **0 reads** on reopen within **15-minute** `localStore` TTL cache, **0 writes** (`useEffect` never writes).
+  - **Dashboard KPIs, Search, Status Filter & Profile Detail**: **0 reads** (computed client-side in `Asia/Dhaka` from the loaded list; `"Contract Expired"` is browser-computed and never written to Firestore).
+  - **Create HR Profile**: **1 `runTransaction`** (`hr_counters/main` 1 read + 1 write + 1 `hr_staff` write) and patches the 15-min cache in place (**0 re-fetch reads**).
+  - **Edit HR Profile**: **1 `updateDoc`** (`hr_staff/{id}`) and patches the 15-min cache in place (**0 re-fetch reads**).
+
+*(Updated: HR Management Part 1 — 2026-12-23)*
+

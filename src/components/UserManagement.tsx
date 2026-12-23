@@ -31,6 +31,7 @@ import {
 } from '../firebase/preOrderDb';
 import {
   DEFAULT_ROLE_PERMISSIONS,
+  HR_PERMISSION_META,
   PRE_ORDER_PERMISSION_META,
   mergeWithDefaultRolePermissions,
 } from '../preOrders/constants';
@@ -255,6 +256,9 @@ export default function UserManagement({
     permKey: keyof RolePermissionSet,
     checked: boolean
   ) => {
+    if (permKey === 'hrManage' || permKey === 'finView' || permKey === 'finManage') {
+      return;
+    }
     setRolePermsMatrix((prev) => ({
       ...prev,
       [roleKey]: {
@@ -1516,6 +1520,56 @@ export default function UserManagement({
                           })}
                         </div>
                       </div>
+                      <div className="pt-2 border-t border-slate-200/70">
+                        <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-teal-700 mb-2">
+                          HR Management Overrides
+                        </p>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {HR_PERMISSION_META.map((perm) => {
+                            const lockedSuperAdminOnly = Boolean(perm.superAdminOnly);
+                            const roleMap = rolePermsMatrix[selectedRole] || DEFAULT_PERMISSIONS[selectedRole] || DEFAULT_PERMISSIONS.staff;
+                            const defaultVal = lockedSuperAdminOnly ? false : Boolean(roleMap?.[perm.key]);
+                            const override = permissionOverrides[perm.key];
+                            const effective = lockedSuperAdminOnly
+                              ? false
+                              : override !== undefined
+                              ? override
+                              : defaultVal;
+
+                            return (
+                              <label
+                                key={perm.key}
+                                title={perm.description}
+                                className={`p-2 rounded-lg border flex items-center justify-between text-[11px] font-medium transition ${
+                                  lockedSuperAdminOnly
+                                    ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                                    : effective
+                                    ? 'bg-white border-teal-300 text-slate-900 cursor-pointer'
+                                    : 'bg-slate-100 border-slate-200 text-slate-400 cursor-pointer'
+                                }`}
+                              >
+                                <span className="truncate mr-1">
+                                  {perm.label}
+                                  {lockedSuperAdminOnly ? ' (Super Admin)' : ''}
+                                </span>
+                                <input
+                                  type="checkbox"
+                                  disabled={lockedSuperAdminOnly}
+                                  checked={effective}
+                                  onChange={(e) => {
+                                    if (lockedSuperAdminOnly) return;
+                                    setPermissionOverrides((prev) => ({
+                                      ...prev,
+                                      [perm.key]: e.target.checked,
+                                    }));
+                                  }}
+                                  className="w-3.5 h-3.5 rounded border-slate-300 text-teal-600 disabled:opacity-40"
+                                />
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -2119,6 +2173,59 @@ export default function UserManagement({
                 </table>
               </div>
             </div>
+
+            {/* HR Management Permissions Section */}
+            <div className="space-y-2">
+              <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-teal-700">
+                HR Management Permissions ({HR_PERMISSION_META.length})
+              </h3>
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                      <th className="py-2.5 px-3.5">Permission</th>
+                      <th className="py-2.5 px-3 text-center w-24">Admin</th>
+                      <th className="py-2.5 px-3 text-center w-24">Manager</th>
+                      <th className="py-2.5 px-3 text-center w-24">Staff</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {HR_PERMISSION_META.map((perm) => (
+                      <tr key={perm.key} className="hover:bg-slate-50/70">
+                        <td className="py-2.5 px-3.5">
+                          <div className="font-bold text-slate-900 flex items-center gap-2">
+                            <span>{perm.label}</span>
+                            {perm.superAdminOnly && (
+                              <span className="text-[10px] font-mono uppercase tracking-wider text-amber-700">
+                                · Super Admin Only
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500">{perm.description}</div>
+                        </td>
+                        {(['admin', 'manager', 'staff'] as const).map((roleKey) => {
+                          const locked = Boolean(perm.superAdminOnly);
+                          const checked = locked ? false : Boolean(rolePermsMatrix[roleKey]?.[perm.key]);
+                          return (
+                            <td key={roleKey} className="py-2.5 px-3 text-center">
+                              <input
+                                type="checkbox"
+                                disabled={locked}
+                                checked={checked}
+                                onChange={(e) =>
+                                  handleToggleRoleMatrixPerm(roleKey, perm.key, e.target.checked)
+                                }
+                                className="w-4 h-4 rounded border-slate-300 text-teal-600 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                              />
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         ) : (
           /* PENDING APPROVALS LIST */
@@ -2322,6 +2429,62 @@ export default function UserManagement({
                             }));
                           }}
                           className="w-4 h-4 rounded border-slate-300 text-teal-600 shrink-0"
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-teal-700 mb-2">
+                  HR Management Permissions
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {HR_PERMISSION_META.map((perm) => {
+                    const lockedSuperAdminOnly = Boolean(perm.superAdminOnly);
+                    const isTargetSuperAdmin =
+                      overrideTargetUser.role === 'superadmin' ||
+                      (overrideTargetUser.role as string) === 'super_admin';
+                    const roleMap =
+                      rolePermsMatrix[overrideTargetUser.role] ||
+                      DEFAULT_PERMISSIONS[overrideTargetUser.role] ||
+                      DEFAULT_PERMISSIONS.staff;
+                    const baseVal = lockedSuperAdminOnly ? isTargetSuperAdmin : Boolean(roleMap?.[perm.key]);
+                    const effective = lockedSuperAdminOnly
+                      ? isTargetSuperAdmin
+                      : typeof overrideDraft[perm.key] === 'boolean'
+                      ? overrideDraft[perm.key]
+                      : baseVal;
+                    return (
+                      <label
+                        key={perm.key}
+                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs ${
+                          lockedSuperAdminOnly
+                            ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed'
+                            : effective
+                            ? 'bg-teal-50/50 border-teal-300 text-slate-900 cursor-pointer'
+                            : 'bg-slate-50 border-slate-200 text-slate-500 cursor-pointer'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold truncate">
+                            {perm.label}
+                            {lockedSuperAdminOnly ? ' (Super Admin Only)' : ''}
+                          </div>
+                          <div className="text-[10px] text-slate-500 truncate">{perm.description}</div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          disabled={lockedSuperAdminOnly}
+                          checked={effective}
+                          onChange={(e) => {
+                            if (lockedSuperAdminOnly) return;
+                            setOverrideDraft((prev) => ({
+                              ...prev,
+                              [perm.key]: e.target.checked,
+                            }));
+                          }}
+                          className="w-4 h-4 rounded border-slate-300 text-teal-600 shrink-0 disabled:opacity-40"
                         />
                       </label>
                     );

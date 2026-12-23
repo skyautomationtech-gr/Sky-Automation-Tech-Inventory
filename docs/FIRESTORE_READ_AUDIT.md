@@ -584,3 +584,22 @@ Permanently removed **"Notifications & Reminders"** (`preorder_reminders`), **"R
 | **Pre-Order Reports (`PreOrderReportsView`, `loadPreOrderReportsDataset`)** | **250–700 reads** per Load Report click | **0 reads / 0 writes** (view & dataset loader removed) | Route `preorder_reports` redirects to `preorder_overview` |
 | **Help & Guide (`PreOrderHelpView`)** | **0 reads / 0 writes** | **0 reads / 0 writes** (view removed) | Route `preorder_help` redirects to `preorder_overview` |
 | **Firestore Rules (`preOrderNotifications`)** | Writable by working pre-order users | `allow read: if isSuperAdmin(); allow write: if false;` | Existing `preOrderNotifications` documents left untouched in Firestore |
+
+---
+
+# HR Management (Part 1: Profiles, Contracts, Dashboard)
+
+Added **HR Management** under **People & CRM** (`tab: 'hr'`) with RBAC permissions `hrView` (Admin default ON), `hrManage` (Super Admin ONLY — locked in UI, helpers, and `firestore.rules`), and `hrReview` (Admin default ON, prepared for Part 2).
+
+## 16. HR Management Read & Write Cost Breakdown
+
+| Action | Firestore Reads | Firestore Writes | Notes |
+|---|---|---|---|
+| **Open HR Management (cold)** | **1 query** (`<= 100` docs, `limit(100)`) | **0** | Cached in RAM + `localStore` for **15 minutes** |
+| **Re-open HR Management (< 15m)** | **0** | **0** | Served from 15-minute `hr_staff_list` cache |
+| **HR Dashboard KPIs / Search / Status Filter** | **0** | **0** | All KPIs and `"Contract Expired"` status computed client-side (`Asia/Dhaka`) |
+| **Open HR Profile Detail Modal** | **0** | **0** | Reads from loaded record in memory |
+| **Create HR Profile (Super Admin Save)** | **1** (`hr_counters/main` txn read) | **2** (`hr_counters/main` + `hr_staff/{id}` inside `runTransaction`) | Updates 15m cache in place (**0** re-fetch reads) |
+| **Edit HR Profile (Super Admin Save)** | **0** | **1** (`hr_staff/{id}` `updateDoc`) | Updates 15m cache in place (**0** re-fetch reads) |
+| **Manual Refresh Button** | **1 query** (`<= 100` docs) | **0** | Explicit click only |
+

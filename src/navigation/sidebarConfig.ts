@@ -90,6 +90,7 @@ export function buildSidebarGroups({
   const isPrivileged = isSuperAdmin || user?.role === 'admin';
   const canViewPreOrders = hasPermission(user, rolePermissions, 'preOrderView');
   const canViewFinance = isSuperAdmin && hasPermission(user, rolePermissions, 'finView');
+  const canViewHr = hasPermission(user, rolePermissions, 'hrView');
 
   const visiblePreOrderSubItems = canViewPreOrders
     ? PRE_ORDER_NAV_ITEMS.filter((item) =>
@@ -336,6 +337,16 @@ export function buildSidebarGroups({
           tab: 'suppliers',
           keywords: 'suppliers vendors procurement',
         },
+        ...(canViewHr
+          ? [
+              {
+                id: 'crm_hr',
+                label: 'HR Management',
+                tab: 'hr',
+                keywords: 'hr staff employees contracts profiles joining tenure',
+              },
+            ]
+          : []),
         ...(isSuperAdmin
           ? [
               {
