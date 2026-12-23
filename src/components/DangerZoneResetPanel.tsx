@@ -48,6 +48,7 @@ import {
   getDailyDeleteCount,
   loadSavedResetState,
   runBusinessDataResetEngine,
+  sendOwnerVerificationEmail,
   type ResetEngineController,
   type ResetFinalReport,
   type ResetRulesCheckResult,
@@ -158,11 +159,14 @@ export const DangerZoneResetPanel: React.FC<DangerZoneResetPanelProps> = ({
   const [dailyCounterVersion, setDailyCounterVersion] = useState(0);
   const [checkingRules, setCheckingRules] = useState(false);
   const [rulesCheckResult, setRulesCheckResult] = useState<ResetRulesCheckResult | null>(null);
+  const [sendingVerification, setSendingVerification] = useState(false);
+  const [verificationMsg, setVerificationMsg] = useState('');
   const resetControllerRef = useRef<ResetEngineController | null>(null);
 
   const handleCheckResetRules = async () => {
     setCheckingRules(true);
     setRulesCheckResult(null);
+    setVerificationMsg('');
     try {
       const res = await checkResetWindowRulesStatus(user);
       setRulesCheckResult(res);
@@ -175,6 +179,22 @@ export const DangerZoneResetPanel: React.FC<DangerZoneResetPanelProps> = ({
       });
     } finally {
       setCheckingRules(false);
+    }
+  };
+
+  const handleSendVerificationEmail = async () => {
+    setSendingVerification(true);
+    setVerificationMsg('');
+    try {
+      const res = await sendOwnerVerificationEmail(user);
+      setVerificationMsg(res.message);
+      if (res.alreadyVerified) {
+        await handleCheckResetRules();
+      }
+    } catch (err: any) {
+      setVerificationMsg(err?.message || 'Failed to send verification email.');
+    } finally {
+      setSendingVerification(false);
     }
   };
 
@@ -801,18 +821,39 @@ export const DangerZoneResetPanel: React.FC<DangerZoneResetPanelProps> = ({
 
         {rulesCheckResult && (
           <div
-            className={`p-3 rounded-xl border text-xs font-semibold flex items-start gap-2 ${
+            className={`p-3 rounded-xl border text-xs font-semibold space-y-2 ${
               rulesCheckResult.ready
                 ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
                 : 'bg-rose-50 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200'
             }`}
           >
-            {rulesCheckResult.ready ? (
-              <CheckCircle2 size={15} className="shrink-0 mt-0.5 text-emerald-600" />
-            ) : (
-              <AlertTriangle size={15} className="shrink-0 mt-0.5 text-rose-600" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-start gap-2">
+                {rulesCheckResult.ready ? (
+                  <CheckCircle2 size={15} className="shrink-0 mt-0.5 text-emerald-600" />
+                ) : (
+                  <AlertTriangle size={15} className="shrink-0 mt-0.5 text-rose-600" />
+                )}
+                <span>{rulesCheckResult.message}</span>
+              </div>
+              {!rulesCheckResult.emailVerified &&
+                rulesCheckResult.email.toLowerCase() === 'skyautomationtech@gmail.com' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSendVerificationEmail()}
+                    disabled={sendingVerification}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-400 text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+                  >
+                    {sendingVerification && <Loader2 size={12} className="animate-spin" />}
+                    <span>{sendingVerification ? 'Sending…' : 'Send verification email'}</span>
+                  </button>
+                )}
+            </div>
+            {verificationMsg && (
+              <div className="p-2 rounded-lg bg-white/80 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-[11px]">
+                {verificationMsg}
+              </div>
             )}
-            <span>{rulesCheckResult.message}</span>
           </div>
         )}
 

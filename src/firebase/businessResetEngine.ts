@@ -26,6 +26,7 @@ import {
   where,
   writeBatch,
 } from './meteredFirestore';
+import { sendEmailVerification } from 'firebase/auth';
 import { auth, db } from './config';
 import { dbCache, isPermanentSuperAdminEmail, localStore } from './sessionProfile';
 import { invalidateHrStaffCache } from './hrDb';
@@ -265,11 +266,43 @@ export interface ResetRulesCheckResult {
  * docs/firestore.rules.reset-window.txt is currently published and the signed-in
  * owner email token is verified.
  */
+export async function sendOwnerVerificationEmail(
+  user: UserProfile | null | undefined
+): Promise<{ sent: boolean; alreadyVerified: boolean; message: string }> {
+  assertSuperAdminOwner(user);
+  const currentUser = auth?.currentUser;
+  if (!currentUser) {
+    throw new Error('No active Firebase Auth session found. Please sign in again.');
+  }
+  await currentUser.reload().catch(() => {});
+  if (currentUser.emailVerified) {
+    await currentUser.getIdToken(true).catch(() => {});
+    return {
+      sent: false,
+      alreadyVerified: true,
+      message: 'Your email is already verified! Click "Check reset rules (1 read)" now.',
+    };
+  }
+  await sendEmailVerification(currentUser);
+  return {
+    sent: true,
+    alreadyVerified: false,
+    message:
+      'Verification link sent to skyautomationtech@gmail.com! Open Gmail (check Inbox/Spam), click the link, then click "Check reset rules (1 read)".',
+  };
+}
+
 export async function checkResetWindowRulesStatus(
   user: UserProfile | null | undefined
 ): Promise<ResetRulesCheckResult> {
   assertSuperAdminOwner(user);
   const currentUser = auth?.currentUser;
+  if (currentUser && !currentUser.emailVerified) {
+    await currentUser.reload().catch(() => {});
+    if (currentUser.emailVerified) {
+      await currentUser.getIdToken(true).catch(() => {});
+    }
+  }
   const email = String(currentUser?.email || user?.email || '');
   const emailVerified = Boolean(currentUser?.emailVerified);
 
@@ -278,7 +311,7 @@ export async function checkResetWindowRulesStatus(
       ready: false,
       email: '',
       emailVerified: false,
-      message: 'No active Firebase Auth session found. Please sign out and sign in again with Google.',
+      message: 'No active Firebase Auth session found. Please sign out and sign in again.',
     };
   }
   if (!emailVerified) {
@@ -286,7 +319,7 @@ export async function checkResetWindowRulesStatus(
       ready: false,
       email,
       emailVerified: false,
-      message: `Signed in as ${email}, but email_verified is false. Temporary reset rules require email_verified == true.`,
+      message: `Signed in as ${email}, but email_verified is false. Click "Send verification email" below, click the link in Gmail (check Inbox/Spam), then click "Check reset rules (1 read)" again.`,
     };
   }
   if (email.toLowerCase() !== 'skyautomationtech@gmail.com') {
