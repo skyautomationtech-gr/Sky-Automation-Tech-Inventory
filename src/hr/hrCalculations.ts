@@ -1,6 +1,9 @@
 import type {
   HrDashboardMetrics,
   HrDisplayStatus,
+  HrRecentReviewDashboardItem,
+  HrReviewIndexEntry,
+  HrReviewType,
   HrStaffProfile,
   HrStaffStatus,
 } from '../types';
@@ -382,3 +385,276 @@ export function validateHrStaffInput(
 
   return { valid: true };
 }
+
+// ==========================================
+// HR REVIEWS (PART 2) PURE HELPERS
+// ==========================================
+
+export const HR_REVIEW_TTL_DAYS = 40;
+export const HR_REVIEW_TTL_MS = HR_REVIEW_TTL_DAYS * 24 * 60 * 60 * 1000;
+export const HR_REVIEW_RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+export const HR_REVIEW_INDEX_MAX = 40;
+export const HR_REVIEW_SNIPPET_MAX = 80;
+
+export function getHrReviewType(rating: number): HrReviewType {
+  if (rating >= 4) return 'good';
+  if (rating <= 2) return 'bad';
+  return 'mixed';
+}
+
+export function buildHrReviewSnippet(input: {
+  goodPoints?: string;
+  badPoints?: string;
+  improvement?: string;
+  description?: string;
+}): string {
+  const candidates = [
+    input.description,
+    input.goodPoints,
+    input.badPoints,
+    input.improvement,
+  ]
+    .map((s) => String(s || '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+  if (candidates.length === 0) return '';
+  const raw = candidates[0];
+  if (raw.length <= HR_REVIEW_SNIPPET_MAX) return raw;
+  return raw.slice(0, HR_REVIEW_SNIPPET_MAX - 1).trimEnd() + '…';
+}
+
+export function isHrReviewActive(
+  expiresAtMs: number | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  return typeof expiresAtMs === 'number' && Number.isFinite(expiresAtMs) && expiresAtMs > nowMs;
+}
+
+export function normalizeHrReviewIndexArray(raw: unknown): HrReviewIndexEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const entries: HrReviewIndexEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, any>;
+    const rating = Math.round(Number(rec.rating || 0));
+    if (!rec.id || rating < 1 || rating > 5) continue;
+    const type: HrReviewType =
+      rec.type === 'good' || rec.type === 'bad' || rec.type === 'mixed'
+        ? rec.type
+        : getHrReviewType(rating);
+    entries.push({
+      id: String(rec.id),
+      rating,
+      type,
+      reviewerName: String(rec.reviewerName || 'Reviewer').slice(0, 120),
+      dateMs: Number(rec.dateMs || 0),
+      expiresAtMs: Number(rec.expiresAtMs || 0),
+      snippet: String(rec.snippet || '').slice(0, HR_REVIEW_SNIPPET_MAX),
+    });
+  }
+  return entries;
+}
+
+export function pruneAndAppendReviewIndex(
+  existing: HrReviewIndexEntry[] | undefined,
+  newEntry: HrReviewIndexEntry,
+  nowMs: number = Date.now()
+): HrReviewIndexEntry[] {
+  const activeExisting = normalizeHrReviewIndexArray(existing).filter(
+    (item) => item.id !== newEntry.id && isHrReviewActive(item.expiresAtMs, nowMs)
+  );
+  return [newEntry, ...activeExisting]
+    .sort((a, b) => b.dateMs - a.dateMs)
+    .slice(0, HR_REVIEW_INDEX_MAX);
+}
+
+export function canViewerSeeHrReviews(
+  profile: Pick<HrStaffProfile, 'linkedUserUid'>,
+  viewerUid?: string | null
+): boolean {
+  if (!viewerUid) return true;
+  if (!profile.linkedUserUid) return true;
+  return profile.linkedUserUid !== viewerUid;
+}
+
+export function getActiveReviewIndex(
+  profile: Pick<HrStaffProfile, 'reviewIndex' | 'linkedUserUid'>,
+  viewerUid?: string | null,
+  nowMs: number = Date.now()
+): HrReviewIndexEntry[] {
+  if (!canViewerSeeHrReviews(profile, viewerUid)) return [];
+  return normalizeHrReviewIndexArray(profile.reviewIndex)
+    .filter((entry) => isHrReviewActive(entry.expiresAtMs, nowMs))
+    .sort((a, b) => b.dateMs - a.dateMs);
+}
+
+export function getProfileRatingSummary(
+  profile: Pick<HrStaffProfile, 'reviewIndex' | 'linkedUserUid'>,
+  viewerUid?: string | null,
+  nowMs: number = Date.now()
+): {
+  averageRating: number | null;
+  activeCount: number;
+  goodCount: number;
+  badCount: number;
+  mixedCount: number;
+} {
+  const active = getActiveReviewIndex(profile, viewerUid, nowMs);
+  if (active.length === 0) {
+    return {
+      averageRating: null,
+      activeCount: 0,
+      goodCount: 0,
+      badCount: 0,
+      mixedCount: 0,
+    };
+  }
+  let sumRating = 0;
+  let goodCount = 0;
+  let badCount = 0;
+  let mixedCount = 0;
+  for (const item of active) {
+    sumRating += item.rating;
+    if (item.type === 'good') goodCount += 1;
+    else if (item.type === 'bad') badCount += 1;
+    else mixedCount += 1;
+  }
+  return {
+    averageRating: Math.round((sumRating / active.length) * 10) / 10,
+    activeCount: active.length,
+    goodCount,
+    badCount,
+    mixedCount,
+  };
+}
+
+export function computeHrDashboardReviewStats(
+  list: HrStaffProfile[],
+  viewerUid?: string | null,
+  nowMs: number = Date.now(),
+  recentLimit: number = 10
+): {
+  totalActiveReviews: number;
+  recentReviews: HrRecentReviewDashboardItem[];
+} {
+  let totalActiveReviews = 0;
+  const allRecent: HrRecentReviewDashboardItem[] = [];
+
+  for (const hr of list) {
+    const active = getActiveReviewIndex(hr, viewerUid, nowMs);
+    totalActiveReviews += active.length;
+    for (const entry of active) {
+      allRecent.push({
+        id: entry.id,
+        hrDocId: hr.id,
+        hrId: hr.hrId,
+        hrName: hr.fullName,
+        hrPhotoUrl: hr.photoUrl,
+        rating: entry.rating,
+        type: entry.type,
+        reviewerName: entry.reviewerName,
+        dateMs: entry.dateMs,
+        expiresAtMs: entry.expiresAtMs,
+        snippet: entry.snippet,
+      });
+    }
+  }
+
+  allRecent.sort((a, b) => b.dateMs - a.dateMs);
+  return {
+    totalActiveReviews,
+    recentReviews: allRecent.slice(0, recentLimit),
+  };
+}
+
+export function getDaysUntilReviewExpiry(
+  expiresAtMs: number,
+  nowMs: number = Date.now()
+): number {
+  const diff = expiresAtMs - nowMs;
+  if (diff <= 0) return 0;
+  return Math.max(1, Math.ceil(diff / (24 * 60 * 60 * 1000)));
+}
+
+export function formatReviewExpiryLabel(
+  expiresAtMs: number,
+  nowMs: number = Date.now()
+): string {
+  const diff = expiresAtMs - nowMs;
+  if (diff <= 0) return 'Expired';
+  const days = Math.ceil(diff / (24 * 60 * 60 * 1000));
+  if (days <= 1) return 'Expires in 1 day';
+  return `Expires in ${days} days`;
+}
+
+export function isReviewWithinLast7Days(
+  createdAtMs: number,
+  nowMs: number = Date.now()
+): boolean {
+  return nowMs - createdAtMs <= HR_REVIEW_RECENT_WINDOW_MS;
+}
+
+export interface HrReviewWriteInput {
+  goodPoints: string;
+  badPoints: string;
+  improvement: string;
+  description: string;
+  rating: number;
+}
+
+export function validateHrReviewInput(
+  input: HrReviewWriteInput & Record<string, unknown>,
+  targetProfile: Pick<HrStaffProfile, 'linkedUserUid' | 'fullName'>,
+  reviewerUid?: string | null
+): { valid: true; message?: undefined } | { valid: false; message: string } {
+  const forbidden = hasForbiddenHrFields(input);
+  if (forbidden.length > 0) {
+    return {
+      valid: false,
+      message: `Restricted fields (${forbidden.join(', ')}) are not allowed in HR reviews.`,
+    };
+  }
+
+  if (reviewerUid && targetProfile.linkedUserUid && targetProfile.linkedUserUid === reviewerUid) {
+    return {
+      valid: false,
+      message: 'You cannot submit an HR review for your own linked profile.',
+    };
+  }
+
+  const rating = Number(input.rating);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    return {
+      valid: false,
+      message: 'Rating must be a whole number from 1 to 5 stars.',
+    };
+  }
+
+  const goodPoints = String(input.goodPoints || '').trim();
+  const badPoints = String(input.badPoints || '').trim();
+  const improvement = String(input.improvement || '').trim();
+  const description = String(input.description || '').trim();
+
+  if (!goodPoints && !badPoints && !improvement && !description) {
+    return {
+      valid: false,
+      message:
+        'Please fill in at least one of Good Points, Bad Points, Improvement, or Description.',
+    };
+  }
+
+  if (
+    goodPoints.length > 1500 ||
+    badPoints.length > 1500 ||
+    improvement.length > 1500 ||
+    description.length > 1500
+  ) {
+    return {
+      valid: false,
+      message: 'Each review text field must be 1500 characters or fewer.',
+    };
+  }
+
+  return { valid: true };
+}
+

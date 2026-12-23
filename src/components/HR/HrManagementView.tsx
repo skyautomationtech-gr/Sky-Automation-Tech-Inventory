@@ -2,22 +2,22 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
-  CheckCircle2,
-  Clock,
   Edit3,
   Eye,
   Lock,
-  PauseCircle,
+  MessageSquare,
   Phone,
   Plus,
   RefreshCw,
   Search,
   ShieldCheck,
+  Star,
   Users,
   X,
 } from 'lucide-react';
 import type {
   HrDisplayStatus,
+  HrReviewIndexEntry,
   HrStaffProfile,
   RolePermissionsMap,
   UserProfile,
@@ -25,11 +25,14 @@ import type {
 import { hasPermission } from '../../preOrders/constants';
 import {
   calculateTenureLabel,
+  canViewerSeeHrReviews,
   computeHrDashboardMetrics,
+  computeHrDashboardReviewStats,
   filterHrStaffList,
   formatContractRemainingLabel,
   getContractRemainingDays,
   getEffectiveHrStatus,
+  getProfileRatingSummary,
   isContractEndingSoon,
   type HrStaffWriteInput,
 } from '../../hr/hrCalculations';
@@ -47,6 +50,7 @@ import {
   getHrStatusBadgeMeta,
   getInitials,
 } from './HrProfileDetailModal';
+import { getReviewChipMeta, StarRatingDisplay } from './HrReviewsTab';
 import { HrStaffFormModal } from './HrStaffFormModal';
 
 interface HrManagementViewProps {
@@ -79,7 +83,10 @@ export default function HrManagementView({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<FilterOptionId>('all');
 
-  const [detailTarget, setDetailTarget] = useState<HrStaffProfile | null>(null);
+  const [detailState, setDetailState] = useState<{
+    profile: HrStaffProfile;
+    initialTab: 'overview' | 'reviews';
+  } | null>(null);
   const [formState, setFormState] = useState<{
     open: boolean;
     mode: 'create' | 'edit';
@@ -118,9 +125,30 @@ export default function HrManagementView({
     [staffList, todayIso]
   );
 
+  const reviewStats = useMemo(
+    () => computeHrDashboardReviewStats(staffList, user?.id),
+    [staffList, user?.id]
+  );
+
   const filteredStaff = useMemo(
     () => filterHrStaffList(staffList, { search, statusFilter, todayIso }),
     [staffList, search, statusFilter, todayIso]
+  );
+
+  const handleReviewCreated = useCallback(
+    (hrDocId: string, nextReviewIndex: HrReviewIndexEntry[]) => {
+      setStaffList((prev) =>
+        prev.map((item) =>
+          item.id === hrDocId ? { ...item, reviewIndex: nextReviewIndex } : item
+        )
+      );
+      setDetailState((prev) =>
+        prev && prev.profile.id === hrDocId
+          ? { ...prev, profile: { ...prev.profile, reviewIndex: nextReviewIndex } }
+          : prev
+      );
+    },
+    []
   );
 
   const handleCreateOrUpdateSubmit = async (
@@ -134,8 +162,8 @@ export default function HrManagementView({
     if (editingId) {
       const updated = await updateHrStaff(editingId, input, user, staffList);
       setStaffList((prev) => prev.map((item) => (item.id === editingId ? updated : item)));
-      if (detailTarget?.id === editingId) {
-        setDetailTarget(updated);
+      if (detailState?.profile.id === editingId) {
+        setDetailState((prev) => (prev ? { ...prev, profile: updated } : null));
       }
       setFormState({ open: false, mode: 'create', target: null });
       showToast(`Updated ${updated.fullName} (${updated.hrId})`, 'success');
@@ -273,8 +301,8 @@ export default function HrManagementView({
         </div>
       </div>
 
-      {/* HR Dashboard KPI Bento Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      {/* HR Dashboard KPI Bento Strip (0 extra reads) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
         {statTiles.map((tile) => {
           const isSelected = statusFilter === tile.id;
           const accentValueClass =
@@ -317,6 +345,93 @@ export default function HrManagementView({
             </button>
           );
         })}
+
+        {/* Total Active Reviews KPI (from reviewIndex, 0 extra reads) */}
+        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/75 backdrop-blur-md p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+              Total Reviews
+            </span>
+          </div>
+          <div className="text-2xl font-extrabold tabular-nums mt-1 text-teal-600 dark:text-teal-400">
+            {loading ? '—' : reviewStats.totalActiveReviews}
+          </div>
+          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 truncate">
+            Active (last 40d)
+          </div>
+        </div>
+      </div>
+
+      {/* Recent Reviews Panel (latest 10 from reviewIndex, 0 extra reads) */}
+      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/75 backdrop-blur-md p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <MessageSquare size={15} className="text-teal-600 dark:text-teal-400" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+              Recent Reviews (Latest 10)
+            </h2>
+          </div>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            Active 40-day window · Auto-expires permanently
+          </span>
+        </div>
+
+        {reviewStats.recentReviews.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
+            No active HR reviews submitted in the last 40 days.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {reviewStats.recentReviews.map((item) => {
+              const chip = getReviewChipMeta(item.type);
+              const ChipIcon = chip.Icon;
+              const targetProfile = staffList.find((p) => p.id === item.hrDocId);
+              const itemDateIso = getDhakaIsoDate(new Date(item.dateMs || Date.now()));
+              return (
+                <button
+                  key={`${item.hrDocId}_${item.id}`}
+                  type="button"
+                  onClick={() => {
+                    if (targetProfile) {
+                      setDetailState({ profile: targetProfile, initialTab: 'reviews' });
+                    }
+                  }}
+                  className="text-left rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 hover:border-teal-500/45 dark:hover:border-teal-400/45 p-3 transition cursor-pointer space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {item.hrName}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                        {item.hrId}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <StarRatingDisplay rating={item.rating} size={11} />
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${chip.className}`}
+                      >
+                        <ChipIcon size={10} />
+                        <span>{chip.label}</span>
+                      </span>
+                    </div>
+                  </div>
+                  {item.snippet && (
+                    <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-1">
+                      {item.snippet}
+                    </p>
+                  )}
+                  <div className="text-[11px] text-slate-400 dark:text-slate-500 flex items-center gap-1.5 tabular-nums">
+                    <span>By {item.reviewerName}</span>
+                    <span>·</span>
+                    <span>{formatDhakaDisplayDate(itemDateIso)}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Search & Status Filters (0 extra Firestore reads) */}
@@ -459,11 +574,15 @@ export default function HrManagementView({
             const remainingLabel = formatContractRemainingLabel(profile, todayIso);
             const remainingDays = getContractRemainingDays(profile.contractEndDate, todayIso);
             const endingSoon = isContractEndingSoon(profile, todayIso, 30);
+            const canSeeCardReviews = canViewerSeeHrReviews(profile, user?.id);
+            const ratingSummary = canSeeCardReviews
+              ? getProfileRatingSummary(profile, user?.id)
+              : null;
 
             return (
               <article
                 key={profile.id}
-                onClick={() => setDetailTarget(profile)}
+                onClick={() => setDetailState({ profile, initialTab: 'overview' })}
                 className="group rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/75 backdrop-blur-md p-4 hover:border-teal-500/45 dark:hover:border-teal-400/45 transition cursor-pointer flex flex-col justify-between gap-3.5"
               >
                 {/* Top Card Info */}
@@ -543,19 +662,44 @@ export default function HrManagementView({
                   </div>
                 </div>
 
-                {/* Card Footer Actions */}
+                {/* Card Footer Actions & 40-Day Rating (0 extra reads) */}
                 <div
                   className="pt-2.5 border-t border-slate-200/60 dark:border-slate-800/70 flex items-center justify-between gap-2 text-[11px]"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <button
-                    type="button"
-                    onClick={() => setDetailTarget(profile)}
-                    className="font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer flex items-center gap-1"
-                  >
-                    <ShieldCheck size={13} />
-                    <span>View Profile</span>
-                  </button>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setDetailState({ profile, initialTab: 'overview' })}
+                      className="font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer flex items-center gap-1 shrink-0"
+                    >
+                      <ShieldCheck size={13} />
+                      <span>View Profile</span>
+                    </button>
+
+                    {canSeeCardReviews && ratingSummary && (
+                      <button
+                        type="button"
+                        onClick={() => setDetailState({ profile, initialTab: 'reviews' })}
+                        className="text-[11px] text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 font-semibold flex items-center gap-1 truncate cursor-pointer tabular-nums"
+                        title="Active reviews in the last 40 days"
+                      >
+                        <Star
+                          size={12}
+                          className={
+                            ratingSummary.averageRating !== null
+                              ? 'fill-amber-400 text-amber-500 shrink-0'
+                              : 'text-slate-400 shrink-0'
+                          }
+                        />
+                        <span>
+                          {ratingSummary.averageRating !== null
+                            ? `${ratingSummary.averageRating.toFixed(1)} (${ratingSummary.activeCount})`
+                            : '0 reviews'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
 
                   {canManageHr && (
                     <button
@@ -563,7 +707,7 @@ export default function HrManagementView({
                       onClick={() =>
                         setFormState({ open: true, mode: 'edit', target: profile })
                       }
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700 font-semibold transition flex items-center gap-1 cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700 font-semibold transition flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <Edit3 size={12} />
                       <span>Edit</span>
@@ -576,16 +720,20 @@ export default function HrManagementView({
         </div>
       )}
 
-      {/* Profile Detail Modal (0 reads) */}
-      {detailTarget && (
+      {/* Profile Detail Modal (0 reads on open; Reviews tab lazy-loads on open) */}
+      {detailState && (
         <HrProfileDetailModal
-          profile={detailTarget}
+          profile={detailState.profile}
+          currentUser={user}
+          rolePermissions={rolePermissions}
           canManageHr={canManageHr}
-          onClose={() => setDetailTarget(null)}
+          initialTab={detailState.initialTab}
+          onClose={() => setDetailState(null)}
           onEdit={(target) => {
-            setDetailTarget(null);
+            setDetailState(null);
             setFormState({ open: true, mode: 'edit', target });
           }}
+          onReviewCreated={handleReviewCreated}
         />
       )}
 

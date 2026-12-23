@@ -603,3 +603,23 @@ Added **HR Management** under **People & CRM** (`tab: 'hr'`) with RBAC permissio
 | **Edit HR Profile (Super Admin Save)** | **0** | **1** (`hr_staff/{id}` `updateDoc`) | Updates 15m cache in place (**0** re-fetch reads) |
 | **Manual Refresh Button** | **1 query** (`<= 100` docs) | **0** | Explicit click only |
 
+---
+
+# HR Management (Part 2: HR Reviews with Automatic 40-Day Expiry)
+
+Added immutable performance reviews under `hr_staff/{hrDocId}/reviews/{reviewId}` with a compact `reviewIndex` array (max 40 entries, 80-char snippets) stored on `hr_staff` and updated atomically inside the create-review transaction. Reviews auto-expire after **40 days** via immediate client-side `expiresAtMs > nowMs` filtering plus Firestore TTL (`docs/HR_REVIEW_TTL.md`), with zero client delete jobs/timers and zero self-access for the reviewed HR's `linkedUserUid`.
+
+## 17. HR Reviews Read & Write Cost Breakdown
+
+| Action | Firestore Reads | Firestore Writes | Notes |
+|---|---|---|---|
+| **HR Dashboard `"Total Reviews"`, `"Recent Reviews"` (Latest 10) & Card Star Averages** | **0 extra reads** | **0** | Computed strictly from active `hr_staff.reviewIndex` entries (`expiresAtMs > nowMs`) already in the 15m HR list |
+| **Open HR Profile Modal (Overview tab)** | **0** | **0** | Reviews tab is NOT loaded on modal open |
+| **Open `"Reviews"` Tab (cold)** | **1 query** (`<= 20` docs, `limit(20)`) | **0** | Ordered `createdAt desc`, cached **2 minutes** per HR, immediately filtered for `expiresAtMs > nowMs` |
+| **Re-open `"Reviews"` Tab (< 2m)** | **0** | **0** | Served from per-HR 2-minute RAM cache |
+| **Click `"Load more reviews"`** | **1 query** (`<= 20` docs, `startAfter`) | **0** | Cursor pagination on `createdAt desc` |
+| **Submit New Review (`addHrStaffReview`)** | **1** (`hr_staff/{id}` inside `runTransaction`) | **2** (`reviews/{id}` set + `hr_staff/{id}` `reviewIndex`-only update) | Invalidates 2m review cache & patches 15m HR list cache in place (**0** list re-fetch reads) |
+| **Edit or Delete Review (Any Role)** | **0** (Blocked) | **0** (Blocked) | `firestore.rules` sets `allow update, delete: if false;` on `reviews/{reviewId}`; no UI actions exist |
+| **Automatic 40-Day Deletion** | **0** app reads | **0** app writes/deletes | Handled server-side by Firestore TTL policy (`reviews` collection group, `expiresAt` field) |
+
+

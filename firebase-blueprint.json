@@ -1338,7 +1338,21 @@
         "updatedAt": { "type": "number" },
         "createdByUid": { "type": "string" },
         "updatedByUid": { "type": "string" },
-        "reviewIndex": { "type": "object" }
+        "reviewIndex": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "rating": { "type": "number" },
+              "type": { "type": "string", "enum": ["good", "bad", "mixed"] },
+              "reviewerName": { "type": "string" },
+              "dateMs": { "type": "number" },
+              "expiresAtMs": { "type": "number" },
+              "snippet": { "type": "string" }
+            }
+          }
+        }
       },
       "required": [
         "hrId",
@@ -1364,6 +1378,35 @@
         "updatedAt": { "type": "number" }
       },
       "required": ["nextNumber"]
+    },
+    "HRReview": {
+      "title": "HRReview",
+      "description": "Immutable HR performance review with automatic 40-day Firestore TTL expiry",
+      "type": "object",
+      "properties": {
+        "goodPoints": { "type": "string" },
+        "badPoints": { "type": "string" },
+        "improvement": { "type": "string" },
+        "description": { "type": "string" },
+        "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "reviewerUid": { "type": "string" },
+        "reviewerName": { "type": "string" },
+        "reviewDate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "goodPoints",
+        "badPoints",
+        "improvement",
+        "description",
+        "rating",
+        "reviewerUid",
+        "reviewerName",
+        "reviewDate",
+        "createdAt",
+        "expiresAt"
+      ]
     }
   },
   "firestore": {
@@ -1618,6 +1661,10 @@
     "/hr_staff/{hrId}": {
       "schema": "HRStaff",
       "description": "HR Management staff profiles and contracts (Super Admin write; Admin reviewIndex-only update for Part 2; hrView read)"
+    },
+    "/hr_staff/{hrDocId}/reviews/{reviewId}": {
+      "schema": "HRReview",
+      "description": "Immutable HR performance reviews auto-expiring after 40 days via Firestore TTL policy on expiresAt"
     },
     "/hr_counters/{counterId}": {
       "schema": "HRCounter",

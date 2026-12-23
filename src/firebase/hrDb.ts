@@ -10,10 +10,11 @@ import {
 } from './meteredFirestore';
 import { db } from './config';
 import { localStore } from './sessionProfile';
-import type { HrStaffProfile, UserProfile } from '../types';
+import type { HrReviewIndexEntry, HrStaffProfile, UserProfile } from '../types';
 import {
   calculateContractMonths,
   formatHrId,
+  normalizeHrReviewIndexArray,
   stripForbiddenHrFields,
   validateHrStaffInput,
   type HrStaffWriteInput,
@@ -105,11 +106,20 @@ function mapHrDoc(id: string, raw: Record<string, any>): HrStaffProfile {
     updatedAt: Number(clean.updatedAt || clean.createdAt || 0),
     createdByUid: clean.createdByUid ? String(clean.createdByUid) : undefined,
     updatedByUid: clean.updatedByUid ? String(clean.updatedByUid) : undefined,
-    reviewIndex:
-      clean.reviewIndex && typeof clean.reviewIndex === 'object'
-        ? (clean.reviewIndex as Record<string, unknown>)
-        : undefined,
+    reviewIndex: normalizeHrReviewIndexArray(clean.reviewIndex),
   };
+}
+
+export function patchHrStaffReviewIndexInCache(
+  hrDocId: string,
+  reviewIndex: HrReviewIndexEntry[]
+): void {
+  const cached = getCachedHrStaffSync();
+  if (!cached) return;
+  const updated = cached.map((item) =>
+    item.id === hrDocId ? { ...item, reviewIndex } : item
+  );
+  writeHrStaffCache(updated);
 }
 
 function assertSuperAdminActor(actor: UserProfile | null | undefined): void {

@@ -1494,7 +1494,7 @@ service cloud.firestore {
     }
 
     // ==========================================
-    // HR MANAGEMENT (PART 1: PROFILES & CONTRACTS)
+    // HR MANAGEMENT (PART 1 & PART 2: PROFILES, CONTRACTS & 40-DAY REVIEWS)
     // ==========================================
     function hasHrPerm(permKey) {
       return isSuperAdmin() || (
@@ -1520,6 +1520,11 @@ service cloud.firestore {
         'nid', 'nidNumber', 'nationalId',
         'bank', 'bankName', 'bankAccount', 'bankDetails', 'accountNumber', 'routingNumber', 'iban'
       ]);
+    }
+
+    function isLinkedHrSelf(hrId) {
+      return exists(/databases/$(database)/documents/hr_staff/$(hrId)) &&
+        get(/databases/$(database)/documents/hr_staff/$(hrId)).data.get('linkedUserUid', '') == request.auth.uid;
     }
 
     function isValidHrStaffPayload(data) {
@@ -1564,7 +1569,45 @@ service cloud.firestore {
         (!('linkedUserName' in data) || (data.linkedUserName is string && data.linkedUserName.size() <= 120)) &&
         (!('createdByUid' in data) || (data.createdByUid is string && data.createdByUid.size() <= 128)) &&
         (!('updatedByUid' in data) || (data.updatedByUid is string && data.updatedByUid.size() <= 128)) &&
-        (!('reviewIndex' in data) || data.reviewIndex is map);
+        (!('reviewIndex' in data) || (data.reviewIndex is list && data.reviewIndex.size() <= 40));
+    }
+
+    function isValidHrReviewCreate(data) {
+      return !hasForbiddenHrSensitiveKeys(data) &&
+        data.keys().hasAll([
+          'goodPoints', 'badPoints', 'improvement', 'description',
+          'rating', 'reviewerUid', 'reviewerName', 'reviewDate',
+          'createdAt', 'expiresAt'
+        ]) &&
+        data.keys().hasOnly([
+          'goodPoints', 'badPoints', 'improvement', 'description',
+          'rating', 'reviewerUid', 'reviewerName', 'reviewDate',
+          'createdAt', 'expiresAt'
+        ]) &&
+        data.goodPoints is string && data.goodPoints.size() <= 1500 &&
+        data.badPoints is string && data.badPoints.size() <= 1500 &&
+        data.improvement is string && data.improvement.size() <= 1500 &&
+        data.description is string && data.description.size() <= 2000 &&
+        (
+          data.goodPoints.size() > 0 ||
+          data.badPoints.size() > 0 ||
+          data.improvement.size() > 0 ||
+          data.description.size() > 0
+        ) &&
+        data.rating is int &&
+        data.rating >= 1 &&
+        data.rating <= 5 &&
+        data.reviewerUid is string &&
+        data.reviewerUid == request.auth.uid &&
+        data.reviewerName is string &&
+        data.reviewerName.size() >= 1 &&
+        data.reviewerName.size() <= 120 &&
+        data.reviewDate is string &&
+        data.reviewDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.createdAt == request.time &&
+        data.expiresAt is timestamp &&
+        data.expiresAt >= (request.time + duration.value(40, 'd')) - duration.value(5, 'm') &&
+        data.expiresAt <= (request.time + duration.value(40, 'd')) + duration.value(5, 'm');
     }
 
     match /hr_counters/{counterId} {
@@ -1594,16 +1637,37 @@ service cloud.firestore {
             isSuperAdmin() &&
             isValidHrStaffPayload(request.resource.data) &&
             request.resource.data.hrId == resource.data.hrId &&
-            request.resource.data.createdAt == resource.data.createdAt
+            request.resource.data.createdAt == resource.data.createdAt &&
+            (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['reviewIndex']) ||
+             resource.data.get('linkedUserUid', '') != request.auth.uid)
           ) ||
           (
             isAdminWorking() &&
             hasHrPerm('hrReview') &&
+            resource.data.get('linkedUserUid', '') != request.auth.uid &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reviewIndex']) &&
-            (!('reviewIndex' in request.resource.data) || request.resource.data.reviewIndex is map)
+            request.resource.data.reviewIndex is list &&
+            request.resource.data.reviewIndex.size() <= 40
           )
         );
       allow delete: if false;
+
+      match /reviews/{reviewId} {
+        allow get: if isValidId(hrId) &&
+          isValidId(reviewId) &&
+          hasHrPerm('hrView') &&
+          !isLinkedHrSelf(hrId);
+        allow list: if isValidId(hrId) &&
+          hasHrPerm('hrView') &&
+          request.query.limit <= 20 &&
+          !isLinkedHrSelf(hrId);
+        allow create: if isValidId(hrId) &&
+          isValidId(reviewId) &&
+          hasHrPerm('hrReview') &&
+          !isLinkedHrSelf(hrId) &&
+          isValidHrReviewCreate(request.resource.data);
+        allow update, delete: if false;
+      }
     }
   }
 }

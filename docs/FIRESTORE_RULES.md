@@ -56,11 +56,13 @@ Every developer and future change to Sky Automation Tech must strictly adhere to
   - **Manual Tools & Migrations**: Integrity Check, Rebuild Stats, Backfill Locks, Tracking Bulk Sync, Legacy Migrations, and Excel/CSV Exports all require confirmation displaying **"will read about N documents"**. Integrity Check skips subcollections for reconciled orders. `deleteCategory`, `migrateProductBarcodes`, and `applyHistoricalBrandReassignment` use `writeBatch`.
   - **Firestore Index & Rule Hygiene**: Every runtime `query()` is bounded with `limit(...)` (except `getCountFromServer`/`getAggregateFromServer` server aggregates and `where(documentId(), 'in', chunk)` capped at 30 IDs). Only **1** `onSnapshot` listener is mounted at runtime (`DashboardView` -> `dashboard_summary/inventory`) and is properly unsubscribed on unmount.
 
-- **HR Management (Part 1: Profiles, Contracts, Dashboard)**:
+- **HR Management (Part 1 & Part 2: Profiles, Contracts & 40-Day Reviews)**:
   - **Open HR Management**: **1 query** (`hr_staff` ordered by `hrId`, `limit(100)`) cold -> **0 reads** on reopen within **15-minute** `localStore` TTL cache, **0 writes** (`useEffect` never writes).
-  - **Dashboard KPIs, Search, Status Filter & Profile Detail**: **0 reads** (computed client-side in `Asia/Dhaka` from the loaded list; `"Contract Expired"` is browser-computed and never written to Firestore).
-  - **Create HR Profile**: **1 `runTransaction`** (`hr_counters/main` 1 read + 1 write + 1 `hr_staff` write) and patches the 15-min cache in place (**0 re-fetch reads**).
-  - **Edit HR Profile**: **1 `updateDoc`** (`hr_staff/{id}`) and patches the 15-min cache in place (**0 re-fetch reads**).
+  - **Dashboard KPIs, Total Reviews, Recent Reviews (Latest 10), Card Ratings, Search & Filters**: **0 extra reads** (computed client-side in `Asia/Dhaka` from loaded `hr_staff.reviewIndex` entries where `expiresAtMs > nowMs`).
+  - **Create / Edit HR Profile (Super Admin only)**: Create = **1 `runTransaction`** (`hr_counters/main` + `hr_staff/{id}`); Edit = **1 `updateDoc`**; both patch the 15-min cache in place (**0 re-fetch reads**).
+  - **Open HR Profile Reviews Tab (lazy)**: **0 reads** until the **"Reviews"** tab is clicked. Opening runs **1 query** (`hr_staff/{id}/reviews`, `orderBy('createdAt', 'desc')`, `limit(20)`), cached **2 minutes** per HR (**0 reads** on reopen within 2m), with `"Load more"` cursor (`startAfter`). Reviewed HR's `linkedUserUid` is blocked from viewing/submitting reviews for themselves.
+  - **Add HR Review**: **1 `runTransaction`** creating `hr_staff/{id}/reviews/{reviewId}` (`createdAt: serverTimestamp()`, `expiresAt: +40d`) and updating ONLY `hr_staff.reviewIndex` (`<= 40` pruned entries), invalidating the 2-min review cache and patching the 15-min HR list cache in place. Zero client updates/deletes; expired reviews are hidden immediately in-browser and permanently deleted by Firestore TTL (`reviews.expiresAt`, `docs/HR_REVIEW_TTL.md`).
 
-*(Updated: HR Management Part 1 — 2026-12-23)*
+*(Updated: HR Management Part 2 — 2026-12-23)*
+
 

@@ -2756,6 +2756,46 @@ export interface FinBalanceIntegrityReport {
 
 export type HrStaffStatus = 'Active' | 'Inactive' | 'Suspended';
 export type HrDisplayStatus = HrStaffStatus | 'Contract Expired';
+export type HrReviewType = 'good' | 'bad' | 'mixed';
+
+export interface HrReviewIndexEntry {
+  id: string;
+  rating: number; // integer 1..5
+  type: HrReviewType; // good if >=4, bad if <=2, else mixed
+  reviewerName: string;
+  dateMs: number;
+  expiresAtMs: number;
+  snippet: string; // first 80 chars
+}
+
+export interface HrReview {
+  id: string;
+  hrDocId: string;
+  goodPoints: string;
+  badPoints: string;
+  improvement: string;
+  description: string;
+  rating: number;
+  reviewerUid: string;
+  reviewerName: string;
+  reviewDate: string; // YYYY-MM-DD (Asia/Dhaka)
+  createdAtMs: number;
+  expiresAtMs: number;
+}
+
+export interface HrRecentReviewDashboardItem {
+  id: string;
+  hrDocId: string;
+  hrId: string;
+  hrName: string;
+  hrPhotoUrl?: string;
+  rating: number;
+  type: HrReviewType;
+  reviewerName: string;
+  dateMs: number;
+  expiresAtMs: number;
+  snippet: string;
+}
 
 export interface HrStaffProfile {
   id: string;
@@ -2777,7 +2817,7 @@ export interface HrStaffProfile {
   updatedAt: number;
   createdByUid?: string;
   updatedByUid?: string;
-  reviewIndex?: Record<string, unknown>;
+  reviewIndex?: HrReviewIndexEntry[];
 }
 
 export interface HrDashboardMetrics {
