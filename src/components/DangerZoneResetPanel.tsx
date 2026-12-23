@@ -344,6 +344,21 @@ export const DangerZoneResetPanel: React.FC<DangerZoneResetPanelProps> = ({
     setFinalReport(null);
     setCopiedFinalReport(false);
 
+    // Pre-flight 1-read check so unverified email or unpublished temporary rules surface immediately
+    try {
+      const preCheck = await checkResetWindowRulesStatus(user);
+      setRulesCheckResult(preCheck);
+      if (!preCheck.ready) {
+        setResetError(preCheck.message);
+        setRunningReset(false);
+        return;
+      }
+    } catch (err: any) {
+      setResetError(err?.message || 'Could not verify reset rules before starting.');
+      setRunningReset(false);
+      return;
+    }
+
     const controller: ResetEngineController = { paused: false, cancelled: false };
     resetControllerRef.current = controller;
 

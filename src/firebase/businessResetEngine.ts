@@ -751,10 +751,12 @@ export async function runBusinessDataResetEngine(params: {
       try {
         await adapter.deleteBatchPaths(chunk);
       } catch (err: any) {
+        const verifiedFlag = auth?.currentUser ? String(Boolean(auth.currentUser.emailVerified)) : 'no-auth';
         if (isPermissionDeniedError(err)) {
           state.status = 'permission_denied';
-          state.errors.push(`${colKey}: ${RESET_PERMISSION_GUIDE_MESSAGE}`);
-          emitProgress(RESET_PERMISSION_GUIDE_MESSAGE);
+          const detail = `${RESET_PERMISSION_GUIDE_MESSAGE} (op: delete, emailVerified: ${verifiedFlag})`;
+          state.errors.push(`${colKey}: ${detail}`);
+          emitProgress(detail);
           return false;
         }
         if (isQuotaExceededError(err)) {
@@ -783,11 +785,13 @@ export async function runBusinessDataResetEngine(params: {
     return true;
   };
 
-  const handleStepError = (colKey: string, err: any) => {
+  const handleStepError = (colKey: string, err: any, opLabel: string = 'read') => {
+    const verifiedFlag = auth?.currentUser ? String(Boolean(auth.currentUser.emailVerified)) : 'no-auth';
     if (isPermissionDeniedError(err)) {
       state.status = 'permission_denied';
-      state.errors.push(`${colKey}: ${RESET_PERMISSION_GUIDE_MESSAGE}`);
-      emitProgress(RESET_PERMISSION_GUIDE_MESSAGE);
+      const detail = `${RESET_PERMISSION_GUIDE_MESSAGE} (op: ${opLabel}, emailVerified: ${verifiedFlag})`;
+      state.errors.push(`${colKey}: ${detail}`);
+      emitProgress(detail);
       return;
     }
     if (isQuotaExceededError(err)) {
@@ -797,7 +801,7 @@ export async function runBusinessDataResetEngine(params: {
       return;
     }
     state.status = 'error';
-    state.errors.push(`${colKey}: ${err?.message || 'Operation failed.'}`);
+    state.errors.push(`${colKey} (${opLabel}): ${err?.message || 'Operation failed.'}`);
     emitProgress(err?.message || 'Operation failed.');
   };
 

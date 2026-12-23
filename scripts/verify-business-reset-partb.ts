@@ -452,7 +452,8 @@ async function run() {
     batchPauseMs: 0,
   });
   assert.equal(permRep.status, 'permission_denied');
-  assert.equal(permRep.message, RESET_PERMISSION_GUIDE_MESSAGE);
+  assert.ok(permRep.message.startsWith(RESET_PERMISSION_GUIDE_MESSAGE));
+  assert.ok(permRep.message.includes('op: delete'));
   assert.ok(permRep.errors[0].includes('docs/firestore.rules.reset-window.txt'));
 
   setBusinessResetWriteTestAdapter(null);
