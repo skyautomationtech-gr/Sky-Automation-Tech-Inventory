@@ -1973,7 +1973,7 @@ function AppContent() {
       }}
     >
       <TrackingSyncWarningBridge />
-      <div className="h-screen w-full max-w-full bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col lg:flex-row transition-colors">
+      <div className="h-screen w-full max-w-full overflow-hidden bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col lg:flex-row transition-colors">
           
           {/* Sidebar Navigation */}
           <ErrorBoundary compact fallbackTitle="Sidebar failed to load" modulePath="src/components/Sidebar.tsx">
@@ -2034,8 +2034,14 @@ function AppContent() {
               </Suspense>
             </ErrorBoundary>
 
-            {/* Scrollable Main Workspace */}
-            <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6 lg:p-8 bg-slate-50 dark:bg-slate-950 w-full max-w-full min-w-0">
+            {/* Scrollable Main Workspace (Settings hosts its own scroll area + stationary bottom Save bar) */}
+            <main
+              className={
+                currentTab === 'settings' && isUserSuperAdmin
+                  ? 'flex-1 flex flex-col min-h-0 overflow-hidden bg-slate-50 dark:bg-slate-950 w-full max-w-full min-w-0'
+                  : 'flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6 lg:p-8 bg-slate-50 dark:bg-slate-950 w-full max-w-full min-w-0'
+              }
+            >
               <Suspense fallback={<RouteSkeleton />}>
           
           {/* Compact Dismissible Circuit Breaker Toast (Super Admin Only — never shown to normal staff) */}
@@ -2111,7 +2117,7 @@ function AppContent() {
           })()}
 
           {isQuotaExceeded && (
-            <div className="mb-6 bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 flex items-center justify-between gap-3">
+            <div className={`${currentTab === 'settings' && isUserSuperAdmin ? 'mx-4 mt-4 md:mx-6 lg:mx-8 shrink-0' : 'mb-6'} bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 flex items-center justify-between gap-3`}>
               <p className="text-xs text-amber-700 dark:text-amber-300 font-medium">
                 Firestore read quota notice detected. Cached session data is active where available.
               </p>
@@ -2470,7 +2476,7 @@ function AppContent() {
         {/* Tab 5: Settings View (Super Admin Only) */}
         {currentTab === 'settings' && (
           isUserSuperAdmin ? (
-          <div className="space-y-6">
+          <div className="flex-1 flex flex-col min-h-0 h-full w-full">
             <ErrorBoundary fallbackTitle="Company Settings encountered an issue">
               <CompanySettingsView
                 user={user}

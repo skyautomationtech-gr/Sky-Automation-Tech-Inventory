@@ -210,6 +210,9 @@ const EXPECTED_SUB_ITEMS = [
   assert.ok(view.includes('onDirtyTabsChange'), 'CompanySettingsView.tsx must report dirty module slugs to Sidebar/App');
   assert.ok(view.includes('actionsRef'), 'CompanySettingsView.tsx must expose saveAll/discardAll via actionsRef');
   assert.ok(view.includes('activeSection'), 'CompanySettingsView.tsx must accept controlled activeSection prop');
+  assert.equal(view.includes('sticky bottom-3'), false, 'Save bar must not float/drift with sticky bottom-3');
+  assert.ok(view.includes('Stationary Bottom Action Bar'), 'Save bar must stay permanently docked at the bottom');
+  assert.ok(view.includes('form="company-settings-form"'), 'Save button must stay bound to company-settings-form');
 
   const css = read('src/index.css');
   for (const removedCss of ['.cs-nav-rail', '.cs-nav-indicator', '.cs-chip-scroll']) {

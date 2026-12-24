@@ -236,6 +236,13 @@ export default function CompanySettingsView({
     [activeSection]
   );
   const [saveSuccessPulse, setSaveSuccessPulse] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [activeTab]);
 
   // Dynamic Sub-Brands Registry State
   const [subBrandsList, setSubBrandsList] = useState<SubBrand[]>(() =>
@@ -1440,9 +1447,14 @@ export default function CompanySettingsView({
   });
 
   return (
-    <div className="w-full space-y-4 max-w-full">
-      {/* Top Header Section */}
-      <div className="cs-glass-panel rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="flex-1 flex flex-col min-h-0 h-full w-full max-w-full">
+      <div
+        ref={scrollContainerRef}
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 md:p-6 lg:p-8"
+      >
+        <div className="w-full space-y-4 max-w-full">
+          {/* Top Header Section */}
+          <div className="cs-glass-panel rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <span
@@ -1556,6 +1568,7 @@ export default function CompanySettingsView({
       <div className="w-full min-w-0">
         <div className="w-full space-y-4 min-w-0">
           <form
+            id="company-settings-form"
             onSubmit={(e) => {
               e.preventDefault();
               handleSaveAll();
@@ -3167,76 +3180,86 @@ export default function CompanySettingsView({
                 cleanBase64Result={cleanBase64Result}
               />
             )}
-
-            {/* Unified Sticky Save Bar */}
-            {isSuperAdmin && (
-              <div className="sticky bottom-3 z-20 mt-4 cs-glass-panel cs-sticky-enter rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs">
-                  <span
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-mono font-bold tabular-nums border"
-                    style={
-                      dirtyCount > 0
-                        ? {
-                            backgroundColor: 'var(--color-warning-bg)',
-                            borderColor: 'var(--color-warning-border)',
-                            color: 'var(--color-warning-text)',
-                          }
-                        : saveSuccessPulse
-                          ? {
-                              backgroundColor: 'var(--color-success-bg)',
-                              borderColor: 'var(--color-success-border)',
-                              color: 'var(--color-success-text)',
-                            }
-                          : {
-                              backgroundColor: 'var(--color-surface-card-hover)',
-                              borderColor: 'var(--color-border-subtle)',
-                              color: 'var(--color-text-secondary)',
-                            }
-                    }
-                  >
-                    {saveSuccessPulse && dirtyCount === 0 && (
-                      <CheckCircle2 size={13} className="cs-check-pop shrink-0" />
-                    )}
-                    <span>
-                      {dirtyCount > 0
-                        ? `${dirtyCount} টি অসংরক্ষিত পরিবর্তন`
-                        : 'সব পরিবর্তন সংরক্ষিত'}
-                    </span>
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleDiscardChanges}
-                    disabled={dirtyCount === 0 || saving}
-                    className="cs-btn-secondary"
-                  >
-                    <RotateCcw size={13} />
-                    <span>Discard</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void handleSaveAll()}
-                    disabled={saving || dirtyCount === 0}
-                    className="cs-btn-primary uppercase tracking-wider px-5"
-                  >
-                    {saving ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : saveSuccessPulse && dirtyCount === 0 ? (
-                      <CheckCircle2 size={14} className="cs-check-pop" />
-                    ) : (
-                      <Save size={14} />
-                    )}
-                    <span>{saving ? 'Saving...' : 'Save Settings'}</span>
-                  </button>
-                </div>
-              </div>
-            )}
           </form>
         </div>
       </div>
+        </div>
+      </div>
+
+      {/* Stationary Bottom Action Bar (fixed in place, independent of page scroll) */}
+      {isSuperAdmin && (
+        <div
+          className="shrink-0 z-20 px-4 md:px-6 lg:px-8 py-2.5 border-t backdrop-blur-md"
+          style={{
+            borderColor: 'var(--color-border-subtle)',
+            backgroundColor: 'var(--glass-bg)',
+          }}
+        >
+          <div className="cs-glass-panel cs-sticky-enter rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs">
+              <span
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-mono font-bold tabular-nums border"
+                style={
+                  dirtyCount > 0
+                    ? {
+                        backgroundColor: 'var(--color-warning-bg)',
+                        borderColor: 'var(--color-warning-border)',
+                        color: 'var(--color-warning-text)',
+                      }
+                    : saveSuccessPulse
+                      ? {
+                          backgroundColor: 'var(--color-success-bg)',
+                          borderColor: 'var(--color-success-border)',
+                          color: 'var(--color-success-text)',
+                        }
+                      : {
+                          backgroundColor: 'var(--color-surface-card-hover)',
+                          borderColor: 'var(--color-border-subtle)',
+                          color: 'var(--color-text-secondary)',
+                        }
+                }
+              >
+                {saveSuccessPulse && dirtyCount === 0 && (
+                  <CheckCircle2 size={13} className="cs-check-pop shrink-0" />
+                )}
+                <span>
+                  {dirtyCount > 0
+                    ? `${dirtyCount} টি অসংরক্ষিত পরিবর্তন`
+                    : 'সব পরিবর্তন সংরক্ষিত'}
+                </span>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleDiscardChanges}
+                disabled={dirtyCount === 0 || saving}
+                className="cs-btn-secondary"
+              >
+                <RotateCcw size={13} />
+                <span>Discard</span>
+              </button>
+
+              <button
+                type="submit"
+                form="company-settings-form"
+                disabled={saving || dirtyCount === 0}
+                className="cs-btn-primary uppercase tracking-wider px-5"
+              >
+                {saving ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : saveSuccessPulse && dirtyCount === 0 ? (
+                  <CheckCircle2 size={14} className="cs-check-pop" />
+                ) : (
+                  <Save size={14} />
+                )}
+                <span>{saving ? 'Saving...' : 'Save Settings'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* ADD / EDIT SELLING SUB-BRAND MODAL */}
