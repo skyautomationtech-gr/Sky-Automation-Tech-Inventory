@@ -3207,6 +3207,7 @@ export default function CompanySettingsView({
             <div className="mt-2">
               <DangerZoneResetPanel
                 user={user}
+                companySettings={companySettings}
                 databaseId={(appletConfig as any)?.firestoreDatabaseId}
               />
             </div>

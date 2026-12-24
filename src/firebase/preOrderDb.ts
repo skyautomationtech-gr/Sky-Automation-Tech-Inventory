@@ -9658,6 +9658,14 @@ let preOrderDashboardCache: {
 const preOrderDashboardInFlight = new Map<string, Promise<PreOrderDashboardData>>();
 const PRE_ORDER_DASHBOARD_CACHE_TTL_MS = 3 * 60 * 1000;
 
+export function invalidatePreOrderRuntimeCaches(): void {
+  preOrderSettingsMemory = null;
+  preOrderSettingsInFlight = null;
+  preOrderDashboardCache = null;
+  preOrderDashboardInFlight.clear();
+  invalidatePreOrderDetailCache();
+}
+
 export async function loadPreOrderDashboardData(options: {
   canViewProfit: boolean;
   canViewSupplier: boolean;

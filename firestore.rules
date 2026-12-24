@@ -464,10 +464,19 @@ service cloud.firestore {
       );
     }
 
+    function isValidCompanyDataEpoch(data) {
+      return (
+        (!('dataEpoch' in data) || (data.dataEpoch is int && data.dataEpoch >= 0)) &&
+        (!('dataEpochAt' in data) || data.dataEpochAt is number) &&
+        (!('dataEpochUpdatedBy' in data) || (data.dataEpochUpdatedBy is string && data.dataEpochUpdatedBy.size() <= 128))
+      );
+    }
+
     match /settings/company {
       allow read: if isSignedIn();
       allow create, update: if isSuperAdmin() &&
-        isValidCompanyImageHosting(request.resource.data);
+        isValidCompanyImageHosting(request.resource.data) &&
+        isValidCompanyDataEpoch(request.resource.data);
       allow delete: if false;
     }
 

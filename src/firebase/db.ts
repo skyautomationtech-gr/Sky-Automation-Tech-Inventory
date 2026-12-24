@@ -1163,6 +1163,7 @@ export function invalidateProductsCache(): void {
   productsActiveSyncedAt = 0;
   productsArchivedSyncedAt = 0;
   productsPageMemoryCache.clear();
+  inventorySummaryMemoryCache = null;
   localStore.invalidate('products_active');
   localStore.invalidate('products_archived');
   localStore.invalidate('products_badge_counts');

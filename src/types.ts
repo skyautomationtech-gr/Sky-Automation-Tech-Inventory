@@ -309,6 +309,9 @@ export interface CompanySettings {
   subBrandDetails?: Record<string, SubBrandDetails>;
   subBrands?: string[];
   onboarded: boolean;
+  dataEpoch?: number;
+  dataEpochAt?: number;
+  dataEpochUpdatedBy?: string;
 
   // Phase 3 Configurable Options
   defaultReorderThreshold?: number;

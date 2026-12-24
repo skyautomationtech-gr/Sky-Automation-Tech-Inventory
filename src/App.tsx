@@ -26,6 +26,12 @@ import {
   onDashboardInventorySummaryChange,
   type DashboardInventorySummaryDoc,
 } from './firebase/dashboardSummary';
+import {
+  DATA_REFRESHED_EVENT,
+  consumePendingDataRefreshedToast,
+  subscribeCompanySettingsForEpoch,
+  unsubscribeCompanySettingsForEpoch,
+} from './firebase/dataEpoch';
 import type {
   UserProfile,
   Product,
@@ -262,8 +268,18 @@ const TrackingSyncWarningBridge: React.FC = () => {
         showToast(detail, 'warning');
       }
     };
+    const onDataRefreshed = () => {
+      showToast('Data refreshed', 'success');
+    };
+    if (consumePendingDataRefreshedToast()) {
+      showToast('Data refreshed', 'success');
+    }
     window.addEventListener('preorder-tracking-sync-warning', handler);
-    return () => window.removeEventListener('preorder-tracking-sync-warning', handler);
+    window.addEventListener(DATA_REFRESHED_EVENT, onDataRefreshed);
+    return () => {
+      window.removeEventListener('preorder-tracking-sync-warning', handler);
+      window.removeEventListener(DATA_REFRESHED_EVENT, onDataRefreshed);
+    };
   }, [showToast]);
   return null;
 };
@@ -777,18 +793,7 @@ function AppContent() {
       setCompanySettings(cachedSettings);
       setIsOnboarding(false);
       setAuthChecking(false);
-      // SWR refresh settings in background without blocking dashboard render
-      getCompanySettings()
-        .then((settings) => {
-          if (!isMountedRef.current || !settings) return;
-          setCompanySettings(settings);
-          setIsOnboarding(!settings.onboarded);
-        })
-        .catch((settingsErr: any) => {
-          if (checkIfQuotaError(settingsErr)) {
-            setIsQuotaExceeded(true);
-          }
-        });
+      // Singleton onSnapshot listener on settings/company refreshes settings & checks dataEpoch (0 extra reads)
     } else {
       try {
         const settings = await getCompanySettings();
@@ -851,6 +856,7 @@ function AppContent() {
           if (hadCachedSession) {
             console.warn('App: Cached session found while Firebase Auth user is null. Clearing stale cache.');
           }
+          unsubscribeCompanySettingsForEpoch();
           clearCachedAuthSession();
           dbCache.clearAll();
           resetDashboardLoaderCache();
@@ -908,8 +914,31 @@ function AppContent() {
     return () => {
       isMountedRef.current = false;
       unsubscribe();
+      unsubscribeCompanySettingsForEpoch();
     };
   }, [publicTrackingRoute.isTrackingRoute]);
+
+  // Single live listener on settings/company for reactive settings + Data Epoch cache invalidation
+  // (1 read on attach, 1 read per server change, 0 when idle; unsubscribed on logout)
+  useEffect(() => {
+    if (publicTrackingRoute.isTrackingRoute || !firebaseAuthed || !profileLoaded || !user?.id) {
+      return;
+    }
+    const unsub = subscribeCompanySettingsForEpoch(
+      (settings) => {
+        setCompanySettings(settings);
+        setIsOnboarding(!settings.onboarded);
+      },
+      (settingsErr: any) => {
+        if (checkIfQuotaError(settingsErr)) {
+          setIsQuotaExceeded(true);
+        }
+      }
+    );
+    return () => {
+      unsub();
+    };
+  }, [publicTrackingRoute.isTrackingRoute, firebaseAuthed, profileLoaded, user?.id]);
 
   // Keep App-level inventory summary synced with transactional dashboard_summary/inventory updates (0 extra reads)
   useEffect(() => {
@@ -1358,23 +1387,13 @@ function AppContent() {
     if (cachedSettings?.onboarded) {
       setCompanySettings(cachedSettings);
       setIsOnboarding(false);
-      // Parallel background refresh without blocking login transition
-      void Promise.all([
-        getCompanySettings()
-          .then((settings) => {
-            if (settings) {
-              setCompanySettings(settings);
-              setIsOnboarding(!settings.onboarded);
-            }
-          })
-          .catch(() => {}),
-        getRolePermissions()
-          .then((perms) => {
-            setRolePermissions(perms);
-            setRolePermissionsLoaded(true);
-          })
-          .catch(() => {}),
-      ]);
+      // Singleton onSnapshot listener refreshes companySettings & checks dataEpoch (0 extra reads)
+      void getRolePermissions()
+        .then((perms) => {
+          setRolePermissions(perms);
+          setRolePermissionsLoaded(true);
+        })
+        .catch(() => {});
       return;
     }
 
@@ -1410,6 +1429,7 @@ function AppContent() {
 
   // Handle Logout
   const handleLogout = async () => {
+    unsubscribeCompanySettingsForEpoch();
     clearCachedAuthSession();
     dbCache.clearAll();
     resetDashboardLoaderCache();

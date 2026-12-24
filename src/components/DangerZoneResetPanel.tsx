@@ -11,6 +11,7 @@ import {
   Lock,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
   Square,
@@ -44,6 +45,7 @@ import {
   checkResetWindowRulesStatus,
   clearSavedResetState,
   evaluateResetGates,
+  forceBumpDataEpochForDangerZone,
   formatResetFinalReport,
   getDailyDeleteCount,
   loadSavedResetState,
@@ -57,10 +59,11 @@ import {
   type ResetSavedState,
 } from '../firebase/businessResetEngine';
 import { isPermanentSuperAdminEmail } from '../firebase/sessionProfile';
-import type { UserProfile } from '../types';
+import type { CompanySettings, UserProfile } from '../types';
 
 interface DangerZoneResetPanelProps {
   user: UserProfile | null;
+  companySettings?: CompanySettings | null;
   databaseId?: string;
 }
 
@@ -89,8 +92,15 @@ const CATEGORY_BADGE_MAP: Record<ResetActionCategory, { label: string; className
 
 export const DangerZoneResetPanel: React.FC<DangerZoneResetPanelProps> = ({
   user,
+  companySettings,
   databaseId = 'ai-studio-6630a5d3-18da-424e-ba5b-db65e1dcfa41',
 }) => {
+  const [confirmEpochMode, setConfirmEpochMode] = useState<'force' | 'post_reset' | null>(null);
+  const [runningEpochBump, setRunningEpochBump] = useState(false);
+  const [epochStatusMsg, setEpochStatusMsg] = useState('');
+  const [epochErrorMsg, setEpochErrorMsg] = useState('');
+  const [postResetEpochApplied, setPostResetEpochApplied] = useState(false);
+
   const [backupCheckVersion, setBackupCheckVersion] = useState(0);
   const backupStatus = useMemo(
     () => isBackupValidForPartB(),
@@ -472,6 +482,28 @@ export const DangerZoneResetPanel: React.FC<DangerZoneResetPanelProps> = ({
     setLiveResetState(null);
   };
 
+  const handleConfirmEpochBump = async () => {
+    const mode = confirmEpochMode;
+    setConfirmEpochMode(null);
+    if (!mode) return;
+    setRunningEpochBump(true);
+    setEpochStatusMsg('');
+    setEpochErrorMsg('');
+    try {
+      const res = await forceBumpDataEpochForDangerZone(user);
+      if (mode === 'post_reset') {
+        setPostResetEpochApplied(true);
+      }
+      setEpochStatusMsg(
+        `Data epoch incremented (1 write at ${new Date(res.dataEpochAt).toLocaleString()}). All devices will clear local caches, IndexedDB persistence, and reload once.`
+      );
+    } catch (err: any) {
+      setEpochErrorMsg(err?.message || 'Failed to increment dataEpoch on settings/company.');
+    } finally {
+      setRunningEpochBump(false);
+    }
+  };
+
   const activeProgressState = liveResetState || savedResetState;
   const totalEstForBar =
     activeProgressState?.estimatedTotalDeletes || previewReport?.totalWillDelete || 0;
@@ -528,6 +560,62 @@ export const DangerZoneResetPanel: React.FC<DangerZoneResetPanelProps> = ({
             Today: {currentDeletesToday.toLocaleString()} / {SPARK_SAFE_DAILY_DELETE_LIMIT.toLocaleString()} deletes
           </span>
         </div>
+      </div>
+
+      {/* Cross-Device Cache Refresh (Data Epoch) */}
+      <div className="bg-white dark:bg-slate-900 border border-amber-300/80 dark:border-amber-800/70 rounded-2xl p-5 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <span className="text-[10px] font-mono font-bold text-amber-700 dark:text-amber-400 uppercase tracking-widest block">
+              CROSS-DEVICE CACHE SYNC • 1 WRITE, 0 READS
+            </span>
+            <h4 className="text-sm font-black text-slate-900 dark:text-white mt-0.5 flex items-center gap-2">
+              <RefreshCw size={15} className="text-amber-600" />
+              Force All Devices to Clear Cache (Data Epoch)
+            </h4>
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+              Increments <code className="font-mono">dataEpoch</code> on <code className="font-mono">settings/company</code>. Every open or returning device (Admin, staff, owner) clears all local caches, in-memory caches, and Firestore IndexedDB cache, then reloads once.
+            </p>
+          </div>
+          <div className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0">
+            Epoch: {typeof companySettings?.dataEpoch === 'number' ? companySettings.dataEpoch : 0}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setConfirmEpochMode('force')}
+            disabled={runningEpochBump || runningReset}
+            className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            {runningEpochBump ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+            <span>Force all devices to clear cache</span>
+          </button>
+
+          {!postResetEpochApplied && (typeof companySettings?.dataEpoch !== 'number' || companySettings.dataEpoch === 0) && (
+            <button
+              type="button"
+              onClick={() => setConfirmEpochMode('post_reset')}
+              disabled={runningEpochBump || runningReset}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <CheckCircle2 size={13} />
+              <span>Apply epoch after reset</span>
+            </button>
+          )}
+        </div>
+
+        {epochStatusMsg && (
+          <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200 font-semibold">
+            {epochStatusMsg}
+          </div>
+        )}
+        {epochErrorMsg && (
+          <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-300 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 font-semibold">
+            {epochErrorMsg}
+          </div>
+        )}
       </div>
 
       {/* Step 1: Dry-Run Preview */}
@@ -1303,6 +1391,15 @@ export const DangerZoneResetPanel: React.FC<DangerZoneResetPanelProps> = ({
               </div>
             </div>
 
+            <div className="p-2.5 rounded-lg bg-white/80 dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+              Data Epoch Incremented:{' '}
+              <span className={finalReport.dataEpochBumped ? 'text-emerald-700 dark:text-emerald-300 font-black' : 'text-amber-700 dark:text-amber-300 font-black'}>
+                {finalReport.dataEpochBumped
+                  ? 'YES — all other devices will clear local caches & reload once'
+                  : 'NO — click "Force all devices to clear cache" above to trigger refresh'}
+              </span>
+            </div>
+
             {finalReport.resetItems.length > 0 && (
               <div className="text-[11px] space-y-1">
                 <div className="font-bold text-slate-800 dark:text-slate-200">Reset Actions Completed:</div>
@@ -1494,6 +1591,40 @@ export const DangerZoneResetPanel: React.FC<DangerZoneResetPanelProps> = ({
                 {countdownSec > 0
                   ? `Confirm & Start (${countdownSec}s)`
                   : 'Confirm & Start Reset'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Data Epoch Bump Confirmation Dialog */}
+      {confirmEpochMode && (
+        <div className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-amber-400 dark:border-amber-700 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
+            <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+              <RefreshCw size={16} className="text-amber-600" />
+              {confirmEpochMode === 'post_reset'
+                ? 'Apply Data Epoch After Reset'
+                : 'Force All Devices to Clear Cache'}
+            </h4>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              This performs <strong>1 write</strong> (0 reads) to increment{' '}
+              <code className="font-mono">settings/company.dataEpoch</code>. Every open or returning device (including Admin and staff browsers) will clear all local caches, in-memory caches, and Firestore IndexedDB cache, then reload once and show <strong>&ldquo;Data refreshed&rdquo;</strong>.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmEpochMode(null)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmEpochBump()}
+                className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Confirm (1 write)
               </button>
             </div>
           </div>

@@ -867,6 +867,10 @@ export async function getUserProfile(
 const PENDING_USERS_TTL_MS = 2 * 60 * 1000;
 let pendingUsersCache: { ts: number; data: UserProfile[]; limitCount: number } | null = null;
 let pendingUsersInFlight: Promise<UserProfile[]> | null = null;
+export function invalidatePendingUsersCache(): void {
+  pendingUsersCache = null;
+  pendingUsersInFlight = null;
+}
 export async function getPendingApprovalUsers(
   limitCount: number = 25,
   forceRefresh = false
@@ -1173,15 +1177,8 @@ export async function updateUserProfile(
   }
 }
 
-let companySettingsInFlight: Promise<CompanySettings | null> | null = null;
-export async function getCompanySettings(): Promise<CompanySettings | null> {
-  if (dbCache.settings) {
-    setActiveImageHostingSettings(dbCache.settings.imageHosting);
-    return dbCache.settings;
-  }
-  const freshCached = localStore.getFresh<CompanySettings>('company_settings', 30 * 60 * 1000);
-  const cached = freshCached || localStore.get<CompanySettings>('company_settings');
-  const defaultSettings: CompanySettings = {
+export function getDefaultCompanySettings(): CompanySettings {
+  return {
     companyName: PARENT_COMPANY_NAME,
     legalName: PARENT_COMPANY_NAME,
     isParent: true,
@@ -1199,14 +1196,49 @@ export async function getCompanySettings(): Promise<CompanySettings | null> {
     defaultShowCourierTracking: false,
     imageHosting: { ...DEFAULT_IMAGE_HOSTING_SETTINGS },
   };
+}
+
+export function normalizeCompanySettings(raw: Partial<CompanySettings> | null | undefined): CompanySettings {
+  const defaultSettings = getDefaultCompanySettings();
+  if (!raw) return defaultSettings;
+  return {
+    ...defaultSettings,
+    ...raw,
+    imageHosting: normalizeImageHostingSettings(raw.imageHosting),
+  };
+}
+
+type CompanySettingsEpochObserver = (
+  settings: CompanySettings,
+  meta?: { fromCache?: boolean }
+) => void;
+let companySettingsEpochObserver: CompanySettingsEpochObserver | null = null;
+
+export function registerCompanySettingsEpochObserver(
+  observer: CompanySettingsEpochObserver | null
+): void {
+  companySettingsEpochObserver = observer;
+}
+
+export function setCachedCompanySettings(settings: CompanySettings): CompanySettings {
+  const normalized = normalizeCompanySettings(settings);
+  dbCache.settings = normalized;
+  localStore.set('company_settings', normalized);
+  setActiveImageHostingSettings(normalized.imageHosting);
+  return normalized;
+}
+
+let companySettingsInFlight: Promise<CompanySettings | null> | null = null;
+export async function getCompanySettings(): Promise<CompanySettings | null> {
+  if (dbCache.settings) {
+    setActiveImageHostingSettings(dbCache.settings.imageHosting);
+    return dbCache.settings;
+  }
+  const freshCached = localStore.getFresh<CompanySettings>('company_settings', 30 * 60 * 1000);
+  const cached = freshCached || localStore.get<CompanySettings>('company_settings');
+  const defaultSettings = getDefaultCompanySettings();
   if (!auth?.currentUser || freshCached) {
-    const resolved = cached
-      ? {
-          ...defaultSettings,
-          ...cached,
-          imageHosting: normalizeImageHostingSettings(cached.imageHosting),
-        }
-      : defaultSettings;
+    const resolved = cached ? normalizeCompanySettings(cached) : defaultSettings;
     if (freshCached) {
       dbCache.settings = resolved;
     }
@@ -1225,22 +1257,16 @@ export async function getCompanySettings(): Promise<CompanySettings | null> {
       perfTrackRead('settings/company', 1);
       if (docSnap.exists()) {
         const raw = docSnap.data() as CompanySettings;
-        const settings: CompanySettings = {
-          ...defaultSettings,
-          ...raw,
-          imageHosting: normalizeImageHostingSettings(raw.imageHosting),
-        };
-        dbCache.settings = settings;
-        localStore.set('company_settings', settings);
-        setActiveImageHostingSettings(settings.imageHosting);
+        const settings = setCachedCompanySettings(raw);
+        if (companySettingsEpochObserver) {
+          companySettingsEpochObserver(settings, {
+            fromCache: Boolean((docSnap as any)?.metadata?.fromCache),
+          });
+        }
         return settings;
       }
       if (cached) {
-        const resolvedCached: CompanySettings = {
-          ...defaultSettings,
-          ...cached,
-          imageHosting: normalizeImageHostingSettings(cached.imageHosting),
-        };
+        const resolvedCached = normalizeCompanySettings(cached);
         setActiveImageHostingSettings(resolvedCached.imageHosting);
         return resolvedCached;
       }
@@ -1250,11 +1276,7 @@ export async function getCompanySettings(): Promise<CompanySettings | null> {
       if (isBreakerOrQuotaStopError(error)) throw error;
       console.warn('getCompanySettings failed, using cached settings:', error);
       if (cached) {
-        const mergedCached: CompanySettings = {
-          ...defaultSettings,
-          ...cached,
-          imageHosting: normalizeImageHostingSettings(cached.imageHosting),
-        };
+        const mergedCached = normalizeCompanySettings(cached);
         dbCache.settings = mergedCached;
         setActiveImageHostingSettings(mergedCached.imageHosting);
         return mergedCached;
@@ -1270,10 +1292,23 @@ export async function getCompanySettings(): Promise<CompanySettings | null> {
 }
 
 export async function saveCompanySettings(settings: CompanySettings): Promise<void> {
-  const normalizedSettings: CompanySettings = {
+  const existing = dbCache.settings || localStore.get<CompanySettings>('company_settings');
+  const mergedWithEpoch: CompanySettings = {
     ...settings,
-    ...(settings.imageHosting
-      ? { imageHosting: normalizeImageHostingSettings(settings.imageHosting) }
+    ...(settings.dataEpoch === undefined && typeof existing?.dataEpoch === 'number'
+      ? { dataEpoch: existing.dataEpoch }
+      : {}),
+    ...(settings.dataEpochAt === undefined && typeof existing?.dataEpochAt === 'number'
+      ? { dataEpochAt: existing.dataEpochAt }
+      : {}),
+    ...(settings.dataEpochUpdatedBy === undefined && existing?.dataEpochUpdatedBy
+      ? { dataEpochUpdatedBy: existing.dataEpochUpdatedBy }
+      : {}),
+  };
+  const normalizedSettings: CompanySettings = {
+    ...mergedWithEpoch,
+    ...(mergedWithEpoch.imageHosting
+      ? { imageHosting: normalizeImageHostingSettings(mergedWithEpoch.imageHosting) }
       : {}),
   };
   dbCache.settings = normalizedSettings;

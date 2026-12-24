@@ -32,6 +32,7 @@ import { dbCache, isPermanentSuperAdminEmail, localStore } from './sessionProfil
 import { invalidateHrStaffCache } from './hrDb';
 import { invalidateHrReviewsCache } from './hrReviewsDb';
 import { resetDashboardSummaryCache } from './dashboardSummary';
+import { bumpCompanyDataEpoch } from './dataEpoch';
 import {
   PENDING_APPROVAL_STATUS,
   SPARK_SAFE_DAILY_DELETE_LIMIT,
@@ -127,6 +128,8 @@ export interface ResetFinalReport {
   resetItems: string[];
   errors: string[];
   cachesClearedCount: number;
+  dataEpochBumped?: boolean;
+  dataEpochAt?: number;
   message: string;
 }
 
@@ -154,6 +157,7 @@ export interface BusinessResetWriteAdapter {
   readCollectionIds: (colName: string, maxLimit: number) => Promise<Array<{ id: string; data: Record<string, any> }>>;
   readKeptPendingProducts: () => Promise<Array<{ id: string; data: Record<string, any> }>>;
   clearAppCaches?: () => number;
+  bumpDataEpoch?: (actorUid?: string) => Promise<{ dataEpochAt: number }>;
 }
 
 let customWriteAdapter: BusinessResetWriteAdapter | null = null;
@@ -727,6 +731,11 @@ export function formatResetFinalReport(report: ResetFinalReport): string {
     `Kept pending_review Products: ${report.keptPendingCount}`,
     `Skipped (status changed during run): ${report.skippedStatusChanged.length}`,
     `Local Caches Cleared: ${report.cachesClearedCount}`,
+    `Data Epoch Incremented (forces all devices to clear caches): ${
+      report.dataEpochBumped
+        ? `YES${report.dataEpochAt ? ` (at ${new Date(report.dataEpochAt).toISOString()})` : ''}`
+        : 'NO'
+    }`,
     '',
     'Deleted Per Collection:',
   ];
@@ -959,6 +968,8 @@ export async function runBusinessDataResetEngine(params: {
   };
 
   let cachesClearedCount = 0;
+  let dataEpochBumped = false;
+  let dataEpochAt: number | undefined;
 
   await runWithMeterScreen('business_reset_part_b', () =>
     runWithMaintenanceExemption('business_reset_part_b', async () => {
@@ -1359,12 +1370,29 @@ export async function runBusinessDataResetEngine(params: {
         state.errors.push(`fin_summary/global: ${err?.message || 'Failed.'}`);
       }
 
-      // PHASE 4: CLEAR ALL LOCAL CACHES
+      // PHASE 4: CLEAR ALL LOCAL CACHES & INCREMENT DATA EPOCH (LAST STEP)
       state.phase = 'clearing_caches';
       emitProgress('Clearing local browser and memory caches…');
       cachesClearedCount = adapter.clearAppCaches
         ? adapter.clearAppCaches()
         : defaultClearAllBusinessCaches();
+
+      emitProgress('Incrementing settings/company dataEpoch so all devices refresh caches…');
+      try {
+        const bumpFn = adapter.bumpDataEpoch
+          ? (uid?: string) => adapter.bumpDataEpoch!(uid)
+          : (uid?: string) => bumpCompanyDataEpoch(uid);
+        const bumpRes = await bumpFn(params.user!.id);
+        dataEpochBumped = true;
+        dataEpochAt = bumpRes?.dataEpochAt;
+        state.resetDone.push(
+          'settings/company dataEpoch incremented (+1) — all other devices will clear local caches & reload once'
+        );
+      } catch (err: any) {
+        state.errors.push(
+          `settings/company dataEpoch increment: ${err?.message || 'Failed to increment dataEpoch.'}`
+        );
+      }
 
       state.phase = 'done';
       state.status = 'completed';
@@ -1384,6 +1412,23 @@ export async function runBusinessDataResetEngine(params: {
     resetItems: [...state.resetDone],
     errors: [...state.errors],
     cachesClearedCount,
+    dataEpochBumped,
+    ...(dataEpochAt !== undefined ? { dataEpochAt } : {}),
     message: state.lastMessage,
   };
+}
+
+/**
+ * Super Admin / Owner only: increments settings/company.dataEpoch (1 write, 0 reads)
+ * so every open or returning device clears all local caches, IndexedDB persistence, and reloads once.
+ */
+export async function forceBumpDataEpochForDangerZone(
+  user: UserProfile | null | undefined
+): Promise<{ dataEpochAt: number }> {
+  assertSuperAdminOwner(user);
+  return runWithMeterScreen('danger_zone_data_epoch', () =>
+    runWithMaintenanceExemption('danger_zone_data_epoch', () =>
+      bumpCompanyDataEpoch(user?.id)
+    )
+  );
 }
