@@ -138,13 +138,14 @@ const read = (relPath: string) => fs.readFileSync(path.join(root, relPath), 'utf
   for (const selector of [
     '.cs-glass-panel',
     '.cs-glass-card',
-    '.cs-nav-indicator',
     '.cs-toggle-track',
     '.cs-progress-bar',
-    '.cs-chip-scroll',
     'prefers-reduced-motion: reduce',
   ]) {
     assert.ok(css.includes(selector), `src/index.css must include ${selector}`);
+  }
+  for (const removedSelector of ['.cs-nav-rail', '.cs-nav-indicator', '.cs-chip-scroll']) {
+    assert.ok(!css.includes(removedSelector), `src/index.css must remove obsolete ${removedSelector}`);
   }
 
   const systemModule = read('src/components/CompanySettingsSystemModule.tsx');
@@ -164,9 +165,7 @@ const read = (relPath: string) => fs.readFileSync(path.join(root, relPath), 'utf
 
   const view = read('src/components/CompanySettingsView.tsx');
   for (const guard of [
-    'cs-chip-scroll',
-    'cs-nav-indicator',
-    'dirtyTabs.has',
+    'onDirtyTabsChange',
     'saveSuccessPulse',
     'const canDelete = !isOnlyActive && isSuperAdmin',
     "(activeTab === 'invoice' || activeTab === 'preview')",
@@ -176,6 +175,13 @@ const read = (relPath: string) => fs.readFileSync(path.join(root, relPath), 'utf
     'টি অসংরক্ষিত পরিবর্তন',
   ]) {
     assert.ok(view.includes(guard), `CompanySettingsView.tsx must include ${guard}`);
+  }
+  assert.ok(
+    read('src/components/Sidebar.tsx').includes('dirtySettingsSlugs.includes'),
+    'Sidebar.tsx must check dirtySettingsSlugs.includes for unsaved dots'
+  );
+  for (const removedGuard of ['cs-nav-rail', 'cs-chip-scroll', 'cs-nav-indicator']) {
+    assert.ok(!view.includes(removedGuard), `CompanySettingsView.tsx must remove obsolete ${removedGuard}`);
   }
   assert.ok(!view.includes('countSubBrandReferences'), 'CompanySettingsView must not call countSubBrandReferences');
   assert.ok(!view.includes('refCountsMap'), 'CompanySettingsView must not reference refCountsMap');

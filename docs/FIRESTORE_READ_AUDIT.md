@@ -324,7 +324,7 @@
 | **People & CRM** | Staff Permissions *(Super Admin)* | `users` / `permissions` | **Uncovered** | Covered in Table 8.B (mounts `UserManagement`, saves `settings/rolePermissions`) |
 | **People & CRM** | User Management | `users` / `registry` | Partially Covered | Same `UserManagement` mount + Add/Edit/Overrides/Delete modals detailed below |
 | **People & CRM** | Sign-up Approvals *(Super Admin)* | `users` / `pending` | **Uncovered** | Covered in Table 8.B (same `UserManagement` mount + Approve/Reject confirm) |
-| **Administration** | Company Settings *(Super Admin)* | `settings` | Partially Covered | Exports, 3 Migrations, Wipe Data modal, Blob Scan, Legacy Img Scan, Brand Reassign detailed below |
+| **Company Settings** *(Super Admin collapsible group, 9 modules)* | Parent HQ, Sub-Brands, Invoice, Inventory, Tracking, Preview, Backup, Regional, System | `settings` / `<slug>` | Covered (§18) | Moved out of Administration into a Finance-style collapsible sidebar group; inner nav & mobile chip bar removed; **0 extra reads** on open/module switch |
 | **Administration** | Profile Settings (5 tabs) | `profile` | Partially Covered | Split per tab: `personal`, `employment`, `account`, `notifications` vs `security` (`loginHistory`) |
 | **Global / Standalone** | Notifications Bell, Search (`Ctrl+K`), Public Invoice Verify, Public Tracking Portal, Onboarding, `refreshApplicationData` | Global / URL | Partially Covered | Bell & Search covered; Verify, Public Tracking 5m poll, Onboarding & `refreshApplicationData(true)` detailed below |
 
@@ -623,18 +623,23 @@ Added immutable performance reviews under `hr_staff/{hrDocId}/reviews/{reviewId}
 
 ---
 
-# Company Settings Restructure (Part 1: 01–09 Structure, EmailJS Removal & Read Budget)
+# Company Settings Sidebar Navigation & Routes (Section 18)
 
-Restructured **Company Settings** into 9 ordered modules (`01` Parent Company HQ, `02` Selling Sub-Brands, `03` Invoice & Payment, `04` Inventory Thresholds, `05` Public Tracking Portal, `06` Live Invoice Preview, `07` Data Backup & Export, `08` General & Regional, `09` System & Integrations), removed EmailJS cleanly while preserving server-side SMTP OTP & welcome email (`/api/email/*`), unified all exports + Maintenance Epoch clear under module `07`, and added a single sticky Save bar with unsaved-change count and navigation warnings.
+Moved the 9 **Company Settings** modules out of the inner `"Settings Nav"` (`Configuration Modules`) panel and mobile chip bar into a Finance-style collapsible **`Company Settings`** group in the main sidebar (**Super Admin only**). Each module uses its own icon + label (no numbers) and direct route (`/settings/<slug>`), with bare `/settings` redirecting to `/settings/parent`. `CompanySettingsView` stays mounted across module switches so all 9 modules share one unified draft, sticky Save bar, unsaved count, and sidebar navigation warning.
 
-## 18. Company Settings Read & Network Call Breakdown
+| Sidebar Sub-Item | Route | Firestore Reads | Network / API Calls | Notes |
+|---|---|---|---|---|
+| **Parent Company (HQ)** | `/settings/parent` | **0 extra reads** | **0** | Uses `companySettings` & `subBrands` props already in memory; `invoiceCounters` is NOT fetched on mount |
+| **Selling Sub-Brands** | `/settings/brands` | **0 extra reads** | **0** | Delete runs `4 × limit(1)` check only when Delete is clicked |
+| **Invoice & Payment** | `/settings/invoice` | **1 `getDoc`** (`settings/invoiceCounters`, cold) / **0** (warm) | **0** | Lazy-loaded once per session via `countersLoadedRef` |
+| **Inventory Thresholds** | `/settings/inventory` | **0 extra reads** | **0** | Uses in-memory `settings/company` |
+| **Public Tracking Portal** | `/settings/tracking` | **0 extra reads** | **0** | Uses in-memory `settings/company`; shortcut from `CustomerTrackingLinksView` opens `/settings/tracking` |
+| **Live Invoice Preview** | `/settings/preview` | **1 `getDoc`** (`settings/invoiceCounters`, cold) / **0** (warm) | **0** | Shares session-cached `countersLoadedRef` with Invoice & Payment |
+| **Data Backup & Export** | `/settings/backup` | **0 on open** | **0** | Export & Maintenance Epoch actions are confirmation-gated manual clicks |
+| **General & Regional** | `/settings/regional` | **0 extra reads** | **0** | Saves `weekStartDay`, `digitLanguage`, `dateFormat`, and `currencySymbol` inside existing `settings/company` |
+| **System & Integrations** | `/settings/system` | **0 on open** | **0 on open** | App Version (`/version.json`), SMTP Status (`/api/email/status`), ImageKit Status (`/api/imagekit-auth?mode=status`), Test Upload, Legacy Image Audit, Base64 Scanner, and Field Health Scanner run ONLY on explicit button click (zero secrets exposed) |
 
-| Action | Firestore Reads | Network / API Calls | Notes |
-|---|---|---|---|
-| **Open Company Settings (`01` HQ)** | **0 extra reads** | **0** | Uses `companySettings` & `subBrands` props already in memory; `invoiceCounters` is NOT fetched on mount |
-| **Open Module `03` (Invoice & Payment) or `06` (Live Preview)** | **1 `getDoc`** (`settings/invoiceCounters`, cold) / **0** (warm) | **0** | Lazy-loaded once per session via `countersLoadedRef` |
-| **Open Module `07` (Data Backup & Export)** | **0 on open** | **0** | Export & Maintenance Epoch actions are confirmation-gated manual clicks |
-| **Open Module `08` (General & Regional)** | **0** | **0** | Saves `weekStartDay`, `digitLanguage`, `dateFormat`, and `currencySymbol` inside existing `settings/company` |
-| **Open Module `09` (System & Integrations)** | **0 on open** | **0 on open** | App Version (`/version.json`), SMTP Status (`/api/email/status`), ImageKit Status (`/api/imagekit-auth?mode=status`), Test Upload, Legacy Image Audit, Base64 Scanner, and Field Health Scanner run ONLY on explicit button click (zero secrets exposed) |
+**Switching between Company Settings modules** triggers **0 extra Firestore reads** (except the single session-cached `settings/invoiceCounters` read on the first visit to `invoice` or `preview`).
+
 
 

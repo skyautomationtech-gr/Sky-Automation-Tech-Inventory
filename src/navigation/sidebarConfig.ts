@@ -7,9 +7,20 @@ import {
   Users,
   Settings,
   Landmark,
+  Building2,
+  Tag,
+  Receipt,
+  Sliders,
+  Link2,
+  Eye,
+  Download,
+  Globe,
+  Cpu,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { RolePermissionsMap, UserProfile } from '../types';
 import { PRE_ORDER_NAV_ITEMS, hasPermission } from '../preOrders/constants';
+import { normalizeSettingsRouteSlug } from '../utils/companySettingsHelpers';
 
 export interface SidebarBadgeCounts {
   outOfStockCount?: number;
@@ -25,6 +36,7 @@ export interface SidebarSubItem {
   label: string;
   tab: string;
   subAction?: string;
+  icon?: React.ComponentType<{ size?: number; className?: string }>;
   badgeCount?: number;
   badgeTone?: 'danger' | 'amber' | 'neutral';
   keywords?: string;
@@ -72,6 +84,9 @@ export function normalizeDefaultSubAction(tab: string, subAction?: string): stri
       return subAction;
     }
     return 'registry';
+  }
+  if (tab === 'settings') {
+    return normalizeSettingsRouteSlug(subAction);
   }
   return subAction;
 }
@@ -384,21 +399,94 @@ export function buildSidebarGroups({
           : []),
       ],
     },
+    ...(isSuperAdmin
+      ? [
+          {
+            id: 'company_settings',
+            title: 'Company Settings',
+            icon: SlidersHorizontal,
+            items: [
+              {
+                id: 'settings_parent',
+                label: 'Parent Company (HQ)',
+                tab: 'settings',
+                subAction: 'parent',
+                icon: Building2,
+                keywords: 'company settings parent hq logo address phone email',
+              },
+              {
+                id: 'settings_brands',
+                label: 'Selling Sub-Brands',
+                tab: 'settings',
+                subAction: 'brands',
+                icon: Tag,
+                keywords: 'company settings selling sub brands registry accent prefix',
+              },
+              {
+                id: 'settings_invoice',
+                label: 'Invoice & Payment',
+                tab: 'settings',
+                subAction: 'invoice',
+                icon: Receipt,
+                keywords: 'company settings invoice payment bkash nagad bank prefixes terms',
+              },
+              {
+                id: 'settings_inventory',
+                label: 'Inventory Thresholds',
+                tab: 'settings',
+                subAction: 'inventory',
+                icon: Sliders,
+                keywords: 'company settings inventory thresholds low stock aging supplier',
+              },
+              {
+                id: 'settings_tracking',
+                label: 'Public Tracking Portal',
+                tab: 'settings',
+                subAction: 'tracking',
+                icon: Link2,
+                keywords: 'company settings public tracking portal url expiry template',
+              },
+              {
+                id: 'settings_preview',
+                label: 'Live Invoice Preview',
+                tab: 'settings',
+                subAction: 'preview',
+                icon: Eye,
+                keywords: 'company settings live invoice preview template',
+              },
+              {
+                id: 'settings_backup',
+                label: 'Data Backup & Export',
+                tab: 'settings',
+                subAction: 'backup',
+                icon: Download,
+                keywords: 'company settings data backup export excel csv maintenance epoch',
+              },
+              {
+                id: 'settings_regional',
+                label: 'General & Regional',
+                tab: 'settings',
+                subAction: 'regional',
+                icon: Globe,
+                keywords: 'company settings general regional language digits date currency week',
+              },
+              {
+                id: 'settings_system',
+                label: 'System & Integrations',
+                tab: 'settings',
+                subAction: 'system',
+                icon: Cpu,
+                keywords: 'company settings system integrations imagekit smtp health scanner',
+              },
+            ],
+          },
+        ]
+      : []),
     {
       id: 'administration',
       title: 'Administration',
       icon: Settings,
       items: [
-        ...(isSuperAdmin
-          ? [
-              {
-                id: 'admin_company_settings',
-                label: 'Company Settings',
-                tab: 'settings',
-                keywords: 'company settings brand logo invoice integrations',
-              },
-            ]
-          : []),
         {
           id: 'admin_profile_settings',
           label: 'Profile Settings',
@@ -442,6 +530,9 @@ export function findActiveNavigationMatch(
       }
     }
     if (group.id === 'finance' && currentTab === 'finance' && group.items.length > 0) {
+      return { group, subItem: group.items[0] };
+    }
+    if (group.id === 'company_settings' && currentTab === 'settings' && group.items.length > 0) {
       return { group, subItem: group.items[0] };
     }
   }

@@ -39,6 +39,7 @@ interface SidebarProps {
   subBrands?: SubBrand[];
   globalBrandFilter?: string;
   onGlobalBrandFilterChange?: (brandFilter: string) => void;
+  dirtySettingsSlugs?: ReadonlyArray<string>;
 }
 
 export default function Sidebar({
@@ -59,6 +60,7 @@ export default function Sidebar({
   subBrands = [],
   globalBrandFilter = 'ALL',
   onGlobalBrandFilterChange,
+  dirtySettingsSlugs = [],
 }: SidebarProps) {
   const storageKey = `sat_sidebar_open_group_${user?.id || 'guest'}`;
 
@@ -588,6 +590,11 @@ export default function Sidebar({
                           currentTab,
                           currentSubAction
                         );
+                        const SubIcon = sub.icon || ChevronRight;
+                        const isDirtySetting =
+                          sub.tab === 'settings' &&
+                          Boolean(sub.subAction) &&
+                          dirtySettingsSlugs.includes(sub.subAction!);
                         return (
                           <button
                             key={sub.id}
@@ -602,7 +609,7 @@ export default function Sidebar({
                               }
                             `}
                           >
-                            <ChevronRight
+                            <SubIcon
                               size={13}
                               className={`shrink-0 ${
                                 subActive
@@ -613,6 +620,15 @@ export default function Sidebar({
                             <span className="truncate flex-1 text-left">
                               {sub.label}
                             </span>
+                            {isDirtySetting && (
+                              <span
+                                aria-label="Unsaved changes"
+                                title="Unsaved changes"
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                  subActive ? 'bg-slate-950' : 'bg-amber-500'
+                                }`}
+                              />
+                            )}
                             {renderBadgeCount(sub, subActive)}
                           </button>
                         );
@@ -649,6 +665,11 @@ export default function Sidebar({
                     currentTab,
                     currentSubAction
                   );
+                  const SubIcon = sub.icon || ChevronRight;
+                  const isDirtySetting =
+                    sub.tab === 'settings' &&
+                    Boolean(sub.subAction) &&
+                    dirtySettingsSlugs.includes(sub.subAction!);
                   return (
                     <button
                       key={sub.id}
@@ -661,7 +682,7 @@ export default function Sidebar({
                           : 'font-normal text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                     >
-                      <ChevronRight
+                      <SubIcon
                         size={13}
                         className={`shrink-0 ${
                           subActive
@@ -670,6 +691,15 @@ export default function Sidebar({
                         }`}
                       />
                       <span className="truncate flex-1">{sub.label}</span>
+                      {isDirtySetting && (
+                        <span
+                          aria-label="Unsaved changes"
+                          title="Unsaved changes"
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            subActive ? 'bg-slate-950' : 'bg-amber-500'
+                          }`}
+                        />
+                      )}
                       {renderBadgeCount(sub, subActive)}
                     </button>
                   );

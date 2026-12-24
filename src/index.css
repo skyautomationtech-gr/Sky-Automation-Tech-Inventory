@@ -463,36 +463,6 @@ textarea.cs-input {
   cursor: not-allowed;
 }
 
-.cs-nav-rail {
-  position: relative;
-}
-
-.cs-nav-indicator {
-  position: absolute;
-  left: 0.75rem;
-  right: 0.75rem;
-  top: 0;
-  height: 38px;
-  border-radius: 0.65rem;
-  background: var(--color-gold-accent);
-  box-shadow: var(--shadow-card);
-  pointer-events: none;
-  z-index: 0;
-  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease;
-  will-change: transform;
-}
-
-.cs-chip-scroll {
-  overflow-x: auto;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-  -webkit-overflow-scrolling: touch;
-}
-
-.cs-chip-scroll::-webkit-scrollbar {
-  display: none;
-}
-
 /* Smooth accessible toggle switch */
 .cs-toggle-track {
   position: relative;
@@ -633,7 +603,6 @@ textarea.cs-input {
   .cs-btn-primary,
   .cs-btn-secondary,
   .cs-btn-danger,
-  .cs-nav-indicator,
   .cs-toggle-track,
   .cs-toggle-thumb,
   .cs-input {

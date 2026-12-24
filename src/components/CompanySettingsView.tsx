@@ -63,8 +63,6 @@ import {
   Info,
   Loader2,
   RotateCcw,
-  Globe,
-  Cpu,
 } from 'lucide-react';
 import { getProducts } from '../firebase/db';
 import {
@@ -113,12 +111,14 @@ import {
 } from '../firebase/dataUrlScanner';
 import { isPermanentSuperAdminEmail } from '../firebase/sessionProfile';
 import {
-  COMPANY_SETTINGS_NAV_ITEMS,
   type CompanySettingsFormSnapshot,
+  type CompanySettingsRouteSlug,
   type CompanySettingsTabId,
   buildCompanySettingsSnapshot,
   countCompanySettingsChanges,
   getDirtyTabs,
+  settingsRouteSlugFromTab,
+  settingsTabFromRouteSlug,
 } from '../utils/companySettingsHelpers';
 import { CompanySettingsBackupModule } from './CompanySettingsBackupModule';
 import { CompanySettingsGeneralModule } from './CompanySettingsGeneralModule';
@@ -135,6 +135,13 @@ interface CompanySettingsViewProps {
   subBrands?: SubBrand[];
   onSubBrandsUpdated?: (list: SubBrand[]) => void;
   onDirtyChange?: (isDirty: boolean) => void;
+  onDirtyTabsChange?: (dirtySlugs: CompanySettingsRouteSlug[]) => void;
+  activeSection?: CompanySettingsRouteSlug;
+  onNavigateSection?: (slug: CompanySettingsRouteSlug) => void;
+  actionsRef?: React.MutableRefObject<{
+    saveAll: () => Promise<boolean>;
+    discardAll: () => void;
+  } | null>;
   canViewProductCost?: boolean;
   lastExportTime?: string;
   lastBackupTs?: number | null;
@@ -203,6 +210,10 @@ export default function CompanySettingsView({
   subBrands: propSubBrands,
   onSubBrandsUpdated,
   onDirtyChange,
+  onDirtyTabsChange,
+  activeSection = 'parent',
+  onNavigateSection,
+  actionsRef,
   canViewProductCost = false,
   lastExportTime = 'Never',
   lastBackupTs = null,
@@ -219,9 +230,11 @@ export default function CompanySettingsView({
     String(user?.role || '').toLowerCase() === 'super_admin' ||
     isPermanentSuperAdminEmail(user?.email);
 
-  // Active Tab
-  const [activeTab, setActiveTab] = useState<CompanySettingsTabId>('main');
-  const [pendingTabSwitch, setPendingTabSwitch] = useState<CompanySettingsTabId | null>(null);
+  // Active module derived from sidebar/URL route
+  const activeTab: CompanySettingsTabId = useMemo(
+    () => settingsTabFromRouteSlug(activeSection),
+    [activeSection]
+  );
   const [saveSuccessPulse, setSaveSuccessPulse] = useState(false);
 
   // Dynamic Sub-Brands Registry State
@@ -564,15 +577,19 @@ export default function CompanySettingsView({
     return baseCount + pendingUploadDiff;
   }, [isSuperAdmin, baselineSnapshot, draftSnapshot, logoFile, logoStatus]);
 
-  const dirtyTabs = useMemo(() => {
+  const dirtyTabs = useMemo<Set<CompanySettingsTabId>>(() => {
     if (!isSuperAdmin) return new Set<CompanySettingsTabId>();
     const hasPendingLogo = Boolean(logoFile && logoStatus !== 'done');
     return getDirtyTabs(baselineSnapshot, draftSnapshot, hasPendingLogo);
   }, [isSuperAdmin, baselineSnapshot, draftSnapshot, logoFile, logoStatus]);
 
-  const activeNavIndex = useMemo(
-    () => Math.max(0, COMPANY_SETTINGS_NAV_ITEMS.findIndex((item) => item.id === activeTab)),
-    [activeTab]
+  const dirtyTabSlugsKey = useMemo(
+    () =>
+      Array.from(dirtyTabs)
+        .map((tab: CompanySettingsTabId) => settingsRouteSlugFromTab(tab))
+        .sort()
+        .join(','),
+    [dirtyTabs]
   );
 
   useEffect(() => {
@@ -580,10 +597,20 @@ export default function CompanySettingsView({
   }, [dirtyCount, onDirtyChange]);
 
   useEffect(() => {
+    if (!onDirtyTabsChange) return;
+    onDirtyTabsChange(
+      dirtyTabSlugsKey
+        ? (dirtyTabSlugsKey.split(',') as CompanySettingsRouteSlug[])
+        : []
+    );
+  }, [dirtyTabSlugsKey, onDirtyTabsChange]);
+
+  useEffect(() => {
     return () => {
       onDirtyChange?.(false);
+      onDirtyTabsChange?.([]);
     };
-  }, [onDirtyChange]);
+  }, [onDirtyChange, onDirtyTabsChange]);
 
   useEffect(() => {
     if (dirtyCount <= 0) return;
@@ -604,15 +631,6 @@ export default function CompanySettingsView({
     setLogoError(undefined);
     setErrorMsg('');
     applySnapshotToForm(baselineSnapshot);
-  };
-
-  const handleRequestTabSwitch = (nextTab: CompanySettingsTabId) => {
-    if (nextTab === activeTab) return;
-    if (isSuperAdmin && dirtyCount > 0) {
-      setPendingTabSwitch(nextTab);
-      return;
-    }
-    setActiveTab(nextTab);
   };
 
   // Esc closes modals
@@ -1190,7 +1208,7 @@ export default function CompanySettingsView({
       setErrorMsg(
         'Public Tracking Base URL must be a valid https:// URL (e.g. https://sat-erp.vercel.app).'
       );
-      setActiveTab('tracking');
+      onNavigateSection?.('tracking');
       return false;
     }
 
@@ -1199,14 +1217,14 @@ export default function CompanySettingsView({
       const upper = String(prefix || '').trim().toUpperCase();
       if (upper.startsWith('SAT-')) {
         setErrorMsg(`Prefix for ${code} cannot start with SAT- (reserved for retired Parent Company invoices).`);
-        setActiveTab('invoice');
+        onNavigateSection?.('invoice');
         return false;
       }
     }
 
     if (logoStatus === 'failed') {
       setErrorMsg('Main company logo upload failed. Click Retry or Reset Default before saving.');
-      setActiveTab('main');
+      onNavigateSection?.('parent');
       return false;
     }
 
@@ -1410,17 +1428,16 @@ export default function CompanySettingsView({
     [sellingBrands, activeSellingBrands, previewBrandCode]
   );
 
-  const navIconMap: Record<CompanySettingsTabId, typeof Building2> = {
-    main: Building2,
-    subbrands: Tag,
-    invoice: Receipt,
-    inventory: Sliders,
-    tracking: Link2,
-    preview: Eye,
-    backup: Download,
-    general: Globe,
-    system: Cpu,
-  };
+  useEffect(() => {
+    if (!actionsRef) return;
+    actionsRef.current = {
+      saveAll: () => handleSaveAll(),
+      discardAll: () => handleDiscardChanges(),
+    };
+    return () => {
+      actionsRef.current = null;
+    };
+  });
 
   return (
     <div className="w-full space-y-4 max-w-full">
@@ -1535,126 +1552,9 @@ export default function CompanySettingsView({
         </div>
       )}
 
-      {/* Mobile Sticky Horizontally Scrollable Chip Bar */}
-      <div className="lg:hidden sticky top-2 z-20 cs-glass-panel rounded-2xl p-1.5">
-        <div className="cs-chip-scroll flex items-center gap-1.5">
-          {COMPANY_SETTINGS_NAV_ITEMS.map((item) => {
-            const Icon = navIconMap[item.id];
-            const active = activeTab === item.id;
-            const isTabDirty = dirtyTabs.has(item.id);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleRequestTabSwitch(item.id)}
-                className="inline-flex items-center gap-1.5 px-3 min-h-[34px] rounded-xl text-[11px] font-bold shrink-0 whitespace-nowrap cursor-pointer border transition-colors"
-                style={
-                  active
-                    ? {
-                        backgroundColor: 'var(--color-gold-accent)',
-                        color: 'var(--color-gold-text-on-accent)',
-                        borderColor: 'var(--color-gold-accent)',
-                      }
-                    : {
-                        backgroundColor: 'var(--color-surface-card)',
-                        color: 'var(--color-text-secondary)',
-                        borderColor: 'var(--color-border-subtle)',
-                      }
-                }
-              >
-                <Icon size={13} className="shrink-0" />
-                <span className="font-mono text-[10px] opacity-80 tabular-nums">{item.num}</span>
-                <span>{item.label}</span>
-                {isTabDirty && (
-                  <span
-                    aria-label="Unsaved changes"
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{
-                      backgroundColor: active
-                        ? 'var(--color-gold-text-on-accent)'
-                        : 'var(--color-warning-text)',
-                    }}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Desktop Left-Nav Settings Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Desktop Glass Left Navigation Panel with Sliding Active Highlight */}
-        <aside className="hidden lg:block lg:col-span-3 cs-glass-panel rounded-2xl p-3 lg:sticky lg:top-4">
-          <div
-            className="px-2.5 pb-2.5 mb-2 border-b"
-            style={{ borderColor: 'var(--color-border-subtle)' }}
-          >
-            <span
-              className="text-[10px] font-mono font-bold uppercase tracking-widest block"
-              style={{ color: 'var(--color-gold-accent)' }}
-            >
-              SETTINGS NAV
-            </span>
-            <h3 className="text-xs font-black mt-0.5" style={{ color: 'var(--color-text-primary)' }}>
-              Configuration Modules
-            </h3>
-          </div>
-
-          <div className="cs-nav-rail space-y-1">
-            <div
-              aria-hidden="true"
-              className="cs-nav-indicator"
-              style={{
-                left: 0,
-                right: 0,
-                transform: `translate3d(0, ${activeNavIndex * 42}px, 0)`,
-              }}
-            />
-
-            {COMPANY_SETTINGS_NAV_ITEMS.map((item) => {
-              const Icon = navIconMap[item.id];
-              const active = activeTab === item.id;
-              const isTabDirty = dirtyTabs.has(item.id);
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleRequestTabSwitch(item.id)}
-                  className="relative z-10 w-full h-[38px] flex items-center justify-between px-2.5 rounded-[0.65rem] text-xs font-bold cursor-pointer transition-colors"
-                  style={{
-                    color: active
-                      ? 'var(--color-gold-text-on-accent)'
-                      : 'var(--color-text-secondary)',
-                  }}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Icon size={14} className="shrink-0 opacity-90" />
-                    <span className="truncate">{item.label}</span>
-                    {isTabDirty && (
-                      <span
-                        title="Unsaved changes in this module"
-                        aria-label="Unsaved changes"
-                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                        style={{
-                          backgroundColor: active
-                            ? 'var(--color-gold-text-on-accent)'
-                            : 'var(--color-warning-text)',
-                        }}
-                      />
-                    )}
-                  </div>
-                  <span className="text-[10px] font-mono opacity-75 shrink-0 tabular-nums">
-                    {item.num}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </aside>
-
-        {/* Right Active Module Form Container */}
-        <div className="lg:col-span-9 space-y-4 min-w-0">
+      {/* Full-Width Active Module Form Container (navigation lives in the main Sidebar) */}
+      <div className="w-full min-w-0">
+        <div className="w-full space-y-4 min-w-0">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -3337,67 +3237,6 @@ export default function CompanySettingsView({
           </form>
         </div>
       </div>
-
-      {/* Unsaved Changes Warning Modal Before Switching Module */}
-      {pendingTabSwitch && (
-        <div
-          className="fixed inset-0 z-50 backdrop-blur-xs flex items-center justify-center p-4"
-          style={{ backgroundColor: 'var(--color-overlay)' }}
-        >
-          <div className="cs-glass-panel rounded-2xl w-full max-w-md p-5 space-y-4 cs-module-enter">
-            <div className="space-y-1">
-              <h3 className="text-sm font-black flex items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
-                <AlertCircle size={16} style={{ color: 'var(--color-warning-text)' }} />
-                অসংরক্ষিত পরিবর্তন রয়েছে ({dirtyCount})
-              </h3>
-              <p className="cs-help text-xs leading-relaxed">
-                মডিউল পরিবর্তন করার আগে আপনার পরিবর্তনগুলো Save বা Discard করতে চান?
-              </p>
-            </div>
-            <div
-              className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t"
-              style={{ borderColor: 'var(--color-border-subtle)' }}
-            >
-              <button
-                type="button"
-                onClick={() => setPendingTabSwitch(null)}
-                className="cs-btn-secondary"
-              >
-                Stay Here
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = pendingTabSwitch;
-                  setPendingTabSwitch(null);
-                  handleDiscardChanges();
-                  setActiveTab(target);
-                }}
-                className="cs-btn-danger"
-              >
-                Discard &amp; Switch
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const target = pendingTabSwitch;
-                  const ok = await handleSaveAll();
-                  if (ok) {
-                    setPendingTabSwitch(null);
-                    setActiveTab(target);
-                  } else {
-                    setPendingTabSwitch(null);
-                  }
-                }}
-                disabled={saving}
-                className="cs-btn-primary"
-              >
-                {saving ? 'Saving...' : 'Save & Switch'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ========================================================================= */}
       {/* ADD / EDIT SELLING SUB-BRAND MODAL */}

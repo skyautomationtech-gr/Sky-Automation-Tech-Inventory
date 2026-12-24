@@ -26,9 +26,11 @@ import {
   ClipboardCheck,
   Settings2,
 } from 'lucide-react';
+import { getSettingsNavItemBySlug } from '../utils/companySettingsHelpers';
 
 interface BreadcrumbsProps {
   currentTab: string;
+  currentSubAction?: string;
   onNavigate?: (tab: string) => void;
   className?: string;
 }
@@ -62,16 +64,23 @@ export const TAB_DIRECTORY: Record<string, TabMeta> = {
   fin_opening: { group: 'Finance', label: 'Opening Balances', icon: ClipboardCheck },
   fin_settings: { group: 'Finance', label: 'Couriers & Settings', icon: Settings2 },
   finance: { group: 'Finance', label: 'Finance', icon: Landmark },
-  settings: { group: 'Administration', label: 'Company Settings', icon: Settings },
+  settings: { group: 'Company Settings', label: 'Parent Company (HQ)', icon: Settings },
   profile: { group: 'Administration', label: 'Profile Settings', icon: User },
 };
 
-export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ currentTab, onNavigate, className = '' }) => {
-  const meta = TAB_DIRECTORY[currentTab] || {
-    group: 'Platform',
-    label: currentTab.replace(/_/g, ' '),
-    icon: LayoutDashboard,
-  };
+export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ currentTab, currentSubAction, onNavigate, className = '' }) => {
+  const meta =
+    currentTab === 'settings'
+      ? {
+          group: 'Company Settings',
+          label: getSettingsNavItemBySlug(currentSubAction).label,
+          icon: Settings,
+        }
+      : TAB_DIRECTORY[currentTab] || {
+          group: 'Platform',
+          label: currentTab.replace(/_/g, ' '),
+          icon: LayoutDashboard,
+        };
 
   const CurrentIcon = meta.icon;
 

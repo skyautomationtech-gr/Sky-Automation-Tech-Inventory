@@ -26,24 +26,174 @@ export type CompanySettingsTabId =
   | 'general'
   | 'system';
 
+export type CompanySettingsRouteSlug =
+  | 'parent'
+  | 'brands'
+  | 'invoice'
+  | 'inventory'
+  | 'tracking'
+  | 'preview'
+  | 'backup'
+  | 'regional'
+  | 'system';
+
 export interface CompanySettingsNavItem {
   id: CompanySettingsTabId;
+  routeSlug: CompanySettingsRouteSlug;
+  route: string;
   num: string;
   label: string;
   sectionLabel: string;
 }
 
 export const COMPANY_SETTINGS_NAV_ITEMS: ReadonlyArray<CompanySettingsNavItem> = [
-  { id: 'main', num: '01', label: 'Parent Company (HQ)', sectionLabel: 'SECTION 1' },
-  { id: 'subbrands', num: '02', label: 'Selling Sub-Brands', sectionLabel: 'SECTION 2' },
-  { id: 'invoice', num: '03', label: 'Invoice & Payment', sectionLabel: 'SECTION 3' },
-  { id: 'inventory', num: '04', label: 'Inventory Thresholds', sectionLabel: 'SECTION 4' },
-  { id: 'tracking', num: '05', label: 'Public Tracking Portal', sectionLabel: 'SECTION 5' },
-  { id: 'preview', num: '06', label: 'Live Invoice Preview', sectionLabel: 'SECTION 6' },
-  { id: 'backup', num: '07', label: 'Data Backup & Export', sectionLabel: 'SECTION 7' },
-  { id: 'general', num: '08', label: 'General & Regional', sectionLabel: 'SECTION 8' },
-  { id: 'system', num: '09', label: 'System & Integrations', sectionLabel: 'SECTION 9' },
+  { id: 'main', routeSlug: 'parent', route: '/settings/parent', num: '01', label: 'Parent Company (HQ)', sectionLabel: 'SECTION 1' },
+  { id: 'subbrands', routeSlug: 'brands', route: '/settings/brands', num: '02', label: 'Selling Sub-Brands', sectionLabel: 'SECTION 2' },
+  { id: 'invoice', routeSlug: 'invoice', route: '/settings/invoice', num: '03', label: 'Invoice & Payment', sectionLabel: 'SECTION 3' },
+  { id: 'inventory', routeSlug: 'inventory', route: '/settings/inventory', num: '04', label: 'Inventory Thresholds', sectionLabel: 'SECTION 4' },
+  { id: 'tracking', routeSlug: 'tracking', route: '/settings/tracking', num: '05', label: 'Public Tracking Portal', sectionLabel: 'SECTION 5' },
+  { id: 'preview', routeSlug: 'preview', route: '/settings/preview', num: '06', label: 'Live Invoice Preview', sectionLabel: 'SECTION 6' },
+  { id: 'backup', routeSlug: 'backup', route: '/settings/backup', num: '07', label: 'Data Backup & Export', sectionLabel: 'SECTION 7' },
+  { id: 'general', routeSlug: 'regional', route: '/settings/regional', num: '08', label: 'General & Regional', sectionLabel: 'SECTION 8' },
+  { id: 'system', routeSlug: 'system', route: '/settings/system', num: '09', label: 'System & Integrations', sectionLabel: 'SECTION 9' },
 ];
+
+export const DEFAULT_SETTINGS_ROUTE_SLUG: CompanySettingsRouteSlug = 'parent';
+
+export const SETTINGS_ROUTE_TO_TAB: Record<CompanySettingsRouteSlug, CompanySettingsTabId> = {
+  parent: 'main',
+  brands: 'subbrands',
+  invoice: 'invoice',
+  inventory: 'inventory',
+  tracking: 'tracking',
+  preview: 'preview',
+  backup: 'backup',
+  regional: 'general',
+  system: 'system',
+};
+
+export const SETTINGS_TAB_TO_ROUTE: Record<CompanySettingsTabId, CompanySettingsRouteSlug> = {
+  main: 'parent',
+  subbrands: 'brands',
+  invoice: 'invoice',
+  inventory: 'inventory',
+  tracking: 'tracking',
+  preview: 'preview',
+  backup: 'backup',
+  general: 'regional',
+  system: 'system',
+};
+
+export function normalizeSettingsRouteSlug(raw?: string | null): CompanySettingsRouteSlug {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (!clean) return DEFAULT_SETTINGS_ROUTE_SLUG;
+  if (clean in SETTINGS_ROUTE_TO_TAB) {
+    return clean as CompanySettingsRouteSlug;
+  }
+  // Support legacy internal tab IDs cleanly
+  if (clean in SETTINGS_TAB_TO_ROUTE) {
+    return SETTINGS_TAB_TO_ROUTE[clean as CompanySettingsTabId];
+  }
+  return DEFAULT_SETTINGS_ROUTE_SLUG;
+}
+
+export function settingsTabFromRouteSlug(raw?: string | null): CompanySettingsTabId {
+  return SETTINGS_ROUTE_TO_TAB[normalizeSettingsRouteSlug(raw)];
+}
+
+export function settingsRouteSlugFromTab(tabId: CompanySettingsTabId): CompanySettingsRouteSlug {
+  return SETTINGS_TAB_TO_ROUTE[tabId] || DEFAULT_SETTINGS_ROUTE_SLUG;
+}
+
+export function getSettingsNavItemBySlug(raw?: string | null): CompanySettingsNavItem {
+  const slug = normalizeSettingsRouteSlug(raw);
+  return COMPANY_SETTINGS_NAV_ITEMS.find((item) => item.routeSlug === slug) || COMPANY_SETTINGS_NAV_ITEMS[0];
+}
+
+export interface ParsedSettingsRoute {
+  isSettingsRoute: boolean;
+  slug: CompanySettingsRouteSlug;
+  tabId: CompanySettingsTabId;
+}
+
+export function parseSettingsRouteFromUrl(hrefOrLocation?: {
+  pathname?: string;
+  search?: string;
+  hash?: string;
+}): ParsedSettingsRoute | null {
+  const loc =
+    hrefOrLocation ||
+    (typeof window !== 'undefined'
+      ? window.location
+      : { pathname: '/', search: '', hash: '' });
+
+  const pathname = String(loc.pathname || '').replace(/\/+$/, '');
+  const searchParams = new URLSearchParams(loc.search || '');
+  const queryTab = (searchParams.get('tab') || searchParams.get('page') || '').trim().toLowerCase();
+  const querySub = (searchParams.get('sub') || searchParams.get('settings') || '').trim().toLowerCase();
+  const hashClean = String(loc.hash || '').replace(/^#\/?/, '').split('?')[0].trim().toLowerCase();
+
+  if (queryTab === 'settings') {
+    const slug = normalizeSettingsRouteSlug(querySub);
+    return { isSettingsRoute: true, slug, tabId: SETTINGS_ROUTE_TO_TAB[slug] };
+  }
+
+  if (pathname === '/settings' || pathname.startsWith('/settings/')) {
+    const rest = pathname.slice('/settings'.length).replace(/^\/+/, '');
+    const seg = rest.split('/')[0];
+    const slug = normalizeSettingsRouteSlug(seg);
+    return { isSettingsRoute: true, slug, tabId: SETTINGS_ROUTE_TO_TAB[slug] };
+  }
+
+  if (hashClean === 'settings' || hashClean.startsWith('settings/')) {
+    const rest = hashClean.slice('settings'.length).replace(/^\/+/, '');
+    const seg = rest.split('/')[0];
+    const slug = normalizeSettingsRouteSlug(seg);
+    return { isSettingsRoute: true, slug, tabId: SETTINGS_ROUTE_TO_TAB[slug] };
+  }
+
+  return null;
+}
+
+export function syncSettingsBrowserUrl(slug: CompanySettingsRouteSlug, replace = false): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const safeSlug = normalizeSettingsRouteSlug(slug);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('tab');
+    url.searchParams.delete('page');
+    url.searchParams.delete('sub');
+    url.searchParams.delete('settings');
+    url.hash = '';
+    const nextHref = `/settings/${safeSlug}${url.search}`;
+    const currentHref = `${window.location.pathname}${window.location.search}`;
+    if (currentHref === nextHref) return;
+    if (replace) {
+      window.history.replaceState({ tab: 'settings', subAction: safeSlug }, '', nextHref);
+    } else {
+      window.history.pushState({ tab: 'settings', subAction: safeSlug }, '', nextHref);
+    }
+  } catch {
+    // ignore history API errors
+  }
+}
+
+export function clearSettingsBrowserUrlIfActive(nextTab: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const pathname = window.location.pathname || '/';
+    if (pathname === '/settings' || pathname.startsWith('/settings/')) {
+      const url = new URL(window.location.href);
+      url.pathname = '/';
+      url.searchParams.delete('tab');
+      url.searchParams.delete('sub');
+      url.searchParams.delete('settings');
+      window.history.pushState({ tab: nextTab }, '', `${url.pathname}${url.search}`);
+    }
+  } catch {
+    // ignore history API errors
+  }
+}
 
 export interface CompanySettingsFormSnapshot {
   companyName: string;

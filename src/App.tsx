@@ -198,6 +198,13 @@ import {
   saveLastOpenedFinanceTab,
   syncFinanceBrowserUrl,
 } from './finance/tabRegistry';
+import {
+  type CompanySettingsRouteSlug,
+  clearSettingsBrowserUrlIfActive,
+  normalizeSettingsRouteSlug,
+  parseSettingsRouteFromUrl,
+  syncSettingsBrowserUrl,
+} from './utils/companySettingsHelpers';
 const PreOrderOverviewView = lazyWithRetry(
   () => import('./components/PreOrders/PreOrderOverviewView'),
   'src/components/PreOrders/PreOrderOverviewView.tsx',
@@ -445,6 +452,12 @@ function AppContent() {
   >(null);
   const [preOrderCreateDirty, setPreOrderCreateDirty] = useState(false);
   const [companySettingsDirty, setCompanySettingsDirty] = useState(false);
+  const [companySettingsDirtySlugs, setCompanySettingsDirtySlugs] = useState<CompanySettingsRouteSlug[]>([]);
+  const [savingSettingsBeforeSwitch, setSavingSettingsBeforeSwitch] = useState(false);
+  const companySettingsActionsRef = useRef<{
+    saveAll: () => Promise<boolean>;
+    discardAll: () => void;
+  } | null>(null);
   const [pendingNavigation, setPendingNavigation] = useState<{
     tab: string;
     subAction?: string;
@@ -1391,6 +1404,7 @@ function AppContent() {
     const handlePopState = () => {
       setPublicTrackingRoute(parsePublicTrackingRoute());
       const parsedFin = parseFinanceRouteFromUrl();
+      const parsedSettings = parseSettingsRouteFromUrl();
       if (parsedFin) {
         if (isUserSuperAdmin && hasPermission(user, rolePermissions, 'finView')) {
           saveLastOpenedFinanceTab(parsedFin.tabId);
@@ -1403,12 +1417,33 @@ function AppContent() {
           setCurrentTab('dashboard');
           setCurrentSubAction(undefined);
         }
+      } else if (parsedSettings) {
+        if (isUserSuperAdmin) {
+          perfSetScreen('settings');
+          setMeterScreen('settings');
+          setCurrentTab('settings');
+          setCurrentSubAction(parsedSettings.slug);
+        } else if (user) {
+          clearSettingsBrowserUrlIfActive('dashboard');
+          setCurrentTab('dashboard');
+          setCurrentSubAction(undefined);
+        }
       } else {
         const histTab = window.history.state?.tab;
-        if (typeof histTab === 'string' && !histTab.startsWith('fin_') && histTab !== 'finance') {
+        const histSub = window.history.state?.subAction;
+        if (histTab === 'settings') {
+          if (isUserSuperAdmin) {
+            const slug = normalizeSettingsRouteSlug(typeof histSub === 'string' ? histSub : undefined);
+            setCurrentTab('settings');
+            setCurrentSubAction(slug);
+          } else {
+            setCurrentTab('dashboard');
+            setCurrentSubAction(undefined);
+          }
+        } else if (typeof histTab === 'string' && !histTab.startsWith('fin_') && histTab !== 'finance') {
           setCurrentTab(histTab);
           setCurrentSubAction(undefined);
-        } else if (currentTab.startsWith('fin_')) {
+        } else if (currentTab.startsWith('fin_') || currentTab === 'settings') {
           setCurrentTab('dashboard');
           setCurrentSubAction(undefined);
         }
@@ -1518,6 +1553,22 @@ function AppContent() {
           setCurrentTab('dashboard');
           setCurrentSubAction(undefined);
         }
+        return;
+      }
+
+      const parsedSettings = parseSettingsRouteFromUrl(window.location);
+      if (parsedSettings) {
+        if (isUserSuperAdmin) {
+          perfSetScreen('settings');
+          setMeterScreen('settings');
+          setCurrentTab('settings');
+          setCurrentSubAction(parsedSettings.slug);
+          syncSettingsBrowserUrl(parsedSettings.slug, true);
+        } else {
+          clearSettingsBrowserUrlIfActive('dashboard');
+          setCurrentTab('dashboard');
+          setCurrentSubAction(undefined);
+        }
       }
     } catch {}
   }, [user?.id, isUserSuperAdmin]);
@@ -1535,6 +1586,7 @@ function AppContent() {
       setCurrentSubAction(undefined);
     } else if (!isUserSuperAdmin && SUPERADMIN_ONLY_TABS.has(currentTab)) {
       clearFinanceBrowserUrlIfActive('dashboard');
+      clearSettingsBrowserUrlIfActive('dashboard');
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
     }
@@ -1560,6 +1612,7 @@ function AppContent() {
 
     if (SUPERADMIN_ONLY_TABS.has(resolvedTab) && !isUserSuperAdmin) {
       clearFinanceBrowserUrlIfActive('dashboard');
+      clearSettingsBrowserUrlIfActive('dashboard');
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
       return;
@@ -1568,14 +1621,19 @@ function AppContent() {
     if (isFinanceTabId(resolvedTab)) {
       if (!hasPermission(user, rolePermissions, 'finView')) {
         clearFinanceBrowserUrlIfActive('dashboard');
+        clearSettingsBrowserUrlIfActive('dashboard');
         setCurrentTab('dashboard');
         setCurrentSubAction(undefined);
         return;
       }
       saveLastOpenedFinanceTab(resolvedTab);
       syncFinanceBrowserUrl(resolvedTab, false);
+    } else if (resolvedTab === 'settings') {
+      const targetSlug = normalizeSettingsRouteSlug(subAction);
+      syncSettingsBrowserUrl(targetSlug, false);
     } else {
       clearFinanceBrowserUrlIfActive(resolvedTab);
+      clearSettingsBrowserUrlIfActive(resolvedTab);
     }
 
     if (resolvedTab === 'hr' && !hasPermission(user, rolePermissions, 'hrView')) {
@@ -1665,15 +1723,23 @@ function AppContent() {
     }
   };
 
-  // Safe navigation from quick actions (with unsaved Pre-Order / Company Settings guard)
+  // Safe navigation from quick actions & sidebar (with unsaved Pre-Order / Company Settings guard)
   const navigateToTab = (tab: string, subAction?: string, initialId?: string | null) => {
     if (currentTab === 'preorder_create' && preOrderCreateDirty && tab !== 'preorder_create') {
       setPendingNavigation({ tab, subAction, initialId });
       return;
     }
-    if (currentTab === 'settings' && companySettingsDirty && tab !== 'settings') {
-      setPendingNavigation({ tab, subAction, initialId });
-      return;
+    if (currentTab === 'settings' && companySettingsDirty) {
+      if (tab !== 'settings') {
+        setPendingNavigation({ tab, subAction, initialId });
+        return;
+      }
+      const curSlug = normalizeSettingsRouteSlug(currentSubAction);
+      const nextSlug = normalizeSettingsRouteSlug(subAction);
+      if (nextSlug !== curSlug) {
+        setPendingNavigation({ tab: 'settings', subAction: nextSlug, initialId });
+        return;
+      }
     }
     performNavigate(tab, subAction, initialId);
   };
@@ -1933,6 +1999,7 @@ function AppContent() {
                 subBrands={subBrands}
                 globalBrandFilter={globalBrandFilter}
                 onGlobalBrandFilterChange={handleGlobalBrandFilterChange}
+                dirtySettingsSlugs={companySettingsDirtySlugs}
               />
             </Suspense>
           </ErrorBoundary>
@@ -2258,7 +2325,7 @@ function AppContent() {
               companySettings={companySettings}
               subBrands={subBrands}
               globalBrandFilter={globalBrandFilter}
-              onNavigateSettings={isUserSuperAdmin ? () => navigateToTab('settings') : undefined}
+              onNavigateSettings={isUserSuperAdmin ? () => navigateToTab('settings', 'tracking') : undefined}
             />
           </ErrorBoundary>
         )}
@@ -2425,6 +2492,10 @@ function AppContent() {
                 subBrands={subBrands}
                 onSubBrandsUpdated={setSubBrands}
                 onDirtyChange={setCompanySettingsDirty}
+                onDirtyTabsChange={setCompanySettingsDirtySlugs}
+                activeSection={normalizeSettingsRouteSlug(currentSubAction)}
+                onNavigateSection={(slug) => performNavigate('settings', slug)}
+                actionsRef={companySettingsActionsRef}
                 canViewProductCost={hasPermission(user, rolePermissions, 'viewProductCost')}
                 lastExportTime={lastExportTime}
                 lastBackupTs={lastBackupTs}
@@ -2468,32 +2539,105 @@ function AppContent() {
       )}
 
       {/* Unsaved Pre-Order / Company Settings Navigation Guard */}
-      <ConfirmDialog
-        isOpen={Boolean(pendingNavigation)}
-        onClose={() => setPendingNavigation(null)}
-        onConfirm={() => {
-          const target = pendingNavigation;
-          setPendingNavigation(null);
-          setPreOrderCreateDirty(false);
-          setCompanySettingsDirty(false);
-          if (target) {
-            performNavigate(target.tab, target.subAction, target.initialId);
-          }
-        }}
-        title={
-          currentTab === 'settings'
-            ? 'Leave without saving Company Settings?'
-            : 'Leave without saving Pre-Order?'
-        }
-        message={
-          currentTab === 'settings'
-            ? 'You have unsaved changes in Company Settings. Navigating away will discard them.'
-            : 'You have unsaved customer or product details in your Pre-Order draft. Navigating away will discard them.'
-        }
-        confirmLabel="Discard & Leave"
-        cancelLabel="Stay Here"
-        variant="warning"
-      />
+      {pendingNavigation && currentTab === 'settings' ? (
+        <div
+          className="fixed inset-0 z-50 backdrop-blur-xs flex items-center justify-center p-4"
+          style={{ backgroundColor: 'var(--color-overlay)' }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Unsaved changes in Company Settings"
+        >
+          <div className="cs-glass-panel rounded-2xl w-full max-w-md p-5 space-y-4 cs-module-enter">
+            <div className="space-y-1">
+              <h3 className="text-sm font-black flex items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
+                <ShieldAlert size={16} style={{ color: 'var(--color-warning-text)' }} />
+                অসংরক্ষিত পরিবর্তন রয়েছে
+              </h3>
+              <p className="cs-help text-xs leading-relaxed">
+                মডিউল পরিবর্তন করার আগে আপনার Company Settings-এর পরিবর্তনগুলো Save বা Discard করতে চান?
+              </p>
+            </div>
+            <div
+              className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t"
+              style={{ borderColor: 'var(--color-border-subtle)' }}
+            >
+              <button
+                type="button"
+                onClick={() => setPendingNavigation(null)}
+                disabled={savingSettingsBeforeSwitch}
+                className="cs-btn-secondary"
+              >
+                Stay Here
+              </button>
+              <button
+                type="button"
+                disabled={savingSettingsBeforeSwitch}
+                onClick={() => {
+                  const target = pendingNavigation;
+                  setPendingNavigation(null);
+                  companySettingsActionsRef.current?.discardAll();
+                  setCompanySettingsDirty(false);
+                  setCompanySettingsDirtySlugs([]);
+                  if (target) {
+                    performNavigate(target.tab, target.subAction, target.initialId);
+                  }
+                }}
+                className="cs-btn-danger"
+              >
+                {pendingNavigation.tab === 'settings' ? 'Discard & Switch' : 'Discard & Leave'}
+              </button>
+              <button
+                type="button"
+                disabled={savingSettingsBeforeSwitch}
+                onClick={async () => {
+                  const target = pendingNavigation;
+                  const saver = companySettingsActionsRef.current?.saveAll;
+                  if (!saver) {
+                    setPendingNavigation(null);
+                    return;
+                  }
+                  setSavingSettingsBeforeSwitch(true);
+                  try {
+                    const ok = await saver();
+                    if (ok && target) {
+                      setPendingNavigation(null);
+                      setCompanySettingsDirty(false);
+                      setCompanySettingsDirtySlugs([]);
+                      performNavigate(target.tab, target.subAction, target.initialId);
+                    } else {
+                      setPendingNavigation(null);
+                    }
+                  } finally {
+                    setSavingSettingsBeforeSwitch(false);
+                  }
+                }}
+                className="cs-btn-primary"
+              >
+                {savingSettingsBeforeSwitch ? 'Saving...' : 'Save & Switch'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <ConfirmDialog
+          isOpen={Boolean(pendingNavigation)}
+          onClose={() => setPendingNavigation(null)}
+          onConfirm={() => {
+            const target = pendingNavigation;
+            setPendingNavigation(null);
+            setPreOrderCreateDirty(false);
+            setCompanySettingsDirty(false);
+            if (target) {
+              performNavigate(target.tab, target.subAction, target.initialId);
+            }
+          }}
+          title="Leave without saving Pre-Order?"
+          message="You have unsaved customer or product details in your Pre-Order draft. Navigating away will discard them."
+          confirmLabel="Discard & Leave"
+          cancelLabel="Stay Here"
+          variant="warning"
+        />
+      )}
 
       {/* Manual Migration / Export Read-Count Confirmation */}
       <ConfirmDialog
