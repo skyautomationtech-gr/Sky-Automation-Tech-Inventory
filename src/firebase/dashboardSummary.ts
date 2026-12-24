@@ -22,6 +22,7 @@ import {
   getDhakaDateNDaysAgoIso,
   getDhakaDayStartMs,
   getDhakaIsoDate,
+  getDhakaMonthPrefix,
 } from '../utils/dhakaDate';
 import {
   isLegacySatCode,
@@ -32,17 +33,19 @@ import {
   getVariantAvailableStock,
   resolveVariantCostPrice,
   resolveVariantReorderThreshold,
+  resolveVariantSellingPrice,
 } from '../utils/productVariants';
 import { perfTrackListener, perfTrackRead, perfTrackWrite } from '../utils/perfLogger';
 
 export const DASHBOARD_SUMMARY_COLLECTION = 'dashboard_summary';
 export const DASHBOARD_INVENTORY_DOC_ID = 'inventory';
 export const DASHBOARD_SALES_DAILY_PREFIX = 'sales_daily_';
+export const DASHBOARD_SALES_MONTHLY_PREFIX = 'sales_monthly_';
 export const DASHBOARD_LOW_STOCK_LIST_MAX = 20;
 export const DASHBOARD_SALES_WINDOW_DAYS = 7;
 export const DASHBOARD_REBUILD_PRODUCTS_LIMIT = 500;
 export const DASHBOARD_REBUILD_ORDERS_LIMIT = 500;
-export const DASHBOARD_SUMMARY_CACHE_TTL_MS = 5 * 60 * 1000;
+export const DASHBOARD_SUMMARY_CACHE_TTL_MS = 3 * 60 * 1000;
 
 const SALES_CONFIRMED_STATUSES = new Set(['Confirmed', 'Packed', 'Shipped', 'Delivered']);
 
@@ -56,6 +59,7 @@ export interface DashboardInventoryLowStockItem {
 export interface DashboardInventorySummaryDoc {
   id: 'inventory';
   totalValuation: number;
+  totalRetailValuation?: number;
   totalUnits: number;
   skuCount: number;
   lowStockCount: number;
@@ -65,6 +69,7 @@ export interface DashboardInventorySummaryDoc {
   archiveCount?: number;
   pendingProductsCount?: number;
   deletionRequestsCount?: number;
+  pendingSignupsCount?: number;
   updatedAt: number;
   updatedBy?: string;
 }
@@ -74,6 +79,7 @@ export interface DashboardDailyBrandSales {
   orderCount: number;
   collectedAmount: number;
   dueAmount: number;
+  dueOrdersCount?: number;
   returnedTotal: number;
   returnedCount: number;
 }
@@ -81,6 +87,16 @@ export interface DashboardDailyBrandSales {
 export interface DashboardSalesDailyDoc {
   id: string; // sales_daily_YYYY-MM-DD
   date: string; // YYYY-MM-DD (Asia/Dhaka)
+  brands: {
+    sat: DashboardDailyBrandSales;
+    [brandKey: string]: DashboardDailyBrandSales; // e.g. gz, rtx
+  };
+  updatedAt: number;
+}
+
+export interface DashboardSalesMonthlyDoc {
+  id: string; // sales_monthly_YYYY-MM
+  month: string; // YYYY-MM (Asia/Dhaka)
   brands: {
     sat: DashboardDailyBrandSales;
     [brandKey: string]: DashboardDailyBrandSales; // e.g. gz, rtx
@@ -134,9 +150,11 @@ export function setDashboardSummaryAdapter(adapter: Partial<DashboardSummaryAdap
 // IN-MEMORY SESSION CACHE & IN-FLIGHT DEDUP
 // ==========================================
 let cachedInventorySummary: { data: DashboardInventorySummaryDoc; ts: number } | null = null;
-const cachedSalesDaily = new Map<string, { data: DashboardSalesDailyDoc; ts: number }>();
+const cachedSalesDaily = new Map<string, { data: DashboardSalesDailyDoc; exists?: boolean; ts: number }>();
+const cachedSalesMonthly = new Map<string, { data: DashboardSalesMonthlyDoc; exists?: boolean; ts: number }>();
 let inventoryInFlight: Promise<DashboardInventorySummaryDoc | null> | null = null;
 const salesDailyInFlight = new Map<string, Promise<DashboardSalesDailyDoc[]>>();
+const salesOverviewInFlight = new Map<string, Promise<DashboardOverviewSalesSnapshot>>();
 const inventorySummaryWatchers = new Set<(summary: DashboardInventorySummaryDoc | null) => void>();
 
 function setCachedInventorySummary(data: DashboardInventorySummaryDoc | null, ts: number = Date.now()): void {
@@ -165,12 +183,21 @@ export function onDashboardInventorySummaryChange(
 export function resetDashboardSummaryCache(): void {
   setCachedInventorySummary(null);
   cachedSalesDaily.clear();
+  cachedSalesMonthly.clear();
   inventoryInFlight = null;
   salesDailyInFlight.clear();
+  salesOverviewInFlight.clear();
 }
 
 export function getCachedDashboardInventorySummary(): DashboardInventorySummaryDoc | null {
   return cachedInventorySummary?.data || null;
+}
+
+export function isDashboardInventoryCacheFresh(
+  nowMs: number = Date.now(),
+  ttlMs: number = DASHBOARD_SUMMARY_CACHE_TTL_MS
+): boolean {
+  return Boolean(cachedInventorySummary && nowMs - cachedInventorySummary.ts < ttlMs);
 }
 
 /**
@@ -188,6 +215,68 @@ export function syncCachedPendingProductsCount(freshCount: number, nowMs: number
     },
     nowMs
   );
+}
+
+/**
+ * Updates only the in-memory cached pendingSignupsCount (0 reads/writes).
+ */
+export function syncCachedPendingSignupsCount(freshCount: number, nowMs: number = Date.now()): void {
+  const safeCount = Math.max(0, Math.round(Number(freshCount) || 0));
+  const base = cachedInventorySummary?.data;
+  if (!base) return;
+  setCachedInventorySummary(
+    {
+      ...base,
+      pendingSignupsCount: safeCount,
+    },
+    nowMs
+  );
+}
+
+export async function reconcilePendingSignupsCountInTxn(
+  freshCount: number,
+  actorUid?: string,
+  nowMs: number = Date.now()
+): Promise<{ reconciled: boolean; previousCount: number; newCount: number }> {
+  const safeFresh = Math.max(0, Math.round(Number(freshCount) || 0));
+  const firestore = activeAdapter.getDb();
+  const invRef = getDashboardInventoryDocRef();
+
+  let previousCount = 0;
+  let reconciled = false;
+  let nextDoc: DashboardInventorySummaryDoc | null = null;
+
+  await activeAdapter.runTransaction(firestore, async (txn: any) => {
+    const snap = await txn.get(invRef);
+    const exists = Boolean(snap && typeof snap.exists === 'function' ? snap.exists() : snap?.exists);
+    const raw = exists && snap ? (typeof snap.data === 'function' ? snap.data() : snap.data) : null;
+    const base = normalizeDashboardInventoryDoc(raw, nowMs);
+    previousCount =
+      typeof base.pendingSignupsCount === 'number'
+        ? Math.max(0, Math.round(base.pendingSignupsCount))
+        : -1;
+
+    if (previousCount === safeFresh && exists) {
+      nextDoc = base;
+      reconciled = false;
+      return;
+    }
+
+    const updated: DashboardInventorySummaryDoc = {
+      ...base,
+      pendingSignupsCount: safeFresh,
+      updatedAt: nowMs,
+      ...(actorUid ? { updatedBy: String(actorUid).slice(0, 128) } : base.updatedBy ? { updatedBy: base.updatedBy } : {}),
+    };
+    txn.set(invRef, serializeDashboardInventoryDoc(updated));
+    nextDoc = updated;
+    reconciled = true;
+  });
+
+  if (nextDoc) {
+    setCachedInventorySummary(nextDoc, nowMs);
+  }
+  return { reconciled, previousCount: Math.max(0, previousCount), newCount: safeFresh };
 }
 
 /**
@@ -247,6 +336,11 @@ export function getDashboardSalesDailyDocId(dateIso: string): string {
   return `${DASHBOARD_SALES_DAILY_PREFIX}${dateIso}`;
 }
 
+export function getDashboardSalesMonthlyDocId(dateOrMonthPrefix: string): string {
+  const monthPrefix = String(dateOrMonthPrefix || '').slice(0, 7);
+  return `${DASHBOARD_SALES_MONTHLY_PREFIX}${monthPrefix}`;
+}
+
 export function getDashboardInventoryDocRef() {
   return activeAdapter.doc(
     activeAdapter.getDb(),
@@ -260,6 +354,14 @@ export function getDashboardSalesDailyDocRef(dateIso: string) {
     activeAdapter.getDb(),
     DASHBOARD_SUMMARY_COLLECTION,
     getDashboardSalesDailyDocId(dateIso)
+  );
+}
+
+export function getDashboardSalesMonthlyDocRef(dateOrMonthPrefix: string) {
+  return activeAdapter.doc(
+    activeAdapter.getDb(),
+    DASHBOARD_SUMMARY_COLLECTION,
+    getDashboardSalesMonthlyDocId(dateOrMonthPrefix)
   );
 }
 
@@ -277,6 +379,7 @@ export function createEmptyBrandSales(): DashboardDailyBrandSales {
     orderCount: 0,
     collectedAmount: 0,
     dueAmount: 0,
+    dueOrdersCount: 0,
     returnedTotal: 0,
     returnedCount: 0,
   };
@@ -286,6 +389,7 @@ export function createEmptyInventorySummary(nowMs: number = Date.now()): Dashboa
   return {
     id: DASHBOARD_INVENTORY_DOC_ID,
     totalValuation: 0,
+    totalRetailValuation: 0,
     totalUnits: 0,
     skuCount: 0,
     lowStockCount: 0,
@@ -303,6 +407,21 @@ export function createEmptySalesDailyDoc(dateIso: string, nowMs: number = Date.n
   return {
     id: getDashboardSalesDailyDocId(dateIso),
     date: dateIso,
+    brands: {
+      sat: createEmptyBrandSales(),
+    },
+    updatedAt: nowMs,
+  };
+}
+
+export function createEmptySalesMonthlyDoc(
+  dateOrMonthPrefix: string,
+  nowMs: number = Date.now()
+): DashboardSalesMonthlyDoc {
+  const monthPrefix = String(dateOrMonthPrefix || '').slice(0, 7);
+  return {
+    id: getDashboardSalesMonthlyDocId(monthPrefix),
+    month: monthPrefix,
     brands: {
       sat: createEmptyBrandSales(),
     },
@@ -351,6 +470,7 @@ export interface ProductInventoryContribution {
   skuCount: number;
   units: number;
   valuation: number;
+  retailValuation: number;
   isLowStock: boolean;
   category: string;
   lowStockItem: DashboardInventoryLowStockItem | null;
@@ -369,6 +489,7 @@ export function computeProductInventoryContribution(
       skuCount: 0,
       units: 0,
       valuation: 0,
+      retailValuation: 0,
       isLowStock: false,
       category: 'Uncategorized',
       lowStockItem: null,
@@ -392,6 +513,7 @@ export function computeProductInventoryContribution(
       skuCount: 0,
       units: 0,
       valuation: 0,
+      retailValuation: 0,
       isLowStock: false,
       category: 'Uncategorized',
       lowStockItem: null,
@@ -412,6 +534,13 @@ export function computeProductInventoryContribution(
       const qty = Math.max(0, Number(v.stock) || 0);
       const cost = resolveVariantCostPrice(Number(product.costPrice) || 0, v);
       return acc + qty * cost;
+    }, 0)
+  );
+  const retailValuation = roundMoney2(
+    listVars.reduce((acc, v) => {
+      const qty = Math.max(0, Number(v.stock) || 0);
+      const selling = resolveVariantSellingPrice(Number(product.sellingPrice) || 0, v);
+      return acc + qty * selling;
     }, 0)
   );
 
@@ -438,6 +567,7 @@ export function computeProductInventoryContribution(
     skuCount: 1,
     units,
     valuation,
+    retailValuation,
     isLowStock,
     category,
     lowStockItem,
@@ -451,11 +581,13 @@ export function computeProductInventoryContribution(
 export function computeDashboardInventorySummaryFromProducts(
   products: Array<Product & { id: string }>,
   updatedBy?: string,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  extra?: { pendingSignupsCount?: number }
 ): DashboardInventorySummaryDoc {
   const categoryCounts: Record<string, number> = {};
   const lowStockItems: DashboardInventoryLowStockItem[] = [];
   let totalValuation = 0;
+  let totalRetailValuation = 0;
   let totalUnits = 0;
   let skuCount = 0;
   let lowStockCount = 0;
@@ -474,6 +606,7 @@ export function computeDashboardInventorySummaryFromProducts(
     skuCount += contrib.skuCount;
     totalUnits += contrib.units;
     totalValuation += contrib.valuation;
+    totalRetailValuation += contrib.retailValuation;
     if (contrib.isLowStock) {
       lowStockCount += 1;
       if (contrib.lowStockItem) {
@@ -490,6 +623,7 @@ export function computeDashboardInventorySummaryFromProducts(
   return {
     id: DASHBOARD_INVENTORY_DOC_ID,
     totalValuation: roundMoney2(totalValuation),
+    totalRetailValuation: roundMoney2(totalRetailValuation),
     totalUnits: Math.max(0, Math.round(totalUnits)),
     skuCount: Math.max(0, Math.round(skuCount)),
     lowStockCount: Math.max(0, Math.round(lowStockCount)),
@@ -499,6 +633,9 @@ export function computeDashboardInventorySummaryFromProducts(
     archiveCount: Math.max(0, Math.round(archiveCount)),
     pendingProductsCount: Math.max(0, Math.round(pendingProductsCount)),
     deletionRequestsCount: Math.max(0, Math.round(deletionRequestsCount)),
+    ...(typeof extra?.pendingSignupsCount === 'number'
+      ? { pendingSignupsCount: Math.max(0, Math.round(extra.pendingSignupsCount)) }
+      : {}),
     updatedAt: nowMs,
     ...(updatedBy ? { updatedBy } : {}),
   };
@@ -523,6 +660,9 @@ export function normalizeDashboardInventoryDoc(
   return {
     id: DASHBOARD_INVENTORY_DOC_ID,
     totalValuation: roundMoney2(Math.max(0, Number(raw.totalValuation) || 0)),
+    ...(typeof raw.totalRetailValuation === 'number' && Number.isFinite(raw.totalRetailValuation)
+      ? { totalRetailValuation: roundMoney2(Math.max(0, Number(raw.totalRetailValuation) || 0)) }
+      : {}),
     totalUnits: Math.max(0, Math.round(Number(raw.totalUnits) || 0)),
     skuCount: Math.max(0, Math.round(Number(raw.skuCount) || 0)),
     lowStockCount: Math.max(0, Math.round(Number(raw.lowStockCount) || 0)),
@@ -532,6 +672,9 @@ export function normalizeDashboardInventoryDoc(
     archiveCount: Math.max(0, Math.round(Number(raw.archiveCount) || 0)),
     pendingProductsCount: Math.max(0, Math.round(Number(raw.pendingProductsCount) || 0)),
     deletionRequestsCount: Math.max(0, Math.round(Number(raw.deletionRequestsCount) || 0)),
+    ...(typeof raw.pendingSignupsCount === 'number' && Number.isFinite(raw.pendingSignupsCount)
+      ? { pendingSignupsCount: Math.max(0, Math.round(raw.pendingSignupsCount)) }
+      : {}),
     updatedAt: Number(raw.updatedAt) || nowMs,
     ...(raw.updatedBy ? { updatedBy: String(raw.updatedBy) } : {}),
   };
@@ -560,6 +703,9 @@ export function applyProductInventoryDeltas(
   const categoryCounts: Record<string, number> = { ...next.categoryCounts };
 
   let totalValuation = next.totalValuation;
+  const trackRetail =
+    typeof next.totalRetailValuation === 'number' || !prevDoc || (prevDoc.skuCount || 0) === 0;
+  let totalRetailValuation = trackRetail ? Number(next.totalRetailValuation || 0) : undefined;
   let totalUnits = next.totalUnits;
   let skuCount = next.skuCount;
   let lowStockCount = next.lowStockCount;
@@ -578,6 +724,12 @@ export function applyProductInventoryDeltas(
     skuCount = Math.max(0, skuCount - oldC.skuCount + newC.skuCount);
     totalUnits = Math.max(0, totalUnits - oldC.units + newC.units);
     totalValuation = Math.max(0, roundMoney2(totalValuation - oldC.valuation + newC.valuation));
+    if (totalRetailValuation !== undefined) {
+      totalRetailValuation = Math.max(
+        0,
+        roundMoney2(totalRetailValuation - oldC.retailValuation + newC.retailValuation)
+      );
+    }
     lowStockCount = Math.max(0, lowStockCount - (oldC.isLowStock ? 1 : 0) + (newC.isLowStock ? 1 : 0));
     outOfStockCount = Math.max(0, outOfStockCount - (oldC.isOutOfStock ? 1 : 0) + (newC.isOutOfStock ? 1 : 0));
     archiveCount = Math.max(0, archiveCount - (oldC.isArchived ? 1 : 0) + (newC.isArchived ? 1 : 0));
@@ -614,6 +766,7 @@ export function applyProductInventoryDeltas(
   return {
     id: DASHBOARD_INVENTORY_DOC_ID,
     totalValuation,
+    ...(totalRetailValuation !== undefined ? { totalRetailValuation } : {}),
     totalUnits,
     skuCount,
     lowStockCount,
@@ -623,6 +776,9 @@ export function applyProductInventoryDeltas(
     archiveCount,
     pendingProductsCount,
     deletionRequestsCount,
+    ...(typeof next.pendingSignupsCount === 'number'
+      ? { pendingSignupsCount: next.pendingSignupsCount }
+      : {}),
     updatedAt: nowMs,
     ...(updatedBy ? { updatedBy } : next.updatedBy ? { updatedBy: next.updatedBy } : {}),
   };
@@ -637,6 +793,9 @@ export function serializeDashboardInventoryDoc(
   const out: Record<string, any> = {
     id: DASHBOARD_INVENTORY_DOC_ID,
     totalValuation: roundMoney2(Math.max(0, Number(docData.totalValuation) || 0)),
+    ...(typeof docData.totalRetailValuation === 'number' && Number.isFinite(docData.totalRetailValuation)
+      ? { totalRetailValuation: roundMoney2(Math.max(0, Number(docData.totalRetailValuation) || 0)) }
+      : {}),
     totalUnits: Math.max(0, Math.round(Number(docData.totalUnits) || 0)),
     skuCount: Math.max(0, Math.round(Number(docData.skuCount) || 0)),
     lowStockCount: Math.max(0, Math.round(Number(docData.lowStockCount) || 0)),
@@ -651,6 +810,9 @@ export function serializeDashboardInventoryDoc(
     archiveCount: Math.max(0, Math.round(Number(docData.archiveCount) || 0)),
     pendingProductsCount: Math.max(0, Math.round(Number(docData.pendingProductsCount) || 0)),
     deletionRequestsCount: Math.max(0, Math.round(Number(docData.deletionRequestsCount) || 0)),
+    ...(typeof docData.pendingSignupsCount === 'number' && Number.isFinite(docData.pendingSignupsCount)
+      ? { pendingSignupsCount: Math.max(0, Math.round(docData.pendingSignupsCount)) }
+      : {}),
     updatedAt: Number(docData.updatedAt) || Date.now(),
   };
   if (docData.updatedBy) {
@@ -678,6 +840,7 @@ export function computeOrderSalesBucket(order?: Partial<Order> | null): Dashboar
       orderCount: 0,
       collectedAmount: 0,
       dueAmount: 0,
+      dueOrdersCount: 0,
       returnedTotal: roundMoney2(Math.max(0, Number(order.totalAmount) || 0)),
       returnedCount: 1,
     };
@@ -697,6 +860,7 @@ export function computeOrderSalesBucket(order?: Partial<Order> | null): Dashboar
     orderCount: 1,
     collectedAmount: paid,
     dueAmount: due,
+    dueOrdersCount: due > 0 ? 1 : 0,
     returnedTotal: 0,
     returnedCount: 0,
   };
@@ -708,6 +872,7 @@ function addBuckets(a: DashboardDailyBrandSales, b: DashboardDailyBrandSales, si
     orderCount: Math.max(0, Math.round(a.orderCount + sign * b.orderCount)),
     collectedAmount: roundMoney2(Math.max(0, a.collectedAmount + sign * b.collectedAmount)),
     dueAmount: roundMoney2(Math.max(0, a.dueAmount + sign * b.dueAmount)),
+    dueOrdersCount: Math.max(0, Math.round((a.dueOrdersCount || 0) + sign * (b.dueOrdersCount || 0))),
     returnedTotal: roundMoney2(Math.max(0, a.returnedTotal + sign * b.returnedTotal)),
     returnedCount: Math.max(0, Math.round(a.returnedCount + sign * b.returnedCount)),
   };
@@ -720,6 +885,7 @@ export function normalizeBrandSalesBucket(raw: any): DashboardDailyBrandSales {
     orderCount: Math.max(0, Math.round(Number(raw.orderCount) || 0)),
     collectedAmount: roundMoney2(Math.max(0, Number(raw.collectedAmount) || 0)),
     dueAmount: roundMoney2(Math.max(0, Number(raw.dueAmount) || 0)),
+    dueOrdersCount: Math.max(0, Math.round(Number(raw.dueOrdersCount) || 0)),
     returnedTotal: roundMoney2(Math.max(0, Number(raw.returnedTotal) || 0)),
     returnedCount: Math.max(0, Math.round(Number(raw.returnedCount) || 0)),
   };
@@ -748,7 +914,33 @@ export function normalizeDashboardSalesDailyDoc(
   };
 }
 
-export function recomputeSatTotalInSalesDoc(docData: DashboardSalesDailyDoc): DashboardSalesDailyDoc {
+export function normalizeDashboardSalesMonthlyDoc(
+  raw: any,
+  dateOrMonthPrefix: string,
+  nowMs: number = Date.now()
+): DashboardSalesMonthlyDoc {
+  const monthPrefix = String(dateOrMonthPrefix || '').slice(0, 7);
+  const brands: Record<string, DashboardDailyBrandSales> = {
+    sat: createEmptyBrandSales(),
+  };
+  if (raw?.brands && typeof raw.brands === 'object') {
+    for (const [key, bucket] of Object.entries(raw.brands)) {
+      const cleanKey = String(key || '').trim().toLowerCase();
+      if (!cleanKey) continue;
+      brands[cleanKey] = normalizeBrandSalesBucket(bucket);
+    }
+  }
+  return {
+    id: getDashboardSalesMonthlyDocId(monthPrefix),
+    month: monthPrefix,
+    brands: brands as DashboardSalesMonthlyDoc['brands'],
+    updatedAt: Number(raw?.updatedAt) || nowMs,
+  };
+}
+
+export function recomputeSatTotalInSalesDoc<T extends { brands: { sat: DashboardDailyBrandSales; [k: string]: DashboardDailyBrandSales } }>(
+  docData: T
+): T {
   const sat = createEmptyBrandSales();
   for (const [k, bucket] of Object.entries(docData.brands)) {
     if (k === 'sat') continue;
@@ -756,6 +948,7 @@ export function recomputeSatTotalInSalesDoc(docData: DashboardSalesDailyDoc): Da
     sat.orderCount += bucket.orderCount || 0;
     sat.collectedAmount = roundMoney2(sat.collectedAmount + (bucket.collectedAmount || 0));
     sat.dueAmount = roundMoney2(sat.dueAmount + (bucket.dueAmount || 0));
+    sat.dueOrdersCount = (sat.dueOrdersCount || 0) + (bucket.dueOrdersCount || 0);
     sat.returnedTotal = roundMoney2(sat.returnedTotal + (bucket.returnedTotal || 0));
     sat.returnedCount += bucket.returnedCount || 0;
   }
@@ -768,19 +961,12 @@ export function recomputeSatTotalInSalesDoc(docData: DashboardSalesDailyDoc): Da
   };
 }
 
-/**
- * Applies an order before/after transition to dashboard_summary/sales_daily_{YYYY-MM-DD}.
- * Updates both the specific selling brand key (e.g. 'gz', 'rtx') and 'sat' total.
- */
-export function applyOrderSalesDelta(
-  prevDoc: DashboardSalesDailyDoc | null | undefined,
-  dateIso: string,
+function applyOrderDeltaToBrandMap(
+  baseBrands: Record<string, DashboardDailyBrandSales>,
   oldOrder: Partial<Order> | null,
-  newOrder: Partial<Order> | null,
-  nowMs: number = Date.now()
-): DashboardSalesDailyDoc {
-  const next = normalizeDashboardSalesDailyDoc(prevDoc, dateIso, nowMs);
-  const brands: Record<string, DashboardDailyBrandSales> = { ...next.brands };
+  newOrder: Partial<Order> | null
+): Record<string, DashboardDailyBrandSales> {
+  const brands: Record<string, DashboardDailyBrandSales> = { ...baseBrands };
 
   if (oldOrder) {
     const oldBrand = normalizeBrandKeyForSummary(oldOrder.subBrand);
@@ -790,6 +976,7 @@ export function applyOrderSalesDelta(
       oldBucket.orderCount ||
       oldBucket.collectedAmount ||
       oldBucket.dueAmount ||
+      oldBucket.dueOrdersCount ||
       oldBucket.returnedTotal ||
       oldBucket.returnedCount
     ) {
@@ -808,6 +995,7 @@ export function applyOrderSalesDelta(
       newBucket.orderCount ||
       newBucket.collectedAmount ||
       newBucket.dueAmount ||
+      newBucket.dueOrdersCount ||
       newBucket.returnedTotal ||
       newBucket.returnedCount
     ) {
@@ -818,10 +1006,49 @@ export function applyOrderSalesDelta(
     }
   }
 
+  return brands;
+}
+
+/**
+ * Applies an order before/after transition to dashboard_summary/sales_daily_{YYYY-MM-DD}.
+ * Updates both the specific selling brand key (e.g. 'gz', 'rtx') and 'sat' total.
+ */
+export function applyOrderSalesDelta(
+  prevDoc: DashboardSalesDailyDoc | null | undefined,
+  dateIso: string,
+  oldOrder: Partial<Order> | null,
+  newOrder: Partial<Order> | null,
+  nowMs: number = Date.now()
+): DashboardSalesDailyDoc {
+  const next = normalizeDashboardSalesDailyDoc(prevDoc, dateIso, nowMs);
+  const brands = applyOrderDeltaToBrandMap(next.brands, oldOrder, newOrder);
+
   return {
     id: getDashboardSalesDailyDocId(dateIso),
     date: dateIso,
     brands: brands as DashboardSalesDailyDoc['brands'],
+    updatedAt: nowMs,
+  };
+}
+
+/**
+ * Applies an order before/after transition to dashboard_summary/sales_monthly_{YYYY-MM}.
+ */
+export function applyOrderMonthlySalesDelta(
+  prevDoc: DashboardSalesMonthlyDoc | null | undefined,
+  dateOrMonthPrefix: string,
+  oldOrder: Partial<Order> | null,
+  newOrder: Partial<Order> | null,
+  nowMs: number = Date.now()
+): DashboardSalesMonthlyDoc {
+  const monthPrefix = String(dateOrMonthPrefix || '').slice(0, 7);
+  const next = normalizeDashboardSalesMonthlyDoc(prevDoc, monthPrefix, nowMs);
+  const brands = applyOrderDeltaToBrandMap(next.brands, oldOrder, newOrder);
+
+  return {
+    id: getDashboardSalesMonthlyDocId(monthPrefix),
+    month: monthPrefix,
+    brands: brands as DashboardSalesMonthlyDoc['brands'],
     updatedAt: nowMs,
   };
 }
@@ -846,6 +1073,21 @@ export function computeDashboardSalesDailyDocsFromOrders(
   }
 
   return dateIsos.map((iso) => recomputeSatTotalInSalesDoc(byDate.get(iso)!));
+}
+
+export function computeDashboardSalesMonthlyDocFromOrders(
+  orders: Order[],
+  monthPrefix: string,
+  nowMs: number = Date.now()
+): DashboardSalesMonthlyDoc {
+  let docData = createEmptySalesMonthlyDoc(monthPrefix, nowMs);
+  for (const order of orders) {
+    if (!order) continue;
+    const orderMonth = getDhakaMonthPrefix(order.createdAt || nowMs);
+    if (orderMonth !== monthPrefix) continue;
+    docData = applyOrderMonthlySalesDelta(docData, monthPrefix, null, order, nowMs);
+  }
+  return recomputeSatTotalInSalesDoc(docData);
 }
 
 // ==========================================
@@ -879,7 +1121,7 @@ export interface AggregatedDashboardSales {
 }
 
 export function pickScopedBucketFromSalesDoc(
-  salesDoc: DashboardSalesDailyDoc | null | undefined,
+  salesDoc: Pick<DashboardSalesDailyDoc, 'brands'> | null | undefined,
   options: {
     brandScope: string;
     isSuperAdmin: boolean;
@@ -918,6 +1160,7 @@ export function pickScopedBucketFromSalesDoc(
     total.orderCount += b.orderCount;
     total.collectedAmount = roundMoney2(total.collectedAmount + b.collectedAmount);
     total.dueAmount = roundMoney2(total.dueAmount + b.dueAmount);
+    total.dueOrdersCount = (total.dueOrdersCount || 0) + (b.dueOrdersCount || 0);
     total.returnedTotal = roundMoney2(total.returnedTotal + b.returnedTotal);
     total.returnedCount += b.returnedCount;
   }
@@ -1109,8 +1352,78 @@ export function writeDashboardSalesDailyDeltaInTxn(
 ): DashboardSalesDailyDoc {
   const next = applyOrderSalesDelta(prevDoc, dateIso, oldOrder, newOrder, nowMs);
   txn.set(getDashboardSalesDailyDocRef(dateIso), next);
-  cachedSalesDaily.set(dateIso, { data: next, ts: nowMs });
+  cachedSalesDaily.set(dateIso, { data: next, exists: true, ts: nowMs });
   return next;
+}
+
+export async function readDashboardSalesMonthlyInTxn(
+  txn: Transaction,
+  dateOrMonthPrefix: string
+): Promise<DashboardSalesMonthlyDoc> {
+  const monthPrefix = String(dateOrMonthPrefix || '').slice(0, 7);
+  const snap = await txn.get(getDashboardSalesMonthlyDocRef(monthPrefix));
+  if (!snap || !snap.exists()) {
+    return createEmptySalesMonthlyDoc(monthPrefix);
+  }
+  return normalizeDashboardSalesMonthlyDoc(snap.data(), monthPrefix);
+}
+
+export function writeDashboardSalesMonthlyDeltaInTxn(
+  txn: Transaction,
+  prevDoc: DashboardSalesMonthlyDoc,
+  dateOrMonthPrefix: string,
+  oldOrder: Partial<Order> | null,
+  newOrder: Partial<Order> | null,
+  nowMs: number = Date.now()
+): DashboardSalesMonthlyDoc {
+  const monthPrefix = String(dateOrMonthPrefix || '').slice(0, 7);
+  const next = applyOrderMonthlySalesDelta(prevDoc, monthPrefix, oldOrder, newOrder, nowMs);
+  txn.set(getDashboardSalesMonthlyDocRef(monthPrefix), next);
+  cachedSalesMonthly.set(monthPrefix, { data: next, exists: true, ts: nowMs });
+  return next;
+}
+
+export interface DashboardSalesPeriodTxnState {
+  daily: DashboardSalesDailyDoc;
+  monthly: DashboardSalesMonthlyDoc;
+}
+
+export async function readDashboardSalesPeriodInTxn(
+  txn: Transaction,
+  dateIso: string
+): Promise<DashboardSalesPeriodTxnState> {
+  const [daily, monthly] = await Promise.all([
+    readDashboardSalesDailyInTxn(txn, dateIso),
+    readDashboardSalesMonthlyInTxn(txn, dateIso),
+  ]);
+  return { daily, monthly };
+}
+
+export function writeDashboardSalesPeriodDeltaInTxn(
+  txn: Transaction,
+  prevState: DashboardSalesPeriodTxnState,
+  dateIso: string,
+  oldOrder: Partial<Order> | null,
+  newOrder: Partial<Order> | null,
+  nowMs: number = Date.now()
+): DashboardSalesPeriodTxnState {
+  const daily = writeDashboardSalesDailyDeltaInTxn(
+    txn,
+    prevState.daily,
+    dateIso,
+    oldOrder,
+    newOrder,
+    nowMs
+  );
+  const monthly = writeDashboardSalesMonthlyDeltaInTxn(
+    txn,
+    prevState.monthly,
+    dateIso,
+    oldOrder,
+    newOrder,
+    nowMs
+  );
+  return { daily, monthly };
 }
 
 // ==========================================
@@ -1267,7 +1580,7 @@ export async function loadDashboardSalesLast7Days(options?: {
         const normalized = raw
           ? normalizeDashboardSalesDailyDoc(raw, iso, nowMs)
           : createEmptySalesDailyDoc(iso, 0);
-        cachedSalesDaily.set(iso, { data: normalized, ts: nowMs });
+        cachedSalesDaily.set(iso, { data: normalized, exists: Boolean(raw), ts: nowMs });
       }
     } catch (err) {
       if (isBreakerOrQuotaStopError(err)) throw err;
@@ -1285,6 +1598,149 @@ export async function loadDashboardSalesLast7Days(options?: {
   return run;
 }
 
+export interface DashboardOverviewSalesSnapshot {
+  todayIso: string;
+  yesterdayIso: string;
+  monthPrefix: string;
+  todayDoc: DashboardSalesDailyDoc | null;
+  yesterdayDoc: DashboardSalesDailyDoc | null;
+  monthDoc: DashboardSalesMonthlyDoc | null;
+  fromCache: boolean;
+}
+
+/**
+ * Budgeted Overview loader: fetches ONLY today's daily doc, yesterday's daily doc, and the
+ * current month's summary doc (`sales_monthly_{YYYY-MM}`) in ONE batched getDocs call (max 3 reads),
+ * with a strict 3-minute session cache (0 reads on reopen within 3 min) and in-flight dedup.
+ * Returns `null` for any missing summary doc so UI renders "—" honestly without guessing.
+ */
+export async function loadDashboardOverviewSales(options?: {
+  forceRefresh?: boolean;
+  nowMs?: number;
+}): Promise<DashboardOverviewSalesSnapshot> {
+  const nowMs = options?.nowMs ?? Date.now();
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const todayIso = getDhakaIsoDate(nowMs);
+  const yesterdayIso = getDhakaDateNDaysAgoIso(1, nowMs);
+  const monthPrefix = getDhakaMonthPrefix(nowMs);
+
+  const todayHit = cachedSalesDaily.get(todayIso);
+  const yestHit = cachedSalesDaily.get(yesterdayIso);
+  const monthHit = cachedSalesMonthly.get(monthPrefix);
+
+  const buildFromCache = (fromCache: boolean): DashboardOverviewSalesSnapshot => ({
+    todayIso,
+    yesterdayIso,
+    monthPrefix,
+    todayDoc: todayHit?.exists ? todayHit.data : null,
+    yesterdayDoc: yestHit?.exists ? yestHit.data : null,
+    monthDoc: monthHit?.exists ? monthHit.data : null,
+    fromCache,
+  });
+
+  if (!activeAdapter.getCurrentUid()) {
+    return buildFromCache(true);
+  }
+
+  const allFresh =
+    !forceRefresh &&
+    todayHit &&
+    yestHit &&
+    monthHit &&
+    nowMs - todayHit.ts < DASHBOARD_SUMMARY_CACHE_TTL_MS &&
+    nowMs - yestHit.ts < DASHBOARD_SUMMARY_CACHE_TTL_MS &&
+    nowMs - monthHit.ts < DASHBOARD_SUMMARY_CACHE_TTL_MS;
+
+  if (allFresh) {
+    return buildFromCache(true);
+  }
+
+  const flightKey = `${forceRefresh ? 'force' : 'cache'}:${todayIso}:${yesterdayIso}:${monthPrefix}`;
+  const existingFlight = salesOverviewInFlight.get(flightKey);
+  if (existingFlight) {
+    return existingFlight;
+  }
+
+  const docIds = [
+    getDashboardSalesDailyDocId(todayIso),
+    getDashboardSalesDailyDocId(yesterdayIso),
+    getDashboardSalesMonthlyDocId(monthPrefix),
+  ];
+
+  const run = (async (): Promise<DashboardOverviewSalesSnapshot> => {
+    try {
+      const q = activeAdapter.query(
+        activeAdapter.collection(activeAdapter.getDb(), DASHBOARD_SUMMARY_COLLECTION),
+        activeAdapter.where(activeAdapter.documentId(), 'in', docIds),
+        activeAdapter.limit(docIds.length)
+      );
+      const snap = await activeAdapter.getDocs(q);
+      const foundById = new Map<string, any>();
+      let docCount = 0;
+      const collect = (d: any) => {
+        docCount += 1;
+        const data = typeof d.data === 'function' ? d.data() : d.data || {};
+        const docId = String(d.id || '');
+        if (docId) foundById.set(docId, data);
+      };
+      if (snap?.docs && Array.isArray(snap.docs)) {
+        for (const d of snap.docs) collect(d);
+      } else if (typeof snap?.forEach === 'function') {
+        snap.forEach(collect);
+      }
+
+      if (!snap?.metadata?.fromCache) {
+        perfTrackRead('dashboard_summary/overview_batch', Math.max(1, docCount));
+      }
+
+      const rawToday = foundById.get(docIds[0]);
+      const rawYesterday = foundById.get(docIds[1]);
+      const rawMonth = foundById.get(docIds[2]);
+
+      const todayDoc = rawToday ? normalizeDashboardSalesDailyDoc(rawToday, todayIso, nowMs) : null;
+      const yesterdayDoc = rawYesterday
+        ? normalizeDashboardSalesDailyDoc(rawYesterday, yesterdayIso, nowMs)
+        : null;
+      const monthDoc = rawMonth ? normalizeDashboardSalesMonthlyDoc(rawMonth, monthPrefix, nowMs) : null;
+
+      cachedSalesDaily.set(todayIso, {
+        data: todayDoc || createEmptySalesDailyDoc(todayIso, 0),
+        exists: Boolean(rawToday),
+        ts: nowMs,
+      });
+      cachedSalesDaily.set(yesterdayIso, {
+        data: yesterdayDoc || createEmptySalesDailyDoc(yesterdayIso, 0),
+        exists: Boolean(rawYesterday),
+        ts: nowMs,
+      });
+      cachedSalesMonthly.set(monthPrefix, {
+        data: monthDoc || createEmptySalesMonthlyDoc(monthPrefix, 0),
+        exists: Boolean(rawMonth),
+        ts: nowMs,
+      });
+
+      return {
+        todayIso,
+        yesterdayIso,
+        monthPrefix,
+        todayDoc,
+        yesterdayDoc,
+        monthDoc,
+        fromCache: Boolean(snap?.metadata?.fromCache),
+      };
+    } catch (err) {
+      if (isBreakerOrQuotaStopError(err)) throw err;
+      console.warn('Could not load dashboard overview summary docs:', err);
+      return buildFromCache(true);
+    }
+  })().finally(() => {
+    salesOverviewInFlight.delete(flightKey);
+  });
+
+  salesOverviewInFlight.set(flightKey, run);
+  return run;
+}
+
 // ==========================================
 // SUPER ADMIN MANUAL REBUILD SUMMARY (BOUNDED, NEVER AUTOMATIC)
 // ==========================================
@@ -1295,13 +1751,17 @@ export interface RebuildSummaryEstimate {
   productsLimit: number;
   ordersLimit: number;
   dateIsos: string[];
+  monthPrefix: string;
 }
 
 export async function estimateRebuildSummaryReads(
   nowMs: number = Date.now()
 ): Promise<RebuildSummaryEstimate> {
   const dateIsos = getLast7DhakaDateIsos(nowMs);
-  const rangeStartMs = getDhakaDayStartMs(dateIsos[0]);
+  const monthPrefix = getDhakaMonthPrefix(nowMs);
+  const monthStartIso = `${monthPrefix}-01`;
+  const earliestIso = monthStartIso < dateIsos[0] ? monthStartIso : dateIsos[0];
+  const rangeStartMs = getDhakaDayStartMs(earliestIso);
   let estimatedProducts = DASHBOARD_REBUILD_PRODUCTS_LIMIT;
   let estimatedOrders = DASHBOARD_REBUILD_ORDERS_LIMIT;
 
@@ -1337,12 +1797,14 @@ export async function estimateRebuildSummaryReads(
     productsLimit: DASHBOARD_REBUILD_PRODUCTS_LIMIT,
     ordersLimit: DASHBOARD_REBUILD_ORDERS_LIMIT,
     dateIsos,
+    monthPrefix,
   };
 }
 
 export interface RebuildSummaryResult {
   inventory: DashboardInventorySummaryDoc;
   salesDailyDocs: DashboardSalesDailyDoc[];
+  salesMonthlyDoc: DashboardSalesMonthlyDoc;
   productsRead: number;
   ordersRead: number;
 }
@@ -1353,7 +1815,10 @@ export async function rebuildDashboardSummariesManual(
 ): Promise<RebuildSummaryResult> {
   const nowMs = options?.nowMs ?? Date.now();
   const dateIsos = getLast7DhakaDateIsos(nowMs);
-  const rangeStartMs = getDhakaDayStartMs(dateIsos[0]);
+  const monthPrefix = getDhakaMonthPrefix(nowMs);
+  const monthStartIso = `${monthPrefix}-01`;
+  const earliestIso = monthStartIso < dateIsos[0] ? monthStartIso : dateIsos[0];
+  const rangeStartMs = getDhakaDayStartMs(earliestIso);
   const firestore = activeAdapter.getDb();
 
   const prodQ = activeAdapter.query(
@@ -1367,10 +1832,15 @@ export async function rebuildDashboardSummariesManual(
     activeAdapter.orderBy('createdAt', 'desc'),
     activeAdapter.limit(DASHBOARD_REBUILD_ORDERS_LIMIT)
   );
+  const pendingUsersQ = activeAdapter.query(
+    activeAdapter.collection(firestore, 'users'),
+    activeAdapter.where('status', '==', 'pending_approval')
+  );
 
-  const [prodSnap, ordSnap] = await Promise.all([
+  const [prodSnap, ordSnap, pendingUsersCnt] = await Promise.all([
     activeAdapter.getDocs(prodQ),
     activeAdapter.getDocs(ordQ),
+    activeAdapter.getCountFromServer(pendingUsersQ).catch(() => null),
   ]);
 
   const products: Array<Product & { id: string }> = [];
@@ -1399,28 +1869,42 @@ export async function rebuildDashboardSummariesManual(
     });
   }
 
+  const pendingSignupsCount =
+    pendingUsersCnt?.data && typeof pendingUsersCnt.data()?.count === 'number'
+      ? Math.max(0, Math.round(pendingUsersCnt.data().count))
+      : undefined;
+
   perfTrackRead('dashboard_summary/rebuild_products', products.length || 1);
   perfTrackRead('dashboard_summary/rebuild_orders', orders.length || 1);
 
-  const inventory = computeDashboardInventorySummaryFromProducts(products, actorUid, nowMs);
+  const inventory = computeDashboardInventorySummaryFromProducts(
+    products,
+    actorUid,
+    nowMs,
+    pendingSignupsCount !== undefined ? { pendingSignupsCount } : undefined
+  );
   const salesDailyDocs = computeDashboardSalesDailyDocsFromOrders(orders, dateIsos, nowMs);
+  const salesMonthlyDoc = computeDashboardSalesMonthlyDocFromOrders(orders, monthPrefix, nowMs);
 
   const batch = activeAdapter.writeBatch(firestore);
   batch.set(getDashboardInventoryDocRef(), serializeDashboardInventoryDoc(inventory));
   for (const daily of salesDailyDocs) {
     batch.set(getDashboardSalesDailyDocRef(daily.date), daily);
   }
+  batch.set(getDashboardSalesMonthlyDocRef(monthPrefix), salesMonthlyDoc);
   await batch.commit();
-  perfTrackWrite('dashboard_summary/rebuild', 1 + salesDailyDocs.length);
+  perfTrackWrite('dashboard_summary/rebuild', 2 + salesDailyDocs.length);
 
   setCachedInventorySummary(inventory, nowMs);
   for (const daily of salesDailyDocs) {
-    cachedSalesDaily.set(daily.date, { data: daily, ts: nowMs });
+    cachedSalesDaily.set(daily.date, { data: daily, exists: true, ts: nowMs });
   }
+  cachedSalesMonthly.set(monthPrefix, { data: salesMonthlyDoc, exists: true, ts: nowMs });
 
   return {
     inventory,
     salesDailyDocs,
+    salesMonthlyDoc,
     productsRead: products.length,
     ordersRead: orders.length,
   };

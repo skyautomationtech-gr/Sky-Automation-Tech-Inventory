@@ -30,7 +30,7 @@ import {
   matchesGlobalBrandFilter,
   normalizeSubBrandCode,
 } from '../utils/subBrands';
-import { formatDhakaTimeHHmm, getDhakaIsoDate } from '../utils/dhakaDate';
+import { formatDhakaTimeHHmm, getDhakaIsoDate, getDhakaMonthPrefix } from '../utils/dhakaDate';
 
 function resolveQuerySubBrand(subBrand?: string): string | undefined {
   if (!subBrand || subBrand === 'ALL') return undefined;
@@ -55,9 +55,9 @@ import {
 import {
   isOrderConfirmedForDashboard,
   readDashboardInventoryInTxn,
-  readDashboardSalesDailyInTxn,
+  readDashboardSalesPeriodInTxn,
   writeDashboardInventoryDeltaInTxn,
-  writeDashboardSalesDailyDeltaInTxn,
+  writeDashboardSalesPeriodDeltaInTxn,
   type ProductChangePair,
 } from './dashboardSummary';
 import {
@@ -453,10 +453,17 @@ function writeStatsDeltaInTxn(
       totalRefunded: Number(bucket.totalRefunded || 0),
     };
   });
+  const currentMonthKey = getDhakaMonthPrefix(params.now);
+  const storedMonthKey = typeof raw.deliveredThisMonthKey === 'string' ? raw.deliveredThisMonthKey : '';
+  const baseDeliveredThisMonth =
+    storedMonthKey === currentMonthKey ? Math.max(0, Number(raw.deliveredThisMonthCount || 0)) : 0;
+
   const next: PreOrderStats = {
     ...base,
     ...raw,
     dueOrdersCount: Number(raw.dueOrdersCount || 0),
+    deliveredThisMonthKey: currentMonthKey,
+    deliveredThisMonthCount: baseDeliveredThisMonth,
     id: 'summary',
     statusCounts: { ...base.statusCounts, ...(raw.statusCounts || {}) },
     subBrandStats: mergedSubBrandStats,
@@ -466,9 +473,23 @@ function writeStatsDeltaInTxn(
 
   if (params.beforeOrder) {
     applyOrderSnapshotContribution(next, params.beforeOrder, -1);
+    if (
+      params.beforeOrder.status === 'Delivered' &&
+      getDhakaMonthPrefix(Number(params.beforeOrder.updatedAt || params.beforeOrder.createdAt || 0)) ===
+        currentMonthKey
+    ) {
+      next.deliveredThisMonthCount = Math.max(0, (next.deliveredThisMonthCount || 0) - 1);
+    }
   }
   if (params.afterOrder) {
     applyOrderSnapshotContribution(next, params.afterOrder, 1);
+    if (
+      params.afterOrder.status === 'Delivered' &&
+      getDhakaMonthPrefix(Number(params.afterOrder.updatedAt || params.afterOrder.createdAt || params.now)) ===
+        currentMonthKey
+    ) {
+      next.deliveredThisMonthCount = Math.max(0, (next.deliveredThisMonthCount || 0) + 1);
+    }
   }
   const deltaBrand =
     normalizeSubBrandCode(params.afterOrder?.subBrand || params.beforeOrder?.subBrand) || 'SAT';
@@ -8060,7 +8081,7 @@ export async function convertPreOrderToSale(
       finSaleLedgerSnap,
       finSummaryState,
       dashInvSummary,
-      dashSalesDaily,
+      dashSalesPeriod,
       ...productSnaps
     ] = await Promise.all([
       txn.get(costRef),
@@ -8075,7 +8096,7 @@ export async function convertPreOrderToSale(
       txn.get(doc(db, FIN_COLLECTIONS.LEDGER, getOrderSaleLedgerId(allocatedOrderId))),
       readFinSummaryRefsInTransaction(txn, [convertOrderDateIso], now),
       readDashboardInventoryInTxn(txn),
-      readDashboardSalesDailyInTxn(txn, convertOrderDateIso),
+      readDashboardSalesPeriodInTxn(txn, convertOrderDateIso),
       ...uniqueProductIds.map((pid) => txn.get(doc(db, 'products', pid))),
     ]);
     const finSettings = normalizeFinSettingsDoc(
@@ -8428,9 +8449,9 @@ export async function convertPreOrderToSale(
     delete ordPayload.id;
     txn.set(orderRef, ordPayload);
     if (isOrderConfirmedForDashboard(newOrderDoc.status)) {
-      writeDashboardSalesDailyDeltaInTxn(
+      writeDashboardSalesPeriodDeltaInTxn(
         txn,
-        dashSalesDaily,
+        dashSalesPeriod,
         convertOrderDateIso,
         null,
         { ...newOrderDoc, subBrand: sub },

@@ -1518,9 +1518,19 @@ service cloud.firestore {
         data.updatedAt is number;
     }
 
+    function isValidDashboardSalesMonthly(data, summaryId) {
+      return data.month is string &&
+        data.month.matches('^[0-9]{4}-[0-9]{2}$') &&
+        summaryId == 'sales_monthly_' + data.month &&
+        data.brands is map &&
+        data.updatedAt is number;
+    }
+
     match /dashboard_summary/{summaryId} {
       allow get: if isWorkingOrExempt() &&
-        (summaryId == 'inventory' || summaryId.matches('^sales_daily_[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+        (summaryId == 'inventory' ||
+         summaryId.matches('^sales_daily_[0-9]{4}-[0-9]{2}-[0-9]{2}$') ||
+         summaryId.matches('^sales_monthly_[0-9]{4}-[0-9]{2}$'));
       allow list: if isSuperAdmin() ||
         (isWorkingOrExempt() && request.query.limit <= 7);
       allow create, update: if isWorkingOrExempt() &&
@@ -1533,7 +1543,8 @@ service cloud.firestore {
         ) &&
         (
           (summaryId == 'inventory' && isValidDashboardInventorySummary(request.resource.data)) ||
-          (summaryId.matches('^sales_daily_[0-9]{4}-[0-9]{2}-[0-9]{2}$') && isValidDashboardSalesDaily(request.resource.data, summaryId))
+          (summaryId.matches('^sales_daily_[0-9]{4}-[0-9]{2}-[0-9]{2}$') && isValidDashboardSalesDaily(request.resource.data, summaryId)) ||
+          (summaryId.matches('^sales_monthly_[0-9]{4}-[0-9]{2}$') && isValidDashboardSalesMonthly(request.resource.data, summaryId))
         );
       allow delete: if false;
     }

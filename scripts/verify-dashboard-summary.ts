@@ -534,9 +534,9 @@ async function runTests() {
   assert.equal(dashSrc.includes('getWorkingPresenceOnce('), false, 'DashboardView must not fetch presence on mount');
   assert.equal(dashSrc.includes('window.confirm'), false, 'Rebuild confirmation must use in-app modal');
   assert.ok(dashSrc.includes('subscribeDashboardInventorySummary'), 'DashboardView must use single-doc listener helper');
-  assert.ok(dashSrc.includes('loadDashboardSalesLast7Days'), 'DashboardView must use 7-day daily summary loader');
+  assert.ok(dashSrc.includes('loadDashboardOverviewData'), 'DashboardView must use budgeted overview loader');
   assert.ok(dashSrc.includes('Updated {updatedTimeLabel}'), 'DashboardView must show Updated hh:mm');
-  assert.equal(dashSrc.includes('Rebuild summary'), false, 'DashboardView must not expose Rebuild summary button');
+  assert.ok(dashSrc.includes('will read about'), 'DashboardView rebuild confirmation must show estimated read count');
 
   const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
   const loginEffectMatch = appSrc.match(/if \(isWorkspaceReady && user\)[\s\S]{0,1200}?\}\);/);
@@ -552,8 +552,9 @@ async function runTests() {
     'preOrderDb.ts must update dashboard_summary/inventory in receive, convert, and cancel transactions'
   );
   assert.ok(
-    preOrderSrc.includes('writeDashboardSalesDailyDeltaInTxn('),
-    'preOrderDb.ts must update daily sales summary on convert-to-sale'
+    preOrderSrc.includes('writeDashboardSalesPeriodDeltaInTxn(') ||
+      preOrderSrc.includes('writeDashboardSalesDailyDeltaInTxn('),
+    'preOrderDb.ts must update daily & monthly sales summaries on convert-to-sale'
   );
 
   console.log('ALL DASHBOARD SUMMARY TESTS PASSED:');

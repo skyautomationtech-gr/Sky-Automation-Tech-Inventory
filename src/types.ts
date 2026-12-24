@@ -1590,6 +1590,8 @@ export interface PreOrderStats {
   convertedOrders: number;
   overdueOrders: number;
   dueOrdersCount?: number;
+  deliveredThisMonthCount?: number;
+  deliveredThisMonthKey?: string;
   totalOrderValue: number;
   totalAdvanceCollected: number;
   totalCustomerDue: number;
@@ -2677,6 +2679,10 @@ export interface FinGlobalSummaryDoc {
   belowCostCount?: number;
   byBrand?: Record<string, FinSummaryBrandRollup>;
   collectedByAccount?: Record<string, number>;
+  totalBalance?: number;
+  cityBankBalance?: number;
+  walletTotal?: number;
+  supplierPayableTotal?: number;
   ledgerCount: number;
   lastLedgerEntryId?: string;
   lastLedgerDate?: string;

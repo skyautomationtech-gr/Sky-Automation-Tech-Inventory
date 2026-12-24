@@ -71,11 +71,11 @@ import {
   isOrderConfirmedForDashboard,
   isOrderReturnedForDashboard,
   readDashboardInventoryInTxn,
-  readDashboardSalesDailyInTxn,
+  readDashboardSalesPeriodInTxn,
   reconcilePendingProductsCountInTxn,
   syncCachedPendingProductsCount,
   writeDashboardInventoryDeltaInTxn,
-  writeDashboardSalesDailyDeltaInTxn,
+  writeDashboardSalesPeriodDeltaInTxn,
   type ProductChangePair,
 } from './dashboardSummary';
 import {
@@ -3683,11 +3683,11 @@ export async function addOrder(orderData: Omit<Order, 'id'>): Promise<string> {
       const saleLedgerId = getOrderSaleLedgerId(orderId);
       const saleLedgerRef = doc(db, FIN_COLLECTIONS.LEDGER, saleLedgerId);
 
-      const [settingsSnap, saleLedgerSnap, summaryState, dashSalesDaily, ...otherSnaps] = await Promise.all([
+      const [settingsSnap, saleLedgerSnap, summaryState, dashSalesPeriod, ...otherSnaps] = await Promise.all([
         txn.get(settingsRef),
         txn.get(saleLedgerRef),
         readFinSummaryRefsInTransaction(txn, [orderDate], now),
-        readDashboardSalesDailyInTxn(txn, orderDate),
+        readDashboardSalesPeriodInTxn(txn, orderDate),
         ...neededAccountIds.map((accId) => txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId))),
         ...nonPrePayments.map((h) =>
           txn.get(doc(db, FIN_COLLECTIONS.LEDGER, getOrderPaymentLedgerId(orderId, h.id || 'init')))
@@ -3835,7 +3835,7 @@ export async function addOrder(orderData: Omit<Order, 'id'>): Promise<string> {
 
       txn.set(orderRef, sanitized);
       if (isOrderConfirmedForDashboard(orderData.status) || isOrderReturnedForDashboard(orderData.status)) {
-        writeDashboardSalesDailyDeltaInTxn(txn, dashSalesDaily, orderDate, null, sanitized as Order, now);
+        writeDashboardSalesPeriodDeltaInTxn(txn, dashSalesPeriod, orderDate, null, sanitized as Order, now);
       }
     });
 
@@ -3984,7 +3984,7 @@ export async function updateOrderAndHandleStock(
       const resolvedCourierPrelim = resolveFinCourierFromOrder(updatedOrder);
       const saleLedgerId = getOrderSaleLedgerId(orderId);
       const revSaleLedgerId = getOrderSaleReversalLedgerId(orderId);
-      const [finSettingsSnap, finCourierSnap, saleLedgerSnap, revSaleLedgerSnap, summaryState, existingOrderSnap, dashInvSummary, dashSalesDaily] =
+      const [finSettingsSnap, finCourierSnap, saleLedgerSnap, revSaleLedgerSnap, summaryState, existingOrderSnap, dashInvSummary, dashSalesPeriod] =
         await Promise.all([
           transaction.get(doc(db, FIN_COLLECTIONS.SETTINGS, 'config')),
           transaction.get(doc(db, FIN_COLLECTIONS.COURIERS, resolvedCourierPrelim.courierId)),
@@ -3993,7 +3993,7 @@ export async function updateOrderAndHandleStock(
           readFinSummaryRefsInTransaction(transaction, [finOrderDate], nowFin),
           transaction.get(orderDocRef),
           (shouldDeduct || shouldRestore) ? readDashboardInventoryInTxn(transaction) : Promise.resolve(null),
-          readDashboardSalesDailyInTxn(transaction, finOrderDate),
+          readDashboardSalesPeriodInTxn(transaction, finOrderDate),
         ]);
       if (newStatus === 'Returned/Cancelled' && saleLedgerSnap.exists() && !revSaleLedgerSnap.exists()) {
         const origSaleForDate = saleLedgerSnap.data() as FinLedgerEntry;
@@ -4359,9 +4359,9 @@ export async function updateOrderAndHandleStock(
       const prevOrderForDash = existingOrderSnap && existingOrderSnap.exists()
         ? ({ id: orderId, ...(existingOrderSnap.data() as Order) } as Order)
         : null;
-      writeDashboardSalesDailyDeltaInTxn(
+      writeDashboardSalesPeriodDeltaInTxn(
         transaction,
-        dashSalesDaily,
+        dashSalesPeriod,
         finOrderDate,
         prevOrderForDash,
         { ...(prevOrderForDash || {}), ...sanitizedOrder, id: orderId } as Order,
@@ -4439,10 +4439,10 @@ export async function updateOrderFullDetails(
       }
 
       const dashOrderDate = getDhakaIsoDate(new Date(existingOrder.createdAt || Date.now()));
-      const [invoiceSnap, dashInvSummary, dashSalesDaily] = await Promise.all([
+      const [invoiceSnap, dashInvSummary, dashSalesPeriod] = await Promise.all([
         existingOrder.invoiceId ? transaction.get(doc(db, 'invoices', existingOrder.invoiceId)) : Promise.resolve(null),
         isStockDeducted ? readDashboardInventoryInTxn(transaction) : Promise.resolve(null),
-        readDashboardSalesDailyInTxn(transaction, dashOrderDate),
+        readDashboardSalesPeriodInTxn(transaction, dashOrderDate),
       ]);
 
       // --- ALL WRITES ---
@@ -4540,9 +4540,9 @@ export async function updateOrderFullDetails(
       delete sanitizedOrderPayload.id;
 
       transaction.update(orderDocRef, sanitizedOrderPayload);
-      writeDashboardSalesDailyDeltaInTxn(
+      writeDashboardSalesPeriodDeltaInTxn(
         transaction,
-        dashSalesDaily,
+        dashSalesPeriod,
         dashOrderDate,
         existingOrder,
         { ...sanitizedOrderPayload, id: orderId } as Order,
@@ -5192,7 +5192,7 @@ export async function recordOrderPayment(
         payLedgerSnap,
         lockSnap,
         summaryState,
-        dashSalesDaily,
+        dashSalesPeriod,
       ] = await Promise.all([
         invoiceRef ? transaction.get(invoiceRef) : Promise.resolve(null),
         preOrderRef ? transaction.get(preOrderRef) : Promise.resolve(null),
@@ -5202,7 +5202,7 @@ export async function recordOrderPayment(
         transaction.get(payLedgerRef),
         lockRef ? transaction.get(lockRef) : Promise.resolve(null),
         readFinSummaryRefsInTransaction(transaction, [payDate], now),
-        readDashboardSalesDailyInTxn(transaction, orderDashDate),
+        readDashboardSalesPeriodInTxn(transaction, orderDashDate),
       ]);
 
       if (lockRef && lockSnap?.exists()) {
@@ -5349,9 +5349,9 @@ export async function recordOrderPayment(
         amountDue: newAmountDue,
         paymentStatus: newPaymentStatus
       });
-      writeDashboardSalesDailyDeltaInTxn(
+      writeDashboardSalesPeriodDeltaInTxn(
         transaction,
-        dashSalesDaily,
+        dashSalesPeriod,
         orderDashDate,
         order,
         {
@@ -5441,7 +5441,7 @@ export async function deleteOrderPayment(
           : null;
 
       const prelimDashDate = getDhakaIsoDate(new Date(prelimOrder.createdAt || now));
-      const [orderSnap, invoiceSnap, preOrderSnap, origLedgerSnap, revLedgerSnap, fallbackAccSnap, dashSalesDaily] =
+      const [orderSnap, invoiceSnap, preOrderSnap, origLedgerSnap, revLedgerSnap, fallbackAccSnap, dashSalesPeriod] =
         await Promise.all([
           transaction.get(orderRef),
           invoiceRef ? transaction.get(invoiceRef) : Promise.resolve(null),
@@ -5449,7 +5449,7 @@ export async function deleteOrderPayment(
           transaction.get(doc(db, FIN_COLLECTIONS.LEDGER, origLedgerId)),
           transaction.get(doc(db, FIN_COLLECTIONS.LEDGER, revLedgerId)),
           transaction.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, fallbackAccId)),
-          readDashboardSalesDailyInTxn(transaction, prelimDashDate),
+          readDashboardSalesPeriodInTxn(transaction, prelimDashDate),
         ]);
 
       if (!orderSnap.exists()) {
@@ -5557,9 +5557,9 @@ export async function deleteOrderPayment(
       };
 
       transaction.update(orderRef, orderUpdates);
-      writeDashboardSalesDailyDeltaInTxn(
+      writeDashboardSalesPeriodDeltaInTxn(
         transaction,
-        dashSalesDaily,
+        dashSalesPeriod,
         prelimDashDate,
         order,
         { ...order, ...orderUpdates },

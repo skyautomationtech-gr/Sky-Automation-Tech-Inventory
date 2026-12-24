@@ -16,6 +16,7 @@ import {
   isPreOrderOverdue,
   normalizePreOrderItems,
 } from './constants';
+import { getDhakaMonthPrefix } from '../utils/dhakaDate';
 import { calculatePerOrderSupplierSummary, fromPaisa, roundMoney, toPaisa } from './calculations';
 
 export function createEmptyPreOrderStats(): PreOrderStats {
@@ -40,6 +41,8 @@ export function createEmptyPreOrderStats(): PreOrderStats {
     convertedOrders: 0,
     overdueOrders: 0,
     dueOrdersCount: 0,
+    deliveredThisMonthCount: 0,
+    deliveredThisMonthKey: getDhakaMonthPrefix(Date.now()),
     totalOrderValue: 0,
     totalAdvanceCollected: 0,
     totalCustomerDue: 0,
@@ -96,6 +99,8 @@ export function computePreOrderStatsFromData(params: {
   let totalRefundedPaisa = 0;
   let supplierPayablePaisa = 0;
   let dueOrdersCount = 0;
+  let deliveredThisMonthCount = 0;
+  const currentMonthKey = getDhakaMonthPrefix(now);
   const orderBrandById = new Map<string, string>();
   const byBrand = stats.byBrand || {};
   stats.byBrand = byBrand;
@@ -126,7 +131,13 @@ export function computePreOrderStatsFromData(params: {
     if (po.status === 'Arrived in Bangladesh') stats.arrivedProducts += 1;
     if (po.status === 'Received in Stock') stats.receivedInStock += 1;
     if (po.status === 'Ready for Delivery') stats.readyForDelivery += 1;
-    if (po.status === 'Delivered') stats.deliveredOrders += 1;
+    if (po.status === 'Delivered') {
+      stats.deliveredOrders += 1;
+      const deliveredTs = Number(po.updatedAt || po.createdAt || 0);
+      if (deliveredTs > 0 && getDhakaMonthPrefix(deliveredTs) === currentMonthKey) {
+        deliveredThisMonthCount += 1;
+      }
+    }
     if (po.status === 'Cancelled') stats.cancelledOrders += 1;
     if (po.status === 'Refunded') stats.refundedOrders += 1;
     if (po.convertedSaleId || po.convertedOrderId) stats.convertedOrders += 1;
@@ -233,6 +244,8 @@ export function computePreOrderStatsFromData(params: {
   }
 
   stats.dueOrdersCount = dueOrdersCount;
+  stats.deliveredThisMonthCount = deliveredThisMonthCount;
+  stats.deliveredThisMonthKey = currentMonthKey;
   stats.totalOrderValue = fromPaisa(totalValuePaisa);
   stats.totalAdvanceCollected = fromPaisa(totalAdvancePaisa);
   stats.totalCustomerDue = fromPaisa(totalDuePaisa);

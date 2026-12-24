@@ -24,6 +24,8 @@ import {
   getCachedDashboardInventorySummary,
   loadDashboardInventorySummaryOnce,
   onDashboardInventorySummaryChange,
+  reconcilePendingSignupsCountInTxn,
+  syncCachedPendingSignupsCount,
   type DashboardInventorySummaryDoc,
 } from './firebase/dashboardSummary';
 import {
@@ -464,6 +466,7 @@ function AppContent() {
   const [initialOrderCreateMode, setInitialOrderCreateMode] = useState(false);
   const [usersSubTab, setUsersSubTab] = useState<'registry' | 'pending' | 'permissions'>('registry');
   const [pendingUsersCount, setPendingUsersCount] = useState<number>(0);
+  const [pendingUsersLoaded, setPendingUsersLoaded] = useState<boolean>(false);
   const [pendingPreOrderVerificationsCount, setPendingPreOrderVerificationsCount] = useState<number>(0);
 
   const subBrandsSeededUidRef = useRef<string | null>(null);
@@ -1094,6 +1097,9 @@ function AppContent() {
           if (user?.role === 'superadmin' && usersSubTab === 'pending') {
             const pendingUsers = await getPendingApprovalUsers(25, forceRefresh);
             setPendingUsersCount(pendingUsers.length);
+            setPendingUsersLoaded(true);
+            syncCachedPendingSignupsCount(pendingUsers.length);
+            void reconcilePendingSignupsCountInTxn(pendingUsers.length, user?.id).catch(() => null);
           }
         } else if (
           targetTab === 'preorder_overview' ||
@@ -1447,6 +1453,7 @@ function AppContent() {
     setCurrentTab('dashboard');
     setCurrentSubAction(undefined);
     setPendingUsersCount(0);
+    setPendingUsersLoaded(false);
     setPendingPreOrderVerificationsCount(0);
   };
 
@@ -2282,13 +2289,16 @@ function AppContent() {
             <DashboardView 
               products={products} 
               user={user} 
+              rolePermissions={rolePermissions}
               onNavigateToTab={navigateToTab} 
               onUserUpdate={refreshUserProfile}
               subBrands={subBrands}
               globalBrandFilter={globalBrandFilter}
+              onGlobalBrandFilterChange={handleGlobalBrandFilterChange}
               inventorySummary={inventorySummary}
               onInventorySummaryUpdated={setInventorySummary}
               pendingProductsBadgeCount={sidebarBadges.pendingProductsCount}
+              pendingUsersCount={pendingUsersLoaded ? pendingUsersCount : null}
             />
           </ErrorBoundary>
         )}

@@ -1,21 +1,36 @@
-import React, { Suspense, useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  DollarSign,
-  Package,
+  AlertCircle,
   AlertTriangle,
-  PlusCircle,
-  TrendingUp,
+  ArrowDownRight,
+  ArrowUpRight,
+  Boxes,
+  Calculator,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Coins,
+  CreditCard,
+  Database,
+  FileWarning,
+  Landmark,
   Layers,
-  Sparkles,
-  ArrowRight,
+  Package,
+  PackageCheck,
+  PackageMinus,
+  PackagePlus,
+  Plane,
+  PlusCircle,
+  Receipt,
+  RefreshCw,
   ShieldCheck,
   ShoppingBag,
-  Receipt,
-  Users,
-  AlertCircle,
-  Coins,
-  ChevronRight,
-  RefreshCw,
+  Sparkles,
+  Trash2,
+  TrendingUp,
+  Truck,
+  UserPlus,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -25,84 +40,127 @@ import {
   limit,
   query,
 } from '../firebase/meteredFirestore';
-import type { Product, UserProfile, Invoice, SubBrand, Order } from '../types';
+import type {
+  FinDailySummaryDoc,
+  FinGlobalSummaryDoc,
+  FinNumberDisplayFormat,
+  PreOrderStats,
+  Product,
+  RolePermissionsMap,
+  SubBrand,
+  UserProfile,
+} from '../types';
+import { type InventoryDashboardSummary } from '../firebase/db';
 import {
-  localStore,
-  type InventoryDashboardSummary,
-} from '../firebase/db';
-import {
-  aggregateSalesFromDailyDocs,
+  estimateRebuildSummaryReads,
   getCachedDashboardInventorySummary,
+  isDashboardInventoryCacheFresh,
   loadDashboardInventorySummaryOnce,
-  loadDashboardSalesLast7Days,
+  onDashboardInventorySummaryChange,
+  rebuildDashboardSummariesManual,
   subscribeDashboardInventorySummary,
   type DashboardInventorySummaryDoc,
-  type DashboardSalesDailyDoc,
+  type DashboardOverviewSalesSnapshot,
+  type RebuildSummaryEstimate,
 } from '../firebase/dashboardSummary';
-import { auth, db } from '../firebase/config';
 import {
-  formatDhakaTimeHHmm,
-  getDhakaMonthPrefix,
-  getDhakaDayStartMs,
-} from '../utils/dhakaDate';
+  canUserViewDashboardFinance,
+  computeDashboardOverviewMetrics,
+  getCachedFinNumberFormat,
+  loadDashboardOverviewData,
+  resetDashboardOverviewCache,
+} from '../firebase/dashboardOverview';
+import { hasPermission } from '../preOrders/constants';
+import { auth, db } from '../firebase/config';
+import { formatDhakaTimeHHmm, getDhakaIsoDate, getDhakaMonthPrefix } from '../utils/dhakaDate';
 import {
   formatBrandBadgeMeta,
   getSellingSubBrands,
   getUserAllowedSubBrandIds,
   isLegacySatCode,
-  matchesGlobalBrandFilter,
   normalizeSubBrandCode,
 } from '../utils/subBrands';
+import { formatDigits, formatFinInteger } from '../finance/format';
 import { useToast } from '../design-system';
-import { lazyWithRetry } from '../utils/lazyWithRetry';
-
-const DashboardSalesTrendChart = lazyWithRetry(
-  () => import('./DashboardCharts'),
-  'src/components/DashboardCharts.tsx',
-  { exportName: 'DashboardSalesTrendChart', label: 'Sales Trend Chart' }
-);
-const DashboardCategoryStockChart = lazyWithRetry(
-  () => import('./DashboardCharts'),
-  'src/components/DashboardCharts.tsx',
-  { exportName: 'DashboardCategoryStockChart', label: 'Category Stock Chart' }
-);
+import DashboardMetricCard from './DashboardMetricCard';
 
 interface DashboardViewProps {
   products: Product[];
   user: UserProfile | null;
+  rolePermissions?: RolePermissionsMap | null;
   onNavigateToTab: (tab: string, subAction?: string, initialId?: string | null) => void;
   onUserUpdate: () => void;
   subBrands?: SubBrand[];
   globalBrandFilter?: string;
+  onGlobalBrandFilterChange?: (brandFilter: string) => void;
   inventorySummary?: InventoryDashboardSummary | null;
   onInventorySummaryUpdated?: (summary: InventoryDashboardSummary) => void;
   pendingProductsBadgeCount?: number;
+  pendingUsersCount?: number | null;
+}
+
+interface SectionHeadingProps {
+  title: string;
+  subtitle?: string;
+  rightSlot?: React.ReactNode;
+}
+
+function SectionHeading({ title, subtitle, rightSlot }: SectionHeadingProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+      <div className="flex items-baseline gap-2.5 min-w-0">
+        <h2 className="text-sm font-extrabold tracking-tight text-slate-800 dark:text-slate-100">
+          {title}
+        </h2>
+        {subtitle && (
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
+            {subtitle}
+          </span>
+        )}
+      </div>
+      {rightSlot && <div className="shrink-0">{rightSlot}</div>}
+    </div>
+  );
 }
 
 export default function DashboardView({
   products: _products,
   user,
+  rolePermissions = null,
   onNavigateToTab,
-  onUserUpdate,
+  onUserUpdate: _onUserUpdate,
   subBrands = [],
   globalBrandFilter = 'ALL',
+  onGlobalBrandFilterChange,
   inventorySummary: _legacyInventorySummary = null,
   onInventorySummaryUpdated: _onLegacyInventorySummaryUpdated,
   pendingProductsBadgeCount,
+  pendingUsersCount = null,
 }: DashboardViewProps) {
   const { showToast } = useToast();
   const isSuperAdmin =
     user?.role === 'superadmin' || (user?.role as string) === 'super_admin';
   const isAdminOrSuperAdmin = user?.role === 'admin' || isSuperAdmin;
+  const canViewFinance = canUserViewDashboardFinance(user, rolePermissions);
+  const canViewPreOrders = useMemo(
+    () => (user ? hasPermission(user, rolePermissions, 'preOrderView') : false),
+    [user, rolePermissions]
+  );
 
-  // Parent-owned inventory summary (1 doc: dashboard_summary/inventory, single-doc listener)
+  // State backed by budgeted summary documents (<= 10 reads on initial mount, 0 within 3m)
   const [invSummary, setInvSummary] = useState<DashboardInventorySummaryDoc | null>(
     () => getCachedDashboardInventorySummary()
   );
-  // Last 7 Asia/Dhaka daily sales summary docs (7 getDoc reads: dashboard_summary/sales_daily_{YYYY-MM-DD})
-  const [salesDailyDocs, setSalesDailyDocs] = useState<DashboardSalesDailyDoc[]>([]);
+  const [salesOverview, setSalesOverview] = useState<DashboardOverviewSalesSnapshot | null>(null);
+  const [preOrderStats, setPreOrderStats] = useState<PreOrderStats | null>(null);
+  const [finGlobal, setFinGlobal] = useState<FinGlobalSummaryDoc | null>(null);
+  const [finDailyToday, setFinDailyToday] = useState<FinDailySummaryDoc | null>(null);
+  const [numberFormat, setNumberFormat] = useState<FinNumberDisplayFormat>(() =>
+    getCachedFinNumberFormat()
+  );
+
   const [loadingData, setLoadingData] = useState<boolean>(
-    () => !getCachedDashboardInventorySummary()
+    () => !isDashboardInventoryCacheFresh() && !getCachedDashboardInventorySummary()
   );
   const [refreshingDashboard, setRefreshingDashboard] = useState(false);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
@@ -110,29 +168,29 @@ export default function DashboardView({
     () => getCachedDashboardInventorySummary()?.updatedAt || 0
   );
 
-  // Low stock preview modal (reads directly from invSummary.lowStockList, 0 extra reads)
+  // Modals (all 0 reads until clicked)
   const [showLowStockPreview, setShowLowStockPreview] = useState(false);
-
-  // Secondary cards use only already-cached localStore (0 Firestore reads on mount)
-  const [cachedOrders, setCachedOrders] = useState<Order[]>(
-    () => localStore.get<Order[]>('orders')?.slice(0, 60) || []
-  );
-  const [cachedInvoices, setCachedInvoices] = useState<Invoice[]>(
-    () => localStore.get<Invoice[]>('invoices')?.slice(0, 10) || []
-  );
+  const [showOtpModal, setShowOtpModal] = useState(false);
   const [liveLoginCodes, setLiveLoginCodes] = useState<any[]>([]);
   const [loadingCodes, setLoadingCodes] = useState(false);
+
+  const [showRebuildModal, setShowRebuildModal] = useState(false);
+  const [rebuildEstimate, setRebuildEstimate] = useState<RebuildSummaryEstimate | null>(null);
+  const [estimatingRebuild, setEstimatingRebuild] = useState(false);
+  const [rebuilding, setRebuilding] = useState(false);
 
   useEffect(() => {
     if (!isSuperAdmin || !auth?.currentUser) {
       setLiveLoginCodes([]);
+      setShowOtpModal(false);
     }
   }, [isSuperAdmin]);
 
   // Budgeted Dashboard load:
-  // - 1 single-doc listener on dashboard_summary/inventory (1 read on initial snapshot)
-  // - 7 getDoc reads on dashboard_summary/sales_daily_{YYYY-MM-DD}
-  // Total = 8 document reads (<= 10), 0 collection scans, 0 auto-refresh/polling.
+  // - Initial open: 1 inventory listener (or cached if <3m) + 1 batched sales_overview (<=3 docs)
+  //   + 1 preOrderStats/summary (if permitted) + fin summary/settings (only if Super Admin & finView) <= 8 reads total
+  // - Reopen within 3 minutes: 0 reads
+  // - 0 collection scans, 0 auto-refresh/polling
   useEffect(() => {
     if (!auth?.currentUser || !user?.id) {
       setLoadingData(false);
@@ -141,33 +199,57 @@ export default function DashboardView({
     let cancelled = false;
     setDashboardError(null);
 
-    const unsubscribeInventory = subscribeDashboardInventorySummary(
-      (summaryDoc) => {
-        if (cancelled) return;
-        setInvSummary(summaryDoc);
-        if (summaryDoc?.updatedAt) {
-          setLastUpdatedMs((prev) => Math.max(prev, summaryDoc.updatedAt));
-        }
-        setLoadingData(false);
-      },
-      (err: any) => {
-        if (cancelled) return;
-        if (isBreakerOrQuotaStopError(err)) {
-          const msg = err?.message || 'Firestore read guard stopped repeated requests.';
-          setDashboardError(msg);
-          showToast(msg, 'error');
-        }
-        setLoadingData(false);
-      }
-    );
+    const invFresh = isDashboardInventoryCacheFresh();
+    const unsubscribeInventory = invFresh
+      ? onDashboardInventorySummaryChange((summaryDoc) => {
+          if (cancelled) return;
+          setInvSummary(summaryDoc);
+          if (summaryDoc?.updatedAt) {
+            setLastUpdatedMs((prev) => Math.max(prev, summaryDoc.updatedAt));
+          }
+        })
+      : subscribeDashboardInventorySummary(
+          (summaryDoc) => {
+            if (cancelled) return;
+            setInvSummary(summaryDoc);
+            if (summaryDoc?.updatedAt) {
+              setLastUpdatedMs((prev) => Math.max(prev, summaryDoc.updatedAt));
+            }
+            setLoadingData(false);
+          },
+          (err: any) => {
+            if (cancelled) return;
+            if (isBreakerOrQuotaStopError(err)) {
+              const msg = err?.message || 'Firestore read guard stopped repeated requests.';
+              setDashboardError(msg);
+              showToast(msg, 'error');
+            }
+            setLoadingData(false);
+          }
+        );
 
-    void loadDashboardSalesLast7Days({ forceRefresh: false })
-      .then((docs) => {
+    void loadDashboardOverviewData({
+      user,
+      rolePermissions,
+      forceRefresh: false,
+    })
+      .then((bundle) => {
         if (cancelled) return;
-        setSalesDailyDocs(docs);
-        const latestDailyTs = docs.reduce((max, d) => Math.max(max, d.updatedAt || 0), 0);
-        if (latestDailyTs > 0) {
-          setLastUpdatedMs((prev) => Math.max(prev, latestDailyTs));
+        if (bundle.invSummary) setInvSummary(bundle.invSummary);
+        setSalesOverview(bundle.salesOverview);
+        setPreOrderStats(bundle.preOrderStats);
+        setFinGlobal(bundle.finGlobal);
+        setFinDailyToday(bundle.finDailyToday);
+        setNumberFormat(bundle.numberFormat);
+        const latestTs = Math.max(
+          bundle.invSummary?.updatedAt || 0,
+          bundle.salesOverview?.todayDoc?.updatedAt || 0,
+          bundle.salesOverview?.monthDoc?.updatedAt || 0,
+          bundle.preOrderStats?.lastUpdatedAt || 0,
+          bundle.fetchedAt || 0
+        );
+        if (latestTs > 0) {
+          setLastUpdatedMs((prev) => Math.max(prev, latestTs));
         }
       })
       .catch((err: any) => {
@@ -186,28 +268,26 @@ export default function DashboardView({
       cancelled = true;
       unsubscribeInventory();
     };
-  }, [user?.id, showToast]);
+  }, [user?.id, user?.role, canViewFinance, canViewPreOrders, showToast]);
 
-  // Manual Refresh button: re-reads ONLY summary docs (1 + 7 = 8 reads)
+  // Manual Refresh button: re-reads ONLY summary docs
   const handleRefreshSummaryDocs = useCallback(async () => {
     if (!auth?.currentUser || !user?.id || refreshingDashboard) return;
     setRefreshingDashboard(true);
     setDashboardError(null);
     try {
-      const [invDoc, dailyDocs] = await Promise.all([
-        loadDashboardInventorySummaryOnce(true),
-        loadDashboardSalesLast7Days({ forceRefresh: true }),
-      ]);
-      setInvSummary(invDoc);
-      setSalesDailyDocs(dailyDocs);
-      setCachedOrders(localStore.get<Order[]>('orders')?.slice(0, 60) || []);
-      setCachedInvoices(localStore.get<Invoice[]>('invoices')?.slice(0, 10) || []);
-      const latestTs = Math.max(
-        invDoc?.updatedAt || 0,
-        dailyDocs.reduce((max, d) => Math.max(max, d.updatedAt || 0), 0),
-        Date.now()
-      );
-      setLastUpdatedMs(latestTs);
+      const bundle = await loadDashboardOverviewData({
+        user,
+        rolePermissions,
+        forceRefresh: true,
+      });
+      setInvSummary(bundle.invSummary);
+      setSalesOverview(bundle.salesOverview);
+      setPreOrderStats(bundle.preOrderStats);
+      setFinGlobal(bundle.finGlobal);
+      setFinDailyToday(bundle.finDailyToday);
+      setNumberFormat(bundle.numberFormat);
+      setLastUpdatedMs(Date.now());
     } catch (err: any) {
       if (isBreakerOrQuotaStopError(err)) {
         const msg = err?.message || 'Firestore read guard stopped repeated requests.';
@@ -219,29 +299,38 @@ export default function DashboardView({
     } finally {
       setRefreshingDashboard(false);
     }
-  }, [user?.id, refreshingDashboard, showToast]);
+  }, [user, rolePermissions, refreshingDashboard, showToast]);
 
   // Immediately clear stale dashboard state if Business Reset clears caches in the same tab
   useEffect(() => {
     const onResetCleared = () => {
+      resetDashboardOverviewCache();
       setInvSummary(null);
-      setSalesDailyDocs([]);
-      setCachedOrders([]);
-      setCachedInvoices([]);
+      setSalesOverview(null);
+      setPreOrderStats(null);
+      setFinGlobal(null);
+      setFinDailyToday(null);
       setLastUpdatedMs(Date.now());
       if (auth?.currentUser && user?.id) {
-        void Promise.all([
-          loadDashboardInventorySummaryOnce(true).catch(() => null),
-          loadDashboardSalesLast7Days({ forceRefresh: true }).catch(() => []),
-        ]).then(([invDoc, dailyDocs]) => {
-          setInvSummary(invDoc);
-          setSalesDailyDocs(dailyDocs);
-        });
+        void loadDashboardOverviewData({
+          user,
+          rolePermissions,
+          forceRefresh: true,
+        })
+          .then((bundle) => {
+            setInvSummary(bundle.invSummary);
+            setSalesOverview(bundle.salesOverview);
+            setPreOrderStats(bundle.preOrderStats);
+            setFinGlobal(bundle.finGlobal);
+            setFinDailyToday(bundle.finDailyToday);
+            setNumberFormat(bundle.numberFormat);
+          })
+          .catch(() => null);
       }
     };
     window.addEventListener('sat:business-reset-cleared', onResetCleared);
     return () => window.removeEventListener('sat:business-reset-cleared', onResetCleared);
-  }, [user?.id]);
+  }, [user, rolePermissions]);
 
   // Manual-only live login codes check (0 reads on mount)
   const handleFetchLiveLoginCodes = useCallback(async () => {
@@ -259,6 +348,48 @@ export default function DashboardView({
     }
   }, [isSuperAdmin, loadingCodes, showToast]);
 
+  const handleOpenRebuildModal = useCallback(async () => {
+    if (!isSuperAdmin || !auth?.currentUser) return;
+    setShowRebuildModal(true);
+    setEstimatingRebuild(true);
+    try {
+      const estimate = await estimateRebuildSummaryReads();
+      setRebuildEstimate(estimate);
+    } catch {
+      const nowMs = Date.now();
+      setRebuildEstimate({
+        estimatedProducts: 500,
+        estimatedOrders: 500,
+        estimatedTotalReads: 1000,
+        productsLimit: 500,
+        ordersLimit: 500,
+        dateIsos: [getDhakaIsoDate(nowMs)],
+        monthPrefix: getDhakaMonthPrefix(nowMs),
+      });
+    } finally {
+      setEstimatingRebuild(false);
+    }
+  }, [isSuperAdmin]);
+
+  const handleConfirmRebuild = useCallback(async () => {
+    if (!isSuperAdmin || !user?.id || rebuilding) return;
+    setRebuilding(true);
+    try {
+      const res = await rebuildDashboardSummariesManual(user.id);
+      setInvSummary(res.inventory);
+      await handleRefreshSummaryDocs();
+      showToast(
+        `Summary rebuilt (${res.productsRead} products, ${res.ordersRead} orders read).`,
+        'success'
+      );
+      setShowRebuildModal(false);
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to rebuild dashboard summaries.', 'error');
+    } finally {
+      setRebuilding(false);
+    }
+  }, [isSuperAdmin, user?.id, rebuilding, handleRefreshSummaryDocs, showToast]);
+
   const sellingBrandsList = useMemo(
     () => getSellingSubBrands(subBrands, { includeInactive: false }),
     [subBrands]
@@ -272,8 +403,6 @@ export default function DashboardView({
     [subBrands]
   );
 
-  // Explicit brand access resolution so a Brand Admin (e.g. GadgetZu Admin with subBrandAccess: ['GZ'])
-  // sees ONLY their assigned brand's sales while Super Admin sees all selling brands consolidated.
   const allowedBrandIds = useMemo(() => {
     if (isSuperAdmin) {
       return sellingBrandsList.map((sb) => sb.shortCode);
@@ -293,6 +422,12 @@ export default function DashboardView({
     return getUserAllowedSubBrandIds(user, subBrands, { includeInactive: true });
   }, [isSuperAdmin, user?.id, user?.role, userBrandAccessKey, subBrandsKey, sellingBrandsList]);
 
+  const visibleBrandOptions = useMemo(() => {
+    if (isAdminOrSuperAdmin) return sellingBrandsList;
+    if (allowedBrandIds.length === 0) return sellingBrandsList;
+    return sellingBrandsList.filter((sb) => allowedBrandIds.includes(sb.shortCode));
+  }, [isAdminOrSuperAdmin, sellingBrandsList, allowedBrandIds]);
+
   const effectiveBrandScope = useMemo(() => {
     if (isSuperAdmin) return globalBrandFilter || 'ALL';
     if (!globalBrandFilter || globalBrandFilter === 'ALL') return 'ALL';
@@ -307,198 +442,55 @@ export default function DashboardView({
     return formatBrandBadgeMeta(globalBrandFilter, subBrands);
   }, [globalBrandFilter, subBrands]);
 
-  const dashboardMetrics = useMemo(() => {
-    // 1. INVENTORY CARDS — ALWAYS parent-owned (SAT), scope-independent, never brand-filtered
-    const totalStockUnits = invSummary?.totalUnits ?? 0;
-    const totalStockValue = invSummary?.totalValuation ?? 0;
-    const skuCount = invSummary?.skuCount ?? 0;
-    const lowStockCount = invSummary?.lowStockCount ?? 0;
-    const lowStockList = invSummary?.lowStockList ?? [];
-    const categoryStockData = Object.entries(invSummary?.categoryCounts ?? {})
-      .map(([name, value]) => ({ name, value: Number(value) || 0 }))
-      .filter((entry) => entry.value > 0)
-      .sort((a, b) => b.value - a.value);
-
-    // 2. SALES CARDS & 7-DAY TREND — strictly from dashboard_summary/sales_daily_{YYYY-MM-DD}
-    const salesAgg = aggregateSalesFromDailyDocs(salesDailyDocs, {
-      brandScope: effectiveBrandScope === '__DENIED__' ? '__NONE__' : effectiveBrandScope,
+  const metrics = useMemo(
+    () =>
+      computeDashboardOverviewMetrics({
+        invSummary,
+        salesOverview,
+        preOrderStats,
+        finGlobal,
+        finDailyToday,
+        brandScope: effectiveBrandScope,
+        isSuperAdmin,
+        canViewFinance,
+        canViewPreOrders,
+        allowedBrandIds,
+        pendingProductsBadgeCount,
+        pendingUsersCount,
+      }),
+    [
+      invSummary,
+      salesOverview,
+      preOrderStats,
+      finGlobal,
+      finDailyToday,
+      effectiveBrandScope,
       isSuperAdmin,
+      canViewFinance,
+      canViewPreOrders,
       allowedBrandIds,
-      sellingBrandCodes: sellingBrandsList.map((sb) => sb.shortCode),
-    });
+      pendingProductsBadgeCount,
+      pendingUsersCount,
+    ]
+  );
 
-    const visibleBrandRows = isSuperAdmin
-      ? sellingBrandsList
-      : sellingBrandsList.filter((sb) => allowedBrandIds.includes(sb.shortCode));
+  const updatedTimeLabel = useMemo(() => {
+    if (lastUpdatedMs <= 0) return '--:--';
+    return formatDigits(formatDhakaTimeHHmm(lastUpdatedMs), numberFormat);
+  }, [lastUpdatedMs, numberFormat]);
 
-    const brandSalesMap = new Map(salesAgg.brandSummaryRows.map((r) => [r.code, r]));
-    const subBrandSalesRows: Array<{
-      code: string;
-      name: string;
-      accentColor: string;
-      revenue: number;
-      orders: number;
-    }> = visibleBrandRows.map((sb) => {
-      const match = brandSalesMap.get(sb.shortCode);
-      return {
-        code: sb.shortCode,
-        name: sb.name,
-        accentColor: sb.accentColor,
-        revenue: match?.salesTotal ?? 0,
-        orders: match?.orderCount ?? 0,
-      };
-    });
-
-    if (isSuperAdmin) {
-      for (const r of salesAgg.brandSummaryRows) {
-        if (!subBrandSalesRows.some((row) => row.code === r.code)) {
-          const meta = formatBrandBadgeMeta(r.code, subBrands);
-          subBrandSalesRows.push({
-            code: meta.shortLabel,
-            name: meta.label,
-            accentColor: meta.accentColor,
-            revenue: r.salesTotal,
-            orders: r.orderCount,
-          });
-        }
-      }
-    }
-
-    const pendingProductsCount = pendingProductsBadgeCount ?? 0;
-
-    // 3. SECONDARY TABLES — strictly cached localStore only (0 extra Firestore reads on mount)
-    const canAccessCachedBrand = (rawBrand?: string | null): boolean => {
-      if (isSuperAdmin) return true;
-      const code = normalizeSubBrandCode(rawBrand);
-      if (!code || isLegacySatCode(code)) return false;
-      return allowedBrandIds.includes(code);
-    };
-
-    const scopedCachedOrders = cachedOrders.filter(
-      (o) => canAccessCachedBrand(o.subBrand) && matchesGlobalBrandFilter(o.subBrand, globalBrandFilter)
-    );
-    const scopedCachedInvoices = cachedInvoices.filter(
-      (inv) =>
-        canAccessCachedBrand(inv.subBrand) && matchesGlobalBrandFilter(inv.subBrand, globalBrandFilter)
-    );
-
-    const monthStartMs = getDhakaDayStartMs(`${getDhakaMonthPrefix(Date.now())}-01`);
-    const salesMap = new Map<
-      string,
-      { id: string; name: string; shortName: string; qty: number; revenue: number }
-    >();
-    scopedCachedOrders
-      .filter((o) => o.createdAt >= monthStartMs && o.status !== 'Returned/Cancelled')
-      .forEach((order) => {
-        (order.items || []).forEach((item) => {
-          const pName = item.productName || 'Unknown Product';
-          const existing = salesMap.get(item.productId);
-          if (existing) {
-            existing.qty += item.qty;
-            existing.revenue += item.qty * item.unitPrice;
-          } else {
-            salesMap.set(item.productId, {
-              id: item.productId,
-              name: pName,
-              shortName: pName.length > 22 ? pName.slice(0, 20) + '…' : pName,
-              qty: item.qty,
-              revenue: item.qty * item.unitPrice,
-            });
-          }
-        });
-      });
-
-    const topSellingProducts = Array.from(salesMap.values())
-      .sort((a, b) => b.qty - a.qty)
-      .slice(0, 5);
-
-    const recentOrders = [...scopedCachedOrders]
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, 5);
-    const recentInvoices = [...scopedCachedInvoices]
-      .sort((a, b) => b.generatedAt - a.generatedAt)
-      .slice(0, 5);
-
-    return {
-      totalStockUnits,
-      totalStockValue,
-      skuCount,
-      lowStockCount,
-      lowStockList,
-      categoryStockData,
-      todaySales: salesAgg.todaySales,
-      todayOrdersCount: salesAgg.todayOrdersCount,
-      todayBrandSplit: salesAgg.todayBrandSplit,
-      vsYesterdayPercent: salesAgg.vsYesterdayPercent,
-      totalDue: salesAgg.totalDue,
-      dueBrandSplit: salesAgg.dueBrandSplit,
-      collectionRate: salesAgg.collectionRate,
-      windowSalesTotal: salesAgg.windowSalesTotal,
-      weeklySalesTrend: salesAgg.weeklySalesTrend,
-      subBrandSalesRows,
-      pendingProductsCount,
-      topSellingProducts,
-      recentOrders,
-      recentInvoices,
-    };
-  }, [
-    invSummary,
-    salesDailyDocs,
-    effectiveBrandScope,
-    isSuperAdmin,
-    allowedBrandIds,
-    sellingBrandsList,
-    subBrands,
-    pendingProductsBadgeCount,
-    cachedOrders,
-    cachedInvoices,
-    globalBrandFilter,
-  ]);
-
-  const {
-    totalStockUnits,
-    totalStockValue,
-    skuCount,
-    lowStockCount,
-    lowStockList,
-    categoryStockData,
-    todaySales,
-    todayOrdersCount,
-    todayBrandSplit,
-    vsYesterdayPercent,
-    totalDue,
-    dueBrandSplit,
-    collectionRate,
-    windowSalesTotal,
-    weeklySalesTrend,
-    subBrandSalesRows,
-    pendingProductsCount,
-    topSellingProducts,
-    recentOrders,
-    recentInvoices,
-  } = dashboardMetrics;
-
-  const updatedTimeLabel = lastUpdatedMs > 0 ? formatDhakaTimeHHmm(lastUpdatedMs) : '--:--';
-
-  const getSubBrandBadge = (subBrand: string) => {
-    const meta = formatBrandBadgeMeta(subBrand, subBrands);
-    return (
-      <span
-        style={meta.badgeStyle}
-        className="px-2 py-0.5 text-xs font-bold rounded border inline-flex items-center gap-1"
-      >
-        {meta.label}
-      </span>
-    );
+  const orderCountLabel = (count: number | null): string | null => {
+    if (count === null || !Number.isFinite(count)) return null;
+    return `${formatFinInteger(count, numberFormat)}টি অর্ডার`;
   };
 
   if (loadingData) {
     return (
-      <div className="flex items-center justify-center min-h-[500px]">
+      <div className="flex items-center justify-center min-h-[420px]">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 border-4 border-gold-500 border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-            Loading Sky Inventory Pro Overview...
+          <div className="w-9 h-9 border-4 border-[#D4AF37] border-t-transparent rounded-full animate-spin" />
+          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+            Loading Sky Inventory Overview...
           </p>
         </div>
       </div>
@@ -506,71 +498,139 @@ export default function DashboardView({
   }
 
   return (
-    <div className="space-y-6 w-full max-w-[1920px] mx-auto pb-10">
-      {/* Dashboard Top Header Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Sky Inventory Overview
-            </h1>
-            <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-gold-500/10 text-gold-700 dark:text-gold-400 border border-gold-500/20">
-              Live Desktop Console
-            </span>
-            {scopeBadgeMeta ? (
-              <span
-                style={scopeBadgeMeta.badgeStyle}
-                className="px-2.5 py-0.5 text-xs font-bold rounded-full border"
-              >
-                Scope: {scopeBadgeMeta.label}
+    <div className="space-y-5 w-full max-w-[1920px] mx-auto pb-10">
+      {/* Compact Frosted Glass Header */}
+      <div className="relative overflow-hidden rounded-2xl bg-white/80 dark:bg-slate-900/70 backdrop-blur-md border border-slate-200/80 dark:border-white/10 p-4 sm:p-5 shadow-xs">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-12 -top-12 w-48 h-48 rounded-full bg-amber-400/10 dark:bg-[#D4AF37]/10 blur-2xl"
+        />
+        <div className="relative flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
+                Sky Inventory Overview
+              </h1>
+              {scopeBadgeMeta ? (
+                <span
+                  style={scopeBadgeMeta.badgeStyle}
+                  className="px-2 py-0.5 text-[11px] font-bold rounded-md border"
+                >
+                  {scopeBadgeMeta.label}
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-slate-100/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80">
+                  {isSuperAdmin ? 'সব ব্র্যান্ড' : 'বরাদ্দকৃত ব্র্যান্ড'}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                <Clock size={12} />
+                Updated {updatedTimeLabel}
               </span>
-            ) : (
-              <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                {isSuperAdmin ? 'All Selling Brands (Consolidated)' : 'Assigned Brand Sales'}
-              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              এক নজরে দৈনিক ও মাসিক ব্যবসা — মূল ইনভেন্টরি (SAT) এবং ব্র্যান্ড অনুযায়ী বিক্রয়।
+            </p>
+          </div>
+
+          {/* Header Actions & Brand Scope Selector */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Brand Scope Selector */}
+            {onGlobalBrandFilterChange && (
+              !isAdminOrSuperAdmin && visibleBrandOptions.length === 1 ? (
+                <div
+                  className="px-2.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5"
+                  style={
+                    formatBrandBadgeMeta(visibleBrandOptions[0].shortCode, subBrands).badgeStyle
+                  }
+                >
+                  <span>
+                    {visibleBrandOptions[0].name} ({visibleBrandOptions[0].shortCode})
+                  </span>
+                </div>
+              ) : (
+                <select
+                  value={globalBrandFilter || 'ALL'}
+                  onChange={(e) => onGlobalBrandFilterChange(e.target.value)}
+                  aria-label="Selling Brand Scope"
+                  className="h-9 bg-white/90 dark:bg-slate-950/90 border border-slate-200 dark:border-slate-700/80 rounded-xl px-3 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37] cursor-pointer"
+                >
+                  <option value="ALL">All Selling Brands</option>
+                  {visibleBrandOptions.map((sb) => (
+                    <option key={sb.shortCode} value={sb.shortCode}>
+                      {sb.name} ({sb.shortCode})
+                    </option>
+                  ))}
+                  {isAdminOrSuperAdmin && (
+                    <option value="LEGACY_SAT">Legacy Records (SAT)</option>
+                  )}
+                </select>
+              )
+            )}
+
+            <button
+              type="button"
+              onClick={() => void handleRefreshSummaryDocs()}
+              disabled={refreshingDashboard}
+              className="h-9 inline-flex items-center gap-1.5 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200/90 dark:hover:bg-slate-700 rounded-xl border border-slate-200/70 dark:border-slate-700/70 transition-colors cursor-pointer disabled:opacity-60"
+              title="সামারি ডকুমেন্ট পুনরায় লোড করো"
+            >
+              <RefreshCw size={14} className={refreshingDashboard ? 'animate-spin' : ''} />
+              Refresh
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateToTab('orders', 'create')}
+              className="h-9 inline-flex items-center gap-1.5 px-3.5 text-xs font-bold text-slate-950 bg-[#D4AF37] hover:bg-amber-400 rounded-xl shadow-xs transition-colors cursor-pointer"
+            >
+              <PlusCircle size={14} />
+              + New Order
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateToTab('products', 'create')}
+              className="h-9 inline-flex items-center gap-1.5 px-3.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200/90 dark:hover:bg-slate-700 rounded-xl border border-slate-200/70 dark:border-slate-700/70 transition-colors cursor-pointer"
+            >
+              <Package size={14} />
+              Add Product
+            </button>
+
+            {isSuperAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleOpenRebuildModal()}
+                  className="h-9 inline-flex items-center gap-1.5 px-3 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50/90 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 rounded-xl border border-amber-200/80 dark:border-amber-800/60 transition-colors cursor-pointer"
+                  title="সামারি ডকুমেন্ট পুনরায় তৈরি করো"
+                >
+                  <Database size={13} />
+                  Rebuild summary
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowOtpModal(true);
+                    void handleFetchLiveLoginCodes();
+                  }}
+                  className="h-9 inline-flex items-center gap-1.5 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200/90 dark:hover:bg-slate-700 rounded-xl border border-slate-200/70 dark:border-slate-700/70 transition-colors cursor-pointer"
+                  title="স্টাফ লগইন OTP কোড দেখো"
+                >
+                  <ShieldCheck size={13} className="text-amber-500" />
+                  OTP Codes
+                </button>
+              </>
             )}
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Parent-owned inventory valuation (SAT) and brand-scoped daily sales summaries.
-          </p>
-        </div>
-
-        {/* Action Controls */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500 px-1">
-            Updated {updatedTimeLabel}
-          </span>
-          <button
-            type="button"
-            onClick={() => void handleRefreshSummaryDocs()}
-            disabled={refreshingDashboard}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer disabled:opacity-60"
-            title="Re-read dashboard summary documents"
-          >
-            <RefreshCw size={14} className={refreshingDashboard ? 'animate-spin' : ''} />
-            Refresh
-          </button>
-          <button
-            onClick={() => onNavigateToTab('orders', 'create')}
-            className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-900 bg-gold-400 hover:bg-gold-500 rounded-xl shadow-xs transition-colors cursor-pointer"
-          >
-            <PlusCircle size={15} />
-            + New Order
-          </button>
-          <button
-            onClick={() => onNavigateToTab('products', 'create')}
-            className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
-          >
-            <Package size={15} />
-            Add Product
-          </button>
         </div>
       </div>
 
+      {/* Circuit Breaker / Quota Stop Error */}
       {dashboardError && (
-        <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-2xl p-4 flex items-center justify-between gap-3 text-xs text-rose-800 dark:text-rose-200">
+        <div className="bg-rose-50/90 dark:bg-rose-950/40 backdrop-blur-md border border-rose-200 dark:border-rose-900/60 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs text-rose-800 dark:text-rose-200">
           <div className="flex items-center gap-2 font-medium">
-            <AlertCircle size={16} className="shrink-0 text-rose-600 dark:text-rose-400" />
+            <AlertCircle size={15} className="shrink-0 text-rose-600 dark:text-rose-400" />
             <span>{dashboardError}</span>
           </div>
           <button
@@ -583,571 +643,440 @@ export default function DashboardView({
         </div>
       )}
 
-      {/* Row 1: KPI Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* KPI 1: Today's Sales */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-5 shadow-sm transition-all hover:shadow-md">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Today's Sales</span>
-            <div className="w-9 h-9 rounded-xl bg-gold-500/10 text-gold-600 dark:text-gold-400 flex items-center justify-center">
-              <DollarSign size={18} />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">
-              ৳ {todaySales.toLocaleString()}
-            </div>
-            <div className="flex items-center gap-2 mt-2 text-xs">
-              <span
-                className={`font-semibold ${
-                  vsYesterdayPercent >= 0
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-rose-600 dark:text-rose-400'
-                }`}
-              >
-                {vsYesterdayPercent >= 0 ? `+${vsYesterdayPercent}%` : `${vsYesterdayPercent}%`}
-              </span>
-              <span className="text-slate-400">vs yesterday ({todayOrdersCount} orders)</span>
-            </div>
-            {isSuperAdmin &&
-              (!globalBrandFilter || globalBrandFilter === 'ALL') &&
-              sellingBrandsList.length > 0 && (
-                <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-x-2.5 gap-y-1 text-[10px]">
-                  {sellingBrandsList.map((sb) => (
-                    <span key={sb.shortCode} className="font-mono text-slate-600 dark:text-slate-300">
-                      <strong style={{ color: sb.accentColor }}>{sb.shortCode}</strong>: ৳
-                      {(todayBrandSplit[sb.shortCode] || 0).toLocaleString()}
-                    </span>
-                  ))}
-                </div>
-              )}
-          </div>
-        </div>
-
-        {/* KPI 2: Parent-Owned Inventory Valuation / Stock Units */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-5 shadow-sm transition-all hover:shadow-md">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {isAdminOrSuperAdmin ? 'Inventory Valuation' : 'Catalog Stock Units'}
+      {/* Missing Summary Docs Notice (Super Admin actionable) */}
+      {isSuperAdmin && metrics.hasMissingSummaryDocs && (
+        <div className="bg-amber-50/85 dark:bg-amber-950/35 backdrop-blur-md border border-amber-200/90 dark:border-amber-800/60 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
+          <div className="flex items-center gap-2 font-medium">
+            <FileWarning size={15} className="shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>
+              কিছু সামারি ডকুমেন্ট অনুপস্থিত ({metrics.missingSummaryDocs.join(', ')}) — Rebuild summary চালাও
             </span>
-            <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-              <Package size={18} />
-            </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">
-              {isAdminOrSuperAdmin
-                ? `৳ ${totalStockValue.toLocaleString()}`
-                : `${totalStockUnits.toLocaleString()} Units`}
-            </div>
-            <div className="flex items-center justify-between gap-2 mt-2 text-xs text-slate-500 dark:text-slate-400">
-              {isAdminOrSuperAdmin ? (
-                <span>
-                  <span className="font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
-                    {totalStockUnits.toLocaleString()}
-                  </span>{' '}
-                  units · {skuCount} SKUs
-                </span>
-              ) : (
-                <span>Parent inventory (SAT) · read-only</span>
-              )}
-            </div>
-            {!isSuperAdmin && (
-              <div className="text-[10px] text-slate-400 mt-1">
-                Parent stock (SKY AUTOMATION TECH) · read-only
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={() => void handleOpenRebuildModal()}
+            className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold cursor-pointer shrink-0"
+          >
+            Rebuild summary
+          </button>
         </div>
+      )}
 
-        {/* KPI 3: Low Stock Reorders */}
-        <div
-          onClick={() => onNavigateToTab('products', 'reorder')}
-          className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-5 shadow-sm transition-all hover:shadow-md cursor-pointer group"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Low Stock Reorders
-            </span>
-            <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <AlertTriangle size={18} />
-            </div>
+      {/* Staleness >24h Warning */}
+      {metrics.isStaleOver24h && !metrics.hasMissingSummaryDocs && (
+        <div className="bg-amber-50/75 dark:bg-amber-950/30 backdrop-blur-md border border-amber-200/80 dark:border-amber-800/50 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-800 dark:text-amber-300">
+          <div className="flex items-center gap-2 font-medium">
+            <AlertTriangle size={14} className="shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>সামারি তথ্য ২৪ ঘণ্টার বেশি পুরোনো — হালনাগাদ করতে Refresh ক্লিক করো।</span>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">
-              {lowStockCount} <span className="text-sm font-normal text-slate-400">SKUs</span>
-            </div>
-            <div className="flex items-center justify-between mt-2 text-xs">
-              <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
-                <span>View restock list</span>
-                <ChevronRight size={14} />
-              </span>
-              {lowStockList.length > 0 && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowLowStockPreview(true);
-                  }}
-                  className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer"
-                >
-                  Preview ({lowStockList.length})
-                </button>
-              )}
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => void handleRefreshSummaryDocs()}
+            className="text-xs font-bold underline cursor-pointer shrink-0"
+          >
+            Refresh এখনই
+          </button>
         </div>
+      )}
 
-        {/* KPI 4: Due Receivables (7-day summary window) */}
-        <div
-          onClick={() => onNavigateToTab('due_payments')}
-          className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-5 shadow-sm transition-all hover:shadow-md cursor-pointer group"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Due Receivables (7d)
-            </span>
-            <div className="w-9 h-9 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Coins size={18} />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">
-              ৳ {totalDue.toLocaleString()}
-            </div>
-            <div className="flex items-center gap-2 mt-2 text-xs">
-              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                {collectionRate}%
-              </span>
-              <span className="text-slate-400">collection rate</span>
-            </div>
-            {isSuperAdmin &&
-              (!globalBrandFilter || globalBrandFilter === 'ALL') &&
-              sellingBrandsList.length > 0 && (
-                <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-x-2.5 gap-y-1 text-[10px]">
-                  {sellingBrandsList.map((sb) => (
-                    <span key={sb.shortCode} className="font-mono text-slate-600 dark:text-slate-300">
-                      <strong style={{ color: sb.accentColor }}>{sb.shortCode}</strong>: ৳
-                      {(dueBrandSplit[sb.shortCode] || 0).toLocaleString()}
-                    </span>
-                  ))}
-                </div>
-              )}
-          </div>
-        </div>
-      </div>
-
-      {/* Row 2: Wide Charts Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* 8 Cols: 7-Day Sales Trend */}
-        <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <TrendingUp size={18} className="text-gold-500" />
-                7-Day Sales Trend & Volume
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Daily confirmed sales from summary docs (Asia/Dhaka)
-              </p>
-            </div>
-            <div className="text-right">
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                7-Day Total
-              </span>
-              <div className="text-lg font-black text-slate-900 dark:text-white tabular-nums">
-                ৳ {windowSalesTotal.toLocaleString()}
-              </div>
-            </div>
-          </div>
-
-          <div className="h-72 w-full">
-            <Suspense
-              fallback={
-                <div className="h-full w-full rounded-xl bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
-              }
-            >
-              <DashboardSalesTrendChart data={weeklySalesTrend} />
-            </Suspense>
-          </div>
-        </div>
-
-        {/* 4 Cols: Category Stock Distribution (Parent Inventory) */}
-        <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm flex flex-col justify-between">
-          <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Layers size={18} className="text-gold-500" />
-              Category Stock Distribution
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Parent inventory unit counts by category
-            </p>
-          </div>
-
-          <div className="h-56 w-full my-4 flex items-center justify-center">
-            {categoryStockData.length > 0 ? (
-              <Suspense
-                fallback={
-                  <div className="h-full w-full rounded-xl bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
-                }
-              >
-                <DashboardCategoryStockChart data={categoryStockData} />
-              </Suspense>
-            ) : (
-              <div className="text-xs text-slate-400 italic text-center">
-                No category data available
-              </div>
-            )}
-          </div>
-
-          {/* Sub-brand 7-day sales breakdown */}
-          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-500 dark:text-slate-400">
-                7-Day Revenue Breakdown
-              </span>
-              <span className="font-mono font-bold text-slate-900 dark:text-white">
-                Total: ৳{windowSalesTotal.toLocaleString()}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {subBrandSalesRows.map((row) => (
-                <div
-                  key={row.code}
-                  className="bg-slate-50 dark:bg-slate-800/50 rounded-xl p-2 text-center border border-slate-200/50 dark:border-slate-800"
-                >
-                  <span
-                    style={{ color: row.accentColor }}
-                    className="text-[10px] font-bold block truncate"
-                  >
-                    {row.code}
-                  </span>
-                  <span className="text-xs font-black text-slate-800 dark:text-slate-200 tabular-nums">
-                    ৳{row.revenue.toLocaleString()}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Row 3: Desktop Operations Grid (cached localStore only — 0 Firestore reads on mount) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 space-y-6">
-          {/* Recent Orders Card */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <ShoppingBag size={18} className="text-gold-500" />
-                  Recent Orders
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Cached preview — open Orders for live records
-                </p>
-              </div>
-              <button
-                onClick={() => onNavigateToTab('orders')}
-                className="text-xs font-semibold text-gold-600 dark:text-gold-400 hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                View all orders <ArrowRight size={13} />
-              </button>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold">
-                    <th className="pb-3 pl-2">Order ID</th>
-                    <th className="pb-3">Customer</th>
-                    <th className="pb-3">Sub-Brand</th>
-                    <th className="pb-3 text-right">Amount</th>
-                    <th className="pb-3 text-center">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {recentOrders.length > 0 ? (
-                    recentOrders.map((order) => (
-                      <tr
-                        key={order.id}
-                        onClick={() => onNavigateToTab('orders', 'view', order.id)}
-                        className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
-                      >
-                        <td className="py-3 pl-2 font-mono font-bold text-slate-900 dark:text-white">
-                          #{order.id.slice(-6).toUpperCase()}
-                        </td>
-                        <td className="py-3 text-slate-700 dark:text-slate-300 font-medium">
-                          {order.customerName || 'Guest'}
-                        </td>
-                        <td className="py-3">{getSubBrandBadge(order.subBrand)}</td>
-                        <td className="py-3 text-right font-bold text-slate-900 dark:text-white tabular-nums">
-                          ৳ {order.totalAmount.toLocaleString()}
-                        </td>
-                        <td className="py-3 text-center">
-                          <span
-                            className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${
-                              order.status === 'Delivered'
-                                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                                : order.status === 'Shipped'
-                                ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
-                                : order.status === 'Returned/Cancelled'
-                                ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                                : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                            }`}
-                          >
-                            {order.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-400 italic">
-                        Open Orders to load live order list
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Recent Invoices Card */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Receipt size={18} className="text-gold-500" />
-                  Generated Invoices
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Cached preview — open Invoices for live records
-                </p>
-              </div>
-              <button
-                onClick={() => onNavigateToTab('invoices')}
-                className="text-xs font-semibold text-gold-600 dark:text-gold-400 hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                View all invoices <ArrowRight size={13} />
-              </button>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold">
-                    <th className="pb-3 pl-2">Invoice #</th>
-                    <th className="pb-3">Customer</th>
-                    <th className="pb-3 text-right">Grand Total</th>
-                    <th className="pb-3 text-center">Payment</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {recentInvoices.length > 0 ? (
-                    recentInvoices.map((inv) => (
-                      <tr
-                        key={inv.id}
-                        onClick={() => onNavigateToTab('invoices', 'view', inv.id)}
-                        className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
-                      >
-                        <td className="py-3 pl-2 font-mono font-bold text-slate-900 dark:text-white">
-                          {inv.invoiceNumber}
-                        </td>
-                        <td className="py-3 text-slate-700 dark:text-slate-300 font-medium">
-                          {inv.customerName}
-                        </td>
-                        <td className="py-3 text-right font-bold text-slate-900 dark:text-white tabular-nums">
-                          ৳ {inv.totalAmount.toLocaleString()}
-                        </td>
-                        <td className="py-3 text-center">
-                          <span
-                            className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${
-                              inv.paymentStatus === 'Paid'
-                                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                                : inv.paymentStatus === 'Partial'
-                                ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                                : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                            }`}
-                          >
-                            {inv.paymentStatus}
-                          </span>
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={4} className="py-8 text-center text-slate-400 italic">
-                        Open Invoices to load live invoices
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        {/* 5 Cols: Best Sellers & Super Admin Quick Tools */}
-        <div className="lg:col-span-5 space-y-6">
-          {/* Best Sellers Card */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Sparkles size={18} className="text-gold-500" />
-                  Top Best Sellers
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Highest volume SKUs (cached)
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              {topSellingProducts.length > 0 ? (
-                topSellingProducts.map((p, idx) => (
-                  <div
-                    key={p.id}
-                    onClick={() => onNavigateToTab('products', 'view', p.id)}
-                    className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800 hover:border-gold-500/40 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="w-6 h-6 rounded-lg bg-gold-500/10 text-gold-700 dark:text-gold-400 font-black text-xs flex items-center justify-center">
-                        #{idx + 1}
-                      </span>
-                      <div>
-                        <div className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
-                          {p.name}
-                        </div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          {p.qty} units sold
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-xs font-black text-slate-900 dark:text-white tabular-nums">
-                        ৳ {p.revenue.toLocaleString()}
-                      </div>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="text-xs text-slate-400 italic text-center py-6">
-                  No cached sales recorded this month
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Pending Product Approvals Alert (Super Admin Only, uses sidebar badge count — 0 extra reads) */}
-          {isSuperAdmin && pendingProductsCount > 0 && (
-            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 rounded-2xl p-5 shadow-sm">
-              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-400 font-bold text-sm">
-                <AlertCircle size={18} />
-                Action Required ({pendingProductsCount})
-              </div>
-              <div className="mt-2 space-y-2 text-xs">
-                <div
-                  onClick={() => onNavigateToTab('products', 'pending')}
-                  className="flex items-center justify-between p-2 rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900/40 cursor-pointer hover:underline"
-                >
-                  <span className="text-amber-900 dark:text-amber-300 font-medium">
-                    {pendingProductsCount} products awaiting review
-                  </span>
-                  <ChevronRight size={14} className="text-amber-600" />
-                </div>
-              </div>
-            </div>
+      {/* Group (ক): বিক্রি (Sales) */}
+      <section className="space-y-2.5" aria-label="বিক্রি">
+        <SectionHeading
+          title="(ক) বিক্রি"
+          subtitle="আজ, গতকাল এবং চলতি মাসের সারসংক্ষেপ"
+        />
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 auto-rows-fr">
+          <DashboardMetricCard
+            label="আজ"
+            value={metrics.todaySales}
+            kind="currency"
+            numberFormat={numberFormat}
+            deltaPercent={metrics.vsYesterdayPercent}
+            subline={orderCountLabel(metrics.todayOrdersCount)}
+            accent="gold"
+            icon={TrendingUp}
+            onClick={() => onNavigateToTab('orders', 'list')}
+          />
+          <DashboardMetricCard
+            label="গতকাল"
+            value={metrics.yesterdaySales}
+            kind="currency"
+            numberFormat={numberFormat}
+            subline={orderCountLabel(metrics.yesterdayOrdersCount)}
+            accent="gold"
+            icon={ShoppingBag}
+            onClick={() => onNavigateToTab('orders', 'list')}
+          />
+          <DashboardMetricCard
+            label="এই মাস"
+            value={metrics.monthSales}
+            kind="currency"
+            numberFormat={numberFormat}
+            subline={orderCountLabel(metrics.monthOrdersCount)}
+            accent="gold"
+            icon={Calendar}
+            onClick={() => onNavigateToTab('orders', 'list')}
+          />
+          {metrics.showGzCard && (
+            <DashboardMetricCard
+              label="GZ আলাদা"
+              value={metrics.gzTodaySales}
+              kind="currency"
+              numberFormat={numberFormat}
+              subline={orderCountLabel(metrics.gzTodayOrders)}
+              accent="amber"
+              icon={Sparkles}
+              onClick={() => onNavigateToTab('orders', 'list')}
+            />
           )}
-
-          {/* Super Admin Only: Live Staff Login OTP Codes (on-demand only, 0 reads on mount) */}
-          {isSuperAdmin && (
-            <div className="bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-900/50 rounded-2xl p-6 shadow-sm">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <ShieldCheck size={18} className="text-amber-500" />
-                    Live Staff Login Codes
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Super Admin only • Click to check active codes
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleFetchLiveLoginCodes()}
-                  disabled={loadingCodes}
-                  className="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 cursor-pointer disabled:opacity-60"
-                >
-                  {loadingCodes ? 'Loading…' : 'Check codes'}
-                </button>
-              </div>
-
-              <div className="space-y-2">
-                {liveLoginCodes.filter((c) => c.otpCode && (!c.expiresAt || c.expiresAt > Date.now()))
-                  .length > 0 ? (
-                  liveLoginCodes
-                    .filter((c) => c.otpCode && (!c.expiresAt || c.expiresAt > Date.now()))
-                    .map((item) => {
-                      const minsLeft = item.expiresAt
-                        ? Math.max(1, Math.ceil((item.expiresAt - Date.now()) / 60000))
-                        : 5;
-                      return (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-900/40"
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                              {item.staffName || 'Staff'}
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                              {item.email} • expires ~{minsLeft}m
-                            </div>
-                          </div>
-                          <span className="px-3 py-1 text-sm font-mono font-black tracking-widest rounded-lg bg-slate-900 text-[#D4AF37] dark:bg-slate-950 border border-[#D4AF37]/40 shrink-0">
-                            {item.otpCode}
-                          </span>
-                        </div>
-                      );
-                    })
-                ) : (
-                  <div className="text-xs text-slate-400 italic text-center py-4">
-                    No active staff login codes loaded
-                  </div>
-                )}
-              </div>
-            </div>
+          {metrics.showRtxCard && (
+            <DashboardMetricCard
+              label="RTX আলাদা"
+              value={metrics.rtxTodaySales}
+              kind="currency"
+              numberFormat={numberFormat}
+              subline={orderCountLabel(metrics.rtxTodayOrders)}
+              accent="sky"
+              icon={Sparkles}
+              onClick={() => onNavigateToTab('orders', 'list')}
+            />
           )}
+          <DashboardMetricCard
+            label="গড় অর্ডার মূল্য"
+            value={metrics.avgOrderValue}
+            kind="currency"
+            numberFormat={numberFormat}
+            subline={
+              metrics.todayOrdersCount === 0
+                ? 'আজ অর্ডার নেই'
+                : orderCountLabel(metrics.todayOrdersCount)
+            }
+            accent="violet"
+            icon={Calculator}
+            onClick={() => onNavigateToTab('orders', 'list')}
+          />
         </div>
-      </div>
+      </section>
 
-      {/* Low Stock Top 20 Preview Modal */}
+      {/* Group (খ): বাকি (Due) */}
+      <section className="space-y-2.5" aria-label="বাকি">
+        <SectionHeading
+          title="(খ) বাকি"
+          subtitle="কাস্টমার বকেয়া ও কুরিয়ার পাওনা"
+        />
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 auto-rows-fr">
+          <DashboardMetricCard
+            label="মোট কাস্টমার বাকি"
+            value={metrics.customerTotalDue}
+            kind="currency"
+            numberFormat={numberFormat}
+            accent="rose"
+            icon={Coins}
+            onClick={() => onNavigateToTab('receivables')}
+          />
+          <DashboardMetricCard
+            label="বাকি অর্ডারের সংখ্যা"
+            value={metrics.dueOrdersCount}
+            kind="integer"
+            numberFormat={numberFormat}
+            accent="amber"
+            icon={Receipt}
+            onClick={() => onNavigateToTab('receivables')}
+          />
+          <DashboardMetricCard
+            label="কুরিয়ারের কাছে পাওনা"
+            value={metrics.courierReceivable}
+            kind="currency"
+            numberFormat={numberFormat}
+            accent="sky"
+            icon={Truck}
+            onClick={() =>
+              onNavigateToTab(canViewFinance ? 'fin_courier' : 'receivables')
+            }
+          />
+        </div>
+      </section>
+
+      {/* Group (গ): ইনভেন্টরি (Inventory — ALWAYS parent SAT, read-only) */}
+      <section className="space-y-2.5" aria-label="ইনভেন্টরি">
+        <SectionHeading
+          title="(গ) ইনভেন্টরি"
+          subtitle={
+            isSuperAdmin
+              ? 'মূল ইনভেন্টরি (SAT)'
+              : 'মূল ইনভেন্টরি (SAT · কেবল দেখার জন্য)'
+          }
+          rightSlot={
+            metrics.lowStockList.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setShowLowStockPreview(true)}
+                className="text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+              >
+                কম স্টক তালিকা ({formatFinInteger(metrics.lowStockList.length, numberFormat)})
+              </button>
+            ) : null
+          }
+        />
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 auto-rows-fr">
+          <DashboardMetricCard
+            label="মোট মূল্য (ক্রয়দামে)"
+            value={metrics.invCostValuation}
+            kind="currency"
+            numberFormat={numberFormat}
+            accent="sky"
+            icon={Package}
+            onClick={() => onNavigateToTab('products', 'catalog')}
+          />
+          <DashboardMetricCard
+            label="মোট মূল্য (বিক্রয়মূল্যে)"
+            value={metrics.invRetailValuation}
+            kind="currency"
+            numberFormat={numberFormat}
+            accent="emerald"
+            icon={TrendingUp}
+            onClick={() => onNavigateToTab('products', 'catalog')}
+          />
+          <DashboardMetricCard
+            label="মোট ইউনিট"
+            value={metrics.invTotalUnits}
+            kind="integer"
+            numberFormat={numberFormat}
+            accent="sky"
+            icon={Boxes}
+            onClick={() => onNavigateToTab('products', 'catalog')}
+          />
+          <DashboardMetricCard
+            label="SKU সংখ্যা"
+            value={metrics.invSkuCount}
+            kind="integer"
+            numberFormat={numberFormat}
+            accent="violet"
+            icon={Layers}
+            onClick={() => onNavigateToTab('products', 'catalog')}
+          />
+          <DashboardMetricCard
+            label="কম স্টক"
+            value={metrics.invLowStockCount}
+            kind="integer"
+            numberFormat={numberFormat}
+            accent="amber"
+            icon={AlertTriangle}
+            onClick={() => onNavigateToTab('products', 'catalog')}
+          />
+          <DashboardMetricCard
+            label="স্টক শেষ"
+            value={metrics.invOutOfStockCount}
+            kind="integer"
+            numberFormat={numberFormat}
+            accent="rose"
+            icon={PackageMinus}
+            onClick={() => onNavigateToTab('products', 'out_of_stock')}
+          />
+        </div>
+      </section>
+
+      {/* Group (ঘ): অনুমোদন (Approvals) */}
+      <section className="space-y-2.5" aria-label="অনুমোদন">
+        <SectionHeading
+          title="(ঘ) অনুমোদন"
+          subtitle="পণ্য ও সাইন-আপ অনুমোদন সারি"
+        />
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 auto-rows-fr">
+          <DashboardMetricCard
+            label="Pending Approvals"
+            value={metrics.pendingProductsCount}
+            kind="integer"
+            numberFormat={numberFormat}
+            accent="amber"
+            icon={CheckCircle2}
+            onClick={() =>
+              onNavigateToTab('products', isSuperAdmin ? 'pending' : 'catalog')
+            }
+          />
+          <DashboardMetricCard
+            label="Deletion Requests"
+            value={metrics.deletionRequestsCount}
+            kind="integer"
+            numberFormat={numberFormat}
+            accent="rose"
+            icon={Trash2}
+            onClick={() =>
+              onNavigateToTab('products', isSuperAdmin ? 'deletion_requests' : 'catalog')
+            }
+          />
+          <DashboardMetricCard
+            label="নতুন সাইন-আপ অনুরোধ"
+            value={metrics.pendingSignupsCount}
+            kind="integer"
+            numberFormat={numberFormat}
+            accent="violet"
+            icon={UserPlus}
+            onClick={() =>
+              onNavigateToTab('users', isSuperAdmin ? 'pending' : 'registry')
+            }
+          />
+        </div>
+      </section>
+
+      {/* Group (ঙ): প্রি-অর্ডার (Pre-Orders) */}
+      <section className="space-y-2.5" aria-label="প্রি-অর্ডার">
+        <SectionHeading
+          title="(ঙ) প্রি-অর্ডার"
+          subtitle="চলমান অর্ডার, পেমেন্ট যাচাই ও শিপমেন্ট"
+        />
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 auto-rows-fr">
+          <DashboardMetricCard
+            label="চালু প্রি-অর্ডার"
+            value={metrics.preOrderActiveCount}
+            kind="integer"
+            numberFormat={numberFormat}
+            accent="emerald"
+            icon={PackagePlus}
+            onClick={() =>
+              onNavigateToTab(canViewPreOrders ? 'preorder_overview' : 'dashboard')
+            }
+          />
+          <DashboardMetricCard
+            label="পেমেন্টের অপেক্ষায়"
+            value={metrics.preOrderPendingPaymentCount}
+            kind="integer"
+            numberFormat={numberFormat}
+            accent="amber"
+            icon={Clock}
+            onClick={() =>
+              onNavigateToTab(canViewPreOrders ? 'preorder_payments' : 'dashboard')
+            }
+          />
+          <DashboardMetricCard
+            label="মোট বাকি"
+            value={metrics.preOrderTotalDue}
+            kind="currency"
+            numberFormat={numberFormat}
+            accent="rose"
+            icon={Coins}
+            onClick={() =>
+              onNavigateToTab(canViewPreOrders ? 'preorder_list' : 'dashboard')
+            }
+          />
+          <DashboardMetricCard
+            label="শিপমেন্টে"
+            value={metrics.preOrderShipmentCount}
+            kind="integer"
+            numberFormat={numberFormat}
+            accent="sky"
+            icon={Plane}
+            onClick={() =>
+              onNavigateToTab(canViewPreOrders ? 'preorder_overview' : 'dashboard')
+            }
+          />
+          <DashboardMetricCard
+            label="এই মাসে ডেলিভারি"
+            value={metrics.preOrderDeliveredThisMonth}
+            kind="integer"
+            numberFormat={numberFormat}
+            accent="emerald"
+            icon={PackageCheck}
+            onClick={() =>
+              onNavigateToTab(canViewPreOrders ? 'preorder_overview' : 'dashboard')
+            }
+          />
+        </div>
+      </section>
+
+      {/* Group (চ): টাকা (Money — strictly Super Admin AND finView; completely hidden otherwise) */}
+      {canViewFinance && (
+        <section className="space-y-2.5" aria-label="টাকা">
+          <SectionHeading
+            title="(চ) টাকা"
+            subtitle="হিসাব ব্যালেন্স, দৈনিক আয়-ব্যয় ও সাপ্লায়ার দেনা"
+          />
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 auto-rows-fr">
+            <DashboardMetricCard
+              label="মোট ব্যালেন্স"
+              value={metrics.finTotalBalance}
+              kind="currency"
+              numberFormat={numberFormat}
+              accent="emerald"
+              icon={Wallet}
+              onClick={() => onNavigateToTab('fin_accounts')}
+            />
+            <DashboardMetricCard
+              label="City Bank"
+              value={metrics.finCityBankBalance}
+              kind="currency"
+              numberFormat={numberFormat}
+              accent="sky"
+              icon={Landmark}
+              onClick={() => onNavigateToTab('fin_accounts')}
+            />
+            <DashboardMetricCard
+              label="ওয়ালেট মোট"
+              value={metrics.finWalletTotal}
+              kind="currency"
+              numberFormat={numberFormat}
+              accent="violet"
+              icon={CreditCard}
+              onClick={() => onNavigateToTab('fin_accounts')}
+            />
+            <DashboardMetricCard
+              label="আজকের আয়"
+              value={metrics.finTodayIncome}
+              kind="currency"
+              numberFormat={numberFormat}
+              accent="emerald"
+              icon={ArrowUpRight}
+              onClick={() => onNavigateToTab('fin_income_expense')}
+            />
+            <DashboardMetricCard
+              label="আজকের খরচ"
+              value={metrics.finTodayExpense}
+              kind="currency"
+              numberFormat={numberFormat}
+              accent="rose"
+              icon={ArrowDownRight}
+              onClick={() => onNavigateToTab('fin_income_expense')}
+            />
+            <DashboardMetricCard
+              label="সাপ্লায়ার দেনা"
+              value={metrics.finSupplierPayable}
+              kind="currency"
+              numberFormat={numberFormat}
+              accent="amber"
+              icon={Receipt}
+              onClick={() => onNavigateToTab('suppliers')}
+            />
+          </div>
+        </section>
+      )}
+
+      {/* Low Stock Top 20 Preview Modal (reads invSummary.lowStockList, 0 extra reads) */}
       {showLowStockPreview && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-xl">
+          <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200 dark:border-white/10 rounded-2xl max-w-lg w-full p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <AlertTriangle size={18} className="text-amber-500" />
-                  Low Stock SKUs (Top {lowStockList.length} of {lowStockCount})
+                  কম স্টক SKU তালিকা ({formatFinInteger(metrics.lowStockList.length, numberFormat)} /{' '}
+                  {formatFinInteger(metrics.invLowStockCount || 0, numberFormat)})
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Loaded from parent summary document (0 extra reads).
+                  সামারি ডকুমেন্ট থেকে লোড হয়েছে (০ অতিরিক্ত রিড)।
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowLowStockPreview(false)}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                aria-label="Close"
               >
                 <X size={18} />
               </button>
             </div>
 
             <div className="mt-4 max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-              {lowStockList.map((item) => (
+              {metrics.lowStockList.map((item) => (
                 <div
                   key={item.id}
                   onClick={() => {
@@ -1159,8 +1088,9 @@ export default function DashboardView({
                   <span className="text-xs font-medium text-slate-900 dark:text-white truncate">
                     {item.name}
                   </span>
-                  <span className="text-xs font-mono shrink-0 text-amber-600 dark:text-amber-400 font-bold">
-                    {item.qty} / min {item.reorderLevel}
+                  <span className="text-xs font-mono shrink-0 text-amber-600 dark:text-amber-400 font-bold tabular-nums">
+                    {formatFinInteger(item.qty, numberFormat)} / min{' '}
+                    {formatFinInteger(item.reorderLevel, numberFormat)}
                   </span>
                 </div>
               ))}
@@ -1171,11 +1101,154 @@ export default function DashboardView({
                 type="button"
                 onClick={() => {
                   setShowLowStockPreview(false);
-                  onNavigateToTab('products', 'reorder');
+                  onNavigateToTab('products', 'catalog');
                 }}
-                className="px-4 py-2 text-xs font-bold rounded-xl bg-gold-400 hover:bg-gold-500 text-slate-900 cursor-pointer"
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-[#D4AF37] hover:bg-amber-400 text-slate-950 cursor-pointer"
               >
-                Open Full Restock List
+                সব পণ্য দেখো
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Super Admin: Live Staff Login OTP Codes Modal (0 reads on mount) */}
+      {isSuperAdmin && showOtpModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200 dark:border-white/10 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <ShieldCheck size={18} className="text-amber-500" />
+                  Live Staff Login Codes
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Super Admin only · সক্রিয় OTP কোড
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowOtpModal(false)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2 max-h-72 overflow-y-auto">
+              {loadingCodes ? (
+                <div className="py-6 text-center text-xs text-slate-500">লোড হচ্ছে...</div>
+              ) : liveLoginCodes.filter(
+                  (c) => c.otpCode && (!c.expiresAt || c.expiresAt > Date.now())
+                ).length > 0 ? (
+                liveLoginCodes
+                  .filter((c) => c.otpCode && (!c.expiresAt || c.expiresAt > Date.now()))
+                  .map((item) => {
+                    const minsLeft = item.expiresAt
+                      ? Math.max(1, Math.ceil((item.expiresAt - Date.now()) / 60000))
+                      : 5;
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-900/40"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                            {item.staffName || 'Staff'}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {item.email} · {minsLeft}m বাকি
+                          </div>
+                        </div>
+                        <span className="px-3 py-1 text-sm font-mono font-black tracking-widest rounded-lg bg-slate-900 text-[#D4AF37] border border-[#D4AF37]/40 shrink-0">
+                          {item.otpCode}
+                        </span>
+                      </div>
+                    );
+                  })
+              ) : (
+                <div className="py-6 text-center text-xs text-slate-400 italic">
+                  কোনো সক্রিয় স্টাফ OTP কোড নেই
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => void handleFetchLiveLoginCodes()}
+                disabled={loadingCodes}
+                className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-60"
+              >
+                {loadingCodes ? 'Loading…' : 'Reload'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowOtpModal(false)}
+                className="px-3.5 py-2 text-xs font-bold rounded-xl bg-[#D4AF37] text-slate-950 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Super Admin: Bounded Rebuild Summary Confirmation Modal */}
+      {isSuperAdmin && showRebuildModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200 dark:border-white/10 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Database size={18} className="text-amber-500" />
+                  Rebuild Dashboard Summaries
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  ইনভেন্টরি, ৭ দিনের দৈনিক বিক্রি এবং চলতি মাসের সামারি পুনর্গঠন করো।
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !rebuilding && setShowRebuildModal(false)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50 p-3.5 text-xs text-amber-900 dark:text-amber-200">
+              {estimatingRebuild ? (
+                <span>হিসাব করা হচ্ছে...</span>
+              ) : rebuildEstimate ? (
+                <span>
+                  This rebuild <strong>will read about {rebuildEstimate.estimatedTotalReads} documents</strong>{' '}
+                  (~{rebuildEstimate.estimatedProducts} products + ~{rebuildEstimate.estimatedOrders}{' '}
+                  orders for {rebuildEstimate.monthPrefix}).
+                </span>
+              ) : (
+                <span>This rebuild will read up to 1,000 summary source documents.</span>
+              )}
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={rebuilding}
+                onClick={() => setShowRebuildModal(false)}
+                className="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={rebuilding || estimatingRebuild}
+                onClick={() => void handleConfirmRebuild()}
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-[#D4AF37] hover:bg-amber-400 text-slate-950 cursor-pointer disabled:opacity-60"
+              >
+                {rebuilding ? 'Rebuilding…' : 'Confirm Rebuild'}
               </button>
             </div>
           </div>
