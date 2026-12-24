@@ -329,12 +329,10 @@ export interface CompanySettings {
   /** Configurable business week start day (0=Sunday .. 6=Saturday; default 6 = Saturday) */
   weekStartDay?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
   supplierTermsNote?: string;
-  emailJsConfig?: {
-    serviceId?: string;
-    templateId?: string;
-    publicKey?: string;
-    recipientEmail?: string;
-  };
+  /** Regional display preferences (General & Regional) */
+  digitLanguage?: 'en' | 'bn';
+  dateFormat?: 'DD MMM YYYY' | 'DD/MM/YYYY' | 'YYYY-MM-DD';
+  currencySymbol?: string;
 
   // Image Hosting Integration (public unsigned config only — NO secrets)
   imageHosting?: ImageHostingSettings;

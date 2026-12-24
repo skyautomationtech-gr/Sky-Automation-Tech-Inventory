@@ -61,6 +61,7 @@ function verifyStaticCleanup() {
 
   const appSrc = readSource('src/App.tsx');
   const settingsSrc = readSource('src/components/CompanySettingsView.tsx');
+  const backupModuleSrc = readSource('src/components/CompanySettingsBackupModule.tsx');
   const dbSrc = readSource('src/firebase/db.ts');
 
   const forbiddenTokens = [
@@ -77,14 +78,16 @@ function verifyStaticCleanup() {
   for (const token of forbiddenTokens) {
     assert.ok(!appSrc.includes(token), `src/App.tsx must not contain ${token}`);
     assert.ok(!settingsSrc.includes(token), `src/components/CompanySettingsView.tsx must not contain ${token}`);
+    assert.ok(!backupModuleSrc.includes(token), `src/components/CompanySettingsBackupModule.tsx must not contain ${token}`);
     assert.ok(!dbSrc.includes(token), `src/firebase/db.ts must not contain ${token}`);
   }
 
   assert.ok(!settingsSrc.includes("id: 'danger'"), "CompanySettingsView must not have 'danger' tab");
 
-  // Keep intact: Data Backup & Excel Export + all exports
+  // Keep intact: Data Backup & Excel Export + all exports (housed in CompanySettingsBackupModule)
+  const settingsAndBackupSrc = `${appSrc}\n${backupModuleSrc}`;
   const keptExports = [
-    'Data Backup & Excel Export',
+    'Data Backup &amp; Excel Export',
     'exportEverythingWorkbook',
     'exportProductsToCSV',
     'exportBrandsToCSV',
@@ -98,15 +101,15 @@ function verifyStaticCleanup() {
     'exportUsersToExcel',
   ];
   for (const exp of keptExports) {
-    assert.ok(appSrc.includes(exp), `src/App.tsx must keep ${exp} intact`);
+    assert.ok(settingsAndBackupSrc.includes(exp), `App + CompanySettingsBackupModule must keep ${exp} intact`);
   }
 
   // Keep intact: Global keyboard shortcuts
   assert.ok(appSrc.includes("e.key.toLowerCase() === 'k'"), 'App.tsx must keep Ctrl+K hotkey');
   assert.ok(appSrc.includes("e.key === 'Escape'"), 'App.tsx must keep Esc hotkey');
 
-  // Maintenance row inside App.tsx using ConfirmDialog (no window.confirm)
-  assert.ok(appSrc.includes('Force all devices to clear cache'), 'App.tsx must include Maintenance cache clear button');
+  // Maintenance row wired between App.tsx and CompanySettingsBackupModule (no window.confirm)
+  assert.ok(backupModuleSrc.includes('Force all devices to clear cache'), 'CompanySettingsBackupModule must include Maintenance cache clear button');
   assert.ok(appSrc.includes('forceBumpDataEpoch'), 'App.tsx must call forceBumpDataEpoch');
   assert.ok(!appSrc.includes('window.confirm'), 'App.tsx must not use window.confirm');
 

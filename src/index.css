@@ -285,6 +285,370 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
+/* ==========================================
+   COMPANY SETTINGS GLASS UI & MICRO-MOTION
+   (Theme tokens only, compositor transform/opacity)
+   ========================================== */
+.cs-glass-panel {
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-card);
+}
+
+.cs-glass-card {
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--color-border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.cs-glass-card-hover {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.cs-glass-card-hover:hover {
+  transform: translate3d(0, -2px, 0);
+  border-color: var(--color-border-primary);
+  box-shadow: var(--shadow-dropdown);
+}
+
+.cs-sub-surface {
+  background: var(--color-surface-card-hover);
+  border: 1px solid var(--color-border-subtle);
+}
+
+.cs-module-header {
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.cs-label {
+  display: block;
+  font-size: 11px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  margin-bottom: 0.3rem;
+}
+
+.cs-help {
+  display: block;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+}
+
+.cs-input {
+  width: 100%;
+  min-height: 36px;
+  padding: 0.4375rem 0.7rem;
+  font-size: 12px;
+  line-height: 1.4;
+  border-radius: 0.65rem;
+  background: var(--color-input-bg);
+  border: 1px solid var(--color-input-border);
+  color: var(--color-input-text);
+  transition: border-color 160ms ease, box-shadow 160ms ease, opacity 160ms ease;
+}
+
+.cs-input::placeholder {
+  color: var(--color-placeholder);
+}
+
+.cs-input:focus {
+  outline: none;
+  border-color: var(--color-focus-ring);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-focus-ring) 26%, transparent);
+}
+
+.cs-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+textarea.cs-input {
+  min-height: 68px;
+  resize: vertical;
+}
+
+.cs-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.45rem 0.9rem;
+  border-radius: 0.65rem;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--color-gold-accent);
+  color: var(--color-gold-text-on-accent);
+  border: 1px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms ease, opacity 160ms ease;
+}
+
+.cs-btn-primary:hover:not(:disabled) {
+  background: var(--color-gold-hover);
+  transform: translate3d(0, -1px, 0);
+}
+
+.cs-btn-primary:active:not(:disabled) {
+  transform: translate3d(0, 0, 0);
+}
+
+.cs-btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cs-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.45rem 0.85rem;
+  border-radius: 0.65rem;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--color-surface-card);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border-primary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms ease, border-color 160ms ease, opacity 160ms ease;
+}
+
+.cs-btn-secondary:hover:not(:disabled) {
+  background: var(--color-surface-card-hover);
+  transform: translate3d(0, -1px, 0);
+}
+
+.cs-btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cs-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.45rem 0.85rem;
+  border-radius: 0.65rem;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+  border: 1px solid var(--color-danger-border);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), opacity 160ms ease;
+}
+
+.cs-btn-danger:hover:not(:disabled) {
+  transform: translate3d(0, -1px, 0);
+}
+
+.cs-btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cs-nav-rail {
+  position: relative;
+}
+
+.cs-nav-indicator {
+  position: absolute;
+  left: 0.75rem;
+  right: 0.75rem;
+  top: 0;
+  height: 38px;
+  border-radius: 0.65rem;
+  background: var(--color-gold-accent);
+  box-shadow: var(--shadow-card);
+  pointer-events: none;
+  z-index: 0;
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease;
+  will-change: transform;
+}
+
+.cs-chip-scroll {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.cs-chip-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Smooth accessible toggle switch */
+.cs-toggle-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 38px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border-primary);
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.cs-toggle-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: var(--color-surface-card);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transform: translate3d(2px, 0, 0);
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease;
+  will-change: transform;
+}
+
+.cs-toggle-input:checked + .cs-toggle-track {
+  background: var(--color-gold-accent);
+  border-color: var(--color-gold-accent);
+}
+
+.cs-toggle-input:checked + .cs-toggle-track .cs-toggle-thumb {
+  transform: translate3d(18px, 0, 0);
+  background: var(--color-gold-text-on-accent);
+}
+
+.cs-toggle-input:focus-visible + .cs-toggle-track {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.cs-toggle-input:disabled + .cs-toggle-track {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Indeterminate export progress bar (compositor transform only) */
+.cs-progress-track {
+  position: relative;
+  height: 4px;
+  width: 100%;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: var(--color-surface-muted);
+}
+
+.cs-progress-bar {
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  border-radius: 9999px;
+  background: var(--color-gold-accent);
+  animation: csProgressSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+@keyframes csModuleEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes csStickyEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes csCheckPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes csProgressSlide {
+  0% {
+    transform: translate3d(-110%, 0, 0);
+  }
+  100% {
+    transform: translate3d(260%, 0, 0);
+  }
+}
+
+.cs-module-enter {
+  animation: csModuleEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.cs-sticky-enter {
+  animation: csStickyEnter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.cs-check-pop {
+  animation: csCheckPop 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-module-enter,
+  .cs-sticky-enter,
+  .cs-check-pop,
+  .cs-progress-bar {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .cs-glass-card-hover,
+  .cs-btn-primary,
+  .cs-btn-secondary,
+  .cs-btn-danger,
+  .cs-nav-indicator,
+  .cs-toggle-track,
+  .cs-toggle-thumb,
+  .cs-input {
+    transition: none !important;
+  }
+
+  .cs-glass-card-hover:hover,
+  .cs-btn-primary:hover:not(:disabled),
+  .cs-btn-secondary:hover:not(:disabled),
+  .cs-btn-danger:hover:not(:disabled) {
+    transform: none !important;
+  }
+}
+
+
 @media print {
   @page {
     size: A4 portrait;

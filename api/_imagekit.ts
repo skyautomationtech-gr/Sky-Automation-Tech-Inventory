@@ -191,9 +191,38 @@ export function generateImageKitUploadSignature(params: {
   return { token, expire, signature };
 }
 
+function isImageKitStatusQuery(req: IncomingMessage): boolean {
+  if (String(req.method || 'GET').toUpperCase() !== 'GET') return false;
+  const rawUrl = String(req.url || '');
+  if (!rawUrl.includes('?')) return false;
+  try {
+    const parsed = new URL(rawUrl, 'http://localhost');
+    return parsed.searchParams.get('mode') === 'status';
+  } catch {
+    return false;
+  }
+}
+
 export async function handleImageKitAuthRequest(
   req: IncomingMessage
 ): Promise<ImageKitJsonHttpResult> {
+  if (isImageKitStatusQuery(req)) {
+    const config = getImageKitEnvConfig();
+    const configured = Boolean(config.privateKey && config.publicKey && config.urlEndpoint);
+    // Never return keys, signatures, or endpoint URLs from unauthenticated status checks
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        mode: 'status',
+        configured,
+        hasPrivateKey: Boolean(config.privateKey),
+        hasPublicKey: Boolean(config.publicKey),
+        hasUrlEndpoint: Boolean(config.urlEndpoint),
+      },
+    };
+  }
+
   const idToken = extractBearerToken(req);
   if (!idToken) {
     return {

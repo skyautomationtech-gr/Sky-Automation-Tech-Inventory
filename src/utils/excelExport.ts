@@ -309,8 +309,58 @@ export async function exportProductsToExcel(
   downloadWorkbook(XLSX, workbook, `products-export-${dateStr}.xlsx`);
 }
 
-export async function exportOrdersToExcel() {
-  const [XLSX, orders] = await Promise.all([loadXlsx(), getOrders()]);
+export interface ExportFilterOptions {
+  dateFrom?: string; // YYYY-MM-DD
+  dateTo?: string;   // YYYY-MM-DD
+  subBrand?: string; // shortCode or 'ALL'
+}
+
+export function filterExportRowsByDateAndBrand<
+  T extends { subBrand?: string; subBrandId?: string }
+>(
+  rows: T[],
+  getTimestamp: (row: T) => any,
+  options?: ExportFilterOptions
+): T[] {
+  if (!options) return rows;
+  const fromStr = (options.dateFrom || '').trim();
+  const toStr = (options.dateTo || '').trim();
+  const brandFilter = (options.subBrand || '').trim().toUpperCase();
+  const filterBrandActive = brandFilter && brandFilter !== 'ALL';
+
+  if (!fromStr && !toStr && !filterBrandActive) return rows;
+
+  const fromMs = fromStr ? Date.parse(`${fromStr}T00:00:00+06:00`) : null;
+  const toMs = toStr ? Date.parse(`${toStr}T23:59:59.999+06:00`) : null;
+
+  return rows.filter((row) => {
+    if (filterBrandActive) {
+      const code = String(row.subBrand || row.subBrandId || '').trim().toUpperCase();
+      if (code !== brandFilter) return false;
+    }
+    if (fromMs !== null || toMs !== null) {
+      const rawTs = getTimestamp(row);
+      const ms =
+        typeof rawTs === 'number'
+          ? rawTs
+          : rawTs instanceof Date
+            ? rawTs.getTime()
+            : rawTs && typeof rawTs.toDate === 'function'
+              ? rawTs.toDate().getTime()
+              : rawTs
+                ? Date.parse(String(rawTs))
+                : NaN;
+      if (!Number.isFinite(ms)) return false;
+      if (fromMs !== null && Number.isFinite(fromMs) && ms < fromMs) return false;
+      if (toMs !== null && Number.isFinite(toMs) && ms > toMs) return false;
+    }
+    return true;
+  });
+}
+
+export async function exportOrdersToExcel(options?: ExportFilterOptions) {
+  const [XLSX, allOrders] = await Promise.all([loadXlsx(), getOrders()]);
+  const orders = filterExportRowsByDateAndBrand(allOrders, (o) => o.createdAt, options);
   const data = orders.map(o => ({
     'Order ID': o.id,
     'Customer Name': o.customerName || '',
@@ -335,8 +385,9 @@ export async function exportOrdersToExcel() {
   downloadWorkbook(XLSX, workbook, `orders-export-${dateStr}.xlsx`);
 }
 
-export async function exportInvoicesToExcel() {
-  const [XLSX, invoices] = await Promise.all([loadXlsx(), getInvoices()]);
+export async function exportInvoicesToExcel(options?: ExportFilterOptions) {
+  const [XLSX, allInvoices] = await Promise.all([loadXlsx(), getInvoices()]);
+  const invoices = filterExportRowsByDateAndBrand(allInvoices, (i) => i.generatedAt, options);
   const data = invoices.map(i => ({
     'Invoice ID': i.id,
     'Invoice Number': i.invoiceNumber || '',

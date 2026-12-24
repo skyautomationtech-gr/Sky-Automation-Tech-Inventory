@@ -621,4 +621,20 @@ Added immutable performance reviews under `hr_staff/{hrDocId}/reviews/{reviewId}
 | **Edit or Delete Review (Any Role)** | **0** (Blocked) | **0** (Blocked) | `firestore.rules` sets `allow update, delete: if false;` on `reviews/{reviewId}`; no UI actions exist |
 | **Automatic 40-Day Deletion** | **0** app reads | **0** app writes/deletes | Handled server-side by Firestore TTL policy (`reviews` collection group, `expiresAt` field) |
 
+---
+
+# Company Settings Restructure (Part 1: 01–09 Structure, EmailJS Removal & Read Budget)
+
+Restructured **Company Settings** into 9 ordered modules (`01` Parent Company HQ, `02` Selling Sub-Brands, `03` Invoice & Payment, `04` Inventory Thresholds, `05` Public Tracking Portal, `06` Live Invoice Preview, `07` Data Backup & Export, `08` General & Regional, `09` System & Integrations), removed EmailJS cleanly while preserving server-side SMTP OTP & welcome email (`/api/email/*`), unified all exports + Maintenance Epoch clear under module `07`, and added a single sticky Save bar with unsaved-change count and navigation warnings.
+
+## 18. Company Settings Read & Network Call Breakdown
+
+| Action | Firestore Reads | Network / API Calls | Notes |
+|---|---|---|---|
+| **Open Company Settings (`01` HQ)** | **0 extra reads** | **0** | Uses `companySettings` & `subBrands` props already in memory; `invoiceCounters` is NOT fetched on mount |
+| **Open Module `03` (Invoice & Payment) or `06` (Live Preview)** | **1 `getDoc`** (`settings/invoiceCounters`, cold) / **0** (warm) | **0** | Lazy-loaded once per session via `countersLoadedRef` |
+| **Open Module `07` (Data Backup & Export)** | **0 on open** | **0** | Export & Maintenance Epoch actions are confirmation-gated manual clicks |
+| **Open Module `08` (General & Regional)** | **0** | **0** | Saves `weekStartDay`, `digitLanguage`, `dateFormat`, and `currencySymbol` inside existing `settings/company` |
+| **Open Module `09` (System & Integrations)** | **0 on open** | **0 on open** | App Version (`/version.json`), SMTP Status (`/api/email/status`), ImageKit Status (`/api/imagekit-auth?mode=status`), Test Upload, Legacy Image Audit, Base64 Scanner, and Field Health Scanner run ONLY on explicit button click (zero secrets exposed) |
+
 

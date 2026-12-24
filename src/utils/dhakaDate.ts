@@ -502,3 +502,69 @@ export function formatDhakaDateTime(dateInput: Date | number = new Date()): stri
     });
   }
 }
+
+export type CompanyDigitLanguage = 'en' | 'bn';
+export type CompanyDateFormat = 'DD MMM YYYY' | 'DD/MM/YYYY' | 'YYYY-MM-DD';
+
+const BENGALI_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+
+export function normalizeDigitLanguage(val: unknown): CompanyDigitLanguage {
+  return val === 'bn' ? 'bn' : 'en';
+}
+
+export function normalizeDateFormat(val: unknown): CompanyDateFormat {
+  if (val === 'DD/MM/YYYY' || val === 'YYYY-MM-DD' || val === 'DD MMM YYYY') {
+    return val;
+  }
+  return 'DD MMM YYYY';
+}
+
+export function normalizeCurrencySymbol(val: unknown): string {
+  const s = typeof val === 'string' ? val.trim() : '';
+  return s ? s.slice(0, 8) : '৳';
+}
+
+export function formatCompanyDigits(
+  input: string | number,
+  digitLanguage: CompanyDigitLanguage = 'en'
+): string {
+  const raw = String(input ?? '');
+  if (digitLanguage !== 'bn') return raw;
+  return raw.replace(/\d/g, (d) => BENGALI_DIGITS[Number(d)] ?? d);
+}
+
+export function formatCompanyDate(
+  dateInput: Date | number | string = new Date(),
+  options?: {
+    dateFormat?: CompanyDateFormat;
+    digitLanguage?: CompanyDigitLanguage;
+  }
+): string {
+  const parts = getDhakaParts(dateInput);
+  const fmt = normalizeDateFormat(options?.dateFormat);
+  const lang = normalizeDigitLanguage(options?.digitLanguage);
+  let formatted = '';
+  if (fmt === 'DD/MM/YYYY') {
+    formatted = `${pad2(parts.day)}/${pad2(parts.month)}/${parts.year}`;
+  } else if (fmt === 'YYYY-MM-DD') {
+    formatted = parts.isoDate;
+  } else {
+    formatted = `${pad2(parts.day)} ${SHORT_MONTHS[parts.monthIndex] || 'Jan'} ${parts.year}`;
+  }
+  return formatCompanyDigits(formatted, lang);
+}
+
+export function formatCompanyCurrency(
+  amount: number,
+  options?: {
+    currencySymbol?: string;
+    digitLanguage?: CompanyDigitLanguage;
+  }
+): string {
+  const sym = normalizeCurrencySymbol(options?.currencySymbol);
+  const lang = normalizeDigitLanguage(options?.digitLanguage);
+  const safeNum = Number.isFinite(amount) ? Math.round(amount) : 0;
+  const formattedNum = safeNum.toLocaleString('en-US');
+  return `${sym}${formatCompanyDigits(formattedNum, lang)}`;
+}
+

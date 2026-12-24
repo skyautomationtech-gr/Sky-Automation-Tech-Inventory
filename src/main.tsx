@@ -59,7 +59,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
 }
 
 // Keep ONLY a narrow filter for harmless Vite HMR WebSocket noise in the AI Studio preview environment.
-// All real Firebase Auth, EmailJS, and Firestore errors pass through untouched.
+// All real Firebase Auth, SMTP email, and Firestore errors pass through untouched.
 if (typeof window !== 'undefined') {
   const originalConsoleError = console.error;
   console.error = function (...args) {

@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { doc, getDoc } from '../firebase/meteredFirestore';
 import type {
   CompanySettings,
-  ImageHostingProvider,
   Product,
   SubBrand,
   UserProfile,
@@ -15,18 +14,21 @@ import {
   validateImageUploadFile,
 } from '../utils/mediaUpload';
 import {
-  DEFAULT_CLOUDINARY_CLOUD_NAME,
-  DEFAULT_CLOUDINARY_UPLOAD_PRESET,
-  getImageUrl,
   imgUrl,
   isCloudinaryUrl,
   isImageKitUrl,
-  normalizeImageHostingSettings,
 } from '../utils/imgUrl';
 import { normalizeProductImages } from '../utils/productImageUpload';
 import {
-  DHAKA_WEEKDAY_LABELS,
+  type CompanyDateFormat,
+  type CompanyDigitLanguage,
+  formatCompanyCurrency,
+  formatCompanyDate,
+  formatCompanyDigits,
   getDhakaIsoDate,
+  normalizeCurrencySymbol,
+  normalizeDateFormat,
+  normalizeDigitLanguage,
   normalizeWeekStartDay,
 } from '../utils/dhakaDate';
 import {
@@ -34,7 +36,6 @@ import {
   Tag,
   Receipt,
   Sliders,
-  Bell,
   Eye,
   Save,
   Upload,
@@ -50,7 +51,6 @@ import {
   FileText,
   Download,
   ShieldCheck,
-  Check,
   Link2,
   Plus,
   Edit3,
@@ -63,16 +63,10 @@ import {
   Info,
   Loader2,
   RotateCcw,
-  Cloud,
-  Image as ImageIcon,
-  Play,
-  Pause,
-  ExternalLink,
+  Globe,
+  Cpu,
 } from 'lucide-react';
-import {
-  getProducts,
-  updateProduct,
-} from '../firebase/db';
+import { getProducts } from '../firebase/db';
 import {
   DEFAULT_PUBLIC_APP_URL,
   DEFAULT_TRACKING_AUTO_EXPIRY_DAYS,
@@ -117,8 +111,22 @@ import {
   estimateDataUrlScanPlan,
   scanFirestoreForLargeBlobs,
 } from '../firebase/dataUrlScanner';
-import { FieldHealthScannerCard } from './FieldHealthScannerCard';
 import { isPermanentSuperAdminEmail } from '../firebase/sessionProfile';
+import {
+  COMPANY_SETTINGS_NAV_ITEMS,
+  type CompanySettingsFormSnapshot,
+  type CompanySettingsTabId,
+  buildCompanySettingsSnapshot,
+  countCompanySettingsChanges,
+  getDirtyTabs,
+} from '../utils/companySettingsHelpers';
+import { CompanySettingsBackupModule } from './CompanySettingsBackupModule';
+import { CompanySettingsGeneralModule } from './CompanySettingsGeneralModule';
+import {
+  CompanySettingsSystemModule,
+  type ImageUploadTestResult,
+  type MigrationScanResult,
+} from './CompanySettingsSystemModule';
 
 interface CompanySettingsViewProps {
   user: UserProfile | null;
@@ -126,6 +134,17 @@ interface CompanySettingsViewProps {
   onSave: (updatedSettings: Partial<CompanySettings>) => Promise<void>;
   subBrands?: SubBrand[];
   onSubBrandsUpdated?: (list: SubBrand[]) => void;
+  onDirtyChange?: (isDirty: boolean) => void;
+  canViewProductCost?: boolean;
+  lastExportTime?: string;
+  lastBackupTs?: number | null;
+  lastExportByType?: Record<string, string>;
+  exportingType?: string | null;
+  exportMessage?: string | null;
+  onRunExcelExport?: (typeName: string, loaderFn: () => Promise<any>) => void;
+  isBumpingDataEpoch?: boolean;
+  dataEpochMessage?: string | null;
+  onForceBumpDataEpoch?: () => void;
 }
 
 interface SubBrandFormState {
@@ -183,6 +202,17 @@ export default function CompanySettingsView({
   onSave,
   subBrands: propSubBrands,
   onSubBrandsUpdated,
+  onDirtyChange,
+  canViewProductCost = false,
+  lastExportTime = 'Never',
+  lastBackupTs = null,
+  lastExportByType = {},
+  exportingType = null,
+  exportMessage = null,
+  onRunExcelExport,
+  isBumpingDataEpoch = false,
+  dataEpochMessage = null,
+  onForceBumpDataEpoch,
 }: CompanySettingsViewProps) {
   const isSuperAdmin =
     String(user?.role || '').toLowerCase() === 'superadmin' ||
@@ -190,15 +220,9 @@ export default function CompanySettingsView({
     isPermanentSuperAdminEmail(user?.email);
 
   // Active Tab
-  const [activeTab, setActiveTab] = useState<
-    | 'main'
-    | 'subbrands'
-    | 'invoice'
-    | 'inventory'
-    | 'integrations'
-    | 'tracking'
-    | 'preview'
-  >('main');
+  const [activeTab, setActiveTab] = useState<CompanySettingsTabId>('main');
+  const [pendingTabSwitch, setPendingTabSwitch] = useState<CompanySettingsTabId | null>(null);
+  const [saveSuccessPulse, setSaveSuccessPulse] = useState(false);
 
   // Dynamic Sub-Brands Registry State
   const [subBrandsList, setSubBrandsList] = useState<SubBrand[]>(() =>
@@ -208,6 +232,8 @@ export default function CompanySettingsView({
   );
   const [countersByBrand, setCountersByBrand] = useState<Record<string, number>>({});
   const [satCounterReadOnly, setSatCounterReadOnly] = useState<number>(0);
+  const [countersLoaded, setCountersLoaded] = useState(false);
+  const countersLoadedRef = useRef(false);
   const [previewBrandCode, setPreviewBrandCode] = useState<string>('GZ');
 
   // Sub-Brand Modal State
@@ -268,84 +294,21 @@ export default function CompanySettingsView({
   // Dynamic Invoice Prefixes keyed by selling brand shortCode
   const [brandPrefixes, setBrandPrefixes] = useState<Record<string, string>>({});
 
-  // Thresholds & Extras
+  // Thresholds & General Regional Preferences
   const [lowStockThreshold, setLowStockThreshold] = useState(5);
   const [agingBucket1, setAgingBucket1] = useState(15);
   const [agingBucket2, setAgingBucket2] = useState(30);
-  const [weekStartDay, setWeekStartDay] = useState<number>(6);
+  const [weekStartDay, setWeekStartDay] = useState<0 | 1 | 2 | 3 | 4 | 5 | 6>(6);
   const [supplierTerms, setSupplierTerms] = useState('Standard payment terms: Net 15 days.');
+  const [digitLanguage, setDigitLanguage] = useState<CompanyDigitLanguage>('en');
+  const [dateFormat, setDateFormat] = useState<CompanyDateFormat>('DD MMM YYYY');
+  const [currencySymbol, setCurrencySymbol] = useState<string>('৳');
 
-  // EmailJS
-  const [emailJsServiceId, setEmailJsServiceId] = useState('');
-  const [emailJsTemplateId, setEmailJsTemplateId] = useState('');
-  const [emailJsPublicKey, setEmailJsPublicKey] = useState('');
-  const [emailJsRecipient, setEmailJsRecipient] = useState('');
-
-  // Public Image Hosting Settings (Cloudinary / Firebase Storage)
-  const [imageHostingProvider, setImageHostingProvider] = useState<ImageHostingProvider>('cloudinary');
-  const [cloudinaryCloudName, setCloudinaryCloudName] = useState(DEFAULT_CLOUDINARY_CLOUD_NAME);
-  const [cloudinaryUploadPreset, setCloudinaryUploadPreset] = useState(DEFAULT_CLOUDINARY_UPLOAD_PRESET);
+  // System & Integrations manual diagnostic states (0 network calls on mount/open)
   const [testingImageHosting, setTestingImageHosting] = useState(false);
-  const [testUploadResult, setTestUploadResult] = useState<{
-    ok: boolean;
-    url?: string;
-    publicId?: string;
-    provider?: string;
-    durationMs?: number;
-    error?: string;
-  } | null>(null);
-
-  // Admin Tool: Move old product images to Cloudinary (resumable via localStorage)
-  const MIGRATION_STORAGE_KEY = 'sat_cloudinary_migration_v1';
-  type MigrationCandidate = { product: Product; legacyUrls: string[] };
+  const [testUploadResult, setTestUploadResult] = useState<ImageUploadTestResult | null>(null);
   const [scanningMigration, setScanningMigration] = useState(false);
-  const [migrationScan, setMigrationScan] = useState<{
-    totalProducts: number;
-    productsNeedingMigration: number;
-    legacyUrlCount: number;
-    alreadyCloudinaryCount: number;
-    candidates: MigrationCandidate[];
-  } | null>(null);
-  const [migratingPhotos, setMigratingPhotos] = useState(false);
-  const [migrationPaused, setMigrationPaused] = useState(false);
-  const migrationPausedRef = useRef(false);
-  const migrationAbortRef = useRef<AbortController | null>(null);
-  const [migrationProgress, setMigrationProgress] = useState<{
-    processedProducts: number;
-    totalProducts: number;
-    uploadedUrls: number;
-    totalUrls: number;
-    failedUrls: number;
-    completedProductIds: string[];
-    errors: string[];
-  }>(() => {
-    try {
-      const raw = localStorage.getItem('sat_cloudinary_migration_v1');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.completedProductIds)) {
-          return {
-            processedProducts: Number(parsed.processedProducts || 0),
-            totalProducts: Number(parsed.totalProducts || 0),
-            uploadedUrls: Number(parsed.uploadedUrls || 0),
-            totalUrls: Number(parsed.totalUrls || 0),
-            failedUrls: Number(parsed.failedUrls || 0),
-            completedProductIds: parsed.completedProductIds,
-            errors: Array.isArray(parsed.errors) ? parsed.errors : [],
-          };
-        }
-      }
-    } catch {}
-    return {
-      processedProducts: 0,
-      totalProducts: 0,
-      uploadedUrls: 0,
-      totalUrls: 0,
-      failedUrls: 0,
-      completedProductIds: [],
-      errors: [],
-    };
-  });
+  const [migrationScan, setMigrationScan] = useState<MigrationScanResult | null>(null);
 
   // Public Tracking Portal Settings
   const [publicAppUrl, setPublicAppUrl] = useState(DEFAULT_PUBLIC_APP_URL);
@@ -422,6 +385,8 @@ export default function CompanySettingsView({
   const loadInvoiceCounters = async () => {
     try {
       const cSnap = await getDoc(doc(db, 'settings', 'invoiceCounters'));
+      countersLoadedRef.current = true;
+      setCountersLoaded(true);
       if (cSnap.exists()) {
         const d = cSnap.data();
         const byBrand: Record<string, number> = { ...(d.countersByBrand || {}) };
@@ -439,9 +404,9 @@ export default function CompanySettingsView({
     [sellingBrands]
   );
 
+  // Keep preview/reassign default codes synchronized (0 Firestore reads on Company Settings open)
   useEffect(() => {
     if (sellingBrands.length > 0) {
-      void loadInvoiceCounters();
       if (!sellingBrands.some((b) => b.shortCode === previewBrandCode)) {
         setPreviewBrandCode(activeSellingBrands[0]?.shortCode || sellingBrands[0].shortCode);
       }
@@ -452,67 +417,64 @@ export default function CompanySettingsView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sellingBrandCodesKey]);
 
+  // Lazy-fetch settings/invoiceCounters (1 getDoc) ONLY when Invoice (03) or Live Preview (06) opens
+  useEffect(() => {
+    if (
+      (activeTab === 'invoice' || activeTab === 'preview') &&
+      !countersLoadedRef.current &&
+      sellingBrands.length > 0
+    ) {
+      void loadInvoiceCounters();
+    }
+  }, [activeTab, sellingBrands.length]);
+
+  const applySnapshotToForm = (snap: CompanySettingsFormSnapshot) => {
+    setCompanyName(snap.companyName);
+    setTagline(snap.tagline);
+    setAddress(snap.address);
+    setPhone(snap.phone);
+    setEmail(snap.email);
+    setLogoUrl(snap.logoUrl);
+    setParentCreditLine(snap.parentCreditLine);
+    setShowParentCreditLine(snap.showParentCreditLine);
+
+    setBkashNagad(snap.bkashNagad);
+    setBankInfo(snap.bankInfo);
+    setWhatsappContact(snap.whatsappContact);
+    setInvoiceTerms(snap.invoiceTerms);
+    setBrandPrefixes(snap.brandPrefixes);
+
+    setLowStockThreshold(snap.lowStockThreshold);
+    setAgingBucket1(snap.agingBucket1);
+    setAgingBucket2(snap.agingBucket2);
+    setWeekStartDay(snap.weekStartDay);
+    setSupplierTerms(snap.supplierTerms);
+
+    setDigitLanguage(snap.digitLanguage);
+    setDateFormat(snap.dateFormat);
+    setCurrencySymbol(snap.currencySymbol);
+
+    setPublicAppUrl(snap.publicAppUrl);
+    setTrackingAutoExpiryEnabled(snap.trackingAutoExpiryEnabled);
+    setTrackingAutoExpiryDays(snap.trackingAutoExpiryDays);
+    setDefaultShowCourierTracking(snap.defaultShowCourierTracking);
+    setShowDeliveryAddressOnTracking(snap.showDeliveryAddressOnTracking);
+    setShowMaskedPhoneOnTracking(snap.showMaskedPhoneOnTracking);
+    setTrackingTemplateEn(snap.trackingTemplateEn);
+    setTrackingTemplateBn(snap.trackingTemplateBn);
+  };
+
+  const baselineSnapshot = useMemo(
+    () => buildCompanySettingsSnapshot(companySettings, sellingBrands),
+    [companySettings, sellingBrands]
+  );
+
   // Sync initial settings from prop
   useEffect(() => {
     if (companySettings) {
-      setCompanyName(companySettings.companyName || PARENT_COMPANY_NAME);
-      setTagline(companySettings.footerTagline || 'Smart solutions, better future');
-      setAddress(companySettings.address || 'House #12, Road #3, Block-A, Banasree, Dhaka');
-      setPhone(companySettings.phone || '01577351518');
-      setEmail(companySettings.email || 'skyautomationtech@gmail.com');
-      setLogoUrl(companySettings.logoUrl || '/sat_logo.jpg');
-      setParentCreditLine(companySettings.parentCreditLine || DEFAULT_PARENT_CREDIT_LINE);
-      setShowParentCreditLine(companySettings.showParentCreditLine ?? true);
-
-      setBkashNagad(
-        companySettings.paymentMethodsInfo?.bkashNagad || companySettings.phone || '01577351518'
-      );
-      setBankInfo(companySettings.paymentMethodsInfo?.bankInfo || 'DBBL - 105.***.***.18');
-      setWhatsappContact(
-        companySettings.paymentMethodsInfo?.whatsappContact ||
-          companySettings.phone ||
-          '01577351518'
-      );
-      setInvoiceTerms(
-        companySettings.invoiceTerms ||
-          'Goods once sold are non-refundable. Please verify items at delivery.'
-      );
-
-      setLowStockThreshold(companySettings.defaultReorderThreshold || 5);
-      setAgingBucket1(companySettings.agingThresholds?.bucket1MaxDays || 15);
-      setAgingBucket2(companySettings.agingThresholds?.bucket2MaxDays || 30);
-      setWeekStartDay(normalizeWeekStartDay(companySettings.weekStartDay));
-      setSupplierTerms(companySettings.supplierTermsNote || 'Standard payment terms: Net 15 days.');
-
-      if (companySettings.emailJsConfig) {
-        setEmailJsServiceId(companySettings.emailJsConfig.serviceId || '');
-        setEmailJsTemplateId(companySettings.emailJsConfig.templateId || '');
-        setEmailJsPublicKey(companySettings.emailJsConfig.publicKey || '');
-        setEmailJsRecipient(companySettings.emailJsConfig.recipientEmail || '');
-      }
-
-      const normalizedHosting = normalizeImageHostingSettings(companySettings.imageHosting);
-      setImageHostingProvider(normalizedHosting.provider);
-      setCloudinaryCloudName(normalizedHosting.cloudName);
-      setCloudinaryUploadPreset(normalizedHosting.uploadPreset);
-
-      setPublicAppUrl(companySettings.publicAppUrl ?? DEFAULT_PUBLIC_APP_URL);
-      setTrackingAutoExpiryEnabled(companySettings.trackingAutoExpiryEnabled ?? true);
-      setTrackingAutoExpiryDays(
-        Number(companySettings.trackingAutoExpiryDays || DEFAULT_TRACKING_AUTO_EXPIRY_DAYS)
-      );
-      setDefaultShowCourierTracking(Boolean(companySettings.defaultShowCourierTracking));
-      setShowDeliveryAddressOnTracking(
-        companySettings.showDeliveryAddressOnTracking ?? true
-      );
-      setShowMaskedPhoneOnTracking(companySettings.showMaskedPhoneOnTracking ?? true);
-      setTrackingTemplateEn(
-        companySettings.trackingShareTemplates?.en || DEFAULT_TRACKING_SHARE_TEMPLATE_EN
-      );
-      setTrackingTemplateBn(
-        companySettings.trackingShareTemplates?.bn || DEFAULT_TRACKING_SHARE_TEMPLATE_BN
-      );
+      applySnapshotToForm(buildCompanySettingsSnapshot(companySettings, sellingBrands));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companySettings]);
 
   // Keep dynamic prefix inputs initialized from subBrands & companySettings.prefixes
@@ -529,6 +491,129 @@ export default function CompanySettingsView({
       return next;
     });
   }, [sellingBrands, companySettings]);
+
+  const draftSnapshot: CompanySettingsFormSnapshot = useMemo(
+    () => ({
+      companyName,
+      tagline,
+      address,
+      phone,
+      email,
+      logoUrl,
+      parentCreditLine,
+      showParentCreditLine,
+      bkashNagad,
+      bankInfo,
+      whatsappContact,
+      invoiceTerms,
+      brandPrefixes,
+      lowStockThreshold,
+      agingBucket1,
+      agingBucket2,
+      supplierTerms,
+      publicAppUrl,
+      trackingAutoExpiryEnabled,
+      trackingAutoExpiryDays,
+      defaultShowCourierTracking,
+      showDeliveryAddressOnTracking,
+      showMaskedPhoneOnTracking,
+      trackingTemplateEn,
+      trackingTemplateBn,
+      weekStartDay,
+      digitLanguage,
+      dateFormat,
+      currencySymbol,
+    }),
+    [
+      companyName,
+      tagline,
+      address,
+      phone,
+      email,
+      logoUrl,
+      parentCreditLine,
+      showParentCreditLine,
+      bkashNagad,
+      bankInfo,
+      whatsappContact,
+      invoiceTerms,
+      brandPrefixes,
+      lowStockThreshold,
+      agingBucket1,
+      agingBucket2,
+      supplierTerms,
+      publicAppUrl,
+      trackingAutoExpiryEnabled,
+      trackingAutoExpiryDays,
+      defaultShowCourierTracking,
+      showDeliveryAddressOnTracking,
+      showMaskedPhoneOnTracking,
+      trackingTemplateEn,
+      trackingTemplateBn,
+      weekStartDay,
+      digitLanguage,
+      dateFormat,
+      currencySymbol,
+    ]
+  );
+
+  const dirtyCount = useMemo(() => {
+    if (!isSuperAdmin) return 0;
+    const baseCount = countCompanySettingsChanges(baselineSnapshot, draftSnapshot);
+    const pendingUploadDiff = logoFile && logoStatus !== 'done' ? 1 : 0;
+    return baseCount + pendingUploadDiff;
+  }, [isSuperAdmin, baselineSnapshot, draftSnapshot, logoFile, logoStatus]);
+
+  const dirtyTabs = useMemo(() => {
+    if (!isSuperAdmin) return new Set<CompanySettingsTabId>();
+    const hasPendingLogo = Boolean(logoFile && logoStatus !== 'done');
+    return getDirtyTabs(baselineSnapshot, draftSnapshot, hasPendingLogo);
+  }, [isSuperAdmin, baselineSnapshot, draftSnapshot, logoFile, logoStatus]);
+
+  const activeNavIndex = useMemo(
+    () => Math.max(0, COMPANY_SETTINGS_NAV_ITEMS.findIndex((item) => item.id === activeTab)),
+    [activeTab]
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(dirtyCount > 0);
+  }, [dirtyCount, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
+
+  useEffect(() => {
+    if (dirtyCount <= 0) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [dirtyCount]);
+
+  const handleDiscardChanges = () => {
+    cleanupMainLogoUpload(true);
+    setLogoFile(null);
+    setLogoPreview('');
+    setLogoStatus('idle');
+    setLogoProgress(0);
+    setLogoError(undefined);
+    setErrorMsg('');
+    applySnapshotToForm(baselineSnapshot);
+  };
+
+  const handleRequestTabSwitch = (nextTab: CompanySettingsTabId) => {
+    if (nextTab === activeTab) return;
+    if (isSuperAdmin && dirtyCount > 0) {
+      setPendingTabSwitch(nextTab);
+      return;
+    }
+    setActiveTab(nextTab);
+  };
 
   // Esc closes modals
   useEffect(() => {
@@ -1021,7 +1106,7 @@ export default function CompanySettingsView({
       const allProducts = await getProducts(true);
       let alreadyCloudinaryCount = 0;
       let legacyUrlCount = 0;
-      const candidates: MigrationCandidate[] = [];
+      const candidates: Array<{ product: Product; legacyUrls: string[] }> = [];
 
       for (const product of allProducts) {
         const urls = normalizeProductImages(product);
@@ -1092,63 +1177,12 @@ export default function CompanySettingsView({
     }
   };
 
-  const persistMigrationCheckpoint = (state: {
-    processedProducts: number;
-    totalProducts: number;
-    uploadedUrls: number;
-    totalUrls: number;
-    failedUrls: number;
-    completedProductIds: string[];
-    errors: string[];
-  }) => {
-    try {
-      localStorage.setItem(MIGRATION_STORAGE_KEY, JSON.stringify(state));
-    } catch {}
-  };
-
-  const handleResetMigrationCheckpoint = () => {
-    const emptyState = {
-      processedProducts: 0,
-      totalProducts: migrationScan?.productsNeedingMigration || 0,
-      uploadedUrls: 0,
-      totalUrls: migrationScan?.legacyUrlCount || 0,
-      failedUrls: 0,
-      completedProductIds: [] as string[],
-      errors: [] as string[],
-    };
-    setMigrationProgress(emptyState);
-    try {
-      localStorage.removeItem(MIGRATION_STORAGE_KEY);
-    } catch {}
-  };
-
-  const handlePauseMigration = () => {
-    migrationPausedRef.current = true;
-    setMigrationPaused(true);
-    migrationAbortRef.current?.abort();
-  };
-
-  const handleRunLegacyMigration = async () => {
-    setSuccessMsg(
-      'New image uploads automatically use ImageKit. Existing Cloudinary and Firebase Storage images remain intact and do not need migration.'
-    );
-  };
-
   // Submit Save All Global Settings
-  const handleSaveAll = async (e?: React.FormEvent) => {
+  const handleSaveAll = async (e?: React.FormEvent): Promise<boolean> => {
     if (e) e.preventDefault();
     if (!isSuperAdmin) {
       setErrorMsg('You must have Super Admin permissions to modify global settings.');
-      return;
-    }
-
-    if (
-      imageHostingProvider === 'cloudinary' &&
-      (!cloudinaryCloudName.trim() || !cloudinaryUploadPreset.trim())
-    ) {
-      setErrorMsg('Cloudinary Cloud Name and Unsigned Upload Preset are required when Cloudinary hosting is selected.');
-      setActiveTab('integrations');
-      return;
+      return false;
     }
 
     const cleanPublicAppUrl = publicAppUrl.trim().replace(/\/+$/, '');
@@ -1157,7 +1191,7 @@ export default function CompanySettingsView({
         'Public Tracking Base URL must be a valid https:// URL (e.g. https://sat-erp.vercel.app).'
       );
       setActiveTab('tracking');
-      return;
+      return false;
     }
 
     // Validate no selling brand prefix starts with SAT-
@@ -1166,14 +1200,14 @@ export default function CompanySettingsView({
       if (upper.startsWith('SAT-')) {
         setErrorMsg(`Prefix for ${code} cannot start with SAT- (reserved for retired Parent Company invoices).`);
         setActiveTab('invoice');
-        return;
+        return false;
       }
     }
 
     if (logoStatus === 'failed') {
       setErrorMsg('Main company logo upload failed. Click Retry or Reset Default before saving.');
       setActiveTab('main');
-      return;
+      return false;
     }
 
     setSaving(true);
@@ -1186,7 +1220,7 @@ export default function CompanySettingsView({
         const waitedUrl = await (mainLogoPromiseRef.current || startMainLogoUpload(logoFile));
         if (!waitedUrl) {
           setErrorMsg('Main company logo upload failed. Click Retry or Reset Default.');
-          return;
+          return false;
         }
         resolvedMainLogo = waitedUrl;
       }
@@ -1252,19 +1286,9 @@ export default function CompanySettingsView({
         },
         weekStartDay: normalizeWeekStartDay(weekStartDay),
         supplierTermsNote: supplierTerms.trim(),
-        emailJsConfig: {
-          serviceId: emailJsServiceId.trim(),
-          templateId: emailJsTemplateId.trim(),
-          publicKey: emailJsPublicKey.trim(),
-          recipientEmail: emailJsRecipient.trim(),
-        },
-        imageHosting: normalizeImageHostingSettings({
-          provider: imageHostingProvider,
-          cloudName: cloudinaryCloudName,
-          uploadPreset: cloudinaryUploadPreset,
-          updatedAt: Date.now(),
-          updatedBy: user?.id || user?.name || 'superadmin',
-        }),
+        digitLanguage: normalizeDigitLanguage(digitLanguage),
+        dateFormat: normalizeDateFormat(dateFormat),
+        currencySymbol: normalizeCurrencySymbol(currencySymbol),
         publicAppUrl: cleanPublicAppUrl,
         trackingAutoExpiryEnabled,
         trackingAutoExpiryDays: Math.max(
@@ -1284,10 +1308,14 @@ export default function CompanySettingsView({
       mainLogoPathRef.current = undefined;
       setLogoFile(null);
       setSuccessMsg('Settings updated and published successfully across all terminals!');
+      setSaveSuccessPulse(true);
+      setTimeout(() => setSaveSuccessPulse(false), 2400);
       setTimeout(() => setSuccessMsg(''), 4000);
+      return true;
     } catch (err: any) {
       console.error('Settings save failed:', err);
       setErrorMsg('Failed to save settings: ' + (err.message || 'Error'));
+      return false;
     } finally {
       setSaving(false);
     }
@@ -1346,6 +1374,13 @@ export default function CompanySettingsView({
       prefixes: brandPrefixes,
       sellingSubBrands: sellingBrands,
       thresholds: { lowStockThreshold, agingBucket1, agingBucket2, supplierTerms },
+      generalAndRegional: {
+        timezone: 'Asia/Dhaka',
+        weekStartDay,
+        digitLanguage,
+        dateFormat,
+        currencySymbol,
+      },
       publicTrackingPortal: {
         publicAppUrl,
         trackingAutoExpiryEnabled,
@@ -1375,65 +1410,92 @@ export default function CompanySettingsView({
     [sellingBrands, activeSellingBrands, previewBrandCode]
   );
 
+  const navIconMap: Record<CompanySettingsTabId, typeof Building2> = {
+    main: Building2,
+    subbrands: Tag,
+    invoice: Receipt,
+    inventory: Sliders,
+    tracking: Link2,
+    preview: Eye,
+    backup: Download,
+    general: Globe,
+    system: Cpu,
+  };
+
   return (
     <div className="w-full space-y-4 max-w-full">
       {/* Top Header Section */}
-      <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-mono font-bold text-amber-500 uppercase tracking-widest bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-md border border-amber-200/60 dark:border-amber-800">
+      <div className="cs-glass-panel rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span
+              className="text-[10px] font-mono font-bold uppercase tracking-widest px-2 py-0.5 rounded-md border whitespace-nowrap"
+              style={{
+                backgroundColor: 'var(--color-surface-card-hover)',
+                borderColor: 'var(--color-border-primary)',
+                color: 'var(--color-gold-accent)',
+              }}
+            >
               Global Platform Configuration
             </span>
-            <span className="text-[11px] font-mono font-bold bg-slate-900 text-amber-400 px-2 py-0.5 rounded-md">
+            <span
+              className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md border whitespace-nowrap tabular-nums"
+              style={{
+                backgroundColor: 'var(--color-surface-card)',
+                borderColor: 'var(--color-border-subtle)',
+                color: 'var(--color-text-secondary)',
+              }}
+            >
               Parent + {activeSellingBrands.length} Selling Brand{activeSellingBrands.length === 1 ? '' : 's'}
             </span>
           </div>
-          <div className="flex items-center gap-3 mt-1.5">
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-              Parent Company, Selling Sub-Brands &amp; Invoice Settings
-            </h1>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          <h1
+            className="text-lg sm:text-xl font-black tracking-tight mt-1.5"
+            style={{ color: 'var(--color-text-primary)' }}
+          >
+            Parent Company, Selling Sub-Brands &amp; Invoice Settings
+          </h1>
+          <p className="cs-help mt-1">
             Manage parent importer identity ({PARENT_COMPANY_NAME}), dynamic selling sub-brands, invoice prefixes, and tracking portals.
           </p>
         </div>
 
-        {/* Action Save Button */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        {/* Action Export Button */}
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleExportConfig}
-            className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2 px-3 rounded-xl border border-slate-200 transition cursor-pointer"
+            className="cs-btn-secondary"
             title="Download settings backup file"
           >
-            <Download size={14} className="text-slate-500" />
-            <span className="hidden sm:inline">Export Config</span>
+            <Download size={14} />
+            <span>Export Config</span>
           </button>
-
-          {isSuperAdmin && (
-            <button
-              onClick={() => handleSaveAll()}
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 bg-slate-950 hover:bg-slate-900 text-amber-400 font-bold text-xs uppercase tracking-wider py-2 px-4 rounded-xl shadow-xs transition cursor-pointer"
-            >
-              {saving ? (
-                <div className="w-3.5 h-3.5 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <Save size={14} />
-              )}
-              <span>{saving ? 'Saving...' : 'Save Settings'}</span>
-            </button>
-          )}
         </div>
       </div>
 
       {/* Auth Status Notification Banner */}
-      <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60 rounded-xl flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-300">
-        <div className="flex items-center gap-2">
-          <ShieldCheck size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+      <div
+        className="px-3.5 py-2.5 rounded-xl border flex items-center justify-between text-xs"
+        style={
+          isSuperAdmin
+            ? {
+                backgroundColor: 'var(--color-success-bg)',
+                borderColor: 'var(--color-success-border)',
+                color: 'var(--color-success-text)',
+              }
+            : {
+                backgroundColor: 'var(--color-info-bg)',
+                borderColor: 'var(--color-info-border)',
+                color: 'var(--color-info-text)',
+              }
+        }
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <ShieldCheck size={15} className="shrink-0" />
           <span className="font-semibold">
             {isSuperAdmin
-              ? 'Super Admin Authorized: You can configure parent company metadata, create or edit selling sub-brands, and run legacy brand migrations.'
+              ? 'Super Admin Authorized: You can configure parent company metadata, create or edit selling sub-brands, and manage system settings.'
               : 'Read-Only Mode: Contact Super Admin to modify platform or sub-brand settings.'}
           </span>
         </div>
@@ -1441,75 +1503,155 @@ export default function CompanySettingsView({
 
       {/* Notifications */}
       {errorMsg && (
-        <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs flex items-center gap-2">
-          <AlertCircle size={15} className="text-red-500 shrink-0" />
+        <div
+          className="px-3.5 py-2.5 rounded-xl border text-xs flex items-center gap-2"
+          style={{
+            backgroundColor: 'var(--color-danger-bg)',
+            borderColor: 'var(--color-danger-border)',
+            color: 'var(--color-danger-text)',
+          }}
+        >
+          <AlertCircle size={15} className="shrink-0" />
           <span className="font-semibold flex-1">{errorMsg}</span>
-          <button type="button" onClick={() => setErrorMsg('')} className="text-red-400 hover:text-red-600">
+          <button type="button" onClick={() => setErrorMsg('')} className="opacity-75 hover:opacity-100 cursor-pointer">
             <X size={14} />
           </button>
         </div>
       )}
       {successMsg && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs flex items-center gap-2">
-          <CheckCircle2 size={15} className="text-emerald-500 shrink-0" />
+        <div
+          className="px-3.5 py-2.5 rounded-xl border text-xs flex items-center gap-2 cs-module-enter"
+          style={{
+            backgroundColor: 'var(--color-success-bg)',
+            borderColor: 'var(--color-success-border)',
+            color: 'var(--color-success-text)',
+          }}
+        >
+          <CheckCircle2 size={15} className="shrink-0 cs-check-pop" />
           <span className="font-semibold flex-1">{successMsg}</span>
-          <button type="button" onClick={() => setSuccessMsg('')} className="text-emerald-500 hover:text-emerald-700">
+          <button type="button" onClick={() => setSuccessMsg('')} className="opacity-75 hover:opacity-100 cursor-pointer">
             <X size={14} />
           </button>
         </div>
       )}
 
-      {/* Desktop Left-Nav Settings Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Navigation Sidebar */}
-        <div className="lg:col-span-3 bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-1.5 sticky top-4">
-          <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 mb-1">
-            <span className="text-[10px] font-mono font-bold text-amber-500 uppercase tracking-widest block">
-              SETTINGS NAV
-            </span>
-            <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-              Configuration Modules
-            </h3>
-          </div>
-
-          {[
-            { id: 'main', label: 'Parent Company (HQ)', num: '01', icon: Building2 },
-            { id: 'subbrands', label: 'Selling Sub-Brands', num: '02', icon: Tag },
-            { id: 'invoice', label: 'Invoice & Payment', num: '03', icon: Receipt },
-            { id: 'inventory', label: 'Inventory Thresholds', num: '04', icon: Sliders },
-            { id: 'integrations', label: 'EmailJS Notifications', num: '05', icon: Bell },
-            { id: 'tracking', label: 'Public Tracking Portal', num: '06', icon: Link2 },
-            { id: 'preview', label: 'Live Invoice Preview', num: '07', icon: Eye },
-          ].map((item) => {
-            const Icon = item.icon;
+      {/* Mobile Sticky Horizontally Scrollable Chip Bar */}
+      <div className="lg:hidden sticky top-2 z-20 cs-glass-panel rounded-2xl p-1.5">
+        <div className="cs-chip-scroll flex items-center gap-1.5">
+          {COMPANY_SETTINGS_NAV_ITEMS.map((item) => {
+            const Icon = navIconMap[item.id];
             const active = activeTab === item.id;
+            const isTabDirty = dirtyTabs.has(item.id);
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id as any)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                onClick={() => handleRequestTabSwitch(item.id)}
+                className="inline-flex items-center gap-1.5 px-3 min-h-[34px] rounded-xl text-[11px] font-bold shrink-0 whitespace-nowrap cursor-pointer border transition-colors"
+                style={
                   active
-                    ? 'bg-slate-900 dark:bg-slate-800 text-amber-400 shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                }`}
+                    ? {
+                        backgroundColor: 'var(--color-gold-accent)',
+                        color: 'var(--color-gold-text-on-accent)',
+                        borderColor: 'var(--color-gold-accent)',
+                      }
+                    : {
+                        backgroundColor: 'var(--color-surface-card)',
+                        color: 'var(--color-text-secondary)',
+                        borderColor: 'var(--color-border-subtle)',
+                      }
+                }
               >
-                <div className="flex items-center gap-2">
-                  <Icon
-                    size={15}
-                    className={
-                      active
-                        ? 'text-amber-400'
-                        : 'text-slate-400'
-                    }
+                <Icon size={13} className="shrink-0" />
+                <span className="font-mono text-[10px] opacity-80 tabular-nums">{item.num}</span>
+                <span>{item.label}</span>
+                {isTabDirty && (
+                  <span
+                    aria-label="Unsaved changes"
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: active
+                        ? 'var(--color-gold-text-on-accent)'
+                        : 'var(--color-warning-text)',
+                    }}
                   />
-                  <span>{item.label}</span>
-                </div>
-                <span className="text-[10px] font-mono opacity-60">{item.num}</span>
+                )}
               </button>
             );
           })}
         </div>
+      </div>
+
+      {/* Desktop Left-Nav Settings Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Desktop Glass Left Navigation Panel with Sliding Active Highlight */}
+        <aside className="hidden lg:block lg:col-span-3 cs-glass-panel rounded-2xl p-3 lg:sticky lg:top-4">
+          <div
+            className="px-2.5 pb-2.5 mb-2 border-b"
+            style={{ borderColor: 'var(--color-border-subtle)' }}
+          >
+            <span
+              className="text-[10px] font-mono font-bold uppercase tracking-widest block"
+              style={{ color: 'var(--color-gold-accent)' }}
+            >
+              SETTINGS NAV
+            </span>
+            <h3 className="text-xs font-black mt-0.5" style={{ color: 'var(--color-text-primary)' }}>
+              Configuration Modules
+            </h3>
+          </div>
+
+          <div className="cs-nav-rail space-y-1">
+            <div
+              aria-hidden="true"
+              className="cs-nav-indicator"
+              style={{
+                left: 0,
+                right: 0,
+                transform: `translate3d(0, ${activeNavIndex * 42}px, 0)`,
+              }}
+            />
+
+            {COMPANY_SETTINGS_NAV_ITEMS.map((item) => {
+              const Icon = navIconMap[item.id];
+              const active = activeTab === item.id;
+              const isTabDirty = dirtyTabs.has(item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleRequestTabSwitch(item.id)}
+                  className="relative z-10 w-full h-[38px] flex items-center justify-between px-2.5 rounded-[0.65rem] text-xs font-bold cursor-pointer transition-colors"
+                  style={{
+                    color: active
+                      ? 'var(--color-gold-text-on-accent)'
+                      : 'var(--color-text-secondary)',
+                  }}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Icon size={14} className="shrink-0 opacity-90" />
+                    <span className="truncate">{item.label}</span>
+                    {isTabDirty && (
+                      <span
+                        title="Unsaved changes in this module"
+                        aria-label="Unsaved changes"
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{
+                          backgroundColor: active
+                            ? 'var(--color-gold-text-on-accent)'
+                            : 'var(--color-warning-text)',
+                        }}
+                      />
+                    )}
+                  </div>
+                  <span className="text-[10px] font-mono opacity-75 shrink-0 tabular-nums">
+                    {item.num}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
 
         {/* Right Active Module Form Container */}
         <div className="lg:col-span-9 space-y-4 min-w-0">
@@ -1523,222 +1665,285 @@ export default function CompanySettingsView({
             {/* PART 1: PARENT COMPANY PROFILE */}
             {/* ========================================================================= */}
             {activeTab === 'main' && (
-              <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-5 animate-in fade-in duration-150">
-                <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
-                      SECTION 1 • PARENT / IMPORTER ENTITY
+              <div className="space-y-4 cs-module-enter">
+                <div className="cs-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="cs-module-header flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div
+                        className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border"
+                        style={{
+                          backgroundColor: 'var(--color-surface-card-hover)',
+                          borderColor: 'var(--color-border-subtle)',
+                          color: 'var(--color-gold-accent)',
+                        }}
+                      >
+                        <Building2 size={17} />
+                      </div>
+                      <div className="min-w-0">
+                        <span
+                          className="text-[10px] font-mono font-bold uppercase tracking-widest block"
+                          style={{ color: 'var(--color-gold-accent)' }}
+                        >
+                          SECTION 1 • PARENT / IMPORTER ENTITY
+                        </span>
+                        <h3 className="text-sm font-black mt-0.5" style={{ color: 'var(--color-text-primary)' }}>
+                          Parent / Importer Company Profile ({PARENT_COMPANY_NAME})
+                        </h3>
+                        <p className="cs-help mt-0.5">
+                          Sky Automation Tech operates strictly as the parent importer and shared operations HQ.
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className="text-[10px] font-mono font-bold px-2.5 py-1 rounded-md border whitespace-nowrap shrink-0"
+                      style={{
+                        backgroundColor: 'var(--color-surface-card-hover)',
+                        borderColor: 'var(--color-border-primary)',
+                        color: 'var(--color-text-secondary)',
+                      }}
+                    >
+                      Non-Selling Parent (isParent = true)
                     </span>
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
-                      <Building2 size={16} className="text-amber-500" />
-                      Parent / Importer Company Profile ({PARENT_COMPANY_NAME})
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Sky Automation Tech operates strictly as the parent importer and shared operations HQ.
-                    </p>
-                  </div>
-                  <span className="text-[11px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
-                    Non-Selling Parent (isParent = true)
-                  </span>
-                </div>
-
-                {/* Structural Rule Callout */}
-                <div className="p-3.5 bg-amber-50/80 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 rounded-xl flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
-                  <Info size={16} className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <p className="font-bold">Parent Company Separation Rule Active</p>
-                    <p className="text-[11px] leading-relaxed opacity-90">
-                      <strong>Sky Automation Tech (SAT)</strong> does not sell directly to customers, hold customer accounts, or issue customer invoices. All sales, invoices, pre-orders, warranty claims, and loyalty records belong to an active selling sub-brand ({activeSellingBrands.map((b) => b.name).join(', ') || 'GadgetZu, RTX Gadget'}).
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-                      Parent Company Legal Name *
-                    </label>
-                    <input
-                      type="text"
-                      disabled={!isSuperAdmin}
-                      value={companyName}
-                      onChange={(e) => setCompanyName(e.target.value)}
-                      placeholder="e.g. Sky Automation Tech"
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs text-slate-900 dark:text-white font-bold focus:outline-hidden focus:border-amber-400 disabled:opacity-60"
-                      required
-                    />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-                      Corporate Tagline / Slogan
-                    </label>
-                    <input
-                      type="text"
-                      disabled={!isSuperAdmin}
-                      value={tagline}
-                      onChange={(e) => setTagline(e.target.value)}
-                      placeholder="e.g. Smart solutions, better future"
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs text-slate-800 dark:text-slate-200 focus:outline-hidden focus:border-amber-400 disabled:opacity-60"
-                    />
-                  </div>
-                </div>
-
-                {/* Parent Credit Line Configuration */}
-                <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-                        Sub-Brand Invoice &amp; Tracking Credit Line
-                      </h4>
-                      <p className="text-[11px] text-slate-500">
-                        Optional footer/subtitle displayed on selling sub-brand invoices, payment receipts, and public tracking portal.
+                  {/* Structural Rule Callout */}
+                  <div
+                    className="p-3.5 rounded-xl border flex items-start gap-2.5 text-xs"
+                    style={{
+                      backgroundColor: 'var(--color-warning-bg)',
+                      borderColor: 'var(--color-warning-border)',
+                      color: 'var(--color-warning-text)',
+                    }}
+                  >
+                    <Info size={15} className="shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <p className="font-bold">Parent Company Separation Rule Active</p>
+                      <p className="text-[11px] leading-relaxed opacity-95">
+                        <strong>Sky Automation Tech (SAT)</strong> does not sell directly to customers, hold customer accounts, or issue customer invoices. All sales, invoices, pre-orders, warranty claims, and loyalty records belong to an active selling sub-brand ({activeSellingBrands.map((b) => b.name).join(', ') || 'GadgetZu, RTX Gadget'}).
                       </p>
                     </div>
-                    <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer shrink-0">
+                  </div>
+
+                  {/* Core Identity Fields */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="cs-label" htmlFor="cs-hq-name">
+                        Parent Company Legal Name *
+                      </label>
                       <input
-                        type="checkbox"
+                        id="cs-hq-name"
+                        type="text"
                         disabled={!isSuperAdmin}
-                        checked={showParentCreditLine}
-                        onChange={(e) => setShowParentCreditLine(e.target.checked)}
-                        className="rounded border-slate-300 text-amber-500"
-                      />
-                      <span>Display on Receipts &amp; Tracking</span>
-                    </label>
-                  </div>
-                  <input
-                    type="text"
-                    disabled={!isSuperAdmin || !showParentCreditLine}
-                    value={parentCreditLine}
-                    onChange={(e) => setParentCreditLine(e.target.value)}
-                    placeholder={DEFAULT_PARENT_CREDIT_LINE}
-                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs text-slate-800 dark:text-slate-200 font-semibold focus:outline-hidden disabled:opacity-50"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1">
-                      <MapPin size={12} /> Headquarter Address
-                    </label>
-                    <input
-                      type="text"
-                      disabled={!isSuperAdmin}
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs text-slate-800 dark:text-slate-200 focus:outline-hidden disabled:opacity-60"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1">
-                      <Phone size={12} /> HQ Hotline Phone
-                    </label>
-                    <input
-                      type="text"
-                      disabled={!isSuperAdmin}
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs text-slate-800 dark:text-slate-200 font-mono font-bold focus:outline-hidden disabled:opacity-60"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1">
-                      <Mail size={12} /> Official HQ Email
-                    </label>
-                    <input
-                      type="email"
-                      disabled={!isSuperAdmin}
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs text-slate-800 dark:text-slate-200 focus:outline-hidden disabled:opacity-60"
-                    />
-                  </div>
-                </div>
-
-                {/* Main HQ Logo Card */}
-                <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                    Parent Company Logo
-                  </label>
-
-                  <div className="flex flex-col sm:flex-row items-center gap-4 bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700">
-                    <div className="w-20 h-20 bg-slate-950 rounded-xl p-2 flex items-center justify-center shrink-0 border border-slate-800 shadow-2xs">
-                      <img
-                        src={logoPreview || imgUrl(logoUrl || '/sat_logo.jpg', 'thumb')}
-                        alt="Logo Preview"
-                        className="w-full h-full object-contain"
-                        onError={(e) => {
-                          e.currentTarget.onerror = null;
-                          e.currentTarget.src = '/sat_logo.jpg';
-                        }}
+                        value={companyName}
+                        onChange={(e) => setCompanyName(e.target.value)}
+                        placeholder="e.g. Sky Automation Tech"
+                        className="cs-input font-bold"
+                        required
                       />
                     </div>
 
-                    <div className="flex-1 w-full space-y-2 text-xs">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {isSuperAdmin && (
-                          <label className="cursor-pointer bg-slate-950 hover:bg-slate-900 text-amber-400 font-bold text-xs py-2 px-3.5 rounded-xl transition inline-flex items-center gap-1.5 shadow-2xs">
-                            <Upload size={13} />
-                            Upload New Logo
-                            <input
-                              type="file"
-                              accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif"
-                              onChange={handleMainLogoUpload}
-                              className="hidden"
-                            />
-                          </label>
-                        )}
-                        {logoUrl && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              cleanupMainLogoUpload(true);
-                              setLogoFile(null);
-                              setLogoPreview('');
-                              setLogoStatus('idle');
-                              setLogoProgress(0);
-                              setLogoError(undefined);
-                              setLogoUrl('/sat_logo.jpg');
-                            }}
-                            className="text-xs text-slate-500 hover:text-red-500 font-semibold px-2 py-1 cursor-pointer"
-                          >
-                            Reset Default
-                          </button>
-                        )}
+                    <div>
+                      <label className="cs-label" htmlFor="cs-hq-tagline">
+                        Corporate Tagline / Slogan
+                      </label>
+                      <input
+                        id="cs-hq-tagline"
+                        type="text"
+                        disabled={!isSuperAdmin}
+                        value={tagline}
+                        onChange={(e) => setTagline(e.target.value)}
+                        placeholder="e.g. Smart solutions, better future"
+                        className="cs-input"
+                      />
+                    </div>
+                  </div>
+
+                  {/* HQ Contact Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                    <div>
+                      <label className="cs-label flex items-center gap-1" htmlFor="cs-hq-address">
+                        <MapPin size={11} /> Headquarter Address
+                      </label>
+                      <input
+                        id="cs-hq-address"
+                        type="text"
+                        disabled={!isSuperAdmin}
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        className="cs-input"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="cs-label flex items-center gap-1" htmlFor="cs-hq-phone">
+                        <Phone size={11} /> HQ Hotline Phone
+                      </label>
+                      <input
+                        id="cs-hq-phone"
+                        type="text"
+                        disabled={!isSuperAdmin}
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        className="cs-input font-mono font-bold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="cs-label flex items-center gap-1" htmlFor="cs-hq-email">
+                        <Mail size={11} /> Official HQ Email
+                      </label>
+                      <input
+                        id="cs-hq-email"
+                        type="email"
+                        disabled={!isSuperAdmin}
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        className="cs-input"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Grouped Card: Credit Line & Logo */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Parent Credit Line Configuration */}
+                  <div className="cs-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider" style={{ color: 'var(--color-text-primary)' }}>
+                          Sub-Brand Credit Line
+                        </h4>
+                        <p className="cs-help mt-0.5">
+                          Optional subtitle shown on selling sub-brand invoices, receipts, and tracking portal.
+                        </p>
                       </div>
-                      {(logoStatus === 'preparing' || logoStatus === 'uploading') && (
-                        <div className="flex items-center gap-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                          <Loader2 size={12} className="animate-spin" />
-                          <span>{logoStatus === 'preparing' ? 'Compressing...' : `Uploading ${logoProgress}%`}</span>
-                          <div className="w-24 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                            <div className="h-full bg-[#D4AF37]" style={{ width: `${Math.max(8, logoProgress)}%` }} />
-                          </div>
-                        </div>
-                      )}
-                      {logoStatus === 'done' && logoBytes && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                          <CheckCircle2 size={12} /> Ready ({formatBytesCompact(logoBytes)})
+                      <label className="inline-flex items-center cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          className="sr-only cs-toggle-input"
+                          disabled={!isSuperAdmin}
+                          checked={showParentCreditLine}
+                          onChange={(e) => setShowParentCreditLine(e.target.checked)}
+                          aria-label="Display on Receipts & Tracking"
+                        />
+                        <span className="cs-toggle-track">
+                          <span className="cs-toggle-thumb" />
                         </span>
-                      )}
-                      {logoStatus === 'failed' && (
-                        <div className="flex items-center gap-2 text-[11px] text-rose-600">
-                          <span>{logoError}</span>
-                          {logoFile && (
+                      </label>
+                    </div>
+                    <input
+                      type="text"
+                      disabled={!isSuperAdmin || !showParentCreditLine}
+                      value={parentCreditLine}
+                      onChange={(e) => setParentCreditLine(e.target.value)}
+                      placeholder={DEFAULT_PARENT_CREDIT_LINE}
+                      className="cs-input font-semibold"
+                    />
+                    <span className="cs-help">
+                      {showParentCreditLine ? 'Visible on receipts & tracking.' : 'Hidden on receipts & tracking.'}
+                    </span>
+                  </div>
+
+                  {/* Main HQ Logo Card */}
+                  <div className="cs-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider" style={{ color: 'var(--color-text-primary)' }}>
+                      Parent Company Logo
+                    </h4>
+                    <div className="cs-sub-surface rounded-xl p-3 flex items-center gap-3.5">
+                      <div
+                        className="w-16 h-16 rounded-xl p-1.5 flex items-center justify-center shrink-0 border"
+                        style={{
+                          backgroundColor: 'var(--color-surface-card)',
+                          borderColor: 'var(--color-border-primary)',
+                        }}
+                      >
+                        <img
+                          src={logoPreview || imgUrl(logoUrl || '/sat_logo.jpg', 'thumb')}
+                          alt="Logo Preview"
+                          className="w-full h-full object-contain rounded"
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = '/sat_logo.jpg';
+                          }}
+                        />
+                      </div>
+
+                      <div className="flex-1 min-w-0 space-y-1.5 text-xs">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {isSuperAdmin && (
+                            <label className="cs-btn-primary text-[11px] min-h-[32px] px-3 cursor-pointer">
+                              <Upload size={12} />
+                              <span>Upload</span>
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif"
+                                onChange={handleMainLogoUpload}
+                                className="hidden"
+                              />
+                            </label>
+                          )}
+                          {logoUrl && (
                             <button
                               type="button"
-                              onClick={() => void startMainLogoUpload(logoFile)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold cursor-pointer"
+                              onClick={() => {
+                                cleanupMainLogoUpload(true);
+                                setLogoFile(null);
+                                setLogoPreview('');
+                                setLogoStatus('idle');
+                                setLogoProgress(0);
+                                setLogoError(undefined);
+                                setLogoUrl('/sat_logo.jpg');
+                              }}
+                              className="text-[11px] font-semibold px-2 py-1 cursor-pointer hover:underline"
+                              style={{ color: 'var(--color-text-muted)' }}
                             >
-                              <RotateCcw size={10} /> Retry
+                              Reset Default
                             </button>
                           )}
                         </div>
-                      )}
-                      <p className="text-[11px] text-slate-400">
-                        Used in the ERP sidebar, login screen, and parent importer header.
-                      </p>
+                        {(logoStatus === 'preparing' || logoStatus === 'uploading') && (
+                          <div className="space-y-1">
+                            <div
+                              className="flex items-center gap-1.5 text-[11px] font-semibold"
+                              style={{ color: 'var(--color-warning-text)' }}
+                            >
+                              <Loader2 size={11} className="animate-spin" />
+                              <span>{logoStatus === 'preparing' ? 'Compressing...' : `Uploading ${logoProgress}%`}</span>
+                            </div>
+                            <div className="cs-progress-track">
+                              <div className="cs-progress-bar" />
+                            </div>
+                          </div>
+                        )}
+                        {logoStatus === 'done' && logoBytes && (
+                          <span
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold"
+                            style={{ color: 'var(--color-success-text)' }}
+                          >
+                            <CheckCircle2 size={12} /> Ready ({formatBytesCompact(logoBytes)})
+                          </span>
+                        )}
+                        {logoStatus === 'failed' && (
+                          <div className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--color-danger-text)' }}>
+                            <span className="truncate">{logoError}</span>
+                            {logoFile && (
+                              <button
+                                type="button"
+                                onClick={() => void startMainLogoUpload(logoFile)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-bold cursor-pointer border"
+                                style={{
+                                  backgroundColor: 'var(--color-warning-bg)',
+                                  borderColor: 'var(--color-warning-border)',
+                                  color: 'var(--color-warning-text)',
+                                }}
+                              >
+                                <RotateCcw size={10} /> Retry
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        <p className="cs-help">Used in ERP sidebar, login screen, and HQ header.</p>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1749,27 +1954,41 @@ export default function CompanySettingsView({
             {/* PART 2: DYNAMIC SELLING SUB-BRANDS REGISTRY */}
             {/* ========================================================================= */}
             {activeTab === 'subbrands' && (
-              <div className="space-y-5 animate-in fade-in duration-150">
-                <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-5">
-                  <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
-                        SECTION 2 • SELLING BRANDS REGISTRY
-                      </span>
-                      <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
-                        <Tag size={16} className="text-amber-500" />
-                        Selling Sub-Brands Management
-                      </h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Add unlimited selling sub-brands (e.g. GadgetZu, RTX Gadget, Nova Gear) without code changes. Immediately available in products, orders, invoices, pre-orders, customers &amp; staff permissions.
-                      </p>
+              <div className="space-y-4 cs-module-enter">
+                <div className="cs-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="cs-module-header flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div
+                        className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border"
+                        style={{
+                          backgroundColor: 'var(--color-surface-card-hover)',
+                          borderColor: 'var(--color-border-subtle)',
+                          color: 'var(--color-gold-accent)',
+                        }}
+                      >
+                        <Tag size={17} />
+                      </div>
+                      <div className="min-w-0">
+                        <span
+                          className="text-[10px] font-mono font-bold uppercase tracking-widest block"
+                          style={{ color: 'var(--color-gold-accent)' }}
+                        >
+                          SECTION 2 • SELLING BRANDS REGISTRY
+                        </span>
+                        <h3 className="text-sm font-black mt-0.5" style={{ color: 'var(--color-text-primary)' }}>
+                          Selling Sub-Brands Management
+                        </h3>
+                        <p className="cs-help mt-0.5">
+                          Add unlimited selling sub-brands without code changes across products, orders, invoices, pre-orders, and permissions.
+                        </p>
+                      </div>
                     </div>
 
                     {isSuperAdmin && (
                       <button
                         type="button"
                         onClick={openCreateBrandModal}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-950 hover:bg-slate-900 text-amber-400 font-bold text-xs rounded-xl shadow-xs transition cursor-pointer shrink-0"
+                        className="cs-btn-primary shrink-0"
                       >
                         <Plus size={14} />
                         <span>Add Sub-Brand</span>
@@ -1778,39 +1997,44 @@ export default function CompanySettingsView({
                   </div>
 
                   {/* Sub-Brand Cards Grid */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                     {sellingBrands.map((brand) => {
-                      const currentCount = countersByBrand[brand.shortCode] ?? 0;
-                      const nextInvoicePreview = `${brand.invoicePrefix}-${String(currentCount + 1).padStart(4, '0')}`;
+                      const currentCount = countersByBrand[brand.shortCode];
+                      const nextInvoicePreview =
+                        countersLoaded && currentCount !== undefined
+                          ? `${brand.invoicePrefix}-${String(currentCount + 1).padStart(4, '0')}`
+                          : `${brand.invoicePrefix}-••••`;
                       const isOnlyActive =
                         brand.active !== false && activeSellingBrands.length <= 1;
                       const canDelete = !isOnlyActive && isSuperAdmin;
+                      const isActive = brand.active !== false;
 
                       return (
                         <div
                           key={brand.shortCode}
-                          className={`rounded-2xl border p-4 space-y-3 transition ${
-                            brand.active !== false
-                              ? 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
-                              : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200/60 dark:border-slate-800 opacity-75'
+                          className={`cs-sub-surface cs-glass-card-hover rounded-2xl p-4 space-y-3 ${
+                            isActive ? '' : 'opacity-75'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0">
                               <div
-                                className="w-12 h-12 rounded-xl bg-slate-950 p-1.5 border flex items-center justify-center shrink-0"
-                                style={{ borderColor: brand.accentColor }}
+                                className="w-11 h-11 rounded-xl p-1 border flex items-center justify-center shrink-0"
+                                style={{
+                                  backgroundColor: 'var(--color-surface-card)',
+                                  borderColor: brand.accentColor,
+                                }}
                               >
                                 {brand.logoUrl ? (
                                   <img
                                     src={imgUrl(brand.logoUrl, 'thumb')}
                                     alt={brand.name}
                                     loading="lazy"
-                                    className="w-full h-full object-contain rounded-lg bg-white p-0.5"
+                                    className="w-full h-full object-contain rounded-lg"
                                   />
                                 ) : (
                                   <span
-                                    className="font-black text-sm"
+                                    className="font-black text-xs"
                                     style={{ color: brand.accentColor }}
                                   >
                                     {brand.shortCode.slice(0, 3)}
@@ -1818,12 +2042,12 @@ export default function CompanySettingsView({
                                 )}
                               </div>
                               <div className="min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <h4 className="font-black text-sm text-slate-900 dark:text-white truncate">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <h4 className="font-black text-sm truncate" style={{ color: 'var(--color-text-primary)' }}>
                                     {brand.name}
                                   </h4>
                                   <span
-                                    className="px-2 py-0.5 text-[10px] font-mono font-bold rounded border"
+                                    className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded border whitespace-nowrap"
                                     style={{
                                       backgroundColor: `${brand.accentColor}1A`,
                                       color: brand.accentColor,
@@ -1833,65 +2057,83 @@ export default function CompanySettingsView({
                                     {brand.shortCode}
                                   </span>
                                   <span
-                                    className={`px-1.5 py-0.5 text-[10px] font-bold rounded ${
-                                      brand.active !== false
-                                        ? 'bg-emerald-100 text-emerald-700'
-                                        : 'bg-slate-200 text-slate-600'
-                                    }`}
+                                    className="px-1.5 py-0.5 text-[10px] font-bold rounded border whitespace-nowrap"
+                                    style={
+                                      isActive
+                                        ? {
+                                            backgroundColor: 'var(--color-success-bg)',
+                                            borderColor: 'var(--color-success-border)',
+                                            color: 'var(--color-success-text)',
+                                          }
+                                        : {
+                                            backgroundColor: 'var(--color-surface-muted)',
+                                            borderColor: 'var(--color-border-primary)',
+                                            color: 'var(--color-text-muted)',
+                                          }
+                                    }
                                   >
-                                    {brand.active !== false ? 'Active' : 'Inactive'}
+                                    {isActive ? 'Active' : 'Inactive'}
                                   </span>
                                 </div>
-                                <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                                <p className="cs-help truncate mt-0.5">
                                   {brand.tagline || 'Selling Sub-Brand'}
                                 </p>
                               </div>
                             </div>
 
-                            <div
-                              className="w-6 h-6 rounded-lg border border-slate-300 shrink-0"
-                              style={{ backgroundColor: brand.accentColor }}
+                            <span
+                              className="w-4 h-4 rounded-full border shrink-0 mt-1"
+                              style={{
+                                backgroundColor: brand.accentColor,
+                                borderColor: 'var(--color-border-primary)',
+                              }}
                               title={`Accent: ${brand.accentColor}`}
                             />
                           </div>
 
-                          <div className="grid grid-cols-2 gap-2 text-[11px] bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200/70 dark:border-slate-700">
+                          <div
+                            className="grid grid-cols-2 gap-2.5 text-[11px] rounded-xl p-2.5 border"
+                            style={{
+                              backgroundColor: 'var(--color-surface-card)',
+                              borderColor: 'var(--color-border-subtle)',
+                            }}
+                          >
                             <div>
-                              <span className="text-slate-400 block text-[10px]">Invoice Prefix</span>
-                              <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                              <span className="text-[10px] block" style={{ color: 'var(--color-text-muted)' }}>Invoice Prefix</span>
+                              <span className="font-mono font-bold" style={{ color: 'var(--color-text-primary)' }}>
                                 {brand.invoicePrefix}
                               </span>
                             </div>
                             <div>
-                              <span className="text-slate-400 block text-[10px]">Next Invoice #</span>
-                              <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                              <span className="text-[10px] block" style={{ color: 'var(--color-text-muted)' }}>Next Invoice #</span>
+                              <span className="font-mono font-bold tabular-nums" style={{ color: 'var(--color-text-primary)' }}>
                                 {nextInvoicePreview}
                               </span>
                             </div>
                             <div>
-                              <span className="text-slate-400 block text-[10px]">SKU Prefix</span>
-                              <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                              <span className="text-[10px] block" style={{ color: 'var(--color-text-muted)' }}>SKU Prefix</span>
+                              <span className="font-mono font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
                                 {brand.skuPrefix || brand.shortCode}
                               </span>
                             </div>
                             <div>
-                              <span className="text-slate-400 block text-[10px]">Phone / Support</span>
-                              <span className="font-mono font-semibold text-slate-700 dark:text-slate-300 truncate block">
+                              <span className="text-[10px] block" style={{ color: 'var(--color-text-muted)' }}>Phone / Support</span>
+                              <span className="font-mono font-semibold truncate block" style={{ color: 'var(--color-text-secondary)' }}>
                                 {brand.phone || '—'}
                               </span>
                             </div>
                           </div>
 
                           {isSuperAdmin && (
-                            <div className="flex items-center justify-between gap-2 pt-1">
-                              <span className="text-[10px] font-mono text-slate-400">
+                            <div className="flex items-center justify-between gap-2 pt-0.5">
+                              <span className="text-[10px] font-mono" style={{ color: 'var(--color-text-muted)' }}>
                                 Links checked on delete
                               </span>
                               <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => openEditBrandModal(brand)}
-                                  className="px-2.5 py-1.5 text-xs font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                                  className="cs-btn-secondary min-h-[30px] px-2.5 text-[11px]"
                                 >
                                   <Edit3 size={12} />
                                   <span>Edit</span>
@@ -1903,14 +2145,14 @@ export default function CompanySettingsView({
                                   title={
                                     isOnlyActive
                                       ? 'At least one active selling brand is required'
-                                      : brand.active !== false
+                                      : isActive
                                         ? 'Deactivate sub-brand'
                                         : 'Activate sub-brand'
                                   }
-                                  className="px-2.5 py-1.5 text-xs font-bold bg-white hover:bg-amber-50 text-slate-700 border border-slate-200 rounded-lg inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                                  className="cs-btn-secondary min-h-[30px] px-2.5 text-[11px]"
                                 >
                                   <Power size={12} />
-                                  <span>{brand.active !== false ? 'Disable' : 'Enable'}</span>
+                                  <span>{isActive ? 'Disable' : 'Enable'}</span>
                                 </button>
                                 <button
                                   type="button"
@@ -1921,7 +2163,7 @@ export default function CompanySettingsView({
                                       ? 'Cannot delete last active selling brand'
                                       : 'Delete unused sub-brand (checks linked records on click)'
                                   }
-                                  className="p-1.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                                  className="cs-btn-danger min-h-[30px] px-2"
                                 >
                                   <Trash2 size={13} />
                                 </button>
@@ -1936,58 +2178,66 @@ export default function CompanySettingsView({
 
                 {/* Legacy SAT Migration & Data Hygiene Panel */}
                 {isSuperAdmin && (
-                  <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
+                  <div className="cs-glass-card rounded-2xl p-4 sm:p-5 space-y-3.5">
                     <div>
-                      <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
+                      <span
+                        className="text-[10px] font-mono font-bold uppercase tracking-widest block"
+                        style={{ color: 'var(--color-gold-accent)' }}
+                      >
                         LEGACY DATA TOOLS (ONE-TIME &amp; CLEANUP)
                       </span>
-                      <h4 className="text-sm font-black text-slate-900 dark:text-white mt-0.5">
+                      <h4 className="text-sm font-black mt-0.5" style={{ color: 'var(--color-text-primary)' }}>
                         SAT Access Cleanup &amp; Historical Record Tag Reassignment
                       </h4>
-                      <p className="text-xs text-slate-500 mt-0.5">
+                      <p className="cs-help mt-0.5">
                         Existing invoice numbers, pre-order numbers, SKUs, barcodes, and historical counters are never overwritten.
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Tool 1: Strip SAT from User Access */}
-                      <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-xl space-y-2.5">
-                        <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
-                          <Users size={15} className="text-amber-500" />
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      <div className="cs-sub-surface rounded-xl p-3.5 space-y-2.5">
+                        <div className="flex items-center gap-2 text-xs font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                          <Users size={15} style={{ color: 'var(--color-gold-accent)' }} />
                           <span>Clean &ldquo;SAT&rdquo; from User Permissions</span>
                         </div>
-                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                        <p className="cs-help leading-relaxed">
                           Removes legacy <span className="font-mono font-bold">SAT</span> from <span className="font-mono">users.subBrandAccess</span> and ensures admins &amp; migrated staff have active selling sub-brands.
                         </p>
                         <button
                           type="button"
                           onClick={handleRunUserSatCleanup}
                           disabled={runningUserMigration}
-                          className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-amber-400 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          className="cs-btn-primary"
                         >
                           <RefreshCw size={13} className={runningUserMigration ? 'animate-spin' : ''} />
                           <span>{runningUserMigration ? 'Cleaning Users...' : 'Clean SAT from User Access'}</span>
                         </button>
                         {userMigrationSummary && (
-                          <p className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-2">
+                          <p
+                            className="text-[11px] font-semibold rounded-lg p-2 border"
+                            style={{
+                              backgroundColor: 'var(--color-success-bg)',
+                              borderColor: 'var(--color-success-border)',
+                              color: 'var(--color-success-text)',
+                            }}
+                          >
                             {userMigrationSummary}
                           </p>
                         )}
                       </div>
 
-                      {/* Tool 2: Historical Record Tag Reassignment */}
-                      <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-xl space-y-2.5">
-                        <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
-                          <ArrowRight size={15} className="text-teal-600" />
+                      <div className="cs-sub-surface rounded-xl p-3.5 space-y-2.5">
+                        <div className="flex items-center gap-2 text-xs font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                          <ArrowRight size={15} style={{ color: 'var(--color-info-text)' }} />
                           <span>Reassign Legacy SAT / Unassigned Records</span>
                         </div>
-                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                        <p className="cs-help leading-relaxed">
                           Inspect historical products, orders, invoices, or pre-orders still tagged <span className="font-mono font-bold">SAT</span> or unassigned, and optionally re-tag them to GadgetZu, RTX Gadget, or another selling brand.
                         </p>
                         <button
                           type="button"
                           onClick={handleOpenReassignModal}
-                          className="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                          className="cs-btn-secondary"
                         >
                           <Tag size={13} />
                           <span>Review &amp; Reassign Legacy Records</span>
@@ -2003,152 +2253,201 @@ export default function CompanySettingsView({
             {/* PART 3: INVOICE & PAYMENT SETUP */}
             {/* ========================================================================= */}
             {activeTab === 'invoice' && (
-              <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-5 animate-in fade-in duration-150">
-                <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
-                  <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
-                    SECTION 3
-                  </span>
-                  <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
-                    <Receipt size={16} className="text-amber-500" />
-                    Invoice Prefixes &amp; Payment Instructions
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Configure serial number prefixes per selling sub-brand, receiving accounts, and master invoice terms.
-                  </p>
-                </div>
+              <div className="space-y-4 cs-module-enter">
+                <div className="cs-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="cs-module-header flex items-start gap-3">
+                    <div
+                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border"
+                      style={{
+                        backgroundColor: 'var(--color-surface-card-hover)',
+                        borderColor: 'var(--color-border-subtle)',
+                        color: 'var(--color-gold-accent)',
+                      }}
+                    >
+                      <Receipt size={17} />
+                    </div>
+                    <div className="min-w-0">
+                      <span
+                        className="text-[10px] font-mono font-bold uppercase tracking-widest block"
+                        style={{ color: 'var(--color-gold-accent)' }}
+                      >
+                        SECTION 3
+                      </span>
+                      <h3 className="text-sm font-black mt-0.5" style={{ color: 'var(--color-text-primary)' }}>
+                        Invoice Prefixes &amp; Payment Instructions
+                      </h3>
+                      <p className="cs-help mt-0.5">
+                        Configure serial number prefixes per selling sub-brand, receiving accounts, and master invoice terms.
+                      </p>
+                    </div>
+                  </div>
 
-                {/* Dynamic Selling Brand Serial Prefixes + Retired SAT Notice */}
-                <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
-                  <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                    <Hash size={13} className="text-amber-500" />
-                    Selling Sub-Brand Serial Prefixes
-                  </h4>
+                  {/* Clean Selling Brand Serial Prefix Cards */}
+                  <div className="space-y-2.5">
+                    <h4 className="cs-label flex items-center gap-1.5 mb-0">
+                      <Hash size={12} style={{ color: 'var(--color-gold-accent)' }} />
+                      Selling Sub-Brand Serial Prefixes
+                    </h4>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                    {sellingBrands.map((sb) => {
-                      const currentCount = countersByBrand[sb.shortCode] ?? 0;
-                      const currentPrefix =
-                        brandPrefixes[sb.shortCode] ?? sb.invoicePrefix ?? `${sb.shortCode}-INV`;
-                      return (
-                        <div key={sb.shortCode} className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <label className="text-[11px] font-bold text-slate-700 dark:text-slate-200 truncate">
-                              {sb.name} ({sb.shortCode})
-                            </label>
-                            <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: sb.accentColor }}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {sellingBrands.map((sb) => {
+                        const currentCount = countersByBrand[sb.shortCode] ?? 0;
+                        const currentPrefix =
+                          brandPrefixes[sb.shortCode] ?? sb.invoicePrefix ?? `${sb.shortCode}-INV`;
+                        const isInvalidSatPrefix = currentPrefix.trim().toUpperCase().startsWith('SAT-');
+                        return (
+                          <div
+                            key={sb.shortCode}
+                            className="cs-sub-surface rounded-xl p-3.5 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="text-xs font-bold truncate" style={{ color: 'var(--color-text-primary)' }}>
+                                {sb.name} ({sb.shortCode})
+                              </label>
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0 border"
+                                style={{
+                                  backgroundColor: sb.accentColor,
+                                  borderColor: 'var(--color-border-primary)',
+                                }}
+                              />
+                            </div>
+                            <input
+                              type="text"
+                              disabled={!isSuperAdmin}
+                              value={currentPrefix}
+                              onChange={(e) =>
+                                setBrandPrefixes((prev) => ({
+                                  ...prev,
+                                  [sb.shortCode]: e.target.value,
+                                }))
+                              }
+                              placeholder={`${sb.shortCode}-INV`}
+                              className="cs-input font-mono font-bold"
+                              style={{
+                                borderColor: isInvalidSatPrefix ? 'var(--color-danger-border)' : undefined,
+                              }}
                             />
+                            {isInvalidSatPrefix ? (
+                              <span className="block text-[10px] font-semibold" style={{ color: 'var(--color-danger-text)' }}>
+                                Cannot start with SAT- (reserved for retired HQ).
+                              </span>
+                            ) : (
+                              <div className="text-[10px] font-mono tabular-nums" style={{ color: 'var(--color-text-muted)' }}>
+                                Next: {currentPrefix}-{String(currentCount + 1).padStart(4, '0')}
+                              </div>
+                            )}
                           </div>
-                          <input
-                            type="text"
-                            disabled={!isSuperAdmin}
-                            value={currentPrefix}
-                            onChange={(e) =>
-                              setBrandPrefixes((prev) => ({
-                                ...prev,
-                                [sb.shortCode]: e.target.value,
-                              }))
-                            }
-                            placeholder={`${sb.shortCode}-INV`}
-                            style={{ color: sb.accentColor }}
-                            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl py-1.5 px-3 text-xs font-mono font-bold focus:outline-hidden disabled:opacity-60"
-                          />
-                          <div className="text-[10px] font-mono text-slate-400">
-                            Next: {currentPrefix}-{String(currentCount + 1).padStart(4, '0')}
-                          </div>
+                        );
+                      })}
+
+                      {/* Retired SAT Historical Counter Reference */}
+                      <div
+                        className="rounded-xl p-3.5 space-y-2 border border-dashed opacity-85"
+                        style={{
+                          backgroundColor: 'var(--color-surface-card-hover)',
+                          borderColor: 'var(--color-border-primary)',
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-xs font-bold truncate" style={{ color: 'var(--color-text-muted)' }}>
+                            {PARENT_COMPANY_NAME} (SAT)
+                          </label>
+                          <span
+                            className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded border whitespace-nowrap"
+                            style={{
+                              backgroundColor: 'var(--color-surface-muted)',
+                              borderColor: 'var(--color-border-primary)',
+                              color: 'var(--color-text-muted)',
+                            }}
+                          >
+                            Retired
+                          </span>
                         </div>
-                      );
-                    })}
+                        <input
+                          type="text"
+                          disabled
+                          value="SAT-INV (Parent HQ — No Invoices)"
+                          className="cs-input font-mono"
+                        />
+                        <div className="text-[10px] font-mono tabular-nums" style={{ color: 'var(--color-text-muted)' }}>
+                          Historical count preserved: {satCounterReadOnly}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
 
-                    {/* Retired SAT Historical Counter Reference */}
-                    <div className="bg-slate-100/80 dark:bg-slate-900/50 p-3 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 space-y-1.5 opacity-85">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="text-[11px] font-bold text-slate-500">
-                          {PARENT_COMPANY_NAME} (SAT)
+                {/* Payment Methods & Default Terms */}
+                <div className="cs-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="space-y-3">
+                    <h4 className="cs-label flex items-center gap-1.5 mb-0">
+                      <CreditCard size={12} style={{ color: 'var(--color-gold-accent)' }} />
+                      Customer Payment Receiving Channels (Printed on Invoices)
+                    </h4>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                      <div>
+                        <label className="cs-label flex items-center gap-1" htmlFor="cs-pay-bkash">
+                          <Smartphone size={11} /> bKash / Nagad Number
                         </label>
-                        <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">
-                          Retired
-                        </span>
+                        <input
+                          id="cs-pay-bkash"
+                          type="text"
+                          disabled={!isSuperAdmin}
+                          value={bkashNagad}
+                          onChange={(e) => setBkashNagad(e.target.value)}
+                          placeholder="01577351518"
+                          className="cs-input font-mono font-bold"
+                        />
                       </div>
-                      <input
-                        type="text"
-                        disabled
-                        value="SAT-INV (Parent HQ — No Invoices)"
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl py-1.5 px-3 text-xs font-mono text-slate-400"
-                      />
-                      <div className="text-[10px] font-mono text-slate-400">
-                        Historical count preserved: {satCounterReadOnly}
+
+                      <div>
+                        <label className="cs-label flex items-center gap-1" htmlFor="cs-pay-bank">
+                          <Building2 size={11} /> Bank Account Info
+                        </label>
+                        <input
+                          id="cs-pay-bank"
+                          type="text"
+                          disabled={!isSuperAdmin}
+                          value={bankInfo}
+                          onChange={(e) => setBankInfo(e.target.value)}
+                          placeholder="DBBL - 105.***.***.18"
+                          className="cs-input font-bold"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="cs-label flex items-center gap-1" htmlFor="cs-pay-wa">
+                          <MessageSquare size={11} /> WhatsApp Slip Submission
+                        </label>
+                        <input
+                          id="cs-pay-wa"
+                          type="text"
+                          disabled={!isSuperAdmin}
+                          value={whatsappContact}
+                          onChange={(e) => setWhatsappContact(e.target.value)}
+                          placeholder="01577351518"
+                          className="cs-input font-mono font-bold"
+                        />
                       </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Payment Methods */}
-                <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
-                  <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                    <CreditCard size={13} className="text-amber-500" />
-                    Customer Payment Receiving Channels (Printed on Invoices)
-                  </h4>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1 flex items-center gap-1">
-                        <Smartphone size={12} className="text-pink-600" /> bKash / Nagad Number
-                      </label>
-                      <input
-                        type="text"
-                        disabled={!isSuperAdmin}
-                        value={bkashNagad}
-                        onChange={(e) => setBkashNagad(e.target.value)}
-                        placeholder="01577351518"
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs text-slate-800 dark:text-slate-200 font-bold focus:outline-hidden disabled:opacity-60"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1 flex items-center gap-1">
-                        <Building2 size={12} className="text-blue-600" /> Bank Account Info
-                      </label>
-                      <input
-                        type="text"
-                        disabled={!isSuperAdmin}
-                        value={bankInfo}
-                        onChange={(e) => setBankInfo(e.target.value)}
-                        placeholder="DBBL - 105.***.***.18"
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs text-slate-800 dark:text-slate-200 font-bold focus:outline-hidden disabled:opacity-60"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1 flex items-center gap-1">
-                        <MessageSquare size={12} className="text-emerald-600" /> WhatsApp Slip Submission
-                      </label>
-                      <input
-                        type="text"
-                        disabled={!isSuperAdmin}
-                        value={whatsappContact}
-                        onChange={(e) => setWhatsappContact(e.target.value)}
-                        placeholder="01577351518"
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs text-slate-800 dark:text-slate-200 font-bold focus:outline-hidden disabled:opacity-60"
-                      />
-                    </div>
+                  <div className="pt-3 border-t" style={{ borderColor: 'var(--color-border-subtle)' }}>
+                    <label className="cs-label flex items-center gap-1" htmlFor="cs-inv-terms">
+                      <FileText size={11} /> Default Master Invoice Policy / Terms &amp; Conditions
+                    </label>
+                    <textarea
+                      id="cs-inv-terms"
+                      rows={3}
+                      disabled={!isSuperAdmin}
+                      value={invoiceTerms}
+                      onChange={(e) => setInvoiceTerms(e.target.value)}
+                      className="cs-input font-mono"
+                      placeholder="Goods once sold are non-refundable. Please verify items at delivery."
+                    />
                   </div>
-                </div>
-
-                {/* Default Terms */}
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1 flex items-center gap-1">
-                    <FileText size={12} /> Default Master Invoice Policy / Terms &amp; Conditions
-                  </label>
-                  <textarea
-                    rows={3}
-                    disabled={!isSuperAdmin}
-                    value={invoiceTerms}
-                    onChange={(e) => setInvoiceTerms(e.target.value)}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs text-slate-800 dark:text-slate-200 font-mono focus:outline-hidden focus:border-amber-400 disabled:opacity-60"
-                    placeholder="Goods once sold are non-refundable. Please verify items at delivery."
-                  />
                 </div>
               </div>
             )}
@@ -2157,638 +2456,246 @@ export default function CompanySettingsView({
             {/* PART 4: INVENTORY & AGING THRESHOLDS */}
             {/* ========================================================================= */}
             {activeTab === 'inventory' && (
-              <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-5 animate-in fade-in duration-150">
-                <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
-                  <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
-                    SECTION 4
-                  </span>
-                  <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
-                    <Sliders size={16} className="text-amber-500" />
-                    Inventory Reorder Levels &amp; Due Payment Aging
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Set automated low stock triggers, credit aging buckets, and standard vendor terms.
-                  </p>
+              <div className="cs-glass-card rounded-2xl p-4 sm:p-5 space-y-4 cs-module-enter">
+                <div className="cs-module-header flex items-start gap-3">
+                  <div
+                    className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border"
+                    style={{
+                      backgroundColor: 'var(--color-surface-card-hover)',
+                      borderColor: 'var(--color-border-subtle)',
+                      color: 'var(--color-gold-accent)',
+                    }}
+                  >
+                    <Sliders size={17} />
+                  </div>
+                  <div className="min-w-0">
+                    <span
+                      className="text-[10px] font-mono font-bold uppercase tracking-widest block"
+                      style={{ color: 'var(--color-gold-accent)' }}
+                    >
+                      SECTION 4
+                    </span>
+                    <h3 className="text-sm font-black mt-0.5" style={{ color: 'var(--color-text-primary)' }}>
+                      Inventory Reorder Levels &amp; Due Payment Aging
+                    </h3>
+                    <p className="cs-help mt-0.5">
+                      Set automated low stock triggers, credit aging buckets, and standard vendor terms.
+                    </p>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-xl space-y-1">
-                    <label className="block text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  <div className="cs-sub-surface rounded-xl p-3.5 space-y-2">
+                    <label className="cs-label mb-0" htmlFor="cs-low-stock">
                       Low Stock Alert Level (Qty)
                     </label>
                     <input
+                      id="cs-low-stock"
                       type="number"
                       disabled={!isSuperAdmin}
                       value={lowStockThreshold}
                       onChange={(e) => setLowStockThreshold(Number(e.target.value))}
                       min={1}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-2 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-hidden"
+                      className="cs-input font-mono font-bold tabular-nums"
                     />
-                    <span className="text-[10px] text-slate-400 block">
-                      Products at or below this trigger alerts.
-                    </span>
+                    <span className="cs-help">Products at or below this trigger alerts.</span>
                   </div>
 
-                  <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-xl space-y-1">
-                    <label className="block text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
+                  <div className="cs-sub-surface rounded-xl p-3.5 space-y-2">
+                    <label className="cs-label mb-0" htmlFor="cs-aging-1">
                       Aging Warning Bucket 1
                     </label>
                     <input
+                      id="cs-aging-1"
                       type="number"
                       disabled={!isSuperAdmin}
                       value={agingBucket1}
                       onChange={(e) => setAgingBucket1(Number(e.target.value))}
                       min={1}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-2 text-xs font-mono font-bold text-amber-600 focus:outline-hidden"
+                      className="cs-input font-mono font-bold tabular-nums"
+                      style={{ color: 'var(--color-warning-text)' }}
                     />
-                    <span className="text-[10px] text-slate-400 block">
-                      Days overdue for moderate warning.
-                    </span>
+                    <span className="cs-help">Days overdue for moderate warning.</span>
                   </div>
 
-                  <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-xl space-y-1">
-                    <label className="block text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
+                  <div className="cs-sub-surface rounded-xl p-3.5 space-y-2">
+                    <label className="cs-label mb-0" htmlFor="cs-aging-2">
                       Aging Critical Bucket 2
                     </label>
                     <input
+                      id="cs-aging-2"
                       type="number"
                       disabled={!isSuperAdmin}
                       value={agingBucket2}
                       onChange={(e) => setAgingBucket2(Number(e.target.value))}
                       min={1}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-2 text-xs font-mono font-bold text-red-600 focus:outline-hidden"
+                      className="cs-input font-mono font-bold tabular-nums"
+                      style={{ color: 'var(--color-danger-text)' }}
                     />
-                    <span className="text-[10px] text-slate-400 block">
-                      Days overdue for critical warning.
-                    </span>
+                    <span className="cs-help">Days overdue for critical warning.</span>
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
+                <div className="pt-2 border-t" style={{ borderColor: 'var(--color-border-subtle)' }}>
+                  <label className="cs-label" htmlFor="cs-supplier-terms">
                     Default Supplier Payment Terms Note
                   </label>
                   <textarea
+                    id="cs-supplier-terms"
                     rows={2}
                     disabled={!isSuperAdmin}
                     value={supplierTerms}
                     onChange={(e) => setSupplierTerms(e.target.value)}
                     placeholder="Standard payment terms: Net 15 days."
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 text-xs text-slate-800 dark:text-slate-200 focus:outline-hidden disabled:opacity-60"
+                    className="cs-input"
                   />
                 </div>
-
-                <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <label className="block text-xs font-bold uppercase text-slate-700 dark:text-slate-200">
-                      Business Week Start Day (Asia/Dhaka)
-                    </label>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Controls “This Week” and “Previous Week” boundaries on Dhaka operational reports. Default is Saturday.
-                    </p>
-                  </div>
-                  <select
-                    disabled={!isSuperAdmin}
-                    value={weekStartDay}
-                    onChange={(e) => setWeekStartDay(normalizeWeekStartDay(Number(e.target.value)))}
-                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-hidden disabled:opacity-60 sm:w-48"
-                  >
-                    {DHAKA_WEEKDAY_LABELS.map((day) => (
-                      <option key={day.value} value={day.value}>
-                        {day.label}
-                        {day.value === 6 ? ' (Default)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
               </div>
             )}
 
             {/* ========================================================================= */}
-            {/* PART 5: INTEGRATIONS, IMAGE HOSTING & EMAILJS */}
-            {/* ========================================================================= */}
-            {activeTab === 'integrations' && (
-              <div className="space-y-5 animate-in fade-in duration-150">
-                {/* 5A. IMAGE HOSTING SETTINGS */}
-                <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
-                  <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
-                        SECTION 5A • IMAGE HOSTING
-                      </span>
-                      <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
-                        <Cloud size={16} className="text-amber-500" />
-                        Image Hosting (Public Photos, Avatars &amp; Logos)
-                      </h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        New uploads go to ImageKit via signed server auth (<code>/api/imagekit-auth</code>). Existing Cloudinary and Firebase Storage URLs stay intact for display.
-                      </p>
-                    </div>
-                    {!isSuperAdmin && (
-                      <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                        Super Admin Edit Only
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Security & Privacy Notice */}
-                  <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60 rounded-xl flex items-start gap-2 text-xs text-emerald-900 dark:text-emerald-200">
-                    <ShieldCheck size={16} className="text-emerald-600 shrink-0 mt-0.5" />
-                    <div className="space-y-0.5">
-                      <p className="font-bold">ImageKit Direct Uploads &amp; Legacy Media Compatibility</p>
-                      <p className="text-[11px] leading-relaxed opacity-90">
-                        All <strong>new image uploads</strong> (products, pre-orders, receipts, profiles, brands) compress client-side (WebP, max 1600px) and upload directly to <strong>ImageKit</strong> via signed short-lived tokens from <code>/api/imagekit-auth</code>. Private keys stay strictly on the server. Existing Cloudinary and Firebase Storage images remain intact and load normally.
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Test ImageKit Upload */}
-                  <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                      <p className="text-[11px] text-slate-500">
-                        Run a live test upload through <code>/api/imagekit-auth</code> to verify server credentials (<code>IMAGEKIT_PRIVATE_KEY</code>, <code>IMAGEKIT_PUBLIC_KEY</code>, <code>IMAGEKIT_URL_ENDPOINT</code>). PDFs remain in Firebase Storage.
-                      </p>
-
-                      {isSuperAdmin && (
-                        <button
-                          type="button"
-                          onClick={handleTestImageUpload}
-                          disabled={testingImageHosting}
-                          className="px-3.5 py-2 bg-slate-950 hover:bg-slate-900 text-amber-400 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
-                        >
-                          {testingImageHosting ? (
-                            <Loader2 size={13} className="animate-spin" />
-                          ) : (
-                            <ImageIcon size={13} />
-                          )}
-                          <span>{testingImageHosting ? 'Testing Upload...' : 'Test ImageKit Upload'}</span>
-                        </button>
-                      )}
-                    </div>
-
-                    {testUploadResult && (
-                      <div
-                        className={`p-3 rounded-xl border text-xs space-y-1 ${
-                          testUploadResult.ok
-                            ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
-                            : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 font-bold">
-                          <span className="inline-flex items-center gap-1.5">
-                            {testUploadResult.ok ? (
-                              <CheckCircle2 size={14} className="text-emerald-600" />
-                            ) : (
-                              <AlertCircle size={14} className="text-rose-600" />
-                            )}
-                            {testUploadResult.ok
-                              ? `Test upload succeeded via ${testUploadResult.provider} (${testUploadResult.durationMs ?? 0}ms)`
-                              : `Test upload failed (${testUploadResult.provider})`}
-                          </span>
-                        </div>
-                        {testUploadResult.url && (
-                          <div className="text-[11px] font-mono break-all flex items-center gap-1.5">
-                            <a
-                              href={testUploadResult.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="underline inline-flex items-center gap-1"
-                            >
-                              {testUploadResult.url}
-                              <ExternalLink size={11} />
-                            </a>
-                          </div>
-                        )}
-                        {testUploadResult.publicId && (
-                          <div className="text-[11px] font-mono opacity-85">
-                            public_id: {testUploadResult.publicId}
-                          </div>
-                        )}
-                        {testUploadResult.error && (
-                          <div className="text-[11px] font-mono break-words">
-                            {testUploadResult.error}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* 5B. ADMIN READ-ONLY AUDIT: LEGACY PRODUCT IMAGE HOSTS */}
-                {canManageLegacyMigration && (
-                  <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
-                    <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
-                          SECTION 5B • LEGACY MEDIA AUDIT
-                        </span>
-                        <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
-                          <RefreshCw size={16} className="text-amber-500" />
-                          Inspect Existing Product Image Hosts
-                        </h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Read-only scan of product photos stored on legacy hosts. New uploads automatically use ImageKit; existing Cloudinary and Firebase Storage images remain unchanged and load normally.
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void scanLegacyProductImages()}
-                          disabled={scanningMigration}
-                          className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                        >
-                          {scanningMigration ? (
-                            <Loader2 size={13} className="animate-spin" />
-                          ) : (
-                            <RefreshCw size={13} />
-                          )}
-                          <span>{scanningMigration ? 'Scanning...' : 'Dry-Run Scan'}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {migrationScan && (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
-                          <span className="text-[10px] text-slate-500 uppercase block">Total Products</span>
-                          <span className="font-mono font-black text-base text-slate-900 dark:text-white">
-                            {migrationScan.totalProducts}
-                          </span>
-                        </div>
-                        <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60">
-                          <span className="text-[10px] text-amber-700 dark:text-amber-300 uppercase block">Other HTTPS Hosts</span>
-                          <span className="font-mono font-black text-base text-amber-900 dark:text-amber-200">
-                            {migrationScan.productsNeedingMigration}
-                          </span>
-                        </div>
-                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
-                          <span className="text-[10px] text-slate-500 uppercase block">Legacy HTTPS URLs</span>
-                          <span className="font-mono font-black text-base text-slate-900 dark:text-white">
-                            {migrationScan.legacyUrlCount}
-                          </span>
-                        </div>
-                        <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60">
-                          <span className="text-[10px] text-emerald-700 dark:text-emerald-300 uppercase block">ImageKit / Cloudinary</span>
-                          <span className="font-mono font-black text-base text-emerald-800 dark:text-emerald-200">
-                            {migrationScan.alreadyCloudinaryCount}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    <p className="text-[11px] text-slate-500">
-                      Bulk Cloudinary migration has been retired. Existing images are preserved as-is, and all new uploads automatically store ImageKit HTTPS URLs.
-                    </p>
-                  </div>
-                )}
-
-                {/* 5C. EMAILJS GATEWAY */}
-                <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-5">
-                  <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
-                    <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
-                      SECTION 5C • NOTIFICATIONS
-                    </span>
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
-                      <Bell size={16} className="text-amber-500" />
-                      EmailJS Real-Time Notification Gateway
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Send automatic stock depletion alerts directly to your administrator inbox.
-                    </p>
-                  </div>
-
-                  <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                          EmailJS Service ID
-                        </label>
-                        <input
-                          type="text"
-                          disabled={!isSuperAdmin}
-                          value={emailJsServiceId}
-                          onChange={(e) => setEmailJsServiceId(e.target.value)}
-                          placeholder="e.g. service_xxxxxxx"
-                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono disabled:opacity-60"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                          EmailJS Template ID
-                        </label>
-                        <input
-                          type="text"
-                          disabled={!isSuperAdmin}
-                          value={emailJsTemplateId}
-                          onChange={(e) => setEmailJsTemplateId(e.target.value)}
-                          placeholder="e.g. template_xxxxxxx"
-                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono disabled:opacity-60"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                          EmailJS Public API Key
-                        </label>
-                        <input
-                          type="text"
-                          disabled={!isSuperAdmin}
-                          value={emailJsPublicKey}
-                          onChange={(e) => setEmailJsPublicKey(e.target.value)}
-                          placeholder="e.g. user_xxxxxxx"
-                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono disabled:opacity-60"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                          Admin Notification Recipient Email
-                        </label>
-                        <input
-                          type="email"
-                          disabled={!isSuperAdmin}
-                          value={emailJsRecipient}
-                          onChange={(e) => setEmailJsRecipient(e.target.value)}
-                          placeholder="skyautomationtech@gmail.com"
-                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs disabled:opacity-60"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 5D. SUPER ADMIN BOUNDED DRY-RUN LARGE DOC / BASE64 SCANNER (<= 50 DOCS/RUN) */}
-                {isSuperAdmin && (
-                  <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
-                    <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
-                      <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
-                        SECTION 5D • SUPER ADMIN STORAGE DIAGNOSTICS
-                      </span>
-                      <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
-                        <ShieldCheck size={16} className="text-amber-500" />
-                        Bounded Large Document &amp; Base64 Scanner (Dry-Run First)
-                      </h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Inspect up to {MAX_LARGE_DOC_SCAN_LIMIT} Firestore documents per manual run for legacy <code className="font-mono">data:image/</code> blobs or oversized payloads without auto-migrating or deleting documents.
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                          Target Collection Scope
-                        </label>
-                        <select
-                          value={scanCollectionChoice}
-                          onChange={(e) => {
-                            setScanCollectionChoice(e.target.value as ScannableCollection | 'ALL_PRIMARY');
-                            setScanConfirmed(false);
-                          }}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-semibold"
-                        >
-                          <option value="ALL_PRIMARY">All Primary Collections (Distributed &lt;= 50 reads)</option>
-                          {SCANNABLE_COLLECTIONS.map((colName) => (
-                            <option key={colName} value={colName}>
-                              {colName}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                          Max Documents Per Run (Hard Cap: {MAX_LARGE_DOC_SCAN_LIMIT})
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={MAX_LARGE_DOC_SCAN_LIMIT}
-                          value={scanMaxDocs}
-                          onChange={(e) => {
-                            const val = Math.min(MAX_LARGE_DOC_SCAN_LIMIT, Math.max(1, Number(e.target.value) || 1));
-                            setScanMaxDocs(val);
-                            setScanConfirmed(false);
-                          }}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-2 text-xs font-mono font-bold"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 text-xs space-y-2">
-                      <div className="font-bold text-amber-900 dark:text-amber-200">
-                        {largeDocScanPlan.confirmationText}
-                      </div>
-                      <label className="flex items-start gap-2 cursor-pointer text-[11px] text-amber-900/90 dark:text-amber-200/90">
-                        <input
-                          type="checkbox"
-                          checked={scanConfirmed}
-                          onChange={(e) => setScanConfirmed(e.target.checked)}
-                          className="mt-0.5 rounded border-amber-400 text-amber-500"
-                        />
-                        <span>
-                          Confirm manual dry-run read of up to {largeDocScanPlan.estimatedReads} documents across {largeDocScanPlan.collections.join(', ')}.
-                        </span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => void handleRunLargeDocDryRunScan()}
-                        disabled={!scanConfirmed || runningLargeDocScan}
-                        className="px-3.5 py-2 bg-slate-950 hover:bg-slate-900 text-amber-400 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        {runningLargeDocScan ? (
-                          <Loader2 size={13} className="animate-spin" />
-                        ) : (
-                          <RefreshCw size={13} />
-                        )}
-                        <span>{runningLargeDocScan ? 'Scanning...' : 'Run Dry-Run Scan'}</span>
-                      </button>
-                    </div>
-
-                    {largeDocReport && (
-                      <div className="space-y-3">
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
-                            <span className="text-[10px] text-slate-500 uppercase block">Docs Scanned</span>
-                            <span className="font-mono font-black text-base">{largeDocReport.scannedDocs}</span>
-                          </div>
-                          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
-                            <span className="text-[10px] text-slate-500 uppercase block">Flagged Docs</span>
-                            <span className="font-mono font-black text-base">{largeDocReport.flaggedDocs}</span>
-                          </div>
-                          <div className="p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-800/60">
-                            <span className="text-[10px] text-rose-700 dark:text-rose-300 uppercase block">With Base64/Data URL</span>
-                            <span className="font-mono font-black text-base text-rose-800 dark:text-rose-200">
-                              {largeDocReport.dataUrlDocCount}
-                            </span>
-                          </div>
-                          <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60">
-                            <span className="text-[10px] text-amber-700 dark:text-amber-300 uppercase block">Over 50 KB</span>
-                            <span className="font-mono font-black text-base text-amber-900 dark:text-amber-200">
-                              {largeDocReport.oversizedDocCount}
-                            </span>
-                          </div>
-                        </div>
-
-                        {largeDocReport.findings.length > 0 ? (
-                          <div className="max-h-52 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-                            {largeDocReport.findings.map((f) => (
-                              <div key={`${f.collection}_${f.docId}`} className="p-2.5 flex flex-wrap items-center justify-between gap-2">
-                                <div className="min-w-0">
-                                  <div className="font-mono font-bold text-slate-900 dark:text-white truncate">
-                                    {f.collection}/{f.docId} ({f.docLabel})
-                                  </div>
-                                  <div className="text-[11px] text-slate-500">
-                                    {f.dataUrlFields.length > 0 && (
-                                      <span className="text-rose-600 font-semibold mr-2">
-                                        Base64 fields: {f.dataUrlFields.map((d) => d.path).join(', ')}
-                                      </span>
-                                    )}
-                                    {f.largeStringFields.length > 0 && (
-                                      <span className="mr-2">
-                                        Large fields: {f.largeStringFields.map((s) => `${s.path} (${Math.round(s.bytes / 1024)} KB)`).join(', ')}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                                <span className="font-mono text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                                  {(f.estimatedBytes / 1024).toFixed(1)} KB
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200 font-semibold">
-                            No base64/data URLs or oversized (&gt; 16 KB string / &gt; 50 KB doc) payloads found in these {largeDocReport.scannedDocs} scanned documents.
-                          </div>
-                        )}
-
-                        {largeDocReport.dataUrlDocCount > 0 && (
-                          <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-800/60 space-y-2 text-xs">
-                            <label className="flex items-start gap-2 cursor-pointer text-[11px] text-rose-900 dark:text-rose-200">
-                              <input
-                                type="checkbox"
-                                checked={cleanConfirmed}
-                                onChange={(e) => setCleanConfirmed(e.target.checked)}
-                                className="mt-0.5 rounded border-rose-400 text-rose-600"
-                              />
-                              <span>
-                                Manually strip found <code className="font-mono">data:</code> strings from these {largeDocReport.dataUrlDocCount} document(s) (keeps all documents; re-upload photos to Cloudinary afterwards).
-                              </span>
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => void handleCleanScannedBase64()}
-                              disabled={!cleanConfirmed || cleaningBase64}
-                              className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                            >
-                              {cleaningBase64 && <Loader2 size={13} className="animate-spin" />}
-                              <span>{cleaningBase64 ? 'Cleaning...' : 'Clean Found Base64 Fields'}</span>
-                            </button>
-                          </div>
-                        )}
-
-                        {cleanBase64Result && cleanBase64Result.errors.length > 0 && (
-                          <div className="text-[11px] font-mono text-rose-600 space-y-0.5">
-                            {cleanBase64Result.errors.map((err, i) => (
-                              <div key={i}>{err}</div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* 5E. SUPER ADMIN MISSING REQUIRED FIELD SCANNER & SAFE REPAIR */}
-                {isSuperAdmin && <FieldHealthScannerCard user={user} />}
-              </div>
-            )}
-
-            {/* ========================================================================= */}
-            {/* PART 6: CUSTOMER PUBLIC TRACKING PORTAL SETTINGS */}
+            {/* SECTION 5: CUSTOMER PUBLIC TRACKING PORTAL SETTINGS */}
             {/* ========================================================================= */}
             {activeTab === 'tracking' && (
-              <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-5 animate-in fade-in duration-150">
-                <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
-                  <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
-                    SECTION 6
-                  </span>
-                  <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
-                    <Link2 size={16} className="text-amber-500" />
-                    Customer Public Tracking Portal Settings
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Configure your hosted domain URL, automatic link expiry rules, courier privacy default, and WhatsApp/SMS share templates.
-                  </p>
-                </div>
-
-                {/* Public Base URL */}
-                <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                      Public App Base URL (Vercel Hosted SPA) *
-                    </label>
-                    {publicAppUrl.trim() ? (
-                      isValidHttpsUrl(publicAppUrl) ? (
-                        <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
-                          Valid HTTPS Base URL
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md">
-                          Must start with https://
-                        </span>
-                      )
-                    ) : (
-                      <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
-                        Unconfigured — Copy &amp; Share disabled
+              <div className="space-y-4 cs-module-enter">
+                <div className="cs-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="cs-module-header flex items-start gap-3">
+                    <div
+                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border"
+                      style={{
+                        backgroundColor: 'var(--color-surface-card-hover)',
+                        borderColor: 'var(--color-border-subtle)',
+                        color: 'var(--color-gold-accent)',
+                      }}
+                    >
+                      <Link2 size={17} />
+                    </div>
+                    <div className="min-w-0">
+                      <span
+                        className="text-[10px] font-mono font-bold uppercase tracking-widest block"
+                        style={{ color: 'var(--color-gold-accent)' }}
+                      >
+                        SECTION 5 • PUBLIC TRACKING PORTAL
                       </span>
+                      <h3 className="text-sm font-black mt-0.5" style={{ color: 'var(--color-text-primary)' }}>
+                        Customer Public Tracking Portal Settings
+                      </h3>
+                      <p className="cs-help mt-0.5">
+                        Configure your hosted domain URL, automatic link expiry rules, courier privacy default, and share templates.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Public Base URL */}
+                  <div className="cs-sub-surface rounded-xl p-3.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="cs-label mb-0" htmlFor="cs-public-url">
+                        Public App Base URL (Vercel Hosted SPA) *
+                      </label>
+                      {publicAppUrl.trim() ? (
+                        isValidHttpsUrl(publicAppUrl) ? (
+                          <span
+                            className="text-[10px] font-mono font-bold px-2 py-0.5 rounded border whitespace-nowrap"
+                            style={{
+                              backgroundColor: 'var(--color-success-bg)',
+                              borderColor: 'var(--color-success-border)',
+                              color: 'var(--color-success-text)',
+                            }}
+                          >
+                            Valid HTTPS Base URL
+                          </span>
+                        ) : (
+                          <span
+                            className="text-[10px] font-mono font-bold px-2 py-0.5 rounded border whitespace-nowrap"
+                            style={{
+                              backgroundColor: 'var(--color-danger-bg)',
+                              borderColor: 'var(--color-danger-border)',
+                              color: 'var(--color-danger-text)',
+                            }}
+                          >
+                            Must start with https://
+                          </span>
+                        )
+                      ) : (
+                        <span
+                          className="text-[10px] font-mono font-bold px-2 py-0.5 rounded border whitespace-nowrap"
+                          style={{
+                            backgroundColor: 'var(--color-warning-bg)',
+                            borderColor: 'var(--color-warning-border)',
+                            color: 'var(--color-warning-text)',
+                          }}
+                        >
+                          Unconfigured — Copy &amp; Share disabled
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      id="cs-public-url"
+                      type="url"
+                      disabled={!isSuperAdmin}
+                      value={publicAppUrl}
+                      onChange={(e) => setPublicAppUrl(e.target.value)}
+                      placeholder="https://sat-erp.vercel.app"
+                      className="cs-input font-mono"
+                      style={{
+                        borderColor:
+                          publicAppUrl.trim() && !isValidHttpsUrl(publicAppUrl)
+                            ? 'var(--color-danger-border)'
+                            : undefined,
+                      }}
+                    />
+                    {publicAppUrl.trim() && !isValidHttpsUrl(publicAppUrl) ? (
+                      <p className="text-[11px] font-semibold" style={{ color: 'var(--color-danger-text)' }}>
+                        Enter a valid https:// domain (for example https://sat-erp.vercel.app).
+                      </p>
+                    ) : (
+                      <p className="cs-help">
+                        Sample generated URL:{' '}
+                        <span className="font-mono" style={{ color: 'var(--color-text-secondary)' }}>
+                          {isValidHttpsUrl(publicAppUrl)
+                            ? `${publicAppUrl.trim().replace(/\/+$/, '')}/track/<256-bit-token>`
+                            : 'Enter a valid https:// URL above'}
+                        </span>
+                      </p>
                     )}
                   </div>
-                  <input
-                    type="url"
-                    disabled={!isSuperAdmin}
-                    value={publicAppUrl}
-                    onChange={(e) => setPublicAppUrl(e.target.value)}
-                    placeholder="https://sat-erp.vercel.app"
-                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs font-mono text-slate-900 dark:text-white focus:outline-hidden focus:border-amber-400 disabled:opacity-60"
-                  />
-                  <p className="text-[11px] text-slate-500">
-                    Sample generated URL:{' '}
-                    <span className="font-mono text-slate-700 dark:text-slate-300">
-                      {isValidHttpsUrl(publicAppUrl)
-                        ? `${publicAppUrl.trim().replace(/\/+$/, '')}/track/<256-bit-token>`
-                        : 'Enter a valid https:// URL above'}
-                    </span>
-                  </p>
                 </div>
 
-                {/* Auto-Expiry & Default Courier Visibility */}
+                {/* Grouped Smooth Toggle Switches */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        disabled={!isSuperAdmin}
-                        checked={trackingAutoExpiryEnabled}
-                        onChange={(e) => setTrackingAutoExpiryEnabled(e.target.checked)}
-                        className="mt-0.5 rounded border-slate-300 text-amber-500 focus:ring-amber-500"
-                      />
-                      <div>
-                        <span className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+                  <div className="cs-glass-card rounded-2xl p-4 sm:p-5 space-y-3.5">
+                    <h4 className="cs-label mb-0">Link Lifecycle</h4>
+
+                    <div className="cs-sub-surface rounded-xl p-3.5 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold" style={{ color: 'var(--color-text-primary)' }}>
                           Auto-expire completed tracking links
                         </span>
-                        <span className="block text-[11px] text-slate-500 mt-0.5">
+                        <span className="cs-help mt-0.5">
                           Automatically disable &amp; strip public tracking snapshots N days after Delivered, Cancelled, or Refunded.
                         </span>
                       </div>
-                    </label>
+                      <label className="inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+                        <input
+                          type="checkbox"
+                          className="sr-only cs-toggle-input"
+                          disabled={!isSuperAdmin}
+                          checked={trackingAutoExpiryEnabled}
+                          onChange={(e) => setTrackingAutoExpiryEnabled(e.target.checked)}
+                          aria-label="Auto-expire completed tracking links"
+                        />
+                        <span className="cs-toggle-track">
+                          <span className="cs-toggle-thumb" />
+                        </span>
+                      </label>
+                    </div>
 
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      <label className="cs-label" htmlFor="cs-expiry-days">
                         Auto-Expiry Days After Completion
                       </label>
                       <input
+                        id="cs-expiry-days"
                         type="number"
                         min={1}
                         max={365}
@@ -2797,80 +2704,110 @@ export default function CompanySettingsView({
                         onChange={(e) =>
                           setTrackingAutoExpiryDays(Math.max(1, Number(e.target.value) || 90))
                         }
-                        className="w-32 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs font-mono font-bold text-slate-900 dark:text-white disabled:opacity-50"
+                        className="cs-input max-w-[140px] font-mono font-bold tabular-nums"
                       />
                     </div>
                   </div>
 
-                  <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        disabled={!isSuperAdmin}
-                        checked={defaultShowCourierTracking}
-                        onChange={(e) => setDefaultShowCourierTracking(e.target.checked)}
-                        className="mt-0.5 rounded border-slate-300 text-amber-500 focus:ring-amber-500"
-                      />
-                      <div>
-                        <span className="block text-xs font-bold text-slate-800 dark:text-slate-200">
-                          Show courier tracking to customers by default
+                  <div className="cs-glass-card rounded-2xl p-4 sm:p-5 space-y-2.5">
+                    <h4 className="cs-label mb-0">Customer Privacy Controls</h4>
+
+                    <div className="cs-sub-surface rounded-xl p-3 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                          Show courier tracking by default
                         </span>
-                        <span className="block text-[11px] text-slate-500 mt-0.5">
-                          When unchecked (recommended default), courier name, tracking number, and carrier URL stay hidden until toggled per order.
+                        <span className="cs-help mt-0.5">
+                          When OFF (recommended), courier name, tracking #, and URL stay hidden until toggled per order.
                         </span>
                       </div>
-                    </label>
-
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
-                      <input
-                        type="checkbox"
-                        disabled={!isSuperAdmin}
-                        checked={showDeliveryAddressOnTracking}
-                        onChange={(e) => setShowDeliveryAddressOnTracking(e.target.checked)}
-                        className="mt-0.5 rounded border-slate-300 text-amber-500 focus:ring-amber-500"
-                      />
-                      <div>
-                        <span className="block text-xs font-bold text-slate-800 dark:text-slate-200">
-                          Show delivery address on the tracking page
+                      <label className="inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+                        <input
+                          type="checkbox"
+                          className="sr-only cs-toggle-input"
+                          disabled={!isSuperAdmin}
+                          checked={defaultShowCourierTracking}
+                          onChange={(e) => setDefaultShowCourierTracking(e.target.checked)}
+                          aria-label="Show courier tracking to customers by default"
+                        />
+                        <span className="cs-toggle-track">
+                          <span className="cs-toggle-thumb" />
                         </span>
-                        <span className="block text-[11px] text-slate-500 mt-0.5">
-                          Default ON. Shows only the delivery address on the customer&apos;s whitelisted tracking card (resync required after toggling).
+                      </label>
+                    </div>
+
+                    <div className="cs-sub-surface rounded-xl p-3 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                          Show delivery address on tracking page
+                        </span>
+                        <span className="cs-help mt-0.5">
+                          Default ON. Shows only delivery address on the whitelisted card (resync after toggling).
                         </span>
                       </div>
-                    </label>
+                      <label className="inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+                        <input
+                          type="checkbox"
+                          className="sr-only cs-toggle-input"
+                          disabled={!isSuperAdmin}
+                          checked={showDeliveryAddressOnTracking}
+                          onChange={(e) => setShowDeliveryAddressOnTracking(e.target.checked)}
+                          aria-label="Show delivery address on the tracking page"
+                        />
+                        <span className="cs-toggle-track">
+                          <span className="cs-toggle-thumb" />
+                        </span>
+                      </label>
+                    </div>
 
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
-                      <input
-                        type="checkbox"
-                        disabled={!isSuperAdmin}
-                        checked={showMaskedPhoneOnTracking}
-                        onChange={(e) => setShowMaskedPhoneOnTracking(e.target.checked)}
-                        className="mt-0.5 rounded border-slate-300 text-amber-500 focus:ring-amber-500"
-                      />
-                      <div>
-                        <span className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <div className="cs-sub-surface rounded-xl p-3 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold" style={{ color: 'var(--color-text-primary)' }}>
                           Show masked phone
                         </span>
-                        <span className="block text-[11px] text-slate-500 mt-0.5">
-                          Default ON. Shows only first 3 &amp; last 3 digits (e.g. 018*****495). Full phone numbers are never stored or exposed.
+                        <span className="cs-help mt-0.5">
+                          Default ON. Shows only first 3 &amp; last 3 digits (e.g. 018*****495). Full numbers never exposed.
                         </span>
                       </div>
-                    </label>
+                      <label className="inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+                        <input
+                          type="checkbox"
+                          className="sr-only cs-toggle-input"
+                          disabled={!isSuperAdmin}
+                          checked={showMaskedPhoneOnTracking}
+                          onChange={(e) => setShowMaskedPhoneOnTracking(e.target.checked)}
+                          aria-label="Show masked phone"
+                        />
+                        <span className="cs-toggle-track">
+                          <span className="cs-toggle-thumb" />
+                        </span>
+                      </label>
+                    </div>
                   </div>
                 </div>
 
                 {/* Admin Bulk Resync Action */}
-                <div className="p-4 bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/60 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                      <RefreshCw size={14} className="text-amber-600 dark:text-amber-400" />
+                <div
+                  className="rounded-2xl p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  style={{
+                    backgroundColor: 'var(--color-warning-bg)',
+                    borderColor: 'var(--color-warning-border)',
+                    color: 'var(--color-warning-text)',
+                  }}
+                >
+                  <div className="min-w-0">
+                    <h4 className="text-xs font-extrabold flex items-center gap-1.5">
+                      <RefreshCw size={14} />
                       Re-sync Existing Public Tracking Links
                     </h4>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                    <p className="text-[11px] opacity-95 mt-0.5">
                       Applies updated privacy settings (address/masked phone), product images, and full customer names to all existing <span className="font-mono">publicTracking</span> snapshots. Save settings first if you changed options above.
                     </p>
                     {resyncTrackingResult && (
-                      <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 mt-1.5 tabular-nums">
+                      <p
+                        className="text-[11px] font-bold mt-1.5 tabular-nums"
+                        style={{ color: 'var(--color-success-text)' }}
+                      >
                         Scanned {resyncTrackingResult.scanned} &middot; Synced {resyncTrackingResult.synced}
                         {resyncTrackingResult.skippedNoToken > 0
                           ? ` · No token ${resyncTrackingResult.skippedNoToken}`
@@ -2887,127 +2824,191 @@ export default function CompanySettingsView({
                       type="button"
                       disabled={resyncingAllTracking}
                       onClick={handleResyncAllTrackingLinks}
-                      className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-60"
+                      className="cs-btn-primary shrink-0"
                     >
-                      <RefreshCw size={14} className={resyncingAllTracking ? 'animate-spin' : ''} />
-                      {resyncingAllTracking ? 'Resyncing...' : 'Resync all tracking links'}
+                      <RefreshCw size={13} className={resyncingAllTracking ? 'animate-spin' : ''} />
+                      <span>{resyncingAllTracking ? 'Resyncing...' : 'Resync all tracking links'}</span>
                     </button>
                   )}
                 </div>
 
                 {/* WhatsApp / SMS Share Message Templates */}
-                <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-4">
+                <div className="cs-glass-card rounded-2xl p-4 sm:p-5 space-y-3.5">
                   <div>
-                    <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-                      Share Message Templates (English &amp; বাংলা)
-                    </h4>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      Supported variables:{' '}
-                      <span className="font-mono text-slate-700 dark:text-slate-300">
+                    <h4 className="cs-label mb-0.5">Share Message Templates (English &amp; বাংলা)</h4>
+                    <p className="cs-help">
+                      Variables:{' '}
+                      <span className="font-mono" style={{ color: 'var(--color-text-secondary)' }}>
                         {'{firstName}'}, {'{orderId}'}, {'{productName}'}, {'{brandName}'}, {'{status}'}, {'{trackingUrl}'}, {'{totalAmount}'}, {'{dueAmount}'}
                       </span>
                     </p>
                   </div>
 
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        English Template
-                      </label>
-                      {isSuperAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => setTrackingTemplateEn(DEFAULT_TRACKING_SHARE_TEMPLATE_EN)}
-                          className="text-[11px] font-semibold text-amber-600 hover:underline cursor-pointer"
-                        >
-                          Reset Default
-                        </button>
-                      )}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }} htmlFor="cs-tpl-en">
+                          English Template
+                        </label>
+                        {isSuperAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => setTrackingTemplateEn(DEFAULT_TRACKING_SHARE_TEMPLATE_EN)}
+                            className="text-[11px] font-semibold hover:underline cursor-pointer"
+                            style={{ color: 'var(--color-gold-accent)' }}
+                          >
+                            Reset Default
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        id="cs-tpl-en"
+                        rows={3}
+                        disabled={!isSuperAdmin}
+                        value={trackingTemplateEn}
+                        onChange={(e) => setTrackingTemplateEn(e.target.value)}
+                        className="cs-input"
+                      />
                     </div>
-                    <textarea
-                      rows={2}
-                      disabled={!isSuperAdmin}
-                      value={trackingTemplateEn}
-                      onChange={(e) => setTrackingTemplateEn(e.target.value)}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 text-xs text-slate-800 dark:text-slate-200 focus:outline-hidden focus:border-amber-400 disabled:opacity-60"
-                    />
-                  </div>
 
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        বাংলা টেমপ্লেট (Bangla Template)
-                      </label>
-                      {isSuperAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => setTrackingTemplateBn(DEFAULT_TRACKING_SHARE_TEMPLATE_BN)}
-                          className="text-[11px] font-semibold text-amber-600 hover:underline cursor-pointer"
-                        >
-                          Reset Default
-                        </button>
-                      )}
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }} htmlFor="cs-tpl-bn">
+                          বাংলা টেমপ্লেট (Bangla Template)
+                        </label>
+                        {isSuperAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => setTrackingTemplateBn(DEFAULT_TRACKING_SHARE_TEMPLATE_BN)}
+                            className="text-[11px] font-semibold hover:underline cursor-pointer"
+                            style={{ color: 'var(--color-gold-accent)' }}
+                          >
+                            Reset Default
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        id="cs-tpl-bn"
+                        rows={3}
+                        disabled={!isSuperAdmin}
+                        value={trackingTemplateBn}
+                        onChange={(e) => setTrackingTemplateBn(e.target.value)}
+                        className="cs-input"
+                      />
                     </div>
-                    <textarea
-                      rows={2}
-                      disabled={!isSuperAdmin}
-                      value={trackingTemplateBn}
-                      onChange={(e) => setTrackingTemplateBn(e.target.value)}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 text-xs text-slate-800 dark:text-slate-200 focus:outline-hidden focus:border-amber-400 disabled:opacity-60"
-                    />
                   </div>
                 </div>
               </div>
             )}
 
             {/* ========================================================================= */}
-            {/* PART 9: LIVE SELLING BRAND INVOICE PREVIEW (HEX-ONLY) */}
+            {/* SECTION 6: LIVE SELLING BRAND INVOICE PREVIEW (HEX-ONLY) */}
             {/* ========================================================================= */}
             {activeTab === 'preview' && previewBrand && (
-              <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4 animate-in fade-in duration-150">
-                <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-widest block">
-                      SECTION 9
+              <div className="cs-glass-card rounded-2xl p-4 sm:p-5 space-y-4 cs-module-enter">
+                <div className="cs-module-header flex items-start gap-3">
+                  <div
+                    className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border"
+                    style={{
+                      backgroundColor: 'var(--color-surface-card-hover)',
+                      borderColor: 'var(--color-border-subtle)',
+                      color: 'var(--color-gold-accent)',
+                    }}
+                  >
+                    <Eye size={17} />
+                  </div>
+                  <div className="min-w-0">
+                    <span
+                      className="text-[10px] font-mono font-bold uppercase tracking-widest block"
+                      style={{ color: 'var(--color-gold-accent)' }}
+                    >
+                      SECTION 6 • LIVE INVOICE PREVIEW
                     </span>
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
-                      <Eye size={16} className="text-amber-500" />
+                    <h3 className="text-sm font-black mt-0.5" style={{ color: 'var(--color-text-primary)' }}>
                       Live Selling Sub-Brand Invoice Visualizer
                     </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="cs-help mt-0.5">
                       Invoices &amp; receipts are issued strictly under selling sub-brands (never parent SAT).
                     </p>
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-                    {sellingBrands.map((b) => (
-                      <button
-                        key={b.shortCode}
-                        type="button"
-                        onClick={() => setPreviewBrandCode(b.shortCode)}
-                        className="px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition"
-                        style={
-                          previewBrand.shortCode === b.shortCode
-                            ? { backgroundColor: b.accentColor, color: '#FFFFFF' }
-                            : { color: '#475569' }
-                        }
-                      >
-                        {b.name} ({b.shortCode})
-                      </button>
-                    ))}
-                  </div>
                 </div>
 
-                {/* Hex-only Mock Invoice Sheet */}
-                <div
-                  className="max-w-2xl mx-auto p-6 sm:p-8 rounded-2xl shadow-sm font-sans space-y-5"
-                  style={{
-                    backgroundColor: '#FFFFFF',
-                    color: '#0F172A',
-                    border: '1px solid #CBD5E1',
-                    borderTop: `5px solid ${previewBrand.accentColor}`,
-                  }}
-                >
+                {/* Responsive Side-by-Side Layout: Controls + Live Paper Sheet */}
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                  <div className="xl:col-span-4 space-y-3">
+                    <div className="cs-sub-surface rounded-xl p-3.5 space-y-2.5">
+                      <span className="cs-label mb-0">Select Sub-Brand</span>
+                      <div className="flex flex-col gap-1.5">
+                        {sellingBrands.map((b) => {
+                          const selected = previewBrand.shortCode === b.shortCode;
+                          return (
+                            <button
+                              key={b.shortCode}
+                              type="button"
+                              onClick={() => setPreviewBrandCode(b.shortCode)}
+                              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-bold cursor-pointer border transition-colors text-left"
+                              style={
+                                selected
+                                  ? {
+                                      backgroundColor: b.accentColor,
+                                      borderColor: b.accentColor,
+                                      color: '#FFFFFF',
+                                    }
+                                  : {
+                                      backgroundColor: 'var(--color-surface-card)',
+                                      borderColor: 'var(--color-border-subtle)',
+                                      color: 'var(--color-text-secondary)',
+                                    }
+                              }
+                            >
+                              <span className="truncate">{b.name} ({b.shortCode})</span>
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0 border"
+                                style={{
+                                  backgroundColor: selected ? '#FFFFFF' : b.accentColor,
+                                  borderColor: 'transparent',
+                                }}
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="cs-sub-surface rounded-xl p-3.5 space-y-2 text-xs">
+                      <span className="cs-label mb-0">Active Format Snapshot</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span style={{ color: 'var(--color-text-muted)' }}>Prefix</span>
+                        <span className="font-mono font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                          {brandPrefixes[previewBrand.shortCode] || previewBrand.invoicePrefix}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span style={{ color: 'var(--color-text-muted)' }}>Date</span>
+                        <span className="font-mono font-semibold tabular-nums" style={{ color: 'var(--color-text-primary)' }}>
+                          {formatCompanyDate(Date.now(), { dateFormat, digitLanguage })}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span style={{ color: 'var(--color-text-muted)' }}>Currency</span>
+                        <span className="font-mono font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+                          {currencySymbol} ({digitLanguage.toUpperCase()})
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="xl:col-span-8 min-w-0">
+                    {/* Hex-only Mock Paper Invoice Sheet */}
+                    <div
+                      className="w-full p-5 sm:p-6 rounded-2xl shadow-sm font-sans space-y-5 overflow-x-auto"
+                      style={{
+                        backgroundColor: '#FFFFFF',
+                        color: '#0F172A',
+                        border: '1px solid #CBD5E1',
+                        borderTop: `5px solid ${previewBrand.accentColor}`,
+                      }}
+                    >
                   <div
                     className="flex justify-between items-start pb-4"
                     style={{ borderBottom: '1px solid #E2E8F0' }}
@@ -3071,7 +3072,7 @@ export default function CompanySettingsView({
                         {String((countersByBrand[previewBrand.shortCode] ?? 0) + 1).padStart(4, '0')}
                       </span>
                       <span className="text-[10px] font-mono" style={{ color: '#64748B' }}>
-                        {new Date().toLocaleDateString()}
+                        {formatCompanyDate(Date.now(), { dateFormat, digitLanguage })}
                       </span>
                     </div>
                   </div>
@@ -3100,15 +3101,27 @@ export default function CompanySettingsView({
                       <tbody>
                         <tr style={{ borderBottom: '1px solid #F1F5F9' }}>
                           <td className="p-2.5 font-bold">Baseus 65W GaN5 Pro Fast Charger (Black)</td>
-                          <td className="p-2.5 text-center font-mono">2</td>
-                          <td className="p-2.5 text-right font-mono">৳2,450</td>
-                          <td className="p-2.5 text-right font-mono font-bold">৳4,900</td>
+                          <td className="p-2.5 text-center font-mono">
+                            {formatCompanyDigits(2, digitLanguage)}
+                          </td>
+                          <td className="p-2.5 text-right font-mono">
+                            {formatCompanyCurrency(2450, { currencySymbol, digitLanguage })}
+                          </td>
+                          <td className="p-2.5 text-right font-mono font-bold">
+                            {formatCompanyCurrency(4900, { currencySymbol, digitLanguage })}
+                          </td>
                         </tr>
                         <tr>
                           <td className="p-2.5 font-bold">Baseus Cafule PD Type-C 100W Cable 2M</td>
-                          <td className="p-2.5 text-center font-mono">1</td>
-                          <td className="p-2.5 text-right font-mono">৳650</td>
-                          <td className="p-2.5 text-right font-mono font-bold">৳650</td>
+                          <td className="p-2.5 text-center font-mono">
+                            {formatCompanyDigits(1, digitLanguage)}
+                          </td>
+                          <td className="p-2.5 text-right font-mono">
+                            {formatCompanyCurrency(650, { currencySymbol, digitLanguage })}
+                          </td>
+                          <td className="p-2.5 text-right font-mono font-bold">
+                            {formatCompanyCurrency(650, { currencySymbol, digitLanguage })}
+                          </td>
                         </tr>
                       </tbody>
                     </table>
@@ -3120,13 +3133,13 @@ export default function CompanySettingsView({
                       <div className="flex justify-between" style={{ color: '#64748B' }}>
                         <span>Subtotal:</span>
                         <span className="font-mono font-bold" style={{ color: '#0F172A' }}>
-                          ৳5,550
+                          {formatCompanyCurrency(5550, { currencySymbol, digitLanguage })}
                         </span>
                       </div>
                       <div className="flex justify-between" style={{ color: '#64748B' }}>
                         <span>Delivery Charge:</span>
                         <span className="font-mono font-bold" style={{ color: '#0F172A' }}>
-                          ৳60
+                          {formatCompanyCurrency(60, { currencySymbol, digitLanguage })}
                         </span>
                       </div>
                       <div
@@ -3135,7 +3148,7 @@ export default function CompanySettingsView({
                       >
                         <span>Total Amount:</span>
                         <span className="font-mono" style={{ color: previewBrand.accentColor }}>
-                          ৳5,610
+                          {formatCompanyCurrency(5610, { currencySymbol, digitLanguage })}
                         </span>
                       </div>
                     </div>
@@ -3172,30 +3185,219 @@ export default function CompanySettingsView({
                     )}
                   </div>
                 </div>
+                  </div>
+                </div>
               </div>
             )}
 
-            {/* Global Floating Bottom Save Bar */}
+            {/* ========================================================================= */}
+            {/* SECTION 7: DATA BACKUP & EXPORT */}
+            {/* ========================================================================= */}
+            {activeTab === 'backup' && (
+              <CompanySettingsBackupModule
+                isSuperAdmin={isSuperAdmin}
+                canViewProductCost={canViewProductCost}
+                lastExportTime={lastExportTime}
+                lastBackupTs={lastBackupTs}
+                lastExportByType={lastExportByType}
+                sellingBrands={sellingBrands}
+                exportingType={exportingType}
+                exportMessage={exportMessage}
+                onRunExcelExport={
+                  onRunExcelExport ||
+                  ((_typeName, loader) => {
+                    void loader();
+                  })
+                }
+                dataEpoch={typeof companySettings?.dataEpoch === 'number' ? companySettings.dataEpoch : 0}
+                isBumpingDataEpoch={isBumpingDataEpoch}
+                dataEpochMessage={dataEpochMessage}
+                onForceBumpDataEpoch={onForceBumpDataEpoch || (() => {})}
+              />
+            )}
+
+            {/* ========================================================================= */}
+            {/* SECTION 8: GENERAL & REGIONAL */}
+            {/* ========================================================================= */}
+            {activeTab === 'general' && (
+              <CompanySettingsGeneralModule
+                isSuperAdmin={isSuperAdmin}
+                weekStartDay={weekStartDay}
+                onChangeWeekStartDay={setWeekStartDay}
+                digitLanguage={digitLanguage}
+                onChangeDigitLanguage={setDigitLanguage}
+                dateFormat={dateFormat}
+                onChangeDateFormat={setDateFormat}
+                currencySymbol={currencySymbol}
+                onChangeCurrencySymbol={setCurrencySymbol}
+              />
+            )}
+
+            {/* ========================================================================= */}
+            {/* SECTION 9: SYSTEM & INTEGRATIONS */}
+            {/* ========================================================================= */}
+            {activeTab === 'system' && (
+              <CompanySettingsSystemModule
+                user={user}
+                isSuperAdmin={isSuperAdmin}
+                canManageLegacyMigration={canManageLegacyMigration}
+                companySettings={companySettings}
+                testingImageHosting={testingImageHosting}
+                testUploadResult={testUploadResult}
+                onTestImageUpload={() => void handleTestImageUpload()}
+                scanningMigration={scanningMigration}
+                migrationScan={migrationScan}
+                onScanLegacyProductImages={() => void scanLegacyProductImages()}
+                scannableCollections={SCANNABLE_COLLECTIONS}
+                maxLargeDocScanLimit={MAX_LARGE_DOC_SCAN_LIMIT}
+                scanCollectionChoice={scanCollectionChoice}
+                onChangeScanCollectionChoice={setScanCollectionChoice}
+                scanMaxDocs={scanMaxDocs}
+                onChangeScanMaxDocs={setScanMaxDocs}
+                scanConfirmed={scanConfirmed}
+                onChangeScanConfirmed={setScanConfirmed}
+                largeDocScanPlan={largeDocScanPlan}
+                runningLargeDocScan={runningLargeDocScan}
+                onRunLargeDocDryRunScan={() => void handleRunLargeDocDryRunScan()}
+                largeDocReport={largeDocReport}
+                cleanConfirmed={cleanConfirmed}
+                onChangeCleanConfirmed={setCleanConfirmed}
+                cleaningBase64={cleaningBase64}
+                onCleanScannedBase64={() => void handleCleanScannedBase64()}
+                cleanBase64Result={cleanBase64Result}
+              />
+            )}
+
+            {/* Unified Sticky Save Bar */}
             {isSuperAdmin && (
-              <div className="pt-2 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => handleSaveAll()}
-                  disabled={saving}
-                  className="inline-flex items-center gap-2 bg-slate-950 hover:bg-slate-900 text-amber-400 font-bold text-xs uppercase tracking-wider py-2.5 px-6 rounded-xl shadow-md transition cursor-pointer"
-                >
-                  {saving ? (
-                    <div className="w-3.5 h-3.5 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <Check size={15} />
-                  )}
-                  <span>{saving ? 'Publishing Settings...' : 'Save & Publish All Settings'}</span>
-                </button>
+              <div className="sticky bottom-3 z-20 mt-4 cs-glass-panel cs-sticky-enter rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs">
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-mono font-bold tabular-nums border"
+                    style={
+                      dirtyCount > 0
+                        ? {
+                            backgroundColor: 'var(--color-warning-bg)',
+                            borderColor: 'var(--color-warning-border)',
+                            color: 'var(--color-warning-text)',
+                          }
+                        : saveSuccessPulse
+                          ? {
+                              backgroundColor: 'var(--color-success-bg)',
+                              borderColor: 'var(--color-success-border)',
+                              color: 'var(--color-success-text)',
+                            }
+                          : {
+                              backgroundColor: 'var(--color-surface-card-hover)',
+                              borderColor: 'var(--color-border-subtle)',
+                              color: 'var(--color-text-secondary)',
+                            }
+                    }
+                  >
+                    {saveSuccessPulse && dirtyCount === 0 && (
+                      <CheckCircle2 size={13} className="cs-check-pop shrink-0" />
+                    )}
+                    <span>
+                      {dirtyCount > 0
+                        ? `${dirtyCount} টি অসংরক্ষিত পরিবর্তন`
+                        : 'সব পরিবর্তন সংরক্ষিত'}
+                    </span>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleDiscardChanges}
+                    disabled={dirtyCount === 0 || saving}
+                    className="cs-btn-secondary"
+                  >
+                    <RotateCcw size={13} />
+                    <span>Discard</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveAll()}
+                    disabled={saving || dirtyCount === 0}
+                    className="cs-btn-primary uppercase tracking-wider px-5"
+                  >
+                    {saving ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : saveSuccessPulse && dirtyCount === 0 ? (
+                      <CheckCircle2 size={14} className="cs-check-pop" />
+                    ) : (
+                      <Save size={14} />
+                    )}
+                    <span>{saving ? 'Saving...' : 'Save Settings'}</span>
+                  </button>
+                </div>
               </div>
             )}
           </form>
         </div>
       </div>
+
+      {/* Unsaved Changes Warning Modal Before Switching Module */}
+      {pendingTabSwitch && (
+        <div
+          className="fixed inset-0 z-50 backdrop-blur-xs flex items-center justify-center p-4"
+          style={{ backgroundColor: 'var(--color-overlay)' }}
+        >
+          <div className="cs-glass-panel rounded-2xl w-full max-w-md p-5 space-y-4 cs-module-enter">
+            <div className="space-y-1">
+              <h3 className="text-sm font-black flex items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
+                <AlertCircle size={16} style={{ color: 'var(--color-warning-text)' }} />
+                অসংরক্ষিত পরিবর্তন রয়েছে ({dirtyCount})
+              </h3>
+              <p className="cs-help text-xs leading-relaxed">
+                মডিউল পরিবর্তন করার আগে আপনার পরিবর্তনগুলো Save বা Discard করতে চান?
+              </p>
+            </div>
+            <div
+              className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t"
+              style={{ borderColor: 'var(--color-border-subtle)' }}
+            >
+              <button
+                type="button"
+                onClick={() => setPendingTabSwitch(null)}
+                className="cs-btn-secondary"
+              >
+                Stay Here
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingTabSwitch;
+                  setPendingTabSwitch(null);
+                  handleDiscardChanges();
+                  setActiveTab(target);
+                }}
+                className="cs-btn-danger"
+              >
+                Discard &amp; Switch
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = pendingTabSwitch;
+                  const ok = await handleSaveAll();
+                  if (ok) {
+                    setPendingTabSwitch(null);
+                    setActiveTab(target);
+                  } else {
+                    setPendingTabSwitch(null);
+                  }
+                }}
+                disabled={saving}
+                className="cs-btn-primary"
+              >
+                {saving ? 'Saving...' : 'Save & Switch'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* ADD / EDIT SELLING SUB-BRAND MODAL */}

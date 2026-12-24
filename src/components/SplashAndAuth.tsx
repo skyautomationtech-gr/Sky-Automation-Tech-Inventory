@@ -16,7 +16,7 @@ import {
 } from 'firebase/auth';
 import { deleteDoc, doc, setDoc } from '../firebase/meteredFirestore';
 import { auth as firebaseAuth, authPersistenceReady, db, isFirebaseConfigured } from '../firebase/config';
-import { sendOTPEmail } from '../lib/emailjs';
+import { sendOTPEmail } from '../lib/email';
 import { UserProfile, UserRole } from '../types';
 import { getSellingSubBrands } from '../utils/subBrands';
 import { imgUrl } from '../utils/imgUrl';

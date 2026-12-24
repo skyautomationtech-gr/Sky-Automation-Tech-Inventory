@@ -77,7 +77,7 @@ import {
   validateImageUploadFile,
 } from '../utils/mediaUpload';
 import { imgUrl } from '../utils/imgUrl';
-import { sendWelcomeEmail } from '../lib/emailjs';
+import { sendWelcomeEmail } from '../lib/email';
 
 const CORE_PERMISSION_KEYS: Array<{ key: keyof RolePermissionSet; label: string }> = [
   { key: 'addProduct', label: 'Add Product' },
@@ -1718,7 +1718,7 @@ export default function UserManagement({
 
                   <div className="flex flex-col justify-center gap-2 pt-1">
                     <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
-                      Automated credential email delivery is disabled (no EmailJS credentials template configured). Copy and share the temporary password securely after creation.
+                      Automated credential email delivery is disabled. Copy and share the temporary password securely after creation.
                     </div>
 
                     <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">

@@ -444,6 +444,7 @@ function AppContent() {
     import('./types').PreOrderListFilterPreset | null
   >(null);
   const [preOrderCreateDirty, setPreOrderCreateDirty] = useState(false);
+  const [companySettingsDirty, setCompanySettingsDirty] = useState(false);
   const [pendingNavigation, setPendingNavigation] = useState<{
     tab: string;
     subAction?: string;
@@ -1664,9 +1665,13 @@ function AppContent() {
     }
   };
 
-  // Safe navigation from quick actions (with unsaved Pre-Order guard)
+  // Safe navigation from quick actions (with unsaved Pre-Order / Company Settings guard)
   const navigateToTab = (tab: string, subAction?: string, initialId?: string | null) => {
     if (currentTab === 'preorder_create' && preOrderCreateDirty && tab !== 'preorder_create') {
+      setPendingNavigation({ tab, subAction, initialId });
+      return;
+    }
+    if (currentTab === 'settings' && companySettingsDirty && tab !== 'settings') {
       setPendingNavigation({ tab, subAction, initialId });
       return;
     }
@@ -1705,6 +1710,18 @@ function AppContent() {
   };
 
   const [lastExportTime, setLastExportTime] = useState<string>(() => localStorage.getItem('last_backup_time') || 'Never');
+  const [lastBackupTs, setLastBackupTs] = useState<number | null>(() => {
+    const raw = Number(localStorage.getItem('last_backup_ts'));
+    return Number.isFinite(raw) && raw > 0 ? raw : null;
+  });
+  const [lastExportByType, setLastExportByType] = useState<Record<string, string>>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('last_backup_by_type') || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
   const [exportingType, setExportingType] = useState<string | null>(null);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
 
@@ -1727,9 +1744,19 @@ function AppContent() {
     setExportMessage(null);
     try {
       await perfTimeAsync(`Excel Export (${typeName})`, loaderFn);
-      const nowStr = formatDhakaDateTime();
+      const nowMs = Date.now();
+      const nowStr = formatDhakaDateTime(nowMs);
       setLastExportTime(nowStr);
+      setLastBackupTs(nowMs);
       localStorage.setItem('last_backup_time', nowStr);
+      localStorage.setItem('last_backup_ts', String(nowMs));
+      setLastExportByType((prev) => {
+        const next = { ...prev, [typeName]: nowStr };
+        try {
+          localStorage.setItem('last_backup_by_type', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
       setExportMessage(`Successfully exported ${typeName} to Excel (.xlsx).`);
     } catch (err: any) {
       console.error(`Export failed for ${typeName}:`, err);
@@ -2397,173 +2424,19 @@ function AppContent() {
                 }}
                 subBrands={subBrands}
                 onSubBrandsUpdated={setSubBrands}
+                onDirtyChange={setCompanySettingsDirty}
+                canViewProductCost={hasPermission(user, rolePermissions, 'viewProductCost')}
+                lastExportTime={lastExportTime}
+                lastBackupTs={lastBackupTs}
+                lastExportByType={lastExportByType}
+                exportingType={exportingType}
+                exportMessage={exportMessage}
+                onRunExcelExport={handleRunExcelExport}
+                isBumpingDataEpoch={isBumpingDataEpoch}
+                dataEpochMessage={dataEpochMessage}
+                onForceBumpDataEpoch={handleForceBumpDataEpoch}
               />
             </ErrorBoundary>
-
-            {isUserSuperAdmin && (
-              <div className="pt-6 border-t border-slate-100 flex flex-col gap-6">
-                <div className="bg-slate-50 p-5 rounded-2xl border border-slate-100 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                      <h3 className="text-base font-bold text-slate-900">Data Backup & Excel Export</h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Download individual or combined Excel (.xlsx) spreadsheets with clean column headers and formatted dates. Last exported: <span className="font-semibold text-slate-700">{lastExportTime}</span>
-                      </p>
-                      {exportMessage && <p className={`text-xs font-bold mt-2 ${exportMessage.includes('failed') ? 'text-red-600' : 'text-emerald-600'}`}>{exportMessage}</p>}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleRunExcelExport('All Collections (Multi-Sheet)', async () =>
-                          (await import('./utils/excelExport')).exportEverythingWorkbook({
-                            includeCost: hasPermission(user, rolePermissions, 'viewProductCost'),
-                          })
-                        )
-                      }
-                      disabled={exportingType !== null}
-                      className="py-2.5 px-5 bg-slate-900 hover:bg-black text-white font-bold text-xs rounded-xl cursor-pointer disabled:opacity-50 shrink-0 shadow-xs flex items-center gap-2"
-                    >
-                      {exportingType === 'All Collections (Multi-Sheet)' ? 'Exporting Everything...' : 'Export Everything (.xlsx)'}
-                    </button>
-                  </div>
-
-                  <div className="pt-4 border-t border-slate-200/60 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleRunExcelExport('Products (CSV)', async () =>
-                          (await import('./utils/excelExport')).exportProductsToCSV(undefined, undefined, {
-                            includeCost: hasPermission(user, rolePermissions, 'viewProductCost'),
-                          })
-                        )
-                      }
-                      disabled={exportingType !== null}
-                      className="py-2.5 px-4 bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200 text-emerald-900 font-bold text-xs rounded-xl cursor-pointer disabled:opacity-50 text-left transition-colors flex items-center justify-between shadow-2xs"
-                    >
-                      <span>Export Products (.csv)</span>
-                      {exportingType === 'Products (CSV)' ? <span className="animate-spin text-emerald-600">⏳</span> : <span className="text-[10px] font-mono bg-emerald-200/60 px-1.5 py-0.5 rounded text-emerald-800">CSV</span>}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRunExcelExport('Brands (CSV)', async () => (await import('./utils/excelExport')).exportBrandsToCSV())}
-                      disabled={exportingType !== null}
-                      className="py-2.5 px-4 bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200 text-emerald-900 font-bold text-xs rounded-xl cursor-pointer disabled:opacity-50 text-left transition-colors flex items-center justify-between shadow-2xs"
-                    >
-                      <span>Export Brands (.csv)</span>
-                      {exportingType === 'Brands (CSV)' ? <span className="animate-spin text-emerald-600">⏳</span> : <span className="text-[10px] font-mono bg-emerald-200/60 px-1.5 py-0.5 rounded text-emerald-800">CSV</span>}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleRunExcelExport('Products', async () =>
-                          (await import('./utils/excelExport')).exportProductsToExcel(undefined, {
-                            includeCost: hasPermission(user, rolePermissions, 'viewProductCost'),
-                          })
-                        )
-                      }
-                      disabled={exportingType !== null}
-                      className="py-2.5 px-4 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-semibold text-xs rounded-xl cursor-pointer disabled:opacity-50 text-left transition-colors flex items-center justify-between"
-                    >
-                      <span>Export Products (.xlsx)</span>
-                      {exportingType === 'Products' && <span className="animate-spin text-amber-500">⏳</span>}
-                    </button>
-                    
-                    <button
-                      type="button"
-                      onClick={() => handleRunExcelExport('Orders', async () => (await import('./utils/excelExport')).exportOrdersToExcel())}
-                      disabled={exportingType !== null}
-                      className="py-2.5 px-4 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-semibold text-xs rounded-xl cursor-pointer disabled:opacity-50 text-left transition-colors flex items-center justify-between"
-                    >
-                      <span>Export Orders (.xlsx)</span>
-                      {exportingType === 'Orders' && <span className="animate-spin text-amber-500">⏳</span>}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRunExcelExport('Invoices', async () => (await import('./utils/excelExport')).exportInvoicesToExcel())}
-                      disabled={exportingType !== null}
-                      className="py-2.5 px-4 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-semibold text-xs rounded-xl cursor-pointer disabled:opacity-50 text-left transition-colors flex items-center justify-between"
-                    >
-                      <span>Export Invoices (.xlsx)</span>
-                      {exportingType === 'Invoices' && <span className="animate-spin text-amber-500">⏳</span>}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRunExcelExport('Customers', async () => (await import('./utils/excelExport')).exportCustomersToExcel())}
-                      disabled={exportingType !== null}
-                      className="py-2.5 px-4 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-semibold text-xs rounded-xl cursor-pointer disabled:opacity-50 text-left transition-colors flex items-center justify-between"
-                    >
-                      <span>Export Customers (.xlsx)</span>
-                      {exportingType === 'Customers' && <span className="animate-spin text-amber-500">⏳</span>}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRunExcelExport('Suppliers', async () => (await import('./utils/excelExport')).exportSuppliersToExcel())}
-                      disabled={exportingType !== null}
-                      className="py-2.5 px-4 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-semibold text-xs rounded-xl cursor-pointer disabled:opacity-50 text-left transition-colors flex items-center justify-between"
-                    >
-                      <span>Export Suppliers (.xlsx)</span>
-                      {exportingType === 'Suppliers' && <span className="animate-spin text-amber-500">⏳</span>}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRunExcelExport('Stock Logs', async () => (await import('./utils/excelExport')).exportStockLogsToExcel())}
-                      disabled={exportingType !== null}
-                      className="py-2.5 px-4 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-semibold text-xs rounded-xl cursor-pointer disabled:opacity-50 text-left transition-colors flex items-center justify-between"
-                    >
-                      <span>Export Stock Logs (.xlsx)</span>
-                      {exportingType === 'Stock Logs' && <span className="animate-spin text-amber-500">⏳</span>}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRunExcelExport('Categories & Brands', async () => (await import('./utils/excelExport')).exportCategoriesBrandsToExcel())}
-                      disabled={exportingType !== null}
-                      className="py-2.5 px-4 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-semibold text-xs rounded-xl cursor-pointer disabled:opacity-50 text-left transition-colors flex items-center justify-between"
-                    >
-                      <span>Export Categories & Brands</span>
-                      {exportingType === 'Categories & Brands' && <span className="animate-spin text-amber-500">⏳</span>}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRunExcelExport('Users & Staff', async () => (await import('./utils/excelExport')).exportUsersToExcel())}
-                      disabled={exportingType !== null}
-                      className="py-2.5 px-4 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-semibold text-xs rounded-xl cursor-pointer disabled:opacity-50 text-left transition-colors flex items-center justify-between"
-                    >
-                      <span>Export Users/Staff (.xlsx)</span>
-                      {exportingType === 'Users & Staff' && <span className="animate-spin text-amber-500">⏳</span>}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 px-4 py-3 rounded-2xl border border-slate-200/80">
-                  <div className="text-xs text-slate-600">
-                    <span className="font-bold text-slate-900">Maintenance:</span>{' '}
-                    Clear local caches &amp; IndexedDB across all signed-in devices (Epoch {typeof companySettings?.dataEpoch === 'number' ? companySettings.dataEpoch : 0}).
-                    {dataEpochMessage && (
-                      <p className={`mt-1 font-semibold ${dataEpochMessage.startsWith('Failed:') ? 'text-red-600' : 'text-emerald-600'}`}>
-                        {dataEpochMessage}
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleForceBumpDataEpoch}
-                    disabled={isBumpingDataEpoch}
-                    className="py-2 px-3.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-semibold text-xs rounded-xl cursor-pointer disabled:opacity-50 shrink-0 inline-flex items-center gap-1.5"
-                  >
-                    <RefreshCw size={13} className={isBumpingDataEpoch ? 'animate-spin' : ''} />
-                    <span>{isBumpingDataEpoch ? 'Updating...' : 'Force all devices to clear cache'}</span>
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
           ) : (
             <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
@@ -2594,7 +2467,7 @@ function AppContent() {
         </Suspense>
       )}
 
-      {/* Unsaved Pre-Order Navigation Guard */}
+      {/* Unsaved Pre-Order / Company Settings Navigation Guard */}
       <ConfirmDialog
         isOpen={Boolean(pendingNavigation)}
         onClose={() => setPendingNavigation(null)}
@@ -2602,12 +2475,21 @@ function AppContent() {
           const target = pendingNavigation;
           setPendingNavigation(null);
           setPreOrderCreateDirty(false);
+          setCompanySettingsDirty(false);
           if (target) {
             performNavigate(target.tab, target.subAction, target.initialId);
           }
         }}
-        title="Leave without saving Pre-Order?"
-        message="You have unsaved customer or product details in your Pre-Order draft. Navigating away will discard them."
+        title={
+          currentTab === 'settings'
+            ? 'Leave without saving Company Settings?'
+            : 'Leave without saving Pre-Order?'
+        }
+        message={
+          currentTab === 'settings'
+            ? 'You have unsaved changes in Company Settings. Navigating away will discard them.'
+            : 'You have unsaved customer or product details in your Pre-Order draft. Navigating away will discard them.'
+        }
         confirmLabel="Discard & Leave"
         cancelLabel="Stay Here"
         variant="warning"

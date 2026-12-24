@@ -279,10 +279,12 @@ async function main() {
 
   // TEST 8: Static checks — 0 extra reads in App.tsx startup, Maintenance button wired, & strict firestore.rules
   const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+  const backupSrc = fs.readFileSync(path.resolve('src/components/CompanySettingsBackupModule.tsx'), 'utf8');
   assert.ok(appSrc.includes('subscribeCompanySettingsForEpoch'), 'App.tsx attaches live listener');
   assert.ok(appSrc.includes('unsubscribeCompanySettingsForEpoch'), 'App.tsx unsubscribes on logout');
   assert.ok(appSrc.includes('consumePendingDataRefreshedToast'), 'App.tsx displays post-reload Data refreshed toast');
-  assert.ok(appSrc.includes('Force all devices to clear cache'), 'App.tsx renders Maintenance cache clear button');
+  assert.ok(backupSrc.includes('Force all devices to clear cache'), 'CompanySettingsBackupModule renders Maintenance cache clear button');
+  assert.ok(appSrc.includes('onForceBumpDataEpoch={handleForceBumpDataEpoch}'), 'App.tsx passes Maintenance cache clear handler');
   assert.ok(appSrc.includes('forceBumpDataEpoch'), 'App.tsx uses forceBumpDataEpoch');
   assert.ok(!appSrc.includes('DangerZoneResetPanel'), 'App.tsx must not reference DangerZoneResetPanel');
   assert.ok(!appSrc.includes('// SWR refresh settings in background'), 'redundant startup getCompanySettings removed');
