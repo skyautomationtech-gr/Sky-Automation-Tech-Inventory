@@ -498,6 +498,120 @@ export async function zeroDashboardSummaryAndCaches(
   return { pendingProductsCount, cachesCleared };
 }
 
+export async function resetAllBusinessCountersToStartFromOne(
+  user: UserProfile | null | undefined
+): Promise<{ resetItems: string[]; nextIds: string[]; errors: string[] }> {
+  assertSuperAdminOwner(user);
+  const nowMs = Date.now();
+  const brandCodes = new Set<string>(['GZ', 'RTX']);
+
+  // Discover any custom sub-brand codes and existing countersByBrand keys (<= 2 reads)
+  try {
+    const existingInvSnap = await getDoc(doc(db, 'settings', 'invoiceCounters'));
+    if (existingInvSnap.exists()) {
+      const existingByBrand = (existingInvSnap.data() as Record<string, any>)?.countersByBrand;
+      if (existingByBrand && typeof existingByBrand === 'object') {
+        for (const k of Object.keys(existingByBrand)) {
+          const clean = String(k || '').trim().toUpperCase();
+          if (clean && clean !== 'SAT') brandCodes.add(clean);
+        }
+      }
+    }
+  } catch {}
+
+  try {
+    const subSnap = await getDocs(query(collection(db, 'subBrands'), limit(100)));
+    for (const d of subSnap.docs) {
+      const data = (d.data() || {}) as Record<string, any>;
+      const code = String(data.shortCode || d.id || '').trim().toUpperCase();
+      if (code && code !== 'SAT') brandCodes.add(code);
+    }
+  } catch {}
+
+  const countersByBrand: Record<string, number> = {};
+  for (const code of brandCodes) {
+    countersByBrand[code] = 0;
+  }
+
+  const resetItems: string[] = [];
+  const nextIds: string[] = [];
+  const errors: string[] = [];
+
+  const ops: Array<{ label: string; nextId: string; run: () => Promise<void> }> = [
+    {
+      label: `settings/invoiceCounters (${Array.from(brandCodes).sort().join(', ')}) → 0`,
+      nextId: Array.from(brandCodes).sort().map((c) => `${c}-INV-0001`).join(', '),
+      run: () =>
+        setDoc(
+          doc(db, 'settings', 'invoiceCounters'),
+          {
+            countersByBrand,
+            gzCounter: 0,
+            rtxCounter: 0,
+            satCounterRetired: true,
+            lastInvoiceNumber: 0,
+            nextNumber: 0,
+            orderCounter: 0,
+            updatedAt: nowMs,
+          },
+          { merge: true }
+        ),
+    },
+    {
+      label: 'settings/customerCounter → count: 0',
+      nextId: 'CUS-0001',
+      run: () =>
+        setDoc(
+          doc(db, 'settings', 'customerCounter'),
+          { count: 0, nextNumber: 0, lastNumber: 0, updatedAt: nowMs },
+          { merge: false }
+        ),
+    },
+    {
+      label: 'settings/preOrderCounter → count: 0',
+      nextId: 'PO-0001',
+      run: () =>
+        setDoc(
+          doc(db, 'settings', 'preOrderCounter'),
+          { count: 0, nextNumber: 0, lastNumber: 0, updatedAt: nowMs },
+          { merge: false }
+        ),
+    },
+    {
+      label: 'settings/supplierCounter → count: 0',
+      nextId: 'SUP-0001',
+      run: () =>
+        setDoc(
+          doc(db, 'settings', 'supplierCounter'),
+          { count: 0, nextNumber: 0, lastNumber: 0, updatedAt: nowMs },
+          { merge: false }
+        ),
+    },
+    {
+      label: 'hr_counters/main → nextNumber: 1',
+      nextId: 'HR-0001',
+      run: () =>
+        setDoc(
+          doc(db, 'hr_counters', 'main'),
+          { id: 'main', nextNumber: 1, updatedAt: nowMs },
+          { merge: false }
+        ),
+    },
+  ];
+
+  for (const op of ops) {
+    try {
+      await op.run();
+      resetItems.push(op.label);
+      nextIds.push(op.nextId);
+    } catch (err: any) {
+      errors.push(`${op.label}: ${err?.message || 'Permission denied or failed.'}`);
+    }
+  }
+
+  return { resetItems, nextIds, errors };
+}
+
 const defaultWriteAdapter: BusinessResetWriteAdapter = {
   async fetchPageIdsAndData({ colName, pageSize, cursor }) {
     const colRef = collection(db, colName);
@@ -1078,6 +1192,10 @@ export async function runBusinessDataResetEngine(params: {
           label: 'settings/invoiceCounters → 0',
           run: () =>
             adapter.resetDoc('settings', 'invoiceCounters', {
+              countersByBrand: { GZ: 0, RTX: 0 },
+              gzCounter: 0,
+              rtxCounter: 0,
+              satCounterRetired: true,
               lastInvoiceNumber: 0,
               nextNumber: 0,
               orderCounter: 0,
@@ -1087,29 +1205,47 @@ export async function runBusinessDataResetEngine(params: {
         {
           label: 'settings/customerCounter → 0',
           run: () =>
-            adapter.resetDoc('settings', 'customerCounter', {
-              nextNumber: 0,
-              lastNumber: 0,
-              updatedAt: resetNow,
-            }),
+            adapter.resetDoc(
+              'settings',
+              'customerCounter',
+              {
+                count: 0,
+                nextNumber: 0,
+                lastNumber: 0,
+                updatedAt: resetNow,
+              },
+              false
+            ),
         },
         {
           label: 'settings/preOrderCounter → 0',
           run: () =>
-            adapter.resetDoc('settings', 'preOrderCounter', {
-              nextNumber: 0,
-              lastNumber: 0,
-              updatedAt: resetNow,
-            }),
+            adapter.resetDoc(
+              'settings',
+              'preOrderCounter',
+              {
+                count: 0,
+                nextNumber: 0,
+                lastNumber: 0,
+                updatedAt: resetNow,
+              },
+              false
+            ),
         },
         {
           label: 'settings/supplierCounter → 0',
           run: () =>
-            adapter.resetDoc('settings', 'supplierCounter', {
-              nextNumber: 0,
-              lastNumber: 0,
-              updatedAt: resetNow,
-            }),
+            adapter.resetDoc(
+              'settings',
+              'supplierCounter',
+              {
+                count: 0,
+                nextNumber: 0,
+                lastNumber: 0,
+                updatedAt: resetNow,
+              },
+              false
+            ),
         },
         {
           label: 'hr_counters/main → nextNumber = 1',

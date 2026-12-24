@@ -32,6 +32,8 @@ import {
   CheckCircle2,
   XCircle,
   Loader2,
+  AlertTriangle,
+  Copy,
 } from 'lucide-react';
 import { exportProductsToCSV, exportBrandsToCSV, exportCategoriesToCSV, exportProductsToExcel } from '../utils/excelExport';
 import { ResellerSyncModal } from './ResellerSyncModal';
@@ -107,6 +109,9 @@ import {
   getLowStockProductsBounded,
   searchProductsBounded,
   getProductById,
+  getPendingApprovalsFreshPage,
+  batchDeletePendingDuplicates,
+  syncProductBadgePendingCountCache,
   computeInventorySummaryFromProducts,
   saveInventoryDashboardSummary,
   InventoryDashboardSummary,
@@ -123,6 +128,12 @@ import {
   findProductInLocalCaches,
   normalizeProduct,
 } from '../firebase/db';
+import {
+  findDuplicateGroupsInPending,
+  getDuplicateProductIds,
+  pickKeepAndDeleteIds,
+  type PendingDuplicateGroup,
+} from '../utils/pendingDuplicates';
 import type { QueryDocumentSnapshot, DocumentData } from '../firebase/meteredFirestore';
 
 export type ProductSubTab =
@@ -354,6 +365,41 @@ export default function ProductManagement({
     setHasMorePage(false);
   }, [debouncedSearch, filterCategory, filterBrand, filterSubBrand, filterStockStatus, sortBy, sortOrder, activeSubTab, globalBrandFilter]);
 
+  // Pending Products Queue & Review states (always fresh from server)
+  const [pendingItems, setPendingItems] = useState<Product[]>([]);
+  const [pendingCursor, setPendingCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [pendingHasMore, setPendingHasMore] = useState(false);
+  const [pendingLoadingMore, setPendingLoadingMore] = useState(false);
+  const [pendingLoadedOnce, setPendingLoadedOnce] = useState(false);
+  const [pendingLastLoadedAt, setPendingLastLoadedAt] = useState<number | null>(null);
+  const [pendingReconcileNote, setPendingReconcileNote] = useState('');
+  const [showDuplicatesPanel, setShowDuplicatesPanel] = useState(false);
+  const [dupSelectedKeepByGroup, setDupSelectedKeepByGroup] = useState<Record<string, string>>({});
+  const [dupDeletingGroupKey, setDupDeletingGroupKey] = useState<string | null>(null);
+  const pendingLoadTokenRef = useRef(0);
+  const lastPendingEffectKeyRef = useRef('');
+  const [preservePendingEdit, setPreservePendingEdit] = useState(false);
+  const [reviewProductId, setReviewProductId] = useState<string | null>(null);
+  const [pendingSearch, setPendingSearch] = useState('');
+  const [pendingSubBrandFilter, setPendingSubBrandFilter] = useState('');
+  const [pendingSubmitterFilter, setPendingSubmitterFilter] = useState('');
+  const [pendingLoading, setPendingLoading] = useState(false);
+  const [pendingError, setPendingError] = useState<string | null>(null);
+  const [pendingActionLoadingId, setPendingActionLoadingId] = useState<string | null>(null);
+  const [rejectModalProduct, setRejectModalProduct] = useState<Product | null>(null);
+  const [rejectModalReason, setRejectModalReason] = useState('');
+  const [rejectModalError, setRejectModalError] = useState('');
+  const [submittingReject, setSubmittingReject] = useState(false);
+
+  const pendingDuplicateGroups = useMemo(
+    () => findDuplicateGroupsInPending(pendingItems),
+    [pendingItems]
+  );
+  const pendingDuplicateIds = useMemo(
+    () => getDuplicateProductIds(pendingDuplicateGroups),
+    [pendingDuplicateGroups]
+  );
+
   const effectiveProducts = useMemo(() => {
     const map = new Map<string, Product>();
     products.forEach((p) => {
@@ -362,21 +408,85 @@ export default function ProductManagement({
     pageProducts.forEach((p) => {
       if (p?.id) map.set(p.id, p);
     });
+    pendingItems.forEach((p) => {
+      if (p?.id) map.set(p.id, p);
+    });
     if (remoteFetchedProduct?.id) {
       map.set(remoteFetchedProduct.id, remoteFetchedProduct);
     }
     return Array.from(map.values());
-  }, [products, pageProducts, remoteFetchedProduct]);
+  }, [products, pageProducts, pendingItems, remoteFetchedProduct]);
+
+  const loadPendingFresh = async (append: boolean = false) => {
+    const token = ++pendingLoadTokenRef.current;
+    if (append) {
+      setPendingLoadingMore(true);
+    } else {
+      setPendingLoading(true);
+      setPageLoading(true);
+      setPendingReconcileNote('');
+    }
+    setPendingError(null);
+    setPageError(null);
+
+    try {
+      const res = await getPendingApprovalsFreshPage({
+        pageSize: 100,
+        cursor: append ? pendingCursor : null,
+        isSuperAdmin,
+        actorUid: user?.id,
+        skipReconcile: append,
+      });
+      if (token !== pendingLoadTokenRef.current) return;
+
+      const freshRows = res.items || [];
+      if (append) {
+        setPendingItems((prev) => {
+          const map = new Map<string, Product>();
+          prev.forEach((p) => map.set(p.id, p));
+          freshRows.forEach((p) => map.set(p.id, p));
+          return Array.from(map.values());
+        });
+      } else {
+        setPendingItems(freshRows);
+        setPageProducts(freshRows);
+        setPendingLoadedOnce(true);
+        setPendingLastLoadedAt(Date.now());
+        if (res.reconciled && typeof res.previousPendingCount === 'number') {
+          setPendingReconcileNote(
+            `Counter synced: ${res.previousPendingCount} → ${freshRows.length}`
+          );
+        }
+      }
+      setPendingCursor(res.lastDoc || null);
+      setPendingHasMore(Boolean(res.hasMore));
+    } catch (err: any) {
+      if (token !== pendingLoadTokenRef.current) return;
+      const msg = err?.message || 'Failed to load pending products from server.';
+      setPendingError(msg);
+      setPageError(msg);
+    } finally {
+      if (token === pendingLoadTokenRef.current) {
+        setPendingLoading(false);
+        setPendingLoadingMore(false);
+        setPageLoading(false);
+      }
+    }
+  };
 
   const loadPagedTab = async (
     targetIdx: number,
     cursorOverride: QueryDocumentSnapshot<DocumentData> | null | undefined,
     forceRefresh: boolean = false
   ) => {
+    if (activeSubTab === 'pending') {
+      await loadPendingFresh(false);
+      return;
+    }
+
     const paginatedTabs: ProductSubTab[] = [
       'catalog',
       'out_of_stock',
-      'pending',
       'archive',
       'deletion_requests',
     ];
@@ -384,10 +494,6 @@ export default function ProductManagement({
 
     setPageLoading(true);
     setPageError(null);
-    if (activeSubTab === 'pending') {
-      setPendingLoading(true);
-      setPendingError(null);
-    }
 
     try {
       const cursor = cursorOverride !== undefined
@@ -414,11 +520,9 @@ export default function ProductManagement({
               : { pageSize, archived: false, status: 'approved', cursor, forceRefresh }
             : activeSubTab === 'out_of_stock'
               ? { pageSize, archived: false, stockStatus: 'out_of_stock', cursor, forceRefresh }
-              : activeSubTab === 'pending'
-                ? { pageSize, archived: false, status: 'pending_review', cursor, forceRefresh }
-                : activeSubTab === 'archive'
-                  ? { pageSize, archived: true, cursor, forceRefresh }
-                  : { pageSize, deletionStatus: 'pending_approval', cursor, forceRefresh }
+              : activeSubTab === 'archive'
+                ? { pageSize, archived: true, cursor, forceRefresh }
+                : { pageSize, deletionStatus: 'pending_approval', cursor, forceRefresh }
         );
         setPageProducts(res.items || []);
         setPageIndex(targetIdx);
@@ -435,14 +539,8 @@ export default function ProductManagement({
     } catch (err: any) {
       const msg = err?.message || 'Failed to load products page.';
       setPageError(msg);
-      if (activeSubTab === 'pending') {
-        setPendingError(msg);
-      }
     } finally {
       setPageLoading(false);
-      if (activeSubTab === 'pending') {
-        setPendingLoading(false);
-      }
     }
   };
 
@@ -452,6 +550,14 @@ export default function ProductManagement({
     prevRefreshNonceRef.current = refreshNonce;
     prevInternalRefreshTickRef.current = internalRefreshTick;
     const force = nonceChanged || internalTickChanged;
+    if (activeSubTab === 'pending') {
+      const pendingKey = `${activeSubTab}:${refreshNonce}:${internalRefreshTick}`;
+      if (pendingKey === lastPendingEffectKeyRef.current) return;
+      lastPendingEffectKeyRef.current = pendingKey;
+      void loadPendingFresh(false);
+      return;
+    }
+    lastPendingEffectKeyRef.current = '';
     const idx = force ? pageIndexRef.current : 0;
     const cursor = force ? (cursorHistoryRef.current[idx] ?? null) : null;
     void loadPagedTab(idx, cursor, force);
@@ -500,20 +606,6 @@ export default function ProductManagement({
   const [editingCatName, setEditingCatName] = useState<string>('');
   const [editingBrandId, setEditingBrandId] = useState<string | null>(null);
   const [editingBrandName, setEditingBrandName] = useState<string>('');
-
-  // Pending Products Queue & Review states
-  const [preservePendingEdit, setPreservePendingEdit] = useState(false);
-  const [reviewProductId, setReviewProductId] = useState<string | null>(null);
-  const [pendingSearch, setPendingSearch] = useState('');
-  const [pendingSubBrandFilter, setPendingSubBrandFilter] = useState('');
-  const [pendingSubmitterFilter, setPendingSubmitterFilter] = useState('');
-  const [pendingLoading, setPendingLoading] = useState(false);
-  const [pendingError, setPendingError] = useState<string | null>(null);
-  const [pendingActionLoadingId, setPendingActionLoadingId] = useState<string | null>(null);
-  const [rejectModalProduct, setRejectModalProduct] = useState<Product | null>(null);
-  const [rejectModalReason, setRejectModalReason] = useState('');
-  const [rejectModalError, setRejectModalError] = useState('');
-  const [submittingReject, setSubmittingReject] = useState(false);
 
   // Custom confirmation dialog state
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -578,11 +670,40 @@ export default function ProductManagement({
     if (!product?.id) return;
     if (action === 'remove') {
       setPageProducts((prev) => prev.filter((p) => p.id !== product.id));
+      setPendingItems((prev) => {
+        const had = prev.some((p) => p.id === product.id);
+        if (!had) return prev;
+        const next = prev.filter((p) => p.id !== product.id);
+        if (pendingLoadedOnce && !pendingHasMore) {
+          syncProductBadgePendingCountCache(next.length);
+        }
+        return next;
+      });
       setRemoteFetchedProduct((prev) => (prev?.id === product.id ? null : prev));
       setSelectedProduct((prev) => (prev?.id === product.id ? null : prev));
       onProductMutated?.(product, 'remove');
       return;
     }
+
+    const isPendingDoc = product.status === 'pending_review' && !product.archived;
+    setPendingItems((prev) => {
+      const idx = prev.findIndex((p) => p.id === product.id);
+      let next = prev;
+      if (isPendingDoc) {
+        if (idx !== -1) {
+          next = [...prev];
+          next[idx] = product;
+        } else {
+          next = [product, ...prev];
+        }
+      } else if (idx !== -1) {
+        next = prev.filter((p) => p.id !== product.id);
+      }
+      if (next !== prev && pendingLoadedOnce && !pendingHasMore) {
+        syncProductBadgePendingCountCache(next.length);
+      }
+      return next;
+    });
 
     const belongsHere = doesProductBelongInSubTab(product, activeSubTab, filterStockStatus);
     setPageProducts((prev) => {
@@ -609,11 +730,15 @@ export default function ProductManagement({
     onProductMutated?.(product, 'upsert');
   };
 
-  // Explicit user Refresh button for current queue (single screen reload, never full startup refresh)
+  // Explicit user Refresh button for current queue (single server-fresh reload)
   const refreshQueueWithState = async () => {
     setPendingLoading(true);
     setPendingError(null);
     try {
+      if (activeSubTab === 'pending') {
+        await loadPendingFresh(false);
+        return;
+      }
       await loadPagedTab(
         pageIndexRef.current,
         cursorHistoryRef.current[pageIndexRef.current] ?? null,
@@ -624,6 +749,85 @@ export default function ProductManagement({
       setPendingError(err?.message || 'Failed to load pending products queue.');
     } finally {
       setPendingLoading(false);
+    }
+  };
+
+  const handleCleanupDuplicateGroup = (
+    group: PendingDuplicateGroup,
+    mode: 'newest' | 'oldest' | 'selected'
+  ) => {
+    if (!isSuperAdmin) return;
+    const selectedKeep = dupSelectedKeepByGroup[group.groupKey];
+    const { keepId, deleteIds } = pickKeepAndDeleteIds(group, mode, selectedKeep);
+    if (deleteIds.length === 0) return;
+    const keepProd = group.products.find((p) => p.id === keepId);
+    const modeLabel =
+      mode === 'newest' ? 'newest' : mode === 'oldest' ? 'oldest' : 'selected';
+    showConfirm(
+      `Delete ${deleteIds.length} Duplicate Product${deleteIds.length > 1 ? 's' : ''}?`,
+      `Keep the ${modeLabel} entry ("${keepProd?.name || keepId}", SKU: ${keepProd?.sku || '—'}) and permanently delete the other ${deleteIds.length} duplicate pending submission(s). The pending counter will be updated in the same transaction.`,
+      async () => {
+        setDupDeletingGroupKey(group.groupKey);
+        setFormError('');
+        setFormSuccess('');
+        try {
+          const result = await batchDeletePendingDuplicates(deleteIds, user?.id);
+          if (result.deletedIds.length > 0) {
+            const deletedSet = new Set(result.deletedIds);
+            setPendingItems((prev) => {
+              const next = prev.filter((p) => !deletedSet.has(p.id));
+              if (result.newPendingCount === null && !pendingHasMore) {
+                syncProductBadgePendingCountCache(next.length);
+              }
+              return next;
+            });
+            setPageProducts((prev) => prev.filter((p) => !deletedSet.has(p.id)));
+          }
+          setFormSuccess(
+            `Deleted ${result.deletedIds.length} duplicate product(s).${
+              result.skippedIds.length > 0
+                ? ` Skipped ${result.skippedIds.length} non-pending item(s).`
+                : ''
+            }`
+          );
+          setTimeout(() => setFormSuccess(''), 4000);
+        } catch (err: any) {
+          console.error('Duplicate cleanup failed:', err);
+          setFormError(err?.message || 'Failed to delete duplicate pending products.');
+          setTimeout(() => setFormError(''), 5000);
+        } finally {
+          setDupDeletingGroupKey(null);
+        }
+      }
+    );
+  };
+
+  const handleViewExistingProduct = async (productId: string) => {
+    const cleanId = String(productId || '').trim();
+    if (!cleanId) return;
+    try {
+      const localMatch =
+        effectiveProducts.find((p) => p.id === cleanId) ||
+        findProductInLocalCaches(cleanId);
+      const target = localMatch || (await getProductById(cleanId, true));
+      if (!target) {
+        setFormError(`Could not open product ID "${cleanId}" — it may have been removed.`);
+        setTimeout(() => setFormError(''), 4000);
+        return;
+      }
+      setIsDrawerOpen(false);
+      setEditModeProduct(null);
+      setPreservePendingEdit(false);
+      setRemoteFetchedProduct(target);
+      if (target.status === 'pending_review' && isSuperAdmin) {
+        setReviewProductId(target.id);
+      } else {
+        setSelectedProduct(target);
+        setDetailModalTab('overview');
+      }
+    } catch (err: any) {
+      setFormError(err?.message || 'Unable to load existing product.');
+      setTimeout(() => setFormError(''), 4000);
     }
   };
 
@@ -1278,15 +1482,31 @@ export default function ProductManagement({
 
   const handleApproveAllPending = (itemsToApprove: Product[]) => {
     if (!isSuperAdmin || itemsToApprove.length === 0) return;
+    const safeItems = itemsToApprove.filter((p) => !pendingDuplicateIds.has(p.id));
+    const skippedDupes = itemsToApprove.filter((p) => pendingDuplicateIds.has(p.id));
+    if (safeItems.length === 0) {
+      setShowDuplicatesPanel(true);
+      setFormError(
+        `All ${skippedDupes.length} selected pending product(s) are flagged as duplicates. Use "Find duplicates" to keep one and delete the rest before approving.`
+      );
+      setTimeout(() => setFormError(''), 5500);
+      return;
+    }
+
+    const skipNote =
+      skippedDupes.length > 0
+        ? ` ${skippedDupes.length} duplicate-flagged product(s) will be SKIPPED so you can resolve them first.`
+        : '';
+
     showConfirm(
-      `Approve All ${itemsToApprove.length} Pending Products?`,
-      `This will immediately publish all ${itemsToApprove.length} filtered pending product(s) to the active catalog and notify submitters.`,
+      `Approve ${safeItems.length} Pending Product${safeItems.length > 1 ? 's' : ''}?`,
+      `This will immediately publish ${safeItems.length} pending product(s) to the active catalog and notify submitters.${skipNote}`,
       async () => {
         setPendingLoading(true);
         setFormError('');
         setFormSuccess('');
         try {
-          for (const item of itemsToApprove) {
+          for (const item of safeItems) {
             const nowTs = Date.now();
             const existingHistory: ProductEditHistoryEntry[] = Array.isArray(item.editHistory)
               ? item.editHistory
@@ -1333,10 +1553,17 @@ export default function ProductManagement({
               });
             applyLocalProductMutation(updatedItem, 'upsert');
           }
-          setFormSuccess(`Successfully approved all ${itemsToApprove.length} pending products!`);
-          setTimeout(() => setFormSuccess(''), 3500);
+          if (skippedDupes.length > 0) {
+            setShowDuplicatesPanel(true);
+            setFormSuccess(
+              `Approved ${safeItems.length} product(s). Skipped ${skippedDupes.length} duplicate-flagged item(s) — please review them in Find duplicates.`
+            );
+          } else {
+            setFormSuccess(`Successfully approved all ${safeItems.length} pending products!`);
+          }
+          setTimeout(() => setFormSuccess(''), 5000);
         } catch (err: any) {
-          setFormError(err?.message || 'Failed to approve all pending products.');
+          setFormError(err?.message || 'Failed to approve pending products.');
           setTimeout(() => setFormError(''), 4000);
         } finally {
           setPendingLoading(false);
@@ -4098,9 +4325,9 @@ export default function ProductManagement({
         </div>
       )}
       {activeSubTab === 'pending' && isSuperAdmin && (() => {
-        const allPendingProducts = effectiveProducts
-          .filter((p) => p.status === 'pending_review' && !p.archived)
-          .sort((a, b) => (b.submittedAt || b.createdAt || 0) - (a.submittedAt || a.createdAt || 0));
+        const allPendingProducts = [...pendingItems].sort(
+          (a, b) => (b.submittedAt || b.createdAt || 0) - (a.submittedAt || a.createdAt || 0)
+        );
 
         // Build unique submitters for filter dropdown
         const submitterOptionsMap = new Map<string, string>();
@@ -4145,6 +4372,11 @@ export default function ProductManagement({
         const hasActiveFilters = Boolean(
           pendingSearch.trim() || pendingSubBrandFilter || pendingSubmitterFilter
         );
+        const hiddenByFilters = Math.max(0, allPendingProducts.length - filteredPendingProducts.length);
+        const approvableFilteredCount = filteredPendingProducts.filter(
+          (p) => !pendingDuplicateIds.has(p.id)
+        ).length;
+        const skippedFilteredDupes = filteredPendingProducts.length - approvableFilteredCount;
 
         return (
           <div className="w-full bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
@@ -4156,15 +4388,36 @@ export default function ProductManagement({
                     Pending Products Approval Queue
                   </h3>
                   <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-xs font-mono font-bold tabular-nums">
-                    {allPendingProducts.length} Pending
+                    {allPendingProducts.length}{pendingHasMore ? '+' : ''} Pending
                   </span>
+                  {pendingDuplicateGroups.length > 0 && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-xs font-mono font-bold tabular-nums">
+                      {pendingDuplicateGroups.length} Duplicate Group{pendingDuplicateGroups.length > 1 ? 's' : ''}
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Click any row or Review to inspect full photos, barcode, variants, and edit before approving.
+                  Loaded fresh from server{pendingLastLoadedAt ? ` at ${formatShortDateTime(pendingLastLoadedAt)}` : ''}.
+                  {pendingReconcileNote ? ` • ${pendingReconcileNote}` : ''}
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowDuplicatesPanel((v) => !v)}
+                  className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    pendingDuplicateGroups.length > 0
+                      ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-100'
+                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  <Copy size={13} />
+                  <span>
+                    Find duplicates{pendingDuplicateGroups.length > 0 ? ` (${pendingDuplicateGroups.length})` : ''}
+                  </span>
+                </button>
+
                 <button
                   type="button"
                   onClick={refreshQueueWithState}
@@ -4181,15 +4434,212 @@ export default function ProductManagement({
                     disabled={pendingLoading || Boolean(pendingActionLoadingId)}
                     onClick={() => handleApproveAllPending(filteredPendingProducts)}
                     className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50 transition-colors"
+                    title={
+                      skippedFilteredDupes > 0
+                        ? `Skips ${skippedFilteredDupes} duplicate-flagged product(s)`
+                        : undefined
+                    }
                   >
                     <Check size={13} />
                     <span>
-                      Approve All ({filteredPendingProducts.length})
+                      Approve All ({approvableFilteredCount})
+                      {skippedFilteredDupes > 0 ? ` · ${skippedFilteredDupes} dup skipped` : ''}
                     </span>
                   </button>
                 )}
               </div>
             </div>
+
+            {/* Active Filter Visibility Banner (never silently hide pending docs) */}
+            {hasActiveFilters && (
+              <div className="px-5 py-2.5 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900/50 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-200 font-semibold">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle size={14} className="shrink-0 text-amber-500" />
+                  <span>
+                    Filter active: showing {filteredPendingProducts.length} of {allPendingProducts.length} loaded pending products
+                    {hiddenByFilters > 0 ? ` (${hiddenByFilters} hidden by active filters)` : ''}.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingSearch('');
+                    setPendingSubBrandFilter('');
+                    setPendingSubmitterFilter('');
+                  }}
+                  className="text-xs font-bold underline cursor-pointer"
+                >
+                  Show all loaded
+                </button>
+              </div>
+            )}
+
+            {/* Duplicate Cleanup Tool Panel (Super Admin only, 0 extra reads) */}
+            {showDuplicatesPanel && (
+              <div className="px-5 py-4 bg-rose-50/50 dark:bg-rose-950/20 border-b border-rose-200 dark:border-rose-900/50 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                      <Copy size={15} className="text-rose-500" />
+                      <span>Duplicate Detection (Loaded List — 0 extra reads)</span>
+                    </h4>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                      Groups pending items sharing the same SKU, barcode, or normalized name + brand + category.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowDuplicatesPanel(false)}
+                    className="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
+                    aria-label="Close duplicate panel"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                {pendingDuplicateGroups.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900/50 text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                    <CheckCircle2 size={15} />
+                    <span>No duplicates found among the {allPendingProducts.length} loaded pending products.</span>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {pendingDuplicateGroups.map((group) => {
+                      const selectedKeepId = dupSelectedKeepByGroup[group.groupKey] || group.newestId;
+                      const isGroupDeleting = dupDeletingGroupKey === group.groupKey;
+                      const reasonLabels = group.reasons
+                        .map((r) =>
+                          r === 'sku' ? 'Same SKU' : r === 'barcode' ? 'Same Barcode' : 'Same Name+Brand+Category'
+                        )
+                        .join(' · ');
+
+                      return (
+                        <div
+                          key={group.groupKey}
+                          className="rounded-xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/60 p-4 space-y-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[11px] font-bold">
+                                {group.products.length} items · {reasonLabels}
+                              </span>
+                              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                                {group.matchValues.join(', ')}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isGroupDeleting}
+                                onClick={() => handleCleanupDuplicateGroup(group, 'newest')}
+                                className="px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                Keep newest
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isGroupDeleting}
+                                onClick={() => handleCleanupDuplicateGroup(group, 'oldest')}
+                                className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                Keep oldest
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isGroupDeleting}
+                                onClick={() => handleCleanupDuplicateGroup(group, 'selected')}
+                                className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
+                              >
+                                {isGroupDeleting && <Loader2 size={12} className="animate-spin" />}
+                                <span>Keep selected, delete the rest</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {group.products.map((p) => {
+                              const isKeep = p.id === selectedKeepId;
+                              const isNewest = p.id === group.newestId;
+                              const isOldest = p.id === group.oldestId;
+                              const submitter = p.submittedBy?.name || p.createdBy || 'Unknown';
+                              const totalQty = getActiveVariants(p).reduce(
+                                (s, v) => s + (Number(v.stock) || 0),
+                                0
+                              );
+                              return (
+                                <label
+                                  key={p.id}
+                                  className={`flex flex-col gap-2 p-3 rounded-xl border cursor-pointer transition-colors ${
+                                    isKeep
+                                      ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20'
+                                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30'
+                                  }`}
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                      <input
+                                        type="radio"
+                                        name={`keep-${group.groupKey}`}
+                                        checked={isKeep}
+                                        onChange={() =>
+                                          setDupSelectedKeepByGroup((prev) => ({
+                                            ...prev,
+                                            [group.groupKey]: p.id,
+                                          }))
+                                        }
+                                        className="accent-emerald-600"
+                                      />
+                                      <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                                        {isKeep ? 'Keep this' : 'Delete'}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-1">
+                                      {isNewest && (
+                                        <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[10px] font-bold">
+                                          Newest
+                                        </span>
+                                      )}
+                                      {isOldest && !isNewest && (
+                                        <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold">
+                                          Oldest
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-start gap-2.5">
+                                    <ProductThumbnail
+                                      product={p}
+                                      className="w-10 h-10 object-cover rounded-lg border border-slate-200 dark:border-slate-700 shrink-0"
+                                      fallbackClassName="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 shrink-0"
+                                    />
+                                    <div className="min-w-0 text-xs">
+                                      <p className="font-bold text-slate-900 dark:text-white truncate">{p.name}</p>
+                                      <p className="font-mono text-[11px] text-slate-500 truncate">
+                                        SKU: {p.sku || '—'} · Stock: {totalQty}
+                                      </p>
+                                      {p.barcodeValue && (
+                                        <p className="font-mono text-[10px] text-slate-400 truncate">
+                                          BC: {p.barcodeValue}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-200/70 dark:border-slate-800 pt-1.5 space-y-0.5">
+                                    <p>Submitted by: <strong className="text-slate-700 dark:text-slate-200">{submitter}</strong></p>
+                                    <p className="font-mono">At: {formatShortDateTime(p.submittedAt || p.createdAt)}</p>
+                                    <p className="font-mono text-[10px] text-slate-400 truncate">ID: {p.id}</p>
+                                  </div>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Search & Filters Row */}
             <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
@@ -4232,7 +4682,7 @@ export default function ProductManagement({
                   aria-label="Filter by Submitter"
                   className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 font-semibold cursor-pointer"
                 >
-                  <option value="">Submitted By: Everyone</option>
+                  <option value="">Submitted by: Everyone</option>
                   {submitterOptions.map(([key, label]) => (
                     <option key={key} value={key}>
                       {label}
@@ -4344,8 +4794,8 @@ export default function ProductManagement({
                         )}
                         <th className="py-3.5 px-3 font-bold text-right">Selling Price</th>
                         <th className="py-3.5 px-3 font-bold text-right">Total Stock</th>
-                        <th className="py-3.5 px-3 font-bold">Submitted By</th>
-                        <th className="py-3.5 px-3 font-bold">Submitted Date</th>
+                        <th className="py-3.5 px-3 font-bold">Submitted by</th>
+                        <th className="py-3.5 px-3 font-bold">Submitted at</th>
                         <th className="py-3.5 px-4 font-bold text-right">Actions</th>
                       </tr>
                     </thead>
@@ -4362,12 +4812,17 @@ export default function ProductManagement({
                         const submitterRole = product.submittedBy?.role || 'operator';
                         const submittedAt = product.submittedAt || product.createdAt;
                         const isBusy = pendingActionLoadingId === product.id;
+                        const isDup = pendingDuplicateIds.has(product.id);
 
                         return (
                           <tr
                             key={product.id}
                             onClick={() => setReviewProductId(product.id)}
-                            className="hover:bg-amber-50/40 dark:hover:bg-slate-800/60 transition-colors cursor-pointer group"
+                            className={`transition-colors cursor-pointer group ${
+                              isDup
+                                ? 'bg-rose-50/40 dark:bg-rose-950/15 hover:bg-rose-50/70'
+                                : 'hover:bg-amber-50/40 dark:hover:bg-slate-800/60'
+                            }`}
                           >
                             <td className="py-3 px-4">
                               <ProductThumbnail
@@ -4378,9 +4833,16 @@ export default function ProductManagement({
                               />
                             </td>
                             <td className="py-3 px-3 min-w-[210px] max-w-[300px]">
-                              <p className="font-bold text-slate-900 dark:text-white leading-snug group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
-                                {product.name}
-                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="font-bold text-slate-900 dark:text-white leading-snug group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+                                  {product.name}
+                                </p>
+                                {isDup && (
+                                  <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-[10px] font-bold uppercase">
+                                    Duplicate
+                                  </span>
+                                )}
+                              </div>
                               <div className="flex flex-wrap items-center gap-2 mt-0.5">
                                 <span className="text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400">
                                   {product.sku}
@@ -4521,11 +4983,16 @@ export default function ProductManagement({
                             fallbackClassName="w-12 h-12 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400"
                           />
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               {renderSubBrandBadge(product.subBrand)}
                               <span className="text-[11px] font-mono text-slate-500 truncate">
                                 {product.sku}
                               </span>
+                              {pendingDuplicateIds.has(product.id) && (
+                                <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-[10px] font-bold uppercase">
+                                  Duplicate
+                                </span>
+                              )}
                             </div>
                             <h4 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
                               {product.name}
@@ -4605,6 +5072,24 @@ export default function ProductManagement({
                     );
                   })}
                 </div>
+
+                {/* Cursor Pagination Footer (100 docs/page from server) */}
+                {pendingHasMore && (
+                  <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Showing {allPendingProducts.length} pending products from server. More exist.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={pendingLoadingMore}
+                      onClick={() => void loadPendingFresh(true)}
+                      className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {pendingLoadingMore && <Loader2 size={13} className="animate-spin" />}
+                      <span>{pendingLoadingMore ? 'Loading more...' : 'Load more'}</span>
+                    </button>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -4933,6 +5418,9 @@ export default function ProductManagement({
           }
           setFormSuccess(message);
           setTimeout(() => setFormSuccess(''), 3500);
+        }}
+        onViewExistingProduct={(productId) => {
+          void handleViewExistingProduct(productId);
         }}
       />
 

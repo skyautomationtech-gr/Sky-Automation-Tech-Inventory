@@ -922,6 +922,42 @@ service cloud.firestore {
       );
       allow delete: if isAdminWorking();
     }
+    match /productSkuIndex/{indexKey} {
+      allow read: if isWorkingOrExempt();
+      allow create: if isWorkingOrExempt() && isValidId(indexKey) &&
+        request.resource.data.keys().hasAll(['productId', 'rawValue', 'kind']) &&
+        request.resource.data.productId is string &&
+        request.resource.data.productId.size() > 0 &&
+        request.resource.data.productId.size() <= 128 &&
+        request.resource.data.rawValue is string &&
+        request.resource.data.rawValue.size() > 0 &&
+        request.resource.data.rawValue.size() <= 128 &&
+        request.resource.data.kind == 'sku';
+      allow update: if isWorkingOrExempt() && isValidId(indexKey) &&
+        (isAdminWorking() || resource.data.productId == request.resource.data.productId) &&
+        request.resource.data.productId is string &&
+        request.resource.data.productId.size() > 0 &&
+        request.resource.data.rawValue is string;
+      allow delete: if isAdminWorking();
+    }
+    match /productBarcodeIndex/{indexKey} {
+      allow read: if isWorkingOrExempt();
+      allow create: if isWorkingOrExempt() && isValidId(indexKey) &&
+        request.resource.data.keys().hasAll(['productId', 'rawValue', 'kind']) &&
+        request.resource.data.productId is string &&
+        request.resource.data.productId.size() > 0 &&
+        request.resource.data.productId.size() <= 128 &&
+        request.resource.data.rawValue is string &&
+        request.resource.data.rawValue.size() > 0 &&
+        request.resource.data.rawValue.size() <= 128 &&
+        request.resource.data.kind == 'barcode';
+      allow update: if isWorkingOrExempt() && isValidId(indexKey) &&
+        (isAdminWorking() || resource.data.productId == request.resource.data.productId) &&
+        request.resource.data.productId is string &&
+        request.resource.data.productId.size() > 0 &&
+        request.resource.data.rawValue is string;
+      allow delete: if isAdminWorking();
+    }
     match /categories/{docId} { allow read: if isWorkingOrExempt(); allow write: if isAdminWorking(); }
     match /brands/{docId} { allow read: if isWorkingOrExempt(); allow write: if isAdminWorking(); }
     match /productColors/{docId} {

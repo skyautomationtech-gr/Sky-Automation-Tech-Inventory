@@ -5,6 +5,7 @@ import {
   getDoc, 
   getDocs, 
   getDocsFromCache,
+  getDocsFromServer,
   setDoc, 
   addDoc, 
   updateDoc, 
@@ -71,10 +72,21 @@ import {
   isOrderReturnedForDashboard,
   readDashboardInventoryInTxn,
   readDashboardSalesDailyInTxn,
+  reconcilePendingProductsCountInTxn,
+  syncCachedPendingProductsCount,
   writeDashboardInventoryDeltaInTxn,
   writeDashboardSalesDailyDeltaInTxn,
   type ProductChangePair,
 } from './dashboardSummary';
+import {
+  PRODUCT_BARCODE_INDEX_COLLECTION,
+  PRODUCT_SKU_INDEX_COLLECTION,
+  DuplicateProductKeyError,
+  collectProductUniqueKeys,
+  isDuplicateProductKeyError,
+  sanitizeIdempotencyDocId,
+  type UniqueKeyEntry,
+} from '../utils/pendingDuplicates';
 import {
   sanitizeData,
   OperationType,
@@ -1410,6 +1422,128 @@ export async function getProductsPage(
   return runFetch();
 }
 
+export interface PendingApprovalsFreshPageOptions {
+  pageSize?: number;
+  cursor?: any;
+  isSuperAdmin?: boolean;
+  actorUid?: string;
+  skipReconcile?: boolean;
+}
+
+export interface PendingApprovalsFreshPageResult extends CursorPageResult<Product> {
+  queriedCount: number;
+  loadedFromServer: boolean;
+  reconciled?: boolean;
+  previousPendingCount?: number;
+}
+
+export function syncProductBadgePendingCountCache(freshCount: number): void {
+  const safeCount = Math.max(0, Math.round(Number(freshCount) || 0));
+  const cached = localStore.get<ProductBadgeCounts>('products_badge_counts');
+  if (cached) {
+    localStore.set('products_badge_counts', {
+      ...cached,
+      pendingProductsCount: safeCount,
+      fetchedAt: Date.now(),
+    });
+  } else {
+    localStore.set('products_badge_counts', {
+      outOfStockCount: 0,
+      archiveCount: 0,
+      pendingProductsCount: safeCount,
+      deletionRequestsCount: 0,
+      fetchedAt: Date.now(),
+    });
+  }
+  syncCachedPendingProductsCount(safeCount);
+}
+
+/**
+ * Strictly server-fresh Pending Approvals reader.
+ * Bypasses productsPageMemoryCache, localStore, and Firestore IndexedDB persistentLocalCache.
+ * Uses existing composite index: products (archived ASC, status ASC).
+ * When the first page loads fully (!cursor && !hasMore), updates the sidebar badge immediately
+ * and (for Super Admin only) reconciles dashboard_summary/inventory.pendingProductsCount in a single txn.
+ */
+export async function getPendingApprovalsFreshPage(
+  options: PendingApprovalsFreshPageOptions = {}
+): Promise<PendingApprovalsFreshPageResult> {
+  const safePageSize = Math.max(1, Math.min(options.pageSize ?? 100, 100));
+  const isFirstPage = !options.cursor;
+
+  if (!auth?.currentUser) {
+    return {
+      items: [],
+      lastDoc: null,
+      hasMore: false,
+      queriedCount: 0,
+      loadedFromServer: false,
+    };
+  }
+
+  const colRef = collection(db, 'products');
+  const constraints: any[] = [
+    where('archived', '==', false),
+    where('status', '==', 'pending_review'),
+    orderBy(documentId()),
+  ];
+
+  if (options.cursor) {
+    const cursorId =
+      typeof options.cursor === 'string'
+        ? options.cursor
+        : typeof options.cursor?.id === 'string'
+          ? options.cursor.id
+          : null;
+    if (cursorId) {
+      constraints.push(startAfter(cursorId));
+    } else {
+      constraints.push(startAfter(options.cursor));
+    }
+  }
+  constraints.push(limit(safePageSize + 1));
+
+  const q = query(colRef, ...constraints);
+  const snap = await getDocsFromServer(q);
+  const docs = snap.docs || [];
+  perfTrackRead('products/pendingFreshPage', snap.size || 1);
+
+  const hasMore = docs.length > safePageSize;
+  const sliceDocs = hasMore ? docs.slice(0, safePageSize) : docs;
+  const items = sliceDocs.map((d: any) => normalizeProduct(d.id, d.data()));
+  const lastDoc = sliceDocs.length > 0 ? sliceDocs[sliceDocs.length - 1] : null;
+
+  let reconciled: boolean | undefined;
+  let previousPendingCount: number | undefined;
+
+  if (isFirstPage && !hasMore) {
+    syncProductBadgePendingCountCache(items.length);
+    if (options.isSuperAdmin && !options.skipReconcile) {
+      try {
+        const res = await reconcilePendingProductsCountInTxn(
+          items.length,
+          options.actorUid || auth?.currentUser?.uid
+        );
+        reconciled = res.reconciled;
+        previousPendingCount = res.previousCount;
+      } catch (err) {
+        if (isBreakerOrQuotaStopError(err)) throw err;
+        console.warn('Pending counter reconcile notice:', err);
+      }
+    }
+  }
+
+  return {
+    items,
+    lastDoc,
+    hasMore,
+    queriedCount: snap.size ?? docs.length,
+    loadedFromServer: true,
+    reconciled,
+    previousPendingCount,
+  };
+}
+
 export async function getLowStockProductsBounded(
   limitCount: number = 30,
   forceRefresh: boolean = false
@@ -1831,10 +1965,38 @@ export async function checkProductVariantHasHistory(
   return { hasHistory: false };
 }
 
-export async function addProduct(product: Omit<Product, 'id'>, userId: string, userName: string): Promise<string> {
+function getUniqueIndexCollectionName(kind: 'sku' | 'barcode'): string {
+  return kind === 'sku' ? PRODUCT_SKU_INDEX_COLLECTION : PRODUCT_BARCODE_INDEX_COLLECTION;
+}
+
+function buildUniqueIndexPayload(
+  entry: UniqueKeyEntry,
+  productId: string,
+  productName: string,
+  nowTs: number
+) {
+  return sanitizeData({
+    key: entry.docId,
+    rawValue: String(entry.rawValue || '').slice(0, 128),
+    kind: entry.kind,
+    source: entry.source,
+    productId: String(productId).slice(0, 128),
+    productName: String(productName || '').slice(0, 160),
+    createdAt: nowTs,
+    updatedAt: nowTs,
+  });
+}
+
+export async function addProduct(
+  product: Omit<Product, 'id'>,
+  userId: string,
+  userName: string,
+  options?: { idempotencyId?: string }
+): Promise<string> {
   try {
     const colRef = collection(db, 'products');
-    const newProdRef = doc(colRef);
+    const idempotentDocId = sanitizeIdempotencyDocId(options?.idempotencyId);
+    const newProdRef = idempotentDocId ? doc(db, 'products', idempotentDocId) : doc(colRef);
     const preparedVariants = prepareVariantsForWrite(
       product.variants,
       product.sellingPrice,
@@ -1855,6 +2017,7 @@ export async function addProduct(product: Omit<Product, 'id'>, userId: string, u
     };
     const sanitizedProduct = sanitizeData({
       ...product,
+      archived: Boolean(product.archived),
       variants: preparedVariants,
       images: normalizedImages,
       imageUrls: normalizedImages,
@@ -1868,10 +2031,54 @@ export async function addProduct(product: Omit<Product, 'id'>, userId: string, u
       createdAt: product.createdAt || nowTs
     });
 
+    const { skuKeys, barcodeKeys } = collectProductUniqueKeys(sanitizedProduct as Partial<Product>);
+    const allUniqueEntries = [...skuKeys, ...barcodeKeys];
+
     let createdStockLog: StockLog | null = null;
+    let alreadyExisted = false;
+
     await runTransaction(db, async (txn) => {
-      const prevInvSummary = await readDashboardInventoryInTxn(txn);
+      // Idempotency guard: if retrying the same form session ID, return existing doc without duplicating writes/counters
+      if (idempotentDocId) {
+        const existingProdSnap = await txn.get(newProdRef);
+        if (existingProdSnap.exists()) {
+          alreadyExisted = true;
+          return;
+        }
+      }
+
+      const [prevInvSummary, indexSnaps] = await Promise.all([
+        readDashboardInventoryInTxn(txn),
+        Promise.all(
+          allUniqueEntries.map((entry) =>
+            txn.get(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId))
+          )
+        ),
+      ]);
+
+      for (let i = 0; i < allUniqueEntries.length; i += 1) {
+        const entry = allUniqueEntries[i];
+        const snap = indexSnaps[i];
+        if (snap && snap.exists()) {
+          const data = snap.data() as any;
+          const ownerId = String(data?.productId || '');
+          if (ownerId && ownerId !== newProdRef.id) {
+            throw new DuplicateProductKeyError({
+              kind: entry.kind,
+              value: entry.rawValue,
+              existingProductId: ownerId,
+              existingProductName: String(data?.productName || ''),
+            });
+          }
+        }
+      }
+
       txn.set(newProdRef, sanitizedProduct);
+      for (const entry of allUniqueEntries) {
+        const idxRef = doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId);
+        txn.set(idxRef, buildUniqueIndexPayload(entry, newProdRef.id, product.name, nowTs));
+      }
+
       if (totalQty > 0) {
         const logRef = doc(collection(db, 'stockLogs'));
         const logPayload = sanitizeData({
@@ -1904,6 +2111,11 @@ export async function addProduct(product: Omit<Product, 'id'>, userId: string, u
         nowTs
       );
     });
+
+    if (alreadyExisted) {
+      return newProdRef.id;
+    }
+
     perfTrackWrite('products/addProduct', 1);
 
     const newProductObj = normalizeProduct(newProdRef.id, sanitizedProduct);
@@ -1917,6 +2129,9 @@ export async function addProduct(product: Omit<Product, 'id'>, userId: string, u
 
     return newProdRef.id;
   } catch (error) {
+    if (isDuplicateProductKeyError(error)) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.CREATE, 'products');
   }
 }
@@ -1949,8 +2164,12 @@ export async function updateProduct(id: string, updatedFields: Partial<Product>)
     }
     const docRef = doc(db, 'products', id);
     const sanitizedData = sanitizeData(payload);
+    const affectsUniqueKeys =
+      payload.sku !== undefined ||
+      payload.barcodeValue !== undefined ||
+      payload.variants !== undefined;
     const affectsInventorySummary =
-      payload.variants !== undefined ||
+      affectsUniqueKeys ||
       payload.costPrice !== undefined ||
       payload.reorderThreshold !== undefined ||
       payload.archived !== undefined ||
@@ -1971,15 +2190,91 @@ export async function updateProduct(id: string, updatedFields: Partial<Product>)
         ]);
         const oldProd = oldSnap.exists() ? ({ id, ...(oldSnap.data() as Product) } as Product) : null;
         capturedOldProd = oldProd;
+        const mergedNew = oldProd ? ({ ...oldProd, ...sanitizedData, id } as Product) : null;
+
+        let keysToClaim: UniqueKeyEntry[] = [];
+        let keysToRelease: UniqueKeyEntry[] = [];
+        let releaseSnaps: any[] = [];
+
+        if (affectsUniqueKeys && oldProd && mergedNew) {
+          const oldCollected = collectProductUniqueKeys(oldProd);
+          const newCollected = collectProductUniqueKeys(mergedNew);
+          const oldMap = new Map<string, UniqueKeyEntry>();
+          [...oldCollected.skuKeys, ...oldCollected.barcodeKeys].forEach((e) =>
+            oldMap.set(`${e.kind}:${e.docId}`, e)
+          );
+          const newMap = new Map<string, UniqueKeyEntry>();
+          [...newCollected.skuKeys, ...newCollected.barcodeKeys].forEach((e) =>
+            newMap.set(`${e.kind}:${e.docId}`, e)
+          );
+
+          keysToClaim = Array.from(newMap.entries())
+            .filter(([k]) => !oldMap.has(k))
+            .map(([, v]) => v);
+          keysToRelease = Array.from(oldMap.entries())
+            .filter(([k]) => !newMap.has(k))
+            .map(([, v]) => v);
+
+          if (keysToClaim.length > 0 || keysToRelease.length > 0) {
+            const [claimSnaps, relSnaps] = await Promise.all([
+              Promise.all(
+                keysToClaim.map((entry) =>
+                  txn.get(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId))
+                )
+              ),
+              Promise.all(
+                keysToRelease.map((entry) =>
+                  txn.get(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId))
+                )
+              ),
+            ]);
+            releaseSnaps = relSnaps;
+
+            for (let i = 0; i < keysToClaim.length; i += 1) {
+              const entry = keysToClaim[i];
+              const snap = claimSnaps[i];
+              if (snap && snap.exists()) {
+                const data = snap.data() as any;
+                const ownerId = String(data?.productId || '');
+                if (ownerId && ownerId !== id) {
+                  throw new DuplicateProductKeyError({
+                    kind: entry.kind,
+                    value: entry.rawValue,
+                    existingProductId: ownerId,
+                    existingProductName: String(data?.productName || ''),
+                  });
+                }
+              }
+            }
+          }
+        }
+
+        const nowTs = Date.now();
         txn.update(docRef, sanitizedData);
-        if (oldProd) {
-          const mergedNew = { ...oldProd, ...sanitizedData, id } as Product;
+
+        if (keysToClaim.length > 0 && mergedNew) {
+          for (const entry of keysToClaim) {
+            const idxRef = doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId);
+            txn.set(idxRef, buildUniqueIndexPayload(entry, id, mergedNew.name, nowTs));
+          }
+        }
+        if (keysToRelease.length > 0) {
+          for (let i = 0; i < keysToRelease.length; i += 1) {
+            const entry = keysToRelease[i];
+            const snap = releaseSnaps[i];
+            if (snap && snap.exists() && String(snap.data()?.productId || '') === id) {
+              txn.delete(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId));
+            }
+          }
+        }
+
+        if (oldProd && mergedNew) {
           writeDashboardInventoryDeltaInTxn(
             txn,
             prevInvSummary,
             [{ productId: id, oldProduct: oldProd, newProduct: mergedNew }],
             auth?.currentUser?.uid,
-            Date.now()
+            nowTs
           );
         }
       });
@@ -2000,6 +2295,9 @@ export async function updateProduct(id: string, updatedFields: Partial<Product>)
     const updatedObj = { id, ...payload } as Product;
     pushProductToReseller(updatedObj, 'update').catch(e => console.warn('Auto reseller sync failed:', e));
   } catch (error) {
+    if (isDuplicateProductKeyError(error)) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.UPDATE, 'products/' + id);
   }
 }
@@ -2047,7 +2345,28 @@ export async function deleteProduct(id: string): Promise<void> {
         readDashboardInventoryInTxn(txn),
       ]);
       const oldProd = oldSnap.exists() ? ({ id, ...(oldSnap.data() as Product) } as Product) : null;
+      const ownedEntries = oldProd
+        ? (() => {
+            const c = collectProductUniqueKeys(oldProd);
+            return [...c.skuKeys, ...c.barcodeKeys];
+          })()
+        : [];
+      const indexSnaps =
+        ownedEntries.length > 0
+          ? await Promise.all(
+              ownedEntries.map((entry) =>
+                txn.get(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId))
+              )
+            )
+          : [];
+
       txn.delete(docRef);
+      for (let i = 0; i < ownedEntries.length; i += 1) {
+        const snap = indexSnaps[i];
+        if (snap && snap.exists() && String(snap.data()?.productId || '') === id) {
+          txn.delete(doc(db, getUniqueIndexCollectionName(ownedEntries[i].kind), ownedEntries[i].docId));
+        }
+      }
       if (oldProd) {
         writeDashboardInventoryDeltaInTxn(
           txn,
@@ -2062,6 +2381,121 @@ export async function deleteProduct(id: string): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, 'products/' + id);
   }
+}
+
+export interface BatchDeletePendingDuplicatesResult {
+  deletedIds: string[];
+  skippedIds: string[];
+  newPendingCount: number | null;
+}
+
+/**
+ * Super Admin duplicate cleanup helper.
+ * Deletes ONLY pending_review, non-archived docs passed in productIds, releases any
+ * productSkuIndex / productBarcodeIndex docs owned by those deleted IDs, and decrements
+ * dashboard_summary/inventory.pendingProductsCount in the same transaction.
+ */
+export async function batchDeletePendingDuplicates(
+  productIds: string[],
+  actorUid?: string
+): Promise<BatchDeletePendingDuplicatesResult> {
+  const uniqueIds = Array.from(
+    new Set(productIds.map((id) => String(id || '').trim()).filter(Boolean))
+  );
+  if (uniqueIds.length === 0) {
+    return { deletedIds: [], skippedIds: [], newPendingCount: null };
+  }
+
+  const deletedIds: string[] = [];
+  const skippedIds: string[] = [];
+  let newPendingCount: number | null = null;
+  const CHUNK_SIZE = 25;
+
+  for (let start = 0; start < uniqueIds.length; start += CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(start, start + CHUNK_SIZE);
+    await runTransaction(db, async (txn) => {
+      const [prodSnaps, prevInvSummary] = await Promise.all([
+        Promise.all(chunk.map((pid) => txn.get(doc(db, 'products', pid)))),
+        readDashboardInventoryInTxn(txn),
+      ]);
+
+      const eligible: Array<{ id: string; product: Product }> = [];
+      const chunkSkipped: string[] = [];
+      const indexEntryMap = new Map<string, UniqueKeyEntry>();
+
+      for (let i = 0; i < chunk.length; i += 1) {
+        const pid = chunk[i];
+        const snap = prodSnaps[i];
+        if (!snap || !snap.exists()) {
+          chunkSkipped.push(pid);
+          continue;
+        }
+        const data = snap.data() as Product;
+        if (data.status !== 'pending_review' || data.archived === true) {
+          chunkSkipped.push(pid);
+          continue;
+        }
+        const fullProd = { ...data, id: pid } as Product;
+        eligible.push({ id: pid, product: fullProd });
+        const { skuKeys, barcodeKeys } = collectProductUniqueKeys(fullProd);
+        [...skuKeys, ...barcodeKeys].forEach((entry) => {
+          indexEntryMap.set(`${entry.kind}:${entry.docId}`, entry);
+        });
+      }
+
+      const indexEntries = Array.from(indexEntryMap.values());
+      const indexSnaps =
+        indexEntries.length > 0
+          ? await Promise.all(
+              indexEntries.map((entry) =>
+                txn.get(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId))
+              )
+            )
+          : [];
+
+      const deletedIdSet = new Set(eligible.map((e) => e.id));
+      for (const item of eligible) {
+        txn.delete(doc(db, 'products', item.id));
+      }
+      for (let i = 0; i < indexEntries.length; i += 1) {
+        const snap = indexSnaps[i];
+        if (snap && snap.exists() && deletedIdSet.has(String(snap.data()?.productId || ''))) {
+          txn.delete(doc(db, getUniqueIndexCollectionName(indexEntries[i].kind), indexEntries[i].docId));
+        }
+      }
+
+      if (eligible.length > 0) {
+        const changes: ProductChangePair[] = eligible.map((e) => ({
+          productId: e.id,
+          oldProduct: e.product,
+          newProduct: null,
+        }));
+        writeDashboardInventoryDeltaInTxn(
+          txn,
+          prevInvSummary,
+          changes,
+          actorUid || auth?.currentUser?.uid,
+          Date.now()
+        );
+        const prevPending = Math.max(0, Math.round(Number(prevInvSummary?.pendingProductsCount) || 0));
+        newPendingCount = Math.max(0, prevPending - eligible.length);
+      } else {
+        newPendingCount = Math.max(0, Math.round(Number(prevInvSummary?.pendingProductsCount) || 0));
+      }
+
+      eligible.forEach((e) => deletedIds.push(e.id));
+      chunkSkipped.forEach((pid) => skippedIds.push(pid));
+    });
+  }
+
+  for (const pid of deletedIds) {
+    removeProductFromCaches(pid);
+  }
+  if (newPendingCount !== null) {
+    syncProductBadgePendingCountCache(newPendingCount);
+  }
+  perfTrackWrite('products/batchDeletePendingDuplicates', deletedIds.length);
+  return { deletedIds, skippedIds, newPendingCount };
 }
 
 export function getUniqueBarcodeValue(prefix: string, products: Product[], generatedInSession?: Set<string>): string {

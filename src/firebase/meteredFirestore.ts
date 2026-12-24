@@ -16,6 +16,7 @@ import {
   getDocFromServer as fbGetDocFromServer,
   getDocs as fbGetDocs,
   getDocsFromCache as fbGetDocsFromCache,
+  getDocsFromServer as fbGetDocsFromServer,
   getFirestore,
   increment,
   initializeFirestore,
@@ -1051,6 +1052,7 @@ export function getCircuitBreakerTrips(): CircuitBreakerTrip[] {
 export interface MeteredFirestoreMockHandlers {
   getDocs?: (q: any) => Promise<any>;
   getDocsFromCache?: (q: any) => Promise<any>;
+  getDocsFromServer?: (q: any) => Promise<any>;
   getDoc?: (ref: any) => Promise<any>;
   getDocFromCache?: (ref: any) => Promise<any>;
   getCountFromServer?: (q: any) => Promise<any>;
@@ -1252,6 +1254,28 @@ export const getDocsFromCache = (async (q: any) => {
   });
   return snap;
 }) as unknown as typeof fbGetDocsFromCache;
+
+export const getDocsFromServer = (async (q: any) => {
+  const site = captureCallSite();
+  const col = extractFirestoreCollection(q);
+  const screenAtCall = currentScreen;
+  checkCircuitBreaker(site, 'getDocsFromServer', col, screenAtCall);
+  checkFinanceQuotaCap(screenAtCall, col);
+  const snap = mockHandlers?.getDocsFromServer
+    ? await mockHandlers.getDocsFromServer(q)
+    : mockHandlers?.getDocs
+    ? await mockHandlers.getDocs(q)
+    : await fbGetDocsFromServer(q);
+  const docsRead = Math.max(1, Number(snap?.size || 0));
+  recordOp({
+    op: 'getDocsFromServer',
+    collection: col,
+    callSite: site,
+    reads: docsRead,
+    screenOverride: screenAtCall,
+  });
+  return snap;
+}) as unknown as typeof fbGetDocsFromServer;
 
 export const getCountFromServer = (async (q: any) => {
   const site = captureCallSite();

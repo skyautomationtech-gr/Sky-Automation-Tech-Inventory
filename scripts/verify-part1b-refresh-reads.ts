@@ -517,14 +517,24 @@ async function verifyMockedMutationReadsAndCaches() {
     const startupReadsOnAdd = readLog.filter(
       (r) =>
         r.target !== `${DASHBOARD_SUMMARY_COLLECTION}/${DASHBOARD_INVENTORY_DOC_ID}` &&
-        r.target !== `products/${newProdId}`
+        r.target !== `products/${newProdId}` &&
+        !r.target.startsWith('productSkuIndex/') &&
+        !r.target.startsWith('productBarcodeIndex/')
     );
     assert.equal(
       startupReadsOnAdd.length,
       0,
       `Saving a product must trigger 0 startup queries! Unexpected reads: ${JSON.stringify(startupReadsOnAdd)}`
     );
-    assert.equal(readLog.length, 1, `addProduct must perform only 1 transaction read (dashboard_summary/inventory), got ${readLog.length}`);
+    assert.equal(
+      readLog.filter((r) => r.op !== 'getDoc').length,
+      0,
+      'Saving a product must trigger 0 collection queries'
+    );
+    assert.ok(
+      readLog.length <= 2,
+      `addProduct should perform only summary + SKU uniqueness index reads (<=2), got ${readLog.length}`
+    );
     assert.equal(
       readLog.filter((r) => r.op === 'getCountFromServer').length,
       0,

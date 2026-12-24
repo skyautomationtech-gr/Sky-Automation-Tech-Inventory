@@ -10,6 +10,7 @@ import {
   onSnapshot as fbOnSnapshot,
   orderBy as fbOrderBy,
   query as fbQuery,
+  runTransaction as fbRunTransaction,
   where as fbWhere,
   writeBatch as fbWriteBatch,
   type Transaction,
@@ -100,6 +101,7 @@ export interface DashboardSummaryAdapter {
   getDoc: (ref: any) => Promise<any>;
   getDocs: (q: any) => Promise<any>;
   getCountFromServer: (q: any) => Promise<any>;
+  runTransaction: <T = any>(firestore: any, updateFunction: (txn: any) => Promise<T>) => Promise<T>;
   writeBatch: (firestore: any) => any;
   onSnapshot: (ref: any, onNext: (snap: any) => void, onError?: (err: any) => void) => () => void;
 }
@@ -117,6 +119,7 @@ const defaultAdapter: DashboardSummaryAdapter = {
   getDoc: (ref) => fbGetDoc(ref),
   getDocs: (q) => fbGetDocs(q),
   getCountFromServer: (q) => fbGetCountFromServer(q),
+  runTransaction: (firestore, updateFunction) => fbRunTransaction(firestore, updateFunction),
   writeBatch: (firestore) => fbWriteBatch(firestore),
   onSnapshot: (ref, onNext, onError) => fbOnSnapshot(ref, onNext, onError),
 };
@@ -168,6 +171,73 @@ export function resetDashboardSummaryCache(): void {
 
 export function getCachedDashboardInventorySummary(): DashboardInventorySummaryDoc | null {
   return cachedInventorySummary?.data || null;
+}
+
+/**
+ * Updates only the in-memory cached pendingProductsCount (0 reads/writes) and notifies
+ * watchers (including App.tsx sidebar badge) immediately.
+ */
+export function syncCachedPendingProductsCount(freshCount: number, nowMs: number = Date.now()): void {
+  const safeCount = Math.max(0, Math.round(Number(freshCount) || 0));
+  const base = cachedInventorySummary?.data || createEmptyInventorySummary(nowMs);
+  setCachedInventorySummary(
+    {
+      ...base,
+      pendingProductsCount: safeCount,
+      updatedAt: Math.max(base.updatedAt || 0, nowMs),
+    },
+    nowMs
+  );
+}
+
+/**
+ * Single-transaction reconciliation of dashboard_summary/inventory.pendingProductsCount
+ * against a fully loaded fresh server pending list. Never runs in a loop.
+ */
+export async function reconcilePendingProductsCountInTxn(
+  freshCount: number,
+  actorUid?: string,
+  nowMs: number = Date.now()
+): Promise<{ reconciled: boolean; previousCount: number; newCount: number }> {
+  const safeFresh = Math.max(0, Math.round(Number(freshCount) || 0));
+  const firestore = activeAdapter.getDb();
+  const invRef = getDashboardInventoryDocRef();
+
+  let previousCount = 0;
+  let reconciled = false;
+  let nextDoc: DashboardInventorySummaryDoc | null = null;
+
+  await activeAdapter.runTransaction(firestore, async (txn: any) => {
+    const snap = await txn.get(invRef);
+    const exists = Boolean(snap && typeof snap.exists === 'function' ? snap.exists() : snap?.exists);
+    const raw = exists && snap ? (typeof snap.data === 'function' ? snap.data() : snap.data) : null;
+    const base = normalizeDashboardInventoryDoc(raw, nowMs);
+    previousCount = Math.max(0, Math.round(Number(base.pendingProductsCount) || 0));
+
+    if (previousCount === safeFresh && exists) {
+      nextDoc = base;
+      reconciled = false;
+      return;
+    }
+
+    const updated: DashboardInventorySummaryDoc = {
+      ...base,
+      pendingProductsCount: safeFresh,
+      updatedAt: nowMs,
+      ...(actorUid ? { updatedBy: String(actorUid).slice(0, 128) } : base.updatedBy ? { updatedBy: base.updatedBy } : {}),
+    };
+    txn.set(invRef, serializeDashboardInventoryDoc(updated));
+    nextDoc = updated;
+    reconciled = true;
+  });
+
+  if (nextDoc) {
+    setCachedInventorySummary(nextDoc, nowMs);
+  } else {
+    syncCachedPendingProductsCount(safeFresh, nowMs);
+  }
+
+  return { reconciled, previousCount, newCount: safeFresh };
 }
 
 // ==========================================

@@ -343,6 +343,13 @@ async function run() {
   // Verify post-reset updates
   const findReset = (col: string, id: string) => resetCalls.find((r) => r.col === col && r.id === id);
   assert.equal(findReset('settings', 'invoiceCounters')?.patch.nextNumber, 0);
+  assert.equal(findReset('settings', 'invoiceCounters')?.patch.gzCounter, 0);
+  assert.equal(findReset('settings', 'invoiceCounters')?.patch.rtxCounter, 0);
+  assert.equal(findReset('settings', 'invoiceCounters')?.patch.countersByBrand?.GZ, 0);
+  assert.equal(findReset('settings', 'invoiceCounters')?.patch.countersByBrand?.RTX, 0);
+  assert.equal(findReset('settings', 'customerCounter')?.patch.count, 0);
+  assert.equal(findReset('settings', 'preOrderCounter')?.patch.count, 0);
+  assert.equal(findReset('settings', 'supplierCounter')?.patch.count, 0);
   assert.equal(findReset('settings', 'customerCounter')?.patch.nextNumber, 0);
   assert.equal(findReset('settings', 'preOrderCounter')?.patch.nextNumber, 0);
   assert.equal(findReset('settings', 'supplierCounter')?.patch.nextNumber, 0);

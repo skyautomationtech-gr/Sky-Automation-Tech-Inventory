@@ -85,6 +85,10 @@ import {
   resolveDefaultSellingSubBrand,
   resolveSubBrandMeta,
 } from '../utils/subBrands';
+import {
+  generateProductIdempotencyId,
+  isDuplicateProductKeyError,
+} from '../utils/pendingDuplicates';
 
 interface ProductFormModalProps {
   isOpen: boolean;
@@ -115,6 +119,7 @@ interface ProductFormModalProps {
     product?: Product;
     isNew?: boolean;
   }) => void;
+  onViewExistingProduct?: (productId: string) => void;
 }
 
 export default function ProductFormModal({
@@ -139,6 +144,7 @@ export default function ProductFormModal({
   onColorAdded,
   onModelAdded,
   onSaved,
+  onViewExistingProduct,
 }: ProductFormModalProps) {
   const canViewCost = canViewProductCost(user, rolePermissions) && (!isStaff || user?.permissionOverrides?.viewProductCost === true);
   const hideCostFields = !canViewCost;
@@ -230,6 +236,41 @@ export default function ProductFormModal({
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [slowWriteWarning, setSlowWriteWarning] = useState(false);
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false
+  );
+  const [duplicateConflict, setDuplicateConflict] = useState<{
+    productId: string;
+    productName: string;
+    kind: 'sku' | 'barcode';
+    value: string;
+  } | null>(null);
+  const formSessionIdRef = useRef<string>('');
+  const submitInFlightRef = useRef<boolean>(false);
+  const slowWriteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    setIsOffline(navigator.onLine === false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (slowWriteTimerRef.current) {
+        clearTimeout(slowWriteTimerRef.current);
+        slowWriteTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const [showCombGenerator, setShowCombGenerator] = useState(false);
@@ -319,8 +360,18 @@ export default function ProductFormModal({
       }
     });
     uploadPromisesRef.current.clear();
+    setDuplicateConflict(null);
+    setFormError('');
+    setFormSuccess('');
+    setSlowWriteWarning(false);
+    submitInFlightRef.current = false;
+    if (slowWriteTimerRef.current) {
+      clearTimeout(slowWriteTimerRef.current);
+      slowWriteTimerRef.current = null;
+    }
 
     if (editModeProduct) {
+      formSessionIdRef.current = '';
       setIsSkuDirty(true);
       setFormName(editModeProduct.name || '');
       setFormSku(editModeProduct.sku || '');
@@ -386,6 +437,8 @@ export default function ProductFormModal({
       setWizardStep(1);
       setWizardMaxStep(5);
     } else {
+      // One stable idempotency ID per Add Product form session (reused on retry of the same form)
+      formSessionIdRef.current = generateProductIdempotencyId();
       setIsSkuDirty(false);
       setFormName('');
       const mainCats = categories.filter((c) => c.level === 'main' || !c.level);
@@ -1062,9 +1115,16 @@ export default function ProductFormModal({
       return;
     }
 
-    if (submitting || waitingForUploads) return;
+    if (submitInFlightRef.current || submitting || waitingForUploads) return;
     setFormError('');
     setFormSuccess('');
+    setDuplicateConflict(null);
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setIsOffline(true);
+      setFormError('You are offline — product is NOT saved yet. Reconnect and press Submit once.');
+      return;
+    }
 
     if (!validateStep(1)) {
       setFormError('Please complete Step 1 with valid details before saving.');
@@ -1082,16 +1142,61 @@ export default function ProductFormModal({
       return;
     }
     const finalSku = formSku.trim().toUpperCase();
-    const isDuplicateSku = products.some(
+    const existingSkuMatch = products.find(
       (p) =>
-        p.sku.toUpperCase() === finalSku &&
         (!editModeProduct || p.id !== editModeProduct.id) &&
-        !p.archived
+        !p.archived &&
+        ((p.sku || '').trim().toUpperCase() === finalSku ||
+          (Array.isArray(p.variants) &&
+            p.variants.some((v) => (v.variantSku || '').trim().toUpperCase() === finalSku)))
     );
-    if (isDuplicateSku) {
-      setFormError(`SKU Code "${finalSku}" is already assigned to another active product.`);
+    if (existingSkuMatch) {
+      setDuplicateConflict({
+        productId: existingSkuMatch.id,
+        productName: existingSkuMatch.name || '',
+        kind: 'sku',
+        value: finalSku,
+      });
+      setFormError(
+        `A product with this SKU already exists: ${finalSku}${existingSkuMatch.name ? ` ("${existingSkuMatch.name}")` : ''}.`
+      );
       setWizardStep(1);
       return;
+    }
+
+    // Check variant SKU collisions locally (in addition to server-side transaction index enforcement)
+    const seenVariantSkus = new Set<string>();
+    for (let vi = 0; vi < formVariants.length; vi += 1) {
+      const v = formVariants[vi];
+      const vSku = (v.variantSku || '').trim().toUpperCase() || `${finalSku}-V${vi + 1}`;
+      if (seenVariantSkus.has(vSku)) {
+        setFormError(`Duplicate variant SKU inside this form: ${vSku}. Each variant must have a unique SKU.`);
+        setWizardStep(3);
+        return;
+      }
+      seenVariantSkus.add(vSku);
+
+      const otherProdMatch = products.find(
+        (p) =>
+          (!editModeProduct || p.id !== editModeProduct.id) &&
+          !p.archived &&
+          ((p.sku || '').trim().toUpperCase() === vSku ||
+            (Array.isArray(p.variants) &&
+              p.variants.some((ov) => (ov.variantSku || '').trim().toUpperCase() === vSku)))
+      );
+      if (otherProdMatch) {
+        setDuplicateConflict({
+          productId: otherProdMatch.id,
+          productName: otherProdMatch.name || '',
+          kind: 'sku',
+          value: vSku,
+        });
+        setFormError(
+          `A product with this SKU already exists: ${vSku}${otherProdMatch.name ? ` ("${otherProdMatch.name}")` : ''}.`
+        );
+        setWizardStep(3);
+        return;
+      }
     }
 
     for (const v of formVariants) {
@@ -1140,7 +1245,17 @@ export default function ProductFormModal({
       return;
     }
 
+    // Synchronous mutex prevents rapid double-clicks before React state updates
+    if (submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
     setSubmitting(true);
+    setSlowWriteWarning(false);
+    if (slowWriteTimerRef.current) {
+      clearTimeout(slowWriteTimerRef.current);
+    }
+    slowWriteTimerRef.current = setTimeout(() => {
+      setSlowWriteWarning(true);
+    }, 4000);
 
     let finalStatus: 'pending_review' | 'approved' | 'rejected' = 'approved';
     if (isPendingEditContext) {
@@ -1333,13 +1448,17 @@ export default function ProductFormModal({
         };
         nextEditHistory = [initialHistory];
 
+        if (!formSessionIdRef.current) {
+          formSessionIdRef.current = generateProductIdempotencyId();
+        }
         targetProductId = await addProduct(
           {
             ...basePayload,
             editHistory: nextEditHistory,
           },
           user?.id || '',
-          user?.name || 'Operator'
+          user?.name || 'Operator',
+          { idempotencyId: formSessionIdRef.current }
         );
 
         if (finalStatus === 'pending_review') {
@@ -1381,11 +1500,35 @@ export default function ProductFormModal({
         product: savedProduct,
         isNew: !editModeProduct,
       });
+      formSessionIdRef.current = '';
+      if (slowWriteTimerRef.current) {
+        clearTimeout(slowWriteTimerRef.current);
+        slowWriteTimerRef.current = null;
+      }
+      setSlowWriteWarning(false);
+      submitInFlightRef.current = false;
       setSubmitting(false);
       onClose();
     } catch (err: any) {
       console.error(err);
-      setFormError(err?.message || 'Failed to save product record.');
+      if (slowWriteTimerRef.current) {
+        clearTimeout(slowWriteTimerRef.current);
+        slowWriteTimerRef.current = null;
+      }
+      setSlowWriteWarning(false);
+      submitInFlightRef.current = false;
+      if (isDuplicateProductKeyError(err)) {
+        setDuplicateConflict({
+          productId: err.existingProductId,
+          productName: err.existingProductName,
+          kind: err.kind,
+          value: err.value,
+        });
+        setFormError(err.message);
+        if (err.kind === 'sku') setWizardStep(1);
+      } else {
+        setFormError(err?.message || 'Product not saved yet — failed to save product record. Please check connection and retry.');
+      }
       setSubmitting(false);
     }
   };
@@ -1437,10 +1580,45 @@ export default function ProductFormModal({
 
         {/* Main Wizard Body */}
         <form onSubmit={handleFormSubmit} className="p-6 flex-1 space-y-5">
+          {isOffline && (
+            <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 p-3.5 rounded-xl text-xs font-semibold flex items-start gap-2">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-500" />
+              <span>
+                You are offline — changes are <strong>not saved yet</strong>. Reconnect to the internet before submitting.
+              </span>
+            </div>
+          )}
+
+          {submitting && slowWriteWarning && (
+            <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 p-3.5 rounded-xl text-xs font-semibold flex items-start gap-2">
+              <Loader2 size={16} className="shrink-0 mt-0.5 text-amber-500 animate-spin" />
+              <span>
+                Slow connection — <strong>not saved yet</strong>. Keep this form open and do not submit again; waiting for server confirmation.
+              </span>
+            </div>
+          )}
+
           {formError && (
-            <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 p-3.5 rounded-xl text-xs font-semibold flex items-start gap-2">
-              <AlertCircle size={16} className="shrink-0 mt-0.5 text-rose-500" />
-              <span>{formError}</span>
+            <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 p-3.5 rounded-xl text-xs font-semibold flex flex-col gap-2">
+              <div className="flex items-start gap-2">
+                <AlertCircle size={16} className="shrink-0 mt-0.5 text-rose-500" />
+                <span>{formError}</span>
+              </div>
+              {duplicateConflict?.productId && onViewExistingProduct && (
+                <div className="pl-6">
+                  <button
+                    type="button"
+                    onClick={() => onViewExistingProduct(duplicateConflict.productId)}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold underline text-rose-800 dark:text-rose-200 hover:opacity-80 cursor-pointer"
+                  >
+                    <ExternalLink size={13} />
+                    <span>
+                      View existing product
+                      {duplicateConflict.productName ? ` ("${duplicateConflict.productName}")` : ''}
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -3034,7 +3212,7 @@ export default function ProductFormModal({
             {editModeProduct && wizardStep < 5 && (
               <button
                 type="button"
-                disabled={submitting || waitingForUploads || hasFailedImages}
+                disabled={submitting || waitingForUploads || hasFailedImages || isOffline}
                 onClick={(e) => handleFormSubmit(e as any)}
                 className="px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
@@ -3046,7 +3224,7 @@ export default function ProductFormModal({
                 ) : (
                   <>
                     <Check size={14} />
-                    <span>{submitting ? 'Saving...' : 'Save Changes'}</span>
+                    <span>{submitting ? 'Saving to server...' : isOffline ? 'Offline — Not Saved' : 'Save Changes'}</span>
                   </>
                 )}
               </button>
@@ -3064,7 +3242,7 @@ export default function ProductFormModal({
             ) : (
               <button
                 type="button"
-                disabled={submitting || waitingForUploads || hasFailedImages}
+                disabled={submitting || waitingForUploads || hasFailedImages || isOffline}
                 onClick={(e) => handleFormSubmit(e as any)}
                 className="px-5 py-2.5 bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
@@ -3076,7 +3254,12 @@ export default function ProductFormModal({
                 ) : submitting ? (
                   <>
                     <Loader2 size={14} className="animate-spin" />
-                    <span>Saving...</span>
+                    <span>{slowWriteWarning ? 'Not saved yet — waiting...' : 'Saving to server...'}</span>
+                  </>
+                ) : isOffline ? (
+                  <>
+                    <AlertTriangle size={14} />
+                    <span>Offline — Not Saved</span>
                   </>
                 ) : (
                   <>
