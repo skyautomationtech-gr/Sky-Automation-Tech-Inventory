@@ -1,5 +1,5 @@
 import React, { Suspense, useState, useEffect, useMemo, useRef } from 'react';
-import { onAuthStateChanged, signOut, EmailAuthProvider, reauthenticateWithCredential, type User } from 'firebase/auth';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from './firebase/config';
 import {
   getUserProfile,
@@ -31,6 +31,7 @@ import {
 import {
   DATA_REFRESHED_EVENT,
   consumePendingDataRefreshedToast,
+  forceBumpDataEpoch,
   subscribeCompanySettingsForEpoch,
   unsubscribeCompanySettingsForEpoch,
 } from './firebase/dataEpoch';
@@ -78,14 +79,6 @@ import {
   AlertTriangle,
   RefreshCw,
   ShieldAlert,
-  Key,
-  Mail,
-  Eye,
-  EyeOff,
-  Lock,
-  CheckCircle2,
-  AlertCircle,
-  Send,
   X,
   Copy,
   Check,
@@ -471,103 +464,12 @@ function AppContent() {
 
   const subBrandsSeededUidRef = useRef<string | null>(null);
 
-  const [showClearDataModal, setShowClearDataModal] = useState(false);
-  const [clearDataPassword, setClearDataPassword] = useState('');
-  const [clearDataOtp, setClearDataOtp] = useState('');
-  const [generatedClearDataOtp, setGeneratedClearDataOtp] = useState<string | null>(null);
-  const [otpExpiryTime, setOtpExpiryTime] = useState<number | null>(null);
-  const [clearDataOtpAttempts, setClearDataOtpAttempts] = useState<number>(0);
-  const [isSendingClearDataOtp, setIsSendingClearDataOtp] = useState(false);
-  const [clearDataOtpCountdown, setClearDataOtpCountdown] = useState(0);
-  const [clearDataOtpSuccessMsg, setClearDataOtpSuccessMsg] = useState('');
-  const [showClearPassword, setShowClearPassword] = useState(false);
-  const [clearingDataError, setClearingDataError] = useState('');
-  const [isClearingData, setIsClearingData] = useState(false);
-
-  // OTP Resend Countdown Timer
-  useEffect(() => {
-    let timer: any;
-    if (clearDataOtpCountdown > 0) {
-      timer = setInterval(() => {
-        setClearDataOtpCountdown(prev => (prev > 0 ? prev - 1 : 0));
-      }, 1000);
-    }
-    return () => {
-      if (timer) clearInterval(timer);
-    };
-  }, [clearDataOtpCountdown]);
-
-  const [isMigratingBarcodes, setIsMigratingBarcodes] = useState(false);
-  const [migrationResult, setMigrationResult] = useState<string | null>(null);
-
-  const [isMigratingCustomerIds, setIsMigratingCustomerIds] = useState(false);
-  const [customerIdMigrationResult, setCustomerIdMigrationResult] = useState<string | null>(null);
-
   const [pendingManualTool, setPendingManualTool] = useState<{
     title: string;
     message: string;
     confirmLabel: string;
     run: () => Promise<void>;
   } | null>(null);
-
-  const executeMigrateCustomerIds = async () => {
-    setIsMigratingCustomerIds(true);
-    setCustomerIdMigrationResult(null);
-    try {
-      const { migrateExistingCustomerIds } = await import('./firebase/db');
-      const res = await migrateExistingCustomerIds();
-      if (res) {
-        setCustomerIdMigrationResult(`Successfully assigned Customer IDs to ${res.totalMigrated} existing customer(s). Next counter is at CUS-${String(res.nextCounter + 1).padStart(4, '0')}.`);
-      } else {
-        setCustomerIdMigrationResult('Migration complete. All existing customers already have Customer IDs.');
-      }
-    } catch (err: any) {
-      console.error('Customer ID Migration error:', err);
-      setCustomerIdMigrationResult(`Migration failed: ${err.message || 'Error occurred'}`);
-    } finally {
-      setIsMigratingCustomerIds(false);
-    }
-  };
-
-  const handleMigrateCustomerIds = () => {
-    setPendingManualTool({
-      title: 'Migrate Customer IDs',
-      message: 'This migration will read about 100–500 documents (all customer records) and update any missing sequential IDs.',
-      confirmLabel: 'Confirm & Run',
-      run: executeMigrateCustomerIds,
-    });
-  };
-
-  const [isMigratingInvoices, setIsMigratingInvoices] = useState(false);
-  const [invoiceMigrationResult, setInvoiceMigrationResult] = useState<string | null>(null);
-
-  const executeMigrateInvoices = async () => {
-    setIsMigratingInvoices(true);
-    setInvoiceMigrationResult(null);
-    try {
-      const { migrateExistingInvoices } = await import('./firebase/db');
-      const res = await migrateExistingInvoices();
-      if (res && res.totalMigrated > 0) {
-        setInvoiceMigrationResult(`Successfully updated ${res.totalMigrated} legacy invoice(s) with required fields.`);
-      } else {
-        setInvoiceMigrationResult('All existing invoices are already up to date.');
-      }
-    } catch (err: any) {
-      console.error('Invoice migration error:', err);
-      setInvoiceMigrationResult(`Migration failed: ${err.message || 'Error occurred'}`);
-    } finally {
-      setIsMigratingInvoices(false);
-    }
-  };
-
-  const handleMigrateInvoices = () => {
-    setPendingManualTool({
-      title: 'Migrate Legacy Invoices',
-      message: 'This migration will read about 100–500 documents (invoice records) and backfill missing fields.',
-      confirmLabel: 'Confirm & Run',
-      run: executeMigrateInvoices,
-    });
-  };
 
   // Listen to Auth State, Global Quota Exceeded, and Firestore Circuit Breaker events
   useEffect(() => {
@@ -953,9 +855,9 @@ function AppContent() {
     });
   }, []);
 
-  // Immediately clear in-memory business state when Business Reset finishes in this tab
+  // Immediately clear in-memory business state when client caches are invalidated in this tab
   useEffect(() => {
-    const onResetCleared = () => {
+    const onCachesCleared = () => {
       setProducts([]);
       setHasFullCatalog(false);
       setProductBadgeCounts(null);
@@ -963,8 +865,8 @@ function AppContent() {
       setDashboardInventorySummary(null);
       setProductsRefreshNonce((n) => n + 1);
     };
-    window.addEventListener('sat:business-reset-cleared', onResetCleared);
-    return () => window.removeEventListener('sat:business-reset-cleared', onResetCleared);
+    window.addEventListener('sat:data-caches-cleared', onCachesCleared);
+    return () => window.removeEventListener('sat:data-caches-cleared', onCachesCleared);
   }, []);
 
   // Surgical state mutators (used after saves instead of full-app re-fetches)
@@ -1771,30 +1673,34 @@ function AppContent() {
     performNavigate(tab, subAction, initialId);
   };
 
-  const executeMigrateBarcodes = async () => {
-    if (user?.role !== 'superadmin' && user?.role !== 'super_admin') return;
-    setIsMigratingBarcodes(true);
-    setMigrationResult(null);
+  const [isBumpingDataEpoch, setIsBumpingDataEpoch] = useState(false);
+  const [dataEpochMessage, setDataEpochMessage] = useState<string | null>(null);
+
+  const executeForceBumpDataEpoch = async () => {
+    if (!isUserSuperAdmin) return;
+    setIsBumpingDataEpoch(true);
+    setDataEpochMessage(null);
     try {
-      const { migrateProductBarcodes } = await import('./firebase/db');
-      const result = await migrateProductBarcodes();
-      setMigrationResult(`${result.updated} products updated, ${result.total - result.updated} products already had valid barcodes.`);
-      setProductsRefreshNonce((prev) => prev + 1);
-    } catch (err) {
-      setMigrationResult("Migration failed. Please check logs.");
+      const res = await forceBumpDataEpoch(user);
+      const timeLabel = formatDhakaDateTime(res.dataEpochAt);
+      setDataEpochMessage(`Cache clear triggered at ${timeLabel}. All connected devices will refresh automatically.`);
+      showToast('Data epoch incremented. All devices will clear local caches and reload once.', 'success');
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to force cache clear across devices.';
+      setDataEpochMessage(`Failed: ${msg}`);
+      showToast(msg, 'error');
     } finally {
-      setIsMigratingBarcodes(false);
+      setIsBumpingDataEpoch(false);
     }
   };
 
-  const handleMigrateBarcodes = () => {
-    if (user?.role !== 'superadmin' && user?.role !== 'super_admin') return;
-    const estProducts = inventorySummary?.activeProductsCount || 120;
+  const handleForceBumpDataEpoch = () => {
+    if (!isUserSuperAdmin) return;
     setPendingManualTool({
-      title: 'Migrate Legacy Barcodes',
-      message: `This migration will read about ${estProducts} documents (product catalog) and batch-update any legacy barcodes.`,
-      confirmLabel: 'Confirm & Run',
-      run: executeMigrateBarcodes,
+      title: 'Force All Devices to Clear Cache',
+      message: 'This writes 1 update to settings/company (0 extra reads). Every active or returning device will clear local caches, reset IndexedDB persistence, and reload once. Continue?',
+      confirmLabel: 'Confirm & Clear Cache',
+      run: executeForceBumpDataEpoch,
     });
   };
 
@@ -1843,156 +1749,6 @@ function AppContent() {
     });
   };
 
-  const generateAndSendClearDataOtp = async () => {
-    const targetEmail = user?.email || auth.currentUser?.email || '';
-    if (!targetEmail) {
-      setClearingDataError('Account email address is missing; cannot send OTP.');
-      return;
-    }
-    const arr = new Uint32Array(1);
-    crypto.getRandomValues(arr);
-    const code = String(100000 + (arr[0] % 900000));
-    setIsSendingClearDataOtp(true);
-    setClearingDataError('');
-    setClearDataOtpSuccessMsg('');
-
-    try {
-      const { sendOTPEmail } = await import('./lib/emailjs');
-      const res = await sendOTPEmail(targetEmail, code, user?.name || 'Super Admin');
-      if (res.success) {
-        setGeneratedClearDataOtp(code);
-        setOtpExpiryTime(Date.now() + 5 * 60 * 1000); // 5 mins
-        setClearDataOtpAttempts(0);
-        setClearDataOtpSuccessMsg(`Security OTP sent to ${targetEmail}`);
-        setClearDataOtpCountdown(60);
-      } else {
-        setGeneratedClearDataOtp(null);
-        setOtpExpiryTime(null);
-        setClearingDataError(res.error || 'Could not send the code, try again');
-      }
-    } catch (err: any) {
-      setGeneratedClearDataOtp(null);
-      setOtpExpiryTime(null);
-      setClearingDataError(err?.message || 'Could not send the code, try again');
-    } finally {
-      setIsSendingClearDataOtp(false);
-    }
-  };
-
-  const handleClearSampleData = async () => {
-    if (user?.role !== 'superadmin' && user?.role !== 'super_admin') return;
-    setShowClearDataModal(true);
-    setClearDataPassword('');
-    setClearDataOtp('');
-    setClearDataOtpAttempts(0);
-    setClearingDataError('');
-    setClearDataOtpSuccessMsg('');
-    setShowClearPassword(false);
-    await generateAndSendClearDataOtp();
-  };
-
-  const executeClearSampleData = async () => {
-    if ((user?.role !== 'superadmin' && user?.role !== 'super_admin') || !auth.currentUser) return;
-    
-    // Step 1: Validate Password
-    if (!clearDataPassword.trim()) {
-      setClearingDataError('Please enter your Super Admin account password.');
-      return;
-    }
-    
-    // Step 2: Validate OTP (5-min expiry, max 5 attempts, single-use)
-    const cleanOtp = clearDataOtp.trim().replace(/\s+/g, '');
-    if (!cleanOtp) {
-      setClearingDataError('Please enter the 6-digit email OTP verification code.');
-      return;
-    }
-
-    if (cleanOtp.length !== 6) {
-      setClearingDataError('OTP must be exactly 6 digits.');
-      return;
-    }
-
-    if (!generatedClearDataOtp) {
-      setClearingDataError('No OTP active. Please click Resend OTP.');
-      return;
-    }
-
-    if (otpExpiryTime && Date.now() > otpExpiryTime) {
-      setGeneratedClearDataOtp(null);
-      setOtpExpiryTime(null);
-      setClearingDataError('OTP has expired. Please click Resend OTP.');
-      return;
-    }
-
-    if (clearDataOtpAttempts >= 5) {
-      setGeneratedClearDataOtp(null);
-      setOtpExpiryTime(null);
-      setClearingDataError('Too many invalid OTP attempts. Please click Resend OTP.');
-      return;
-    }
-
-    if (cleanOtp !== generatedClearDataOtp) {
-      const nextAttempts = clearDataOtpAttempts + 1;
-      setClearDataOtpAttempts(nextAttempts);
-      if (nextAttempts >= 5) {
-        setGeneratedClearDataOtp(null);
-        setOtpExpiryTime(null);
-        setClearingDataError('Too many invalid OTP attempts. Please click Resend OTP.');
-      } else {
-        setClearingDataError('Invalid OTP code. Please check the code sent to your email.');
-      }
-      return;
-    }
-
-    // Consume OTP immediately (single-use)
-    setGeneratedClearDataOtp(null);
-    setOtpExpiryTime(null);
-    setClearDataOtpAttempts(0);
-
-    // Step 3: Verify Password via Firebase Auth Re-authentication
-    setIsClearingData(true);
-    setClearingDataError('');
-
-    try {
-      const userEmail = auth.currentUser.email || user?.email || '';
-      const credential = EmailAuthProvider.credential(userEmail, clearDataPassword);
-      await reauthenticateWithCredential(auth.currentUser, credential);
-      
-      // Step 4: Execute Permanent Data Deletion
-      setDataLoading(true);
-      const { clearSampleData } = await import('./firebase/db');
-      await clearSampleData();
-      setProducts([]);
-      setHasFullCatalog(false);
-      setCategories([]);
-      setBrands([]);
-      setProductColors([]);
-      setProductModels([]);
-      setProductBadgeCounts(null);
-      setInventorySummary(null);
-      setDashboardInventorySummary(null);
-      setProductsRefreshNonce((prev) => prev + 1);
-      
-      setShowClearDataModal(false);
-      setClearDataPassword('');
-      setClearDataOtp('');
-      setGeneratedClearDataOtp(null);
-      showToast(
-        'Sample data has been permanently cleared after Dual-Factor (Password + OTP) verification.',
-        'success'
-      );
-    } catch (error: any) {
-      console.warn('Clear data failed:', error.message || error);
-      if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
-        setClearingDataError('Incorrect password. Please verify your Super Admin password.');
-      } else {
-        setClearingDataError('Authentication failed: ' + (error.message || 'Unknown error'));
-      }
-    } finally {
-      setIsClearingData(false);
-      setDataLoading(false);
-    }
-  };
 
   // Standalone zero-auth Customer Public Tracking Portal (/track/:token)
   if (publicTrackingRoute.isTrackingRoute) {
@@ -2644,15 +2400,7 @@ function AppContent() {
               />
             </ErrorBoundary>
 
-            <div className="bg-amber-50/40 p-4 border border-amber-200/40 rounded-2xl space-y-2">
-              <h3 className="text-sm font-bold text-amber-800">Sandbox Database Info</h3>
-              <p className="text-sm text-amber-700 leading-relaxed">
-                Database connected: <span className="font-mono bg-amber-400/10 px-1 rounded">Firestore ({companySettings?.companyName})</span>. 
-                In case of offline use or missing rules, the app gracefully activates localized fallback sandbox state so your operators never experience any operational friction.
-              </p>
-            </div>
-
-            {(user?.role === 'superadmin' || user?.role === 'super_admin') && (
+            {isUserSuperAdmin && (
               <div className="pt-6 border-t border-slate-100 flex flex-col gap-6">
                 <div className="bg-slate-50 p-5 rounded-2xl border border-slate-100 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -2794,65 +2542,24 @@ function AppContent() {
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-800">Migrate Legacy Invoices</h3>
-                    <p className="text-sm text-slate-500 mt-1">Ensure all older invoices have required fields (generatedAt, voided, etc.) so they appear in the Invoice List.</p>
-                    {invoiceMigrationResult && <p className="text-sm font-bold text-emerald-600 mt-2">{invoiceMigrationResult}</p>}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 px-4 py-3 rounded-2xl border border-slate-200/80">
+                  <div className="text-xs text-slate-600">
+                    <span className="font-bold text-slate-900">Maintenance:</span>{' '}
+                    Clear local caches &amp; IndexedDB across all signed-in devices (Epoch {typeof companySettings?.dataEpoch === 'number' ? companySettings.dataEpoch : 0}).
+                    {dataEpochMessage && (
+                      <p className={`mt-1 font-semibold ${dataEpochMessage.startsWith('Failed:') ? 'text-red-600' : 'text-emerald-600'}`}>
+                        {dataEpochMessage}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
-                    onClick={handleMigrateInvoices}
-                    disabled={isMigratingInvoices}
-                    className="py-2 px-4 bg-slate-800 hover:bg-slate-900 text-white font-bold text-sm rounded-xl cursor-pointer disabled:opacity-50 shrink-0"
+                    onClick={handleForceBumpDataEpoch}
+                    disabled={isBumpingDataEpoch}
+                    className="py-2 px-3.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-semibold text-xs rounded-xl cursor-pointer disabled:opacity-50 shrink-0 inline-flex items-center gap-1.5"
                   >
-                    {isMigratingInvoices ? 'Migrating Invoices...' : 'Migrate Invoices'}
-                  </button>
-                </div>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-800">Assign Sequential Customer IDs (CUS-0001)</h3>
-                    <p className="text-sm text-slate-500 mt-1">Generate and assign unique 4-digit sequential Customer IDs to any existing customers missing an ID.</p>
-                    {customerIdMigrationResult && <p className="text-sm font-bold text-emerald-600 mt-2">{customerIdMigrationResult}</p>}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleMigrateCustomerIds}
-                    disabled={isMigratingCustomerIds}
-                    className="py-2 px-4 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm rounded-xl cursor-pointer disabled:opacity-50 shrink-0"
-                  >
-                    {isMigratingCustomerIds ? 'Assigning IDs...' : 'Migrate Customer IDs'}
-                  </button>
-                </div>
-
-                <div className="flex justify-between items-center bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-800">Migrate Legacy Barcodes</h3>
-                    <p className="text-sm text-slate-500 mt-1">Convert old random barcodes to the new structured format (e.g., SAT-A1B2).</p>
-                    {migrationResult && <p className="text-sm font-bold text-emerald-600 mt-2">{migrationResult}</p>}
-                    {migrationResult && <p className="text-sm font-bold text-amber-600 mt-1">IMPORTANT: Please reprint all old labels to match the new format!</p>}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleMigrateBarcodes}
-                    disabled={isMigratingBarcodes}
-                    className="py-2 px-4 bg-slate-800 hover:bg-slate-900 text-white font-semibold text-sm rounded-xl cursor-pointer disabled:opacity-50"
-                  >
-                    {isMigratingBarcodes ? 'Migrating...' : 'Run Migration'}
-                  </button>
-                </div>
-
-                <div className="flex justify-between items-center">
-                  <div>
-                    <h3 className="text-sm font-bold text-red-600">Danger Zone</h3>
-                    <p className="text-sm text-slate-500">Permanently delete all products, categories, brands, and stock logs.</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleClearSampleData}
-                    className="py-2 px-4 bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 font-semibold text-sm rounded-xl cursor-pointer"
-                  >
-                    Clear Sample Data
+                    <RefreshCw size={13} className={isBumpingDataEpoch ? 'animate-spin' : ''} />
+                    <span>{isBumpingDataEpoch ? 'Updating...' : 'Force all devices to clear cache'}</span>
                   </button>
                 </div>
               </div>
@@ -2872,173 +2579,6 @@ function AppContent() {
 
               </Suspense>
       </main>
-
-      {/* Danger Zone Dual-Factor Confirmation Modal (Password + OTP Protected) */}
-      {showClearDataModal && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-5 sm:p-6 border border-slate-200 animate-in fade-in zoom-in duration-150">
-            {/* Modal Header */}
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-red-100 text-red-600 rounded-xl flex items-center justify-center shrink-0 border border-red-200">
-                  <ShieldAlert size={22} />
-                </div>
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-mono font-bold bg-red-50 text-red-600 border border-red-200 px-1.5 py-0.2 rounded uppercase">
-                      Dual-Factor Security
-                    </span>
-                  </div>
-                  <h3 className="text-base font-bold text-slate-900 mt-0.5">Danger Zone: Wipe Sample Data</h3>
-                </div>
-              </div>
-              <button 
-                onClick={() => {
-                  setShowClearDataModal(false);
-                  setClearDataPassword('');
-                  setClearDataOtp('');
-                  setClearingDataError('');
-                }}
-                disabled={isClearingData}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="mt-3.5 space-y-4">
-              <div className="bg-red-50/70 border border-red-200/80 rounded-xl p-3 text-xs text-red-800 space-y-1">
-                <p className="font-bold flex items-center gap-1.5">
-                  <AlertTriangle size={14} className="text-red-600 shrink-0" />
-                  Irreversible System Action
-                </p>
-                <p className="text-[11px] leading-relaxed text-red-700">
-                  This will permanently wipe all products, categories, brands, orders, invoices, and stock logs. Requires both <strong>Super Admin Password</strong> and <strong>Email OTP Verification</strong>.
-                </p>
-              </div>
-
-              {/* Step 1: Password Input */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <label className="font-bold text-slate-700 flex items-center gap-1.5">
-                    <Key size={13} className="text-amber-500" />
-                    <span>1. Super Admin Password</span>
-                  </label>
-                </div>
-                <div className="relative">
-                  <input 
-                    type={showClearPassword ? "text" : "password"}
-                    value={clearDataPassword}
-                    onChange={(e) => setClearDataPassword(e.target.value)}
-                    disabled={isClearingData}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 pl-3 pr-9 text-xs text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-red-500 font-mono"
-                    placeholder="Enter account password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowClearPassword(!showClearPassword)}
-                    className="absolute top-2 right-2.5 text-slate-400 hover:text-slate-600"
-                  >
-                    {showClearPassword ? <EyeOff size={14} /> : <Eye size={14} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Step 2: 6-Digit Email OTP Verification */}
-              <div className="space-y-1.5 pt-1">
-                <div className="flex items-center justify-between text-xs">
-                  <label className="font-bold text-slate-700 flex items-center gap-1.5">
-                    <Mail size={13} className="text-amber-500" />
-                    <span>2. Email OTP Code</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={generateAndSendClearDataOtp}
-                    disabled={clearDataOtpCountdown > 0 || isSendingClearDataOtp || isClearingData}
-                    className="text-[11px] font-bold text-amber-600 hover:text-amber-700 disabled:text-slate-400 disabled:cursor-not-allowed flex items-center gap-1"
-                  >
-                    {isSendingClearDataOtp ? (
-                      <RefreshCw size={11} className="animate-spin" />
-                    ) : (
-                      <Send size={11} />
-                    )}
-                    <span>
-                      {clearDataOtpCountdown > 0 
-                        ? `Resend in ${clearDataOtpCountdown}s` 
-                        : isSendingClearDataOtp ? 'Sending...' : 'Resend OTP'}
-                    </span>
-                  </button>
-                </div>
-
-                <div className="relative">
-                  <input 
-                    type="text" 
-                    maxLength={6}
-                    value={clearDataOtp}
-                    onChange={(e) => setClearDataOtp(e.target.value.replace(/\D/g, ''))}
-                    disabled={isClearingData}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-3 text-center text-sm font-mono font-bold tracking-widest text-slate-900 focus:outline-hidden focus:ring-1 focus:ring-red-500"
-                    placeholder="6-Digit OTP"
-                  />
-                </div>
-
-                {clearDataOtpSuccessMsg && (
-                  <p className="text-[11px] text-emerald-700 font-medium flex items-center gap-1 mt-1">
-                    <CheckCircle2 size={12} className="text-emerald-500 shrink-0" />
-                    <span>{clearDataOtpSuccessMsg}</span>
-                  </p>
-                )}
-                <p className="text-[10px] text-slate-400">
-                  Verification OTP has been dispatched to: <span className="font-mono font-bold text-slate-600">{user?.email || auth.currentUser?.email}</span>
-                </p>
-              </div>
-
-              {/* Error Message */}
-              {clearingDataError && (
-                <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2">
-                  <AlertCircle size={14} className="text-red-500 shrink-0" />
-                  <span>{clearingDataError}</span>
-                </div>
-              )}
-
-              {/* Action Buttons */}
-              <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowClearDataModal(false);
-                    setClearDataPassword('');
-                    setClearDataOtp('');
-                    setClearingDataError('');
-                  }}
-                  disabled={isClearingData}
-                  className="flex-1 py-2 px-3 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 font-bold text-xs rounded-lg transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={executeClearSampleData}
-                  disabled={isClearingData || !clearDataPassword || clearDataOtp.length !== 6}
-                  className="flex-1 py-2 px-3 bg-red-600 hover:bg-red-700 disabled:bg-red-300 disabled:cursor-not-allowed text-white font-bold text-xs rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
-                >
-                  {isClearingData ? (
-                    <>
-                      <RefreshCw size={13} className="animate-spin" />
-                      <span>Verifying & Wiping...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Lock size={13} />
-                      <span>Verify & Wipe Data</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Persistent Offline Connectivity Indicator */}
       <OfflineIndicator />

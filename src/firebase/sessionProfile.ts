@@ -1022,14 +1022,11 @@ export async function createUserProfile(
     });
 
     const mergedProfile = { id: userId, ...finalData } as UserProfile;
-    localStore.set('user_' + userId, mergedProfile);
     await setDoc(docRef, finalData, { merge: true });
+    localStore.set('user_' + userId, mergedProfile);
     upsertUserInCache(mergedProfile);
   } catch (error: any) {
-    console.warn('createUserProfile remote write failed, saved locally:', error);
-    if (!isQuotaErrorMessage(error?.message || String(error))) {
-      handleFirestoreError(error, OperationType.CREATE, 'users/' + userId);
-    }
+    handleFirestoreError(error, OperationType.CREATE, 'users/' + userId);
   }
 }
 
@@ -1086,14 +1083,12 @@ export async function initializeUser(
     createdAt: Date.now(),
   } as UserProfile);
 
-  localStore.set('user_' + userId, profile);
-
   try {
     await setDoc(docRef, sanitizeData(stripPasswordFields(profile)));
+    localStore.set('user_' + userId, profile);
     return autoPromoteSuperAdmin;
   } catch (error: any) {
-    console.warn('initializeUser: Remote setDoc failed, saved locally:', error);
-    return autoPromoteSuperAdmin;
+    handleFirestoreError(error, OperationType.CREATE, 'users/' + userId);
   }
 }
 
@@ -1162,18 +1157,15 @@ export async function updateUserProfile(
   const nextProfile = existing
     ? stripPasswordFields({ ...existing, ...changedPatch, id: userId } as UserProfile)
     : undefined;
-  if (nextProfile) {
-    localStore.set('user_' + userId, nextProfile);
-  }
   const docRef = doc(db, 'users', userId);
   try {
     await setDoc(docRef, changedPatch as any, { merge: true });
-    upsertUserInCache({ ...(existing || {}), ...changedPatch, id: userId });
-  } catch (error) {
-    console.warn('updateUserProfile remote write failed, saved locally:', error);
-    if (!isQuotaErrorMessage((error as any)?.message || String(error))) {
-      handleFirestoreError(error, OperationType.UPDATE, 'users/' + userId);
+    if (nextProfile) {
+      localStore.set('user_' + userId, nextProfile);
     }
+    upsertUserInCache({ ...(existing || {}), ...changedPatch, id: userId });
+  } catch (error: any) {
+    handleFirestoreError(error, OperationType.UPDATE, 'users/' + userId);
   }
 }
 
@@ -1311,19 +1303,16 @@ export async function saveCompanySettings(settings: CompanySettings): Promise<vo
       ? { imageHosting: normalizeImageHostingSettings(mergedWithEpoch.imageHosting) }
       : {}),
   };
-  dbCache.settings = normalizedSettings;
-  localStore.set('company_settings', normalizedSettings);
-  setActiveImageHostingSettings(normalizedSettings.imageHosting);
   const docRef = doc(db, 'settings', 'company');
   const cleanSettings = sanitizeData(normalizedSettings);
 
   try {
     await setDoc(docRef, cleanSettings, { merge: true });
+    dbCache.settings = normalizedSettings;
+    localStore.set('company_settings', normalizedSettings);
+    setActiveImageHostingSettings(normalizedSettings.imageHosting);
   } catch (error: any) {
-    console.warn('saveCompanySettings remote save failed, stored locally:', error);
-    if (!isQuotaErrorMessage(error?.message || String(error))) {
-      handleFirestoreError(error, OperationType.WRITE, 'settings/company');
-    }
+    handleFirestoreError(error, OperationType.WRITE, 'settings/company');
   }
 }
 

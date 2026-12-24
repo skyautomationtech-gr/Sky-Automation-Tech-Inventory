@@ -2525,89 +2525,6 @@ export function getUniqueBarcodeValue(prefix: string, products: Product[], gener
   return code;
 }
 
-export async function migrateProductBarcodes(): Promise<{ updated: number, total: number }> {
-  try {
-    const products = await getProducts(true);
-    const generatedInSession = new Set<string>();
-    
-    const needsMigration = (val: string | undefined, originalSku?: string): boolean => {
-      if (!val) return true;
-      if (originalSku && val === originalSku) return true;
-      if (val.includes('-') && val.length > 10) return true;
-      if (!val.includes('-')) return true;
-      return false;
-    };
-
-    const pendingUpdates: Array<{ id: string; barcodeValue?: string; variants: Product['variants'] }> = [];
-    for (const p of products) {
-      let productChanged = false;
-      let newProductBarcode = p.barcodeValue;
-
-      if (needsMigration(p.barcodeValue, p.sku)) {
-        newProductBarcode = getUniqueBarcodeValue(p.subBrand || 'PRD', products, generatedInSession);
-        generatedInSession.add(newProductBarcode);
-        productChanged = true;
-      }
-
-      const updatedVariants = p.variants.map(v => {
-        const cleanColor = v.color.trim();
-        const cleanModel = v.model.trim();
-        const vColorCode = cleanColor.toUpperCase().replace(/[^A-Z0-9]/g, '-').replace(/-+/g, '-');
-        const vModelCode = cleanModel.toUpperCase().replace(/[^A-Z0-9]/g, '-').replace(/-+/g, '-');
-        const oldLongBarcodeValue = `${p.sku}-${vColorCode}-${vModelCode}`;
-
-        if (needsMigration(v.barcodeValue, oldLongBarcodeValue) || needsMigration(v.barcodeValue, p.sku)) {
-          const newVariantBarcode = getUniqueBarcodeValue(p.subBrand || 'PRD', products, generatedInSession);
-          generatedInSession.add(newVariantBarcode);
-          productChanged = true;
-          return {
-            ...v,
-            barcodeValue: newVariantBarcode
-          };
-        }
-        return v;
-      });
-
-      if (productChanged) {
-        pendingUpdates.push({
-          id: p.id,
-          barcodeValue: newProductBarcode,
-          variants: updatedVariants,
-        });
-      }
-    }
-
-    const updatedAt = Date.now();
-    for (let i = 0; i < pendingUpdates.length; i += 400) {
-      const batch = writeBatch(db);
-      for (const upd of pendingUpdates.slice(i, i + 400)) {
-        const payload = sanitizeData({
-          barcodeValue: upd.barcodeValue,
-          variants: upd.variants,
-          updatedAt,
-        });
-        batch.update(doc(db, 'products', upd.id), payload);
-      }
-      await batch.commit();
-    }
-
-    if (pendingUpdates.length > 0) {
-      const updMap = new Map(pendingUpdates.map((u) => [u.id, u]));
-      const nextProducts = products.map((p) => {
-        const upd = updMap.get(p.id);
-        return upd ? { ...p, barcodeValue: upd.barcodeValue, variants: upd.variants, updatedAt } : p;
-      });
-      localStore.set('products', nextProducts);
-      dbCache.products = nextProducts;
-    }
-
-    return { updated: pendingUpdates.length, total: products.length };
-  } catch (error) {
-    console.error('migrateProductBarcodes: Migration failed:', error);
-    return { updated: 0, total: 0 };
-  }
-}
-
 /**
  * Lightweight limit(1) existence check for permanent product deletion.
  * Checks product.referenceCount if present, fresh local caches for orders/invoices (0 reads),
@@ -2974,37 +2891,6 @@ export async function addStockLog(log: Omit<StockLog, 'id' | 'timestamp'>): Prom
 
 
 
-export async function clearSampleData(): Promise<void> {
-  const collections = ['categories', 'brands', 'products', 'stockLogs'];
-  for (const colName of collections) {
-    try {
-      const colRef = collection(db, colName);
-      const snapshot = await getDocs(query(colRef, limit(400)));
-      let batch = writeBatch(db);
-      let count = 0;
-      for (const docSnap of snapshot.docs) {
-        batch.delete(doc(db, colName, docSnap.id));
-        count++;
-        if (count === 400) {
-          await batch.commit();
-          batch = writeBatch(db);
-          count = 0;
-        }
-      }
-      if (count > 0) {
-        await batch.commit();
-      }
-    } catch (e) {
-      console.error(`Error clearing ${colName}:`, e);
-      throw e;
-    }
-  }
-  dbCache.clearAll();
-  localStore.remove('products');
-  localStore.remove('categories');
-  localStore.remove('brands');
-}
-
 export interface ProductAttributes {
   colors: string[];
   sizes: string[];
@@ -3224,11 +3110,7 @@ export async function addCustomer(customerData: Omit<Customer, 'id'>): Promise<s
   const colRef = collection(db, 'customers');
   let cid = customerData.customerId;
   if (!cid) {
-    try {
-      cid = await getNextCustomerId();
-    } catch {
-      cid = `CUS-${Math.floor(1000 + Math.random() * 9000)}`;
-    }
+    cid = await getNextCustomerId();
   }
   const initialBrand = customerData.subBrand && !isLegacySatCode(customerData.subBrand)
     ? normalizeSubBrandCode(customerData.subBrand)
@@ -3255,54 +3137,7 @@ export async function addCustomer(customerData: Omit<Customer, 'id'>): Promise<s
     localStore.set('customers', [{ id: docRef.id, ...sanitized } as Customer, ...currentCached]);
     return docRef.id;
   } catch (error) {
-    console.warn('addCustomer remote write failed, saved locally:', error);
-    const localId = `local_cust_${Date.now()}`;
-    const currentCached = localStore.get<Customer[]>('customers') || [];
-    localStore.set('customers', [{ id: localId, ...sanitized } as Customer, ...currentCached]);
-    return localId;
-  }
-}
-
-export async function migrateExistingCustomerIds(): Promise<{ totalMigrated: number; nextCounter: number }> {
-  try {
-    const colRef = collection(db, 'customers');
-    const snapshot = await getDocs(query(colRef, limit(1000)));
-    const allCustomers = snapshot.docs.map(d => ({
-      docId: d.id,
-      data: d.data() as Customer
-    }));
-
-    // Find customers missing customerId
-    const missing = allCustomers.filter(c => !c.data.customerId);
-
-    // Get current counter
-    const counterRef = doc(db, 'settings', 'customerCounter');
-    const counterSnap = await getDoc(counterRef);
-    let currentCount = counterSnap.exists() ? (counterSnap.data().count || 0) : 0;
-
-    if (missing.length === 0) {
-      return { totalMigrated: 0, nextCounter: currentCount };
-    }
-
-    // Sort missing by createdAt ascending (oldest first)
-    missing.sort((a, b) => (a.data.createdAt || 0) - (b.data.createdAt || 0));
-
-    const batch = writeBatch(db);
-    let count = currentCount;
-
-    for (const item of missing) {
-      count++;
-      const generatedId = `CUS-${String(count).padStart(4, '0')}`;
-      const custRef = doc(db, 'customers', item.docId);
-      batch.update(custRef, { customerId: generatedId });
-    }
-
-    batch.set(counterRef, { count }, { merge: true });
-    await batch.commit();
-
-    return { totalMigrated: missing.length, nextCounter: count };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'customers/migrateCustomerIds');
+    handleFirestoreError(error, OperationType.CREATE, 'customers');
   }
 }
 
@@ -4930,54 +4765,6 @@ export async function getInvoicesPage(options?: {
     : dedupeDbRead(`getInvoicesPage:${pageCacheKey}:${pageSize}`, fetchFn, Boolean(options?.forceRefresh));
 }
 
-export async function migrateExistingInvoices(): Promise<{ totalMigrated: number }> {
-  try {
-    const colRef = collection(db, 'invoices');
-    const snapshot = await getDocs(query(colRef, limit(1000)));
-    let migratedCount = 0;
-    const batch = writeBatch(db);
-
-    snapshot.docs.forEach(docSnap => {
-      const data = docSnap.data();
-      const updates: Record<string, any> = {};
-      let needsUpdate = false;
-
-      if (data.generatedAt === undefined || data.generatedAt === null) {
-        updates.generatedAt = data.createdAt || Date.now();
-        needsUpdate = true;
-      }
-      if (data.voided === undefined || data.voided === null) {
-        updates.voided = false;
-        needsUpdate = true;
-      }
-      if (data.discountAmount === undefined) {
-        updates.discountAmount = 0;
-        needsUpdate = true;
-      }
-      if (data.shippingCharge === undefined) {
-        updates.shippingCharge = 0;
-        needsUpdate = true;
-      }
-      if (!data.invoiceNumber) {
-        updates.invoiceNumber = `INV-${docSnap.id.substring(0, 8)}`;
-        needsUpdate = true;
-      }
-
-      if (needsUpdate) {
-        batch.update(doc(db, 'invoices', docSnap.id), updates);
-        migratedCount++;
-      }
-    });
-
-    if (migratedCount > 0) {
-      await batch.commit();
-      dbCache.invoices = null;
-    }
-    return { totalMigrated: migratedCount };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'invoices/migrateInvoices');
-  }
-}
 
 export async function generateInvoiceForOrder(orderId: string, userId: string): Promise<string> {
   try {

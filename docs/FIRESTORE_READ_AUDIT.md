@@ -226,9 +226,8 @@
 
 ## 6. Write Loops & Read-Before-Write Amplification
 
-1. **`migrateProductBarcodes` Unbatched Transaction Loop (`src/firebase/db.ts:2011-2068`):**
-   - Loops through every product (`for (const p of products)`) calling `await updateProduct(p.id, ...)`. Each `updateProduct` runs a `runTransaction` that executes `txn.get(productRef)` + `readDashboardInventoryInTxn(txn)` + writes both `products/{id}` and `dashboard_summary/inventory`.
-   - For ~120 products, a single migration run generates **~240 reads + ~240 writes** sequentially instead of 1 `writeBatch`.
+1. **Legacy Barcode Migration Unbatched Transaction Loop *(Permanently Removed from Settings)*:**
+   - Previously looped sequentially across products via `updateProduct`. That legacy migration tool and button have been permanently deleted from `Company Settings` and `src/firebase/db.ts`; new products still generate unique barcodes automatically on creation.
 2. **`CustomerTrackingLinksView` Auto-Expiry Mount Sweep + Auto Re-Fetch (`CustomerTrackingLinksView.tsx:265-285`):**
    - On first admin load, `checkAndExpireCompletedTrackingLinks` loops updates over completed orders (updating `preOrders`, `publicTracking`, `preOrderAudit`), and if `expiredCount > 0`, immediately invokes `fetchPage()` a second time (doubling the page read cost).
 3. **`trackingSyncBridge` / `syncPublicTracking` Background Read Amplification (`preOrderDb.ts:5795+`):**
@@ -268,7 +267,7 @@
 10. **Tame `runPreOrderIntegrityCheck`, `GlobalSearchPalette`, & `syncPublicTracking`:**
     - Make `runPreOrderIntegrityCheck` compare parent-doc denormalized totals first and fetch subcollections only on mismatches.
     - Change `GlobalSearchPalette` "Load Cloud Records" to query only the active tab/filter (or reuse cached `localStore` arrays).
-    - Batch `migrateProductBarcodes`, `deleteCategory`, and `applyHistoricalBrandReassignment` to eliminate N+1 read-modify-write loops.
+    - Batch `deleteCategory` and `applyHistoricalBrandReassignment` to eliminate N+1 read-modify-write loops (and permanently remove obsolete legacy migration tools from Settings).
 
 
 ---

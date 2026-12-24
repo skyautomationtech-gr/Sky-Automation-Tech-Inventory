@@ -6,12 +6,20 @@
  *  - Live sync: 1 singleton onSnapshot listener on settings/company (1 read on attach, 1 per change, 0 when idle).
  *  - Increment epoch: 1 write (increment(1) + dataEpochAt), 0 reads.
  */
-import { doc, onSnapshot, increment, setDoc } from './meteredFirestore';
+import {
+  doc,
+  onSnapshot,
+  increment,
+  setDoc,
+  runWithMaintenanceExemption,
+  runWithMeterScreen,
+} from './meteredFirestore';
 import { db } from './config';
 import { perfTrackRead } from '../utils/perfLogger';
 import {
   dbCache,
   invalidatePendingUsersCache,
+  isPermanentSuperAdminEmail,
   localStore,
   registerCompanySettingsEpochObserver,
   setCachedCompanySettings,
@@ -31,7 +39,7 @@ import {
   invalidateRolePermissionsCache,
 } from './preOrderBootstrap';
 import { invalidatePreOrderRuntimeCaches } from './preOrderDb';
-import type { CompanySettings } from '../types';
+import type { CompanySettings, UserProfile } from '../types';
 
 export const DATA_EPOCH_STORAGE_KEY = 'sat_data_epoch_applied';
 export const DATA_EPOCH_RELOAD_GUARD_KEY = 'sat_data_epoch_reload_guard';
@@ -150,7 +158,6 @@ export function consumePendingDataRefreshedToast(): boolean {
 const PRESERVED_LOCAL_STORAGE_PREFIXES = [
   'firebase:',
   'sat_data_epoch_',
-  'sat_business_reset_',
   'sat_theme',
   'theme',
   'sat_otp_verified',
@@ -163,7 +170,7 @@ const PRESERVED_LOCAL_STORAGE_PREFIXES = [
 /**
  * Clears ALL client-side business caches (in-memory page caches, lookup tables,
  * localStore keys, and matching localStorage cache entries).
- * Auth tokens, theme, reload guards, and reset engine state are preserved.
+ * Auth tokens, theme, and reload guards are preserved.
  */
 export function clearAllClientDataCaches(): number {
   let cleared = 0;
@@ -237,7 +244,7 @@ export function clearAllClientDataCaches(): number {
   // 4. Notify mounted views to clear any component-level state
   try {
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('sat:business-reset-cleared'));
+      window.dispatchEvent(new CustomEvent('sat:data-caches-cleared'));
     }
   } catch {}
 
@@ -438,6 +445,27 @@ export async function bumpCompanyDataEpoch(actorUid?: string): Promise<{ dataEpo
   }
   await setDoc(doc(db, 'settings', 'company'), payload, { merge: true });
   return { dataEpochAt };
+}
+
+/**
+ * Super Admin / Owner only: increments settings/company.dataEpoch (1 write, 0 reads)
+ * so every open or returning device clears all local caches, IndexedDB persistence, and reloads once.
+ */
+export async function forceBumpDataEpoch(
+  user: UserProfile | null | undefined
+): Promise<{ dataEpochAt: number }> {
+  const roleNorm = String(user?.role || '').toLowerCase().replace(/[\s_-]+/g, '');
+  const allowed =
+    Boolean(user) &&
+    (roleNorm === 'superadmin' || isPermanentSuperAdminEmail(user?.email));
+  if (!allowed) {
+    throw new Error('Access denied: Only Super Admin / Owner can force devices to clear cache.');
+  }
+  return runWithMeterScreen('company_settings_data_epoch', () =>
+    runWithMaintenanceExemption('company_settings_data_epoch', () =>
+      bumpCompanyDataEpoch(user?.id)
+    )
+  );
 }
 
 function defaultSubscribeCompanySettings(

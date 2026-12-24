@@ -48,7 +48,6 @@ import {
   MessageSquare,
   Hash,
   FileText,
-  Sparkles,
   Download,
   ShieldCheck,
   Check,
@@ -69,7 +68,6 @@ import {
   Play,
   Pause,
   ExternalLink,
-  ShieldAlert,
 } from 'lucide-react';
 import {
   getProducts,
@@ -120,9 +118,7 @@ import {
   scanFirestoreForLargeBlobs,
 } from '../firebase/dataUrlScanner';
 import { FieldHealthScannerCard } from './FieldHealthScannerCard';
-import { DangerZoneResetPanel } from './DangerZoneResetPanel';
 import { isPermanentSuperAdminEmail } from '../firebase/sessionProfile';
-import appletConfig from '../../firebase-applet-config.json';
 
 interface CompanySettingsViewProps {
   user: UserProfile | null;
@@ -202,7 +198,6 @@ export default function CompanySettingsView({
     | 'integrations'
     | 'tracking'
     | 'preview'
-    | 'danger'
   >('main');
 
   // Dynamic Sub-Brands Registry State
@@ -1485,9 +1480,6 @@ export default function CompanySettingsView({
             { id: 'integrations', label: 'EmailJS Notifications', num: '05', icon: Bell },
             { id: 'tracking', label: 'Public Tracking Portal', num: '06', icon: Link2 },
             { id: 'preview', label: 'Live Invoice Preview', num: '07', icon: Eye },
-            ...(isSuperAdmin
-              ? [{ id: 'danger', label: 'Danger Zone', num: '08', icon: ShieldAlert }]
-              : []),
           ].map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -3184,7 +3176,7 @@ export default function CompanySettingsView({
             )}
 
             {/* Global Floating Bottom Save Bar */}
-            {isSuperAdmin && activeTab !== 'danger' && (
+            {isSuperAdmin && (
               <div className="pt-2 flex justify-end">
                 <button
                   type="button"
@@ -3202,59 +3194,6 @@ export default function CompanySettingsView({
               </div>
             )}
           </form>
-
-          {activeTab === 'danger' && isSuperAdmin && (
-            <div className="mt-2">
-              <DangerZoneResetPanel
-                user={user}
-                companySettings={companySettings}
-                databaseId={(appletConfig as any)?.firestoreDatabaseId}
-              />
-            </div>
-          )}
-
-          {/* Keyboard Shortcuts Help Footer */}
-          <div className="mt-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 shrink-0">
-                <Sparkles size={16} />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Keyboard Shortcuts &amp; Hotkeys
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Global shortcuts enabled across the platform
-                </p>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200/60 dark:border-slate-800 flex items-center justify-between">
-                <span className="text-slate-600 dark:text-slate-300 font-medium">
-                  Focus Search / Command Palette
-                </span>
-                <kbd className="px-2 py-1 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-mono text-[11px] font-bold rounded border border-slate-200 dark:border-slate-700 shadow-2xs">
-                  Ctrl + K / ⌘K
-                </kbd>
-              </div>
-              <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200/60 dark:border-slate-800 flex items-center justify-between">
-                <span className="text-slate-600 dark:text-slate-300 font-medium">
-                  Close Modals &amp; Drawers
-                </span>
-                <kbd className="px-2 py-1 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-mono text-[11px] font-bold rounded border border-slate-200 dark:border-slate-700 shadow-2xs">
-                  Esc
-                </kbd>
-              </div>
-              <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200/60 dark:border-slate-800 flex items-center justify-between">
-                <span className="text-slate-600 dark:text-slate-300 font-medium">
-                  Primary Form Submission
-                </span>
-                <kbd className="px-2 py-1 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-mono text-[11px] font-bold rounded border border-slate-200 dark:border-slate-700 shadow-2xs">
-                  Enter
-                </kbd>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
 

@@ -59,14 +59,9 @@ async function main() {
     subscribeCompanySettingsForEpoch,
     unsubscribeCompanySettingsForEpoch,
     bumpCompanyDataEpoch,
+    forceBumpDataEpoch,
   } = await import('../src/firebase/dataEpoch');
   const { dbCache, localStore } = await import('../src/firebase/sessionProfile');
-  const {
-    RESET_CONFIRM_PHRASE,
-    formatResetFinalReport,
-    runBusinessDataResetEngine,
-    setBusinessResetWriteTestAdapter,
-  } = await import('../src/firebase/businessResetEngine');
 
   const seedCaches = () => {
     dbCache.products = [{ id: 'p1', name: 'Old Product' }];
@@ -254,63 +249,42 @@ async function main() {
   unsubscribeCompanySettingsForEpoch();
   console.log('✓ Test 6 passed: live onSnapshot shares 1 listener, triggers wipe on change, and unsubscribes cleanly');
 
-  // TEST 7: Reset engine increments dataEpoch as its LAST step and includes it in Part B final report
-  const callOrder: string[] = [];
-  setBusinessResetWriteTestAdapter(
-    {
-      fetchPageIdsAndData: async () => ({ docs: [], cursor: null, hasMore: false }),
-      fetchSubcollectionIds: async () => ({ ids: [], cursor: null, hasMore: false }),
-      recheckProductStatus: async () => null,
-      deleteBatchPaths: async () => {},
-      resetDoc: async () => {},
-      readCollectionIds: async () => [],
-      readKeptPendingProducts: async () => [],
-      clearAppCaches: () => {
-        callOrder.push('clearAppCaches');
-        return 7;
-      },
-      bumpDataEpoch: async () => {
-        callOrder.push('bumpDataEpoch');
-        return { dataEpochAt: 1735000001234 };
-      },
-    },
-    { batchPauseMs: 0 }
+  // TEST 7: forceBumpDataEpoch enforces Super Admin / Owner guard and performs 1 increment write
+  await assert.rejects(
+    () =>
+      forceBumpDataEpoch({
+        id: 'admin1',
+        email: 'admin@example.com',
+        name: 'Admin',
+        role: 'Admin',
+        status: 'approved',
+      } as any),
+    /Access denied/i,
+    'non-Super-Admin must be rejected by forceBumpDataEpoch'
   );
-  const report = await runBusinessDataResetEngine({
-    user: {
-      id: 'owner1',
-      email: 'skyautomationtech@gmail.com',
-      name: 'Owner',
-      role: 'Super Admin',
-      status: 'active',
-    } as any,
-    gates: {
-      isOwnerOrSuperAdmin: true,
-      hasPreviewInSession: true,
-      hasValidBackup24h: true,
-      noBackupAcknowledged: false,
-      typedPhrase: RESET_CONFIRM_PHRASE,
-    },
-    nowMs: () => 1735000001234,
-  });
-  setBusinessResetWriteTestAdapter(null);
-  assert.equal(report.status, 'completed');
-  assert.equal(report.dataEpochBumped, true);
-  assert.deepEqual(callOrder, ['clearAppCaches', 'bumpDataEpoch'], 'bumpDataEpoch must run as the last step');
-  const formatted = formatResetFinalReport(report);
-  assert.ok(formatted.includes('Data Epoch Incremented'), 'final report must state dataEpoch was incremented');
-  assert.ok(formatted.includes('YES'), 'final report must show YES for dataEpoch');
+
+  const ownerBumpRes = await forceBumpDataEpoch({
+    id: 'owner1',
+    email: 'skyautomationtech@gmail.com',
+    name: 'Owner',
+    role: 'Super Admin',
+    status: 'approved',
+  } as any);
+  assert.equal(ownerBumpRes.dataEpochAt, 1735000000000);
 
   // Verify bumpCompanyDataEpoch adapter returns timestamp (1 write, 0 reads)
   const bumpRes = await bumpCompanyDataEpoch('owner1');
   assert.equal(bumpRes.dataEpochAt, 1735000000000);
-  console.log('✓ Test 7 passed: reset engine increments dataEpoch last and reports it in Part B final report');
+  console.log('✓ Test 7 passed: forceBumpDataEpoch rejects non-Super-Admin and performs 1-write increment for Super Admin');
 
-  // TEST 8: Static checks — 0 extra reads in App.tsx startup & strict firestore.rules enforcement with 0 extra get()
+  // TEST 8: Static checks — 0 extra reads in App.tsx startup, Maintenance button wired, & strict firestore.rules
   const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
   assert.ok(appSrc.includes('subscribeCompanySettingsForEpoch'), 'App.tsx attaches live listener');
   assert.ok(appSrc.includes('unsubscribeCompanySettingsForEpoch'), 'App.tsx unsubscribes on logout');
   assert.ok(appSrc.includes('consumePendingDataRefreshedToast'), 'App.tsx displays post-reload Data refreshed toast');
+  assert.ok(appSrc.includes('Force all devices to clear cache'), 'App.tsx renders Maintenance cache clear button');
+  assert.ok(appSrc.includes('forceBumpDataEpoch'), 'App.tsx uses forceBumpDataEpoch');
+  assert.ok(!appSrc.includes('DangerZoneResetPanel'), 'App.tsx must not reference DangerZoneResetPanel');
   assert.ok(!appSrc.includes('// SWR refresh settings in background'), 'redundant startup getCompanySettings removed');
 
   const rulesSrc = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');

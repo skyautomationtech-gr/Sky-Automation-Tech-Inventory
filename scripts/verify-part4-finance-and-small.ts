@@ -143,9 +143,6 @@ function verifyStaticGuards() {
   assert.ok(deleteCatBlock.includes('writeBatch(db)'), 'deleteCategory must use writeBatch(db)');
   assert.ok(!deleteCatBlock.includes('deleteDoc('), 'deleteCategory must NOT use standalone deleteDoc()');
 
-  const migrateBarcodesBlock = dbSrc.slice(dbSrc.indexOf('export async function migrateProductBarcodes'), dbSrc.indexOf('export async function migrateProductBarcodes') + 3500);
-  assert.ok(migrateBarcodesBlock.includes('writeBatch(db)'), 'migrateProductBarcodes must use writeBatch(db)');
-
   const subBrandsSrc = readSource('src/firebase/subBrandsRegistry.ts');
   const reassignBlock = subBrandsSrc.slice(
     subBrandsSrc.indexOf('export async function applyHistoricalBrandReassignment'),

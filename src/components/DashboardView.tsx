@@ -301,9 +301,9 @@ export default function DashboardView({
     }
   }, [user, rolePermissions, refreshingDashboard, showToast]);
 
-  // Immediately clear stale dashboard state if Business Reset clears caches in the same tab
+  // Immediately clear stale dashboard state if caches are cleared in the same tab
   useEffect(() => {
-    const onResetCleared = () => {
+    const onCachesCleared = () => {
       resetDashboardOverviewCache();
       setInvSummary(null);
       setSalesOverview(null);
@@ -328,8 +328,8 @@ export default function DashboardView({
           .catch(() => null);
       }
     };
-    window.addEventListener('sat:business-reset-cleared', onResetCleared);
-    return () => window.removeEventListener('sat:business-reset-cleared', onResetCleared);
+    window.addEventListener('sat:data-caches-cleared', onCachesCleared);
+    return () => window.removeEventListener('sat:data-caches-cleared', onCachesCleared);
   }, [user, rolePermissions]);
 
   // Manual-only live login codes check (0 reads on mount)

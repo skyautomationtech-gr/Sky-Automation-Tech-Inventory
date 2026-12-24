@@ -53,7 +53,7 @@ Every developer and future change to Sky Automation Tech must strictly adhere to
   - **Supplier Detail**: Scoped `getStockLogsBySupplier` (`where('supplierName', '==', ...)` `limit(50)`).
   - **Customer Detail**: Pre-Orders load only on tab click; `customerPhone` fallback skipped when `customerId` returns results.
   - **Product Search**: `450ms` debounce before bounded prefix query fallback.
-  - **Manual Tools & Migrations**: Integrity Check, Rebuild Stats, Backfill Locks, Tracking Bulk Sync, Legacy Migrations, and Excel/CSV Exports all require confirmation displaying **"will read about N documents"**. Integrity Check skips subcollections for reconciled orders. `deleteCategory`, `migrateProductBarcodes`, and `applyHistoricalBrandReassignment` use `writeBatch`.
+  - **Manual Tools & Migrations**: Integrity Check, Rebuild Stats, Backfill Locks, Tracking Bulk Sync, Pre-Order Legacy Items Migration, and Excel/CSV Exports all require confirmation displaying **"will read about N documents"**. Integrity Check skips subcollections for reconciled orders. `deleteCategory` and `applyHistoricalBrandReassignment` use `writeBatch`.
   - **Firestore Index & Rule Hygiene**: Every runtime `query()` is bounded with `limit(...)` (except `getCountFromServer`/`getAggregateFromServer` server aggregates and `where(documentId(), 'in', chunk)` capped at 30 IDs). Only **1** `onSnapshot` listener is mounted at runtime (`DashboardView` -> `dashboard_summary/inventory`) and is properly unsubscribed on unmount.
 
 - **HR Management (Part 1 & Part 2: Profiles, Contracts & 40-Day Reviews)**:
