@@ -25,6 +25,7 @@ const mockStorage = {
 };
 
 import type {
+  FinAccount,
   FinDailySummaryDoc,
   FinGlobalSummaryDoc,
   Order,
@@ -332,6 +333,75 @@ async function runTests() {
     updatedAt: fixedNowMs,
   };
 
+  const mockFinAccounts: FinAccount[] = [
+    {
+      id: 'city_bank',
+      name: 'City Bank',
+      type: 'bank',
+      role: 'main_bank',
+      openingBalance: 175000,
+      currentBalance: 175000,
+      active: true,
+      isSystemSeeded: true,
+      sortOrder: 1,
+      createdAt: fixedNowMs,
+      updatedAt: fixedNowMs,
+      createdBy: 'uid-sa',
+      updatedBy: 'uid-sa',
+    },
+    {
+      id: 'cash_in_hand',
+      name: 'Cash in Hand',
+      type: 'cash',
+      role: 'cash',
+      openingBalance: 0,
+      currentBalance: 9999,
+      active: false,
+      isSystemSeeded: true,
+      sortOrder: 99,
+      createdAt: fixedNowMs,
+      updatedAt: fixedNowMs,
+      createdBy: 'uid-sa',
+      updatedBy: 'uid-sa',
+    },
+    {
+      id: 'bkash',
+      name: 'bKash',
+      type: 'mfs',
+      role: 'collection_wallet',
+      openingBalance: 50000,
+      currentBalance: 50000,
+      active: true,
+      isSystemSeeded: true,
+      sortOrder: 3,
+      createdAt: fixedNowMs,
+      updatedAt: fixedNowMs,
+      createdBy: 'uid-sa',
+      updatedBy: 'uid-sa',
+    },
+    {
+      id: 'nagad',
+      name: 'Nagad',
+      type: 'mfs',
+      role: 'collection_wallet',
+      openingBalance: 20000,
+      currentBalance: 20000,
+      active: true,
+      isSystemSeeded: true,
+      sortOrder: 4,
+      createdAt: fixedNowMs,
+      updatedAt: fixedNowMs,
+      createdBy: 'uid-sa',
+      updatedBy: 'uid-sa',
+    },
+  ];
+
+  const mockSuppliersSummary = {
+    totalCount: 4,
+    totalPurchases: 82000,
+    totalOutstandingDue: 32000,
+  };
+
   let onSnapshotCalls = 0;
   let invGetDocCalls = 0;
   let salesGetDocsCalls = 0;
@@ -339,7 +409,9 @@ async function runTests() {
   let preOrderCalls = 0;
   let finGlobalCalls = 0;
   let finDailyCalls = 0;
+  let finAccountsCalls = 0;
   let finSettingsCalls = 0;
+  let suppliersSummaryCalls = 0;
 
   const resetCounters = () => {
     onSnapshotCalls = 0;
@@ -349,7 +421,9 @@ async function runTests() {
     preOrderCalls = 0;
     finGlobalCalls = 0;
     finDailyCalls = 0;
+    finAccountsCalls = 0;
     finSettingsCalls = 0;
+    suppliersSummaryCalls = 0;
   };
 
   setDashboardSummaryAdapter({
@@ -414,7 +488,7 @@ async function runTests() {
     },
   });
 
-  setDashboardOverviewAdapter({
+  const baseMockOverviewAdapter = {
     getCurrentUid: () => 'uid-active',
     loadOverviewSales: loadDashboardOverviewSales,
     loadInventoryOnce: loadDashboardInventorySummaryOnce,
@@ -430,18 +504,26 @@ async function runTests() {
       finDailyCalls += 1;
       return [mockFinDailyToday];
     },
+    getFinAccounts: async () => {
+      finAccountsCalls += 1;
+      return mockFinAccounts;
+    },
+    getSuppliersSummary: async () => {
+      suppliersSummaryCalls += 1;
+      return mockSuppliersSummary;
+    },
     getFinSettings: async () => {
       finSettingsCalls += 1;
       return {
-        id: 'config',
-        numberFormat: 'bn',
+        id: 'config' as const,
+        numberFormat: 'bn' as const,
         autoPosting: {
           salesPayments: false,
           advances: false,
           courierSettlement: false,
           supplierPayments: false,
         },
-        saleRecognitionPoint: 'confirmation',
+        saleRecognitionPoint: 'confirmation' as const,
         legacyAccountingPostingsEnabled: false,
         courierUnsettledThresholdDays: 7,
         defaultCashAccountId: 'city_bank',
@@ -450,7 +532,9 @@ async function runTests() {
         updatedAt: fixedNowMs,
       };
     },
-  });
+  };
+
+  setDashboardOverviewAdapter(baseMockOverviewAdapter);
 
   const baseRolePerms: RolePermissionsMap = mergeWithDefaultRolePermissions(null);
   const superAdmin = makeUser({ id: 'uid-sa', role: 'superadmin', subBrandAccess: ['GZ', 'RTX'] });
@@ -480,6 +564,8 @@ async function runTests() {
     preOrderCalls +
     finGlobalCalls +
     finDailyCalls +
+    finAccountsCalls +
+    suppliersSummaryCalls +
     finSettingsCalls;
 
   assert.equal(onSnapshotCalls, 1, 'Super Admin initial mount attaches 1 single-doc inventory listener');
@@ -488,8 +574,14 @@ async function runTests() {
   assert.equal(preOrderCalls, 1);
   assert.equal(finGlobalCalls, 1);
   assert.equal(finDailyCalls, 1);
+  assert.equal(finAccountsCalls, 1);
+  assert.equal(suppliersSummaryCalls, 1);
   assert.equal(finSettingsCalls, 1);
-  assert.ok(saTotalReads <= 10, `Super Admin initial open reads (${saTotalReads}) must be <= 10 (got 8)`);
+  assert.ok(
+    finDailyCalls + finAccountsCalls + suppliersSummaryCalls <= 3,
+    'Group (চ) additional read calls must be <= 3'
+  );
+  assert.ok(saTotalReads <= 12, `Super Admin initial open read ops (${saTotalReads}) must stay budgeted`);
 
   // Reopen 2 minutes later (< 3 min TTL) -> 0 reads
   resetCounters();
@@ -517,6 +609,8 @@ async function runTests() {
     preOrderCalls +
     finGlobalCalls +
     finDailyCalls +
+    finAccountsCalls +
+    suppliersSummaryCalls +
     finSettingsCalls;
   assert.equal(reopenReads, 0, 'Reopening Dashboard within 3 minutes must perform 0 Firestore reads');
   assert.equal(saReopen.fromCache, true);
@@ -532,9 +626,11 @@ async function runTests() {
   assert.equal(invGetDocCalls, 1, 'Refresh re-reads 1 inventory summary doc');
   assert.equal(salesGetDocsCalls, 1, 'Refresh re-reads 1 batched sales overview query');
   assert.equal(finGlobalCalls, 1, 'Refresh re-reads fin_summary/global for Super Admin');
+  assert.equal(finAccountsCalls, 1, 'Refresh re-reads fin_accounts for Super Admin');
+  assert.equal(suppliersSummaryCalls, 1, 'Refresh re-reads suppliers aggregate for Super Admin');
 
   // ------------------------------------------------------------------
-  // Test 2: Brand Admin (RTX only) -> <= 5 reads, ZERO fin reads, scoped values
+  // Test 2: Brand Admin (RTX only) -> <= 5 reads, ZERO fin/suppliers reads, scoped values
   // ------------------------------------------------------------------
   resetDashboardOverviewCache();
   resetCounters();
@@ -556,9 +652,13 @@ async function runTests() {
   assert.ok(rtxReads <= 6, `Brand Admin initial reads (${rtxReads}) must be <= 6`);
   assert.equal(finGlobalCalls, 0, 'Brand Admin must make 0 fin_summary/global reads');
   assert.equal(finDailyCalls, 0, 'Brand Admin must make 0 fin_summary/daily reads');
+  assert.equal(finAccountsCalls, 0, 'Brand Admin must make 0 fin_accounts reads');
+  assert.equal(suppliersSummaryCalls, 0, 'Brand Admin must make 0 suppliers summary reads');
   assert.equal(finSettingsCalls, 0, 'Brand Admin must make 0 fin_settings reads');
   assert.equal(rtxBundle.finGlobal, null);
   assert.equal(rtxBundle.finDailyToday, null);
+  assert.deepEqual(rtxBundle.finAccounts, []);
+  assert.equal(rtxBundle.suppliersSummary, null);
 
   // Verify computed metrics for Super Admin (ALL)
   const saMetrics = computeDashboardOverviewMetrics({
@@ -566,7 +666,16 @@ async function runTests() {
     salesOverview: saBundle.salesOverview,
     preOrderStats: saBundle.preOrderStats,
     finGlobal: saBundle.finGlobal,
+    finGlobalError: saBundle.finGlobalError,
     finDailyToday: saBundle.finDailyToday,
+    finDailyLoaded: saBundle.finDailyLoaded,
+    finDailyError: saBundle.finDailyError,
+    finAccounts: saBundle.finAccounts,
+    finAccountsLoaded: saBundle.finAccountsLoaded,
+    finAccountsError: saBundle.finAccountsError,
+    suppliersSummary: saBundle.suppliersSummary,
+    suppliersSummaryLoaded: saBundle.suppliersSummaryLoaded,
+    suppliersSummaryError: saBundle.suppliersSummaryError,
     brandScope: 'ALL',
     isSuperAdmin: true,
     canViewFinance: true,
@@ -616,7 +725,16 @@ async function runTests() {
     salesOverview: rtxBundle.salesOverview,
     preOrderStats: rtxBundle.preOrderStats,
     finGlobal: rtxBundle.finGlobal,
+    finGlobalError: rtxBundle.finGlobalError,
     finDailyToday: rtxBundle.finDailyToday,
+    finDailyLoaded: rtxBundle.finDailyLoaded,
+    finDailyError: rtxBundle.finDailyError,
+    finAccounts: rtxBundle.finAccounts,
+    finAccountsLoaded: rtxBundle.finAccountsLoaded,
+    finAccountsError: rtxBundle.finAccountsError,
+    suppliersSummary: rtxBundle.suppliersSummary,
+    suppliersSummaryLoaded: rtxBundle.suppliersSummaryLoaded,
+    suppliersSummaryError: rtxBundle.suppliersSummaryError,
     brandScope: 'ALL',
     isSuperAdmin: false,
     canViewFinance: false,
@@ -683,6 +801,169 @@ async function runTests() {
   assert.equal(emptyMetrics.finTotalBalance, null);
   assert.equal(formatMetricDisplayValue(emptyMetrics.todaySales, 'currency', 'bn'), '—');
   assert.equal(formatMetricDisplayValue(emptyMetrics.invSkuCount, 'integer', 'en'), '—');
+
+  // ------------------------------------------------------------------
+  // Test 3b: Group (চ) Money Real Live State (City Bank 4091.77, wallets 0, missing daily doc -> 0, supplier due)
+  // ------------------------------------------------------------------
+  resetDashboardOverviewCache();
+  resetCounters();
+  setDashboardOverviewAdapter({
+    ...baseMockOverviewAdapter,
+    getFinGlobal: async () => ({
+      ...mockFinGlobal,
+      totalBalance: undefined,
+      cityBankBalance: undefined,
+      walletTotal: undefined,
+      supplierPayableTotal: undefined,
+    }),
+    getFinDailyRange: async () => [], // Today's daily doc does not exist yet
+    getFinAccounts: async () => [
+      {
+        id: 'city_bank',
+        name: 'City Bank',
+        type: 'bank',
+        role: 'main_bank',
+        openingBalance: 4091.77,
+        currentBalance: 4091.77,
+        active: true,
+        isSystemSeeded: true,
+        sortOrder: 1,
+        createdAt: fixedNowMs,
+        updatedAt: fixedNowMs,
+        createdBy: 'uid-sa',
+        updatedBy: 'uid-sa',
+      },
+      {
+        id: 'bkash',
+        name: 'bKash',
+        type: 'mfs',
+        role: 'collection_wallet',
+        openingBalance: 0,
+        currentBalance: 0,
+        active: true,
+        isSystemSeeded: true,
+        sortOrder: 3,
+        createdAt: fixedNowMs,
+        updatedAt: fixedNowMs,
+        createdBy: 'uid-sa',
+        updatedBy: 'uid-sa',
+      },
+      {
+        id: 'nagad',
+        name: 'Nagad',
+        type: 'mfs',
+        role: 'collection_wallet',
+        openingBalance: 0,
+        currentBalance: 0,
+        active: true,
+        isSystemSeeded: true,
+        sortOrder: 4,
+        createdAt: fixedNowMs,
+        updatedAt: fixedNowMs,
+        createdBy: 'uid-sa',
+        updatedBy: 'uid-sa',
+      },
+    ],
+    getSuppliersSummary: async () => ({
+      totalCount: 2,
+      totalPurchases: 15000,
+      totalOutstandingDue: 0,
+    }),
+  });
+
+  const liveBundle = await loadDashboardOverviewData({
+    user: superAdmin,
+    rolePermissions: baseRolePerms,
+    forceRefresh: true,
+    nowMs: fixedNowMs,
+  });
+  const liveMoneyMetrics = computeDashboardOverviewMetrics({
+    invSummary: saInv,
+    salesOverview: liveBundle.salesOverview,
+    preOrderStats: liveBundle.preOrderStats,
+    finGlobal: liveBundle.finGlobal,
+    finGlobalError: liveBundle.finGlobalError,
+    finDailyToday: liveBundle.finDailyToday,
+    finDailyLoaded: liveBundle.finDailyLoaded,
+    finDailyError: liveBundle.finDailyError,
+    finAccounts: liveBundle.finAccounts,
+    finAccountsLoaded: liveBundle.finAccountsLoaded,
+    finAccountsError: liveBundle.finAccountsError,
+    suppliersSummary: liveBundle.suppliersSummary,
+    suppliersSummaryLoaded: liveBundle.suppliersSummaryLoaded,
+    suppliersSummaryError: liveBundle.suppliersSummaryError,
+    brandScope: 'ALL',
+    isSuperAdmin: true,
+    canViewFinance: true,
+    canViewPreOrders: true,
+    allowedBrandIds: ['GZ', 'RTX'],
+    nowMs: fixedNowMs,
+  });
+
+  assert.equal(liveMoneyMetrics.finTotalBalance, 4091.77);
+  assert.equal(liveMoneyMetrics.finCityBankBalance, 4091.77);
+  assert.equal(liveMoneyMetrics.finWalletTotal, 0);
+  assert.equal(liveMoneyMetrics.finTodayIncome, 0);
+  assert.equal(liveMoneyMetrics.finTodayExpense, 0);
+  assert.equal(liveMoneyMetrics.finSupplierPayable, 0);
+  assert.equal(formatMetricDisplayValue(liveMoneyMetrics.finTotalBalance, 'currency', 'bn'), '৳৪,০৯১.৭৭');
+  assert.equal(formatMetricDisplayValue(liveMoneyMetrics.finCityBankBalance, 'currency', 'bn'), '৳৪,০৯১.৭৭');
+  assert.equal(formatMetricDisplayValue(liveMoneyMetrics.finWalletTotal, 'currency', 'bn'), '৳০.০০');
+  assert.equal(formatMetricDisplayValue(liveMoneyMetrics.finTodayIncome, 'currency', 'bn'), '৳০.০০');
+  assert.equal(formatMetricDisplayValue(liveMoneyMetrics.finTodayExpense, 'currency', 'bn'), '৳০.০০');
+  assert.equal(formatMetricDisplayValue(liveMoneyMetrics.finSupplierPayable, 'currency', 'bn'), '৳০.০০');
+
+  // Actual fetch failure must show "—" with descriptive tooltip reason
+  resetDashboardOverviewCache();
+  setDashboardOverviewAdapter({
+    ...baseMockOverviewAdapter,
+    getFinAccounts: async () => {
+      throw new Error('Missing or insufficient permissions');
+    },
+    getFinDailyRange: async () => {
+      throw new Error('network offline');
+    },
+    getSuppliersSummary: async () => {
+      throw new Error('unavailable');
+    },
+  });
+  const errBundle = await loadDashboardOverviewData({
+    user: superAdmin,
+    rolePermissions: baseRolePerms,
+    forceRefresh: true,
+    nowMs: fixedNowMs,
+  });
+  const errMetrics = computeDashboardOverviewMetrics({
+    invSummary: saInv,
+    salesOverview: errBundle.salesOverview,
+    preOrderStats: errBundle.preOrderStats,
+    finGlobal: errBundle.finGlobal,
+    finGlobalError: errBundle.finGlobalError,
+    finDailyToday: errBundle.finDailyToday,
+    finDailyLoaded: errBundle.finDailyLoaded,
+    finDailyError: errBundle.finDailyError,
+    finAccounts: errBundle.finAccounts,
+    finAccountsLoaded: errBundle.finAccountsLoaded,
+    finAccountsError: errBundle.finAccountsError,
+    suppliersSummary: errBundle.suppliersSummary,
+    suppliersSummaryLoaded: errBundle.suppliersSummaryLoaded,
+    suppliersSummaryError: errBundle.suppliersSummaryError,
+    brandScope: 'ALL',
+    isSuperAdmin: true,
+    canViewFinance: true,
+    canViewPreOrders: true,
+    allowedBrandIds: ['GZ', 'RTX'],
+    nowMs: fixedNowMs,
+  });
+  assert.equal(errMetrics.finTotalBalance, null);
+  assert.equal(errMetrics.finCityBankBalance, null);
+  assert.equal(errMetrics.finWalletTotal, null);
+  assert.equal(errMetrics.finTodayIncome, null);
+  assert.equal(errMetrics.finTodayExpense, null);
+  assert.equal(errMetrics.finSupplierPayable, null);
+  assert.ok(errMetrics.finUnavailableReasons.cityBank?.includes('অনুমতি'));
+  assert.ok(errMetrics.finUnavailableReasons.todayIncome?.includes('নেটওয়ার্ক'));
+  assert.ok(errMetrics.finUnavailableReasons.supplierPayable?.includes('নেটওয়ার্ক'));
 
   // Stale timestamp check (> 24 hours old)
   const staleMetrics = computeDashboardOverviewMetrics({

@@ -41,6 +41,7 @@ import {
   query,
 } from '../firebase/meteredFirestore';
 import type {
+  FinAccount,
   FinDailySummaryDoc,
   FinGlobalSummaryDoc,
   FinNumberDisplayFormat,
@@ -69,6 +70,7 @@ import {
   getCachedFinNumberFormat,
   loadDashboardOverviewData,
   resetDashboardOverviewCache,
+  type DashboardSuppliersSummary,
 } from '../firebase/dashboardOverview';
 import { hasPermission } from '../preOrders/constants';
 import { auth, db } from '../firebase/config';
@@ -154,7 +156,16 @@ export default function DashboardView({
   const [salesOverview, setSalesOverview] = useState<DashboardOverviewSalesSnapshot | null>(null);
   const [preOrderStats, setPreOrderStats] = useState<PreOrderStats | null>(null);
   const [finGlobal, setFinGlobal] = useState<FinGlobalSummaryDoc | null>(null);
+  const [finGlobalError, setFinGlobalError] = useState<string | null>(null);
   const [finDailyToday, setFinDailyToday] = useState<FinDailySummaryDoc | null>(null);
+  const [finDailyLoaded, setFinDailyLoaded] = useState<boolean>(false);
+  const [finDailyError, setFinDailyError] = useState<string | null>(null);
+  const [finAccounts, setFinAccounts] = useState<FinAccount[]>([]);
+  const [finAccountsLoaded, setFinAccountsLoaded] = useState<boolean>(false);
+  const [finAccountsError, setFinAccountsError] = useState<string | null>(null);
+  const [suppliersSummary, setSuppliersSummary] = useState<DashboardSuppliersSummary | null>(null);
+  const [suppliersSummaryLoaded, setSuppliersSummaryLoaded] = useState<boolean>(false);
+  const [suppliersSummaryError, setSuppliersSummaryError] = useState<string | null>(null);
   const [numberFormat, setNumberFormat] = useState<FinNumberDisplayFormat>(() =>
     getCachedFinNumberFormat()
   );
@@ -239,7 +250,16 @@ export default function DashboardView({
         setSalesOverview(bundle.salesOverview);
         setPreOrderStats(bundle.preOrderStats);
         setFinGlobal(bundle.finGlobal);
+        setFinGlobalError(bundle.finGlobalError);
         setFinDailyToday(bundle.finDailyToday);
+        setFinDailyLoaded(bundle.finDailyLoaded);
+        setFinDailyError(bundle.finDailyError);
+        setFinAccounts(bundle.finAccounts);
+        setFinAccountsLoaded(bundle.finAccountsLoaded);
+        setFinAccountsError(bundle.finAccountsError);
+        setSuppliersSummary(bundle.suppliersSummary);
+        setSuppliersSummaryLoaded(bundle.suppliersSummaryLoaded);
+        setSuppliersSummaryError(bundle.suppliersSummaryError);
         setNumberFormat(bundle.numberFormat);
         const latestTs = Math.max(
           bundle.invSummary?.updatedAt || 0,
@@ -285,7 +305,16 @@ export default function DashboardView({
       setSalesOverview(bundle.salesOverview);
       setPreOrderStats(bundle.preOrderStats);
       setFinGlobal(bundle.finGlobal);
+      setFinGlobalError(bundle.finGlobalError);
       setFinDailyToday(bundle.finDailyToday);
+      setFinDailyLoaded(bundle.finDailyLoaded);
+      setFinDailyError(bundle.finDailyError);
+      setFinAccounts(bundle.finAccounts);
+      setFinAccountsLoaded(bundle.finAccountsLoaded);
+      setFinAccountsError(bundle.finAccountsError);
+      setSuppliersSummary(bundle.suppliersSummary);
+      setSuppliersSummaryLoaded(bundle.suppliersSummaryLoaded);
+      setSuppliersSummaryError(bundle.suppliersSummaryError);
       setNumberFormat(bundle.numberFormat);
       setLastUpdatedMs(Date.now());
     } catch (err: any) {
@@ -309,7 +338,16 @@ export default function DashboardView({
       setSalesOverview(null);
       setPreOrderStats(null);
       setFinGlobal(null);
+      setFinGlobalError(null);
       setFinDailyToday(null);
+      setFinDailyLoaded(false);
+      setFinDailyError(null);
+      setFinAccounts([]);
+      setFinAccountsLoaded(false);
+      setFinAccountsError(null);
+      setSuppliersSummary(null);
+      setSuppliersSummaryLoaded(false);
+      setSuppliersSummaryError(null);
       setLastUpdatedMs(Date.now());
       if (auth?.currentUser && user?.id) {
         void loadDashboardOverviewData({
@@ -322,7 +360,16 @@ export default function DashboardView({
             setSalesOverview(bundle.salesOverview);
             setPreOrderStats(bundle.preOrderStats);
             setFinGlobal(bundle.finGlobal);
+            setFinGlobalError(bundle.finGlobalError);
             setFinDailyToday(bundle.finDailyToday);
+            setFinDailyLoaded(bundle.finDailyLoaded);
+            setFinDailyError(bundle.finDailyError);
+            setFinAccounts(bundle.finAccounts);
+            setFinAccountsLoaded(bundle.finAccountsLoaded);
+            setFinAccountsError(bundle.finAccountsError);
+            setSuppliersSummary(bundle.suppliersSummary);
+            setSuppliersSummaryLoaded(bundle.suppliersSummaryLoaded);
+            setSuppliersSummaryError(bundle.suppliersSummaryError);
             setNumberFormat(bundle.numberFormat);
           })
           .catch(() => null);
@@ -449,7 +496,16 @@ export default function DashboardView({
         salesOverview,
         preOrderStats,
         finGlobal,
+        finGlobalError,
         finDailyToday,
+        finDailyLoaded,
+        finDailyError,
+        finAccounts,
+        finAccountsLoaded,
+        finAccountsError,
+        suppliersSummary,
+        suppliersSummaryLoaded,
+        suppliersSummaryError,
         brandScope: effectiveBrandScope,
         isSuperAdmin,
         canViewFinance,
@@ -463,7 +519,16 @@ export default function DashboardView({
       salesOverview,
       preOrderStats,
       finGlobal,
+      finGlobalError,
       finDailyToday,
+      finDailyLoaded,
+      finDailyError,
+      finAccounts,
+      finAccountsLoaded,
+      finAccountsError,
+      suppliersSummary,
+      suppliersSummaryLoaded,
+      suppliersSummaryError,
       effectiveBrandScope,
       isSuperAdmin,
       canViewFinance,
@@ -790,6 +855,7 @@ export default function DashboardView({
             numberFormat={numberFormat}
             accent="sky"
             icon={Truck}
+            unavailableReason={metrics.finUnavailableReasons.courierReceivable}
             onClick={() =>
               onNavigateToTab(canViewFinance ? 'fin_courier' : 'receivables')
             }
@@ -999,6 +1065,7 @@ export default function DashboardView({
               numberFormat={numberFormat}
               accent="emerald"
               icon={Wallet}
+              unavailableReason={metrics.finUnavailableReasons.totalBalance}
               onClick={() => onNavigateToTab('fin_accounts')}
             />
             <DashboardMetricCard
@@ -1008,6 +1075,7 @@ export default function DashboardView({
               numberFormat={numberFormat}
               accent="sky"
               icon={Landmark}
+              unavailableReason={metrics.finUnavailableReasons.cityBank}
               onClick={() => onNavigateToTab('fin_accounts')}
             />
             <DashboardMetricCard
@@ -1017,6 +1085,7 @@ export default function DashboardView({
               numberFormat={numberFormat}
               accent="violet"
               icon={CreditCard}
+              unavailableReason={metrics.finUnavailableReasons.walletTotal}
               onClick={() => onNavigateToTab('fin_accounts')}
             />
             <DashboardMetricCard
@@ -1026,6 +1095,7 @@ export default function DashboardView({
               numberFormat={numberFormat}
               accent="emerald"
               icon={ArrowUpRight}
+              unavailableReason={metrics.finUnavailableReasons.todayIncome}
               onClick={() => onNavigateToTab('fin_income_expense')}
             />
             <DashboardMetricCard
@@ -1035,6 +1105,7 @@ export default function DashboardView({
               numberFormat={numberFormat}
               accent="rose"
               icon={ArrowDownRight}
+              unavailableReason={metrics.finUnavailableReasons.todayExpense}
               onClick={() => onNavigateToTab('fin_income_expense')}
             />
             <DashboardMetricCard
@@ -1044,6 +1115,7 @@ export default function DashboardView({
               numberFormat={numberFormat}
               accent="amber"
               icon={Receipt}
+              unavailableReason={metrics.finUnavailableReasons.supplierPayable}
               onClick={() => onNavigateToTab('suppliers')}
             />
           </div>

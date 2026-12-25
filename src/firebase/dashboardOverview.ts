@@ -1,4 +1,5 @@
 import type {
+  FinAccount,
   FinDailySummaryDoc,
   FinGlobalSummaryDoc,
   FinNumberDisplayFormat,
@@ -24,20 +25,50 @@ import {
   type DashboardSalesMonthlyDoc,
 } from './dashboardSummary';
 import { getPreOrderStatsSummary, invalidatePreOrderStatsSummaryCache } from './preOrderBootstrap';
+import { getSuppliersSummaryAggregate } from './db';
 import { localStore } from './sessionProfile';
-import { getFinSettings, getFinSummaryDailyRange, getFinSummaryGlobal } from '../finance/finDb';
+import {
+  getFinAccounts,
+  getFinSettings,
+  getFinSummaryDailyRange,
+  getFinSummaryGlobal,
+} from '../finance/finDb';
+import { roundMoney2 } from '../finance/format';
 import { auth } from './config';
 import { isBreakerOrQuotaStopError } from './meteredFirestore';
-import { normalizeBrandKeyForSummary, normalizeDashboardSalesDailyDoc, normalizeDashboardSalesMonthlyDoc, pickScopedBucketFromSalesDoc, type DashboardDailyBrandSales } from './dashboardSummary';
+import {
+  normalizeBrandKeyForSummary,
+  normalizeDashboardSalesDailyDoc,
+  normalizeDashboardSalesMonthlyDoc,
+  pickScopedBucketFromSalesDoc,
+  type DashboardDailyBrandSales,
+} from './dashboardSummary';
 
 export const DASHBOARD_OVERVIEW_CACHE_TTL_MS = DASHBOARD_SUMMARY_CACHE_TTL_MS; // 3 minutes
+const SUPPLIERS_SUMMARY_CACHE_KEY = 'dashboard_suppliers_summary';
+const SUPPLIERS_SUMMARY_TTL_MS = 2 * 60 * 1000; // 2 minutes
+
+export interface DashboardSuppliersSummary {
+  totalCount: number;
+  totalPurchases: number;
+  totalOutstandingDue: number;
+}
 
 export interface DashboardOverviewData {
   invSummary: DashboardInventorySummaryDoc | null;
   salesOverview: DashboardOverviewSalesSnapshot;
   preOrderStats: PreOrderStats | null;
   finGlobal: FinGlobalSummaryDoc | null;
+  finGlobalError: string | null;
   finDailyToday: FinDailySummaryDoc | null;
+  finDailyLoaded: boolean;
+  finDailyError: string | null;
+  finAccounts: FinAccount[];
+  finAccountsLoaded: boolean;
+  finAccountsError: string | null;
+  suppliersSummary: DashboardSuppliersSummary | null;
+  suppliersSummaryLoaded: boolean;
+  suppliersSummaryError: string | null;
   numberFormat: FinNumberDisplayFormat;
   fetchedAt: number;
   fromCache: boolean;
@@ -54,8 +85,25 @@ export interface DashboardOverviewAdapter {
   getPreOrderStats: typeof getPreOrderStatsSummary;
   getFinGlobal: typeof getFinSummaryGlobal;
   getFinDailyRange: typeof getFinSummaryDailyRange;
+  getFinAccounts: typeof getFinAccounts;
   getFinSettings: typeof getFinSettings;
+  getSuppliersSummary: (options?: { forceRefresh?: boolean }) => Promise<DashboardSuppliersSummary>;
   getCachedNumberFormat: () => FinNumberDisplayFormat;
+}
+
+async function fetchSuppliersSummaryCached(options?: {
+  forceRefresh?: boolean;
+}): Promise<DashboardSuppliersSummary> {
+  if (!options?.forceRefresh) {
+    const cached = localStore.getFresh<DashboardSuppliersSummary>(
+      SUPPLIERS_SUMMARY_CACHE_KEY,
+      SUPPLIERS_SUMMARY_TTL_MS
+    );
+    if (cached) return cached;
+  }
+  const summary = await getSuppliersSummaryAggregate({ throwOnError: true });
+  localStore.set(SUPPLIERS_SUMMARY_CACHE_KEY, summary);
+  return summary;
 }
 
 const defaultOverviewAdapter: DashboardOverviewAdapter = {
@@ -69,7 +117,9 @@ const defaultOverviewAdapter: DashboardOverviewAdapter = {
   getPreOrderStats: getPreOrderStatsSummary,
   getFinGlobal: getFinSummaryGlobal,
   getFinDailyRange: getFinSummaryDailyRange,
+  getFinAccounts: getFinAccounts,
   getFinSettings: getFinSettings,
+  getSuppliersSummary: fetchSuppliersSummaryCached,
   getCachedNumberFormat: () => getCachedFinNumberFormat(),
 };
 
@@ -105,6 +155,23 @@ export function getCachedFinNumberFormat(): FinNumberDisplayFormat {
   return 'bn';
 }
 
+function describeUnavailableReason(err: unknown, fallback: string): string {
+  const msg = String((err as any)?.message || err || '').toLowerCase();
+  if (msg.includes('permission') || msg.includes('insufficient')) {
+    return 'অনুমতি নেই (শুধু Super Admin)';
+  }
+  if (msg.includes('auth') || msg.includes('login')) {
+    return 'লগইন সেশন পাওয়া যায়নি';
+  }
+  if (msg.includes('network') || msg.includes('offline') || msg.includes('unavailable')) {
+    return 'নেটওয়ার্ক সমস্যার কারণে লোড হয়নি';
+  }
+  if (msg.includes('quota') || msg.includes('circuit')) {
+    return 'সাময়িকভাবে Firestore রিড সীমাবদ্ধ';
+  }
+  return fallback;
+}
+
 interface OverviewBundleCacheEntry {
   uid: string;
   canViewFinance: boolean;
@@ -112,7 +179,16 @@ interface OverviewBundleCacheEntry {
   todayIso: string;
   preOrderStats: PreOrderStats | null;
   finGlobal: FinGlobalSummaryDoc | null;
+  finGlobalError: string | null;
   finDailyToday: FinDailySummaryDoc | null;
+  finDailyLoaded: boolean;
+  finDailyError: string | null;
+  finAccounts: FinAccount[];
+  finAccountsLoaded: boolean;
+  finAccountsError: string | null;
+  suppliersSummary: DashboardSuppliersSummary | null;
+  suppliersSummaryLoaded: boolean;
+  suppliersSummaryError: string | null;
   numberFormat: FinNumberDisplayFormat;
   fetchedAt: number;
 }
@@ -123,6 +199,7 @@ const overviewInFlight = new Map<string, Promise<DashboardOverviewData>>();
 export function resetDashboardOverviewCache(): void {
   cachedOverviewBundle = null;
   overviewInFlight.clear();
+  localStore.invalidate(SUPPLIERS_SUMMARY_CACHE_KEY);
   resetDashboardSummaryCache();
 }
 
@@ -145,8 +222,9 @@ export function isDashboardOverviewCacheFresh(params: {
 
 /**
  * Budgeted Overview loader enforcing <= 10 reads on initial Dashboard open
+ * (Group চ uses fin_accounts + today's fin_summary/daily + suppliers aggregate, cached 2-3m)
  * and 0 reads when reopened within 3 minutes.
- * Non-finance users / Brand Admins trigger 0 fin_summary / fin_settings reads.
+ * Non-finance users / Brand Admins trigger 0 fin_summary / fin_accounts / fin_settings / suppliers reads.
  */
 export async function loadDashboardOverviewData(params: {
   user: UserProfile | null;
@@ -170,7 +248,16 @@ export async function loadDashboardOverviewData(params: {
       salesOverview: emptySales,
       preOrderStats: null,
       finGlobal: null,
+      finGlobalError: null,
       finDailyToday: null,
+      finDailyLoaded: false,
+      finDailyError: null,
+      finAccounts: [],
+      finAccountsLoaded: false,
+      finAccountsError: null,
+      suppliersSummary: null,
+      suppliersSummaryLoaded: false,
+      suppliersSummaryError: null,
       numberFormat: activeAdapter.getCachedNumberFormat(),
       fetchedAt: nowMs,
       fromCache: true,
@@ -193,7 +280,16 @@ export async function loadDashboardOverviewData(params: {
       salesOverview,
       preOrderStats: cachedOverviewBundle!.preOrderStats,
       finGlobal: cachedOverviewBundle!.finGlobal,
+      finGlobalError: cachedOverviewBundle!.finGlobalError,
       finDailyToday: cachedOverviewBundle!.finDailyToday,
+      finDailyLoaded: cachedOverviewBundle!.finDailyLoaded,
+      finDailyError: cachedOverviewBundle!.finDailyError,
+      finAccounts: cachedOverviewBundle!.finAccounts,
+      finAccountsLoaded: cachedOverviewBundle!.finAccountsLoaded,
+      finAccountsError: cachedOverviewBundle!.finAccountsError,
+      suppliersSummary: cachedOverviewBundle!.suppliersSummary,
+      suppliersSummaryLoaded: cachedOverviewBundle!.suppliersSummaryLoaded,
+      suppliersSummaryError: cachedOverviewBundle!.suppliersSummaryError,
       numberFormat: cachedOverviewBundle!.numberFormat,
       fetchedAt: cachedOverviewBundle!.fetchedAt,
       fromCache: true,
@@ -220,21 +316,77 @@ export async function loadDashboardOverviewData(params: {
         })
       : Promise.resolve(null);
 
-    const finGlobalPromise = canViewFinance
-      ? activeAdapter.getFinGlobal({ forceRefresh }).catch((err) => {
-          if (isBreakerOrQuotaStopError(err)) throw err;
-          return null;
-        })
-      : Promise.resolve(null);
+    const finGlobalPromise: Promise<{ data: FinGlobalSummaryDoc | null; error: string | null }> =
+      canViewFinance
+        ? activeAdapter
+            .getFinGlobal({ forceRefresh })
+            .then((data) => ({ data: data || null, error: null }))
+            .catch((err) => {
+              if (isBreakerOrQuotaStopError(err)) throw err;
+              return {
+                data: null,
+                error: describeUnavailableReason(err, 'ফাইন্যান্স সামারি লোড করা যায়নি'),
+              };
+            })
+        : Promise.resolve({ data: null, error: null });
 
-    const finDailyPromise = canViewFinance
+    const finDailyPromise: Promise<{
+      docs: FinDailySummaryDoc[];
+      loaded: boolean;
+      error: string | null;
+    }> = canViewFinance
       ? activeAdapter
           .getFinDailyRange({ startDate: todayIso, endDate: todayIso, forceRefresh })
+          .then((docs) => ({ docs: Array.isArray(docs) ? docs : [], loaded: true, error: null }))
           .catch((err) => {
             if (isBreakerOrQuotaStopError(err)) throw err;
-            return [] as FinDailySummaryDoc[];
+            return {
+              docs: [],
+              loaded: false,
+              error: describeUnavailableReason(err, 'আজকের আয়-ব্যয় লোড করা যায়নি'),
+            };
           })
-      : Promise.resolve([] as FinDailySummaryDoc[]);
+      : Promise.resolve({ docs: [], loaded: false, error: null });
+
+    const finAccountsPromise: Promise<{
+      list: FinAccount[];
+      loaded: boolean;
+      error: string | null;
+    }> = canViewFinance
+      ? activeAdapter
+          .getFinAccounts({ forceRefresh })
+          .then((list) => ({
+            list: Array.isArray(list) ? list : [],
+            loaded: true,
+            error: null,
+          }))
+          .catch((err) => {
+            if (isBreakerOrQuotaStopError(err)) throw err;
+            return {
+              list: [],
+              loaded: false,
+              error: describeUnavailableReason(err, 'অ্যাকাউন্ট ব্যালেন্স লোড করা যায়নি'),
+            };
+          })
+      : Promise.resolve({ list: [], loaded: false, error: null });
+
+    const suppliersPromise: Promise<{
+      data: DashboardSuppliersSummary | null;
+      loaded: boolean;
+      error: string | null;
+    }> = canViewFinance
+      ? activeAdapter
+          .getSuppliersSummary({ forceRefresh })
+          .then((data) => ({ data: data || null, loaded: true, error: null }))
+          .catch((err) => {
+            if (isBreakerOrQuotaStopError(err)) throw err;
+            return {
+              data: null,
+              loaded: false,
+              error: describeUnavailableReason(err, 'সাপ্লায়ার দেনা লোড করা যায়নি'),
+            };
+          })
+      : Promise.resolve({ data: null, loaded: false, error: null });
 
     const finSettingsPromise = canViewFinance
       ? activeAdapter.getFinSettings({ forceRefresh }).catch((err) => {
@@ -243,19 +395,29 @@ export async function loadDashboardOverviewData(params: {
         })
       : Promise.resolve(null);
 
-    const [salesOverview, invDoc, preOrderStats, finGlobal, finDailyDocs, finSettings] =
-      await Promise.all([
-        salesPromise,
-        invPromise,
-        preOrderPromise,
-        finGlobalPromise,
-        finDailyPromise,
-        finSettingsPromise,
-      ]);
+    const [
+      salesOverview,
+      invDoc,
+      preOrderStats,
+      finGlobalRes,
+      finDailyRes,
+      finAccountsRes,
+      suppliersRes,
+      finSettings,
+    ] = await Promise.all([
+      salesPromise,
+      invPromise,
+      preOrderPromise,
+      finGlobalPromise,
+      finDailyPromise,
+      finAccountsPromise,
+      suppliersPromise,
+      finSettingsPromise,
+    ]);
 
     const finDailyToday =
-      finDailyDocs.find((d) => d?.date === todayIso || d?.id === `daily_${todayIso}`) ||
-      finDailyDocs[0] ||
+      finDailyRes.docs.find((d) => d?.date === todayIso || d?.id === `daily_${todayIso}`) ||
+      finDailyRes.docs[0] ||
       null;
 
     const numberFormat: FinNumberDisplayFormat =
@@ -270,8 +432,17 @@ export async function loadDashboardOverviewData(params: {
       canViewPreOrders,
       todayIso,
       preOrderStats: preOrderStats || null,
-      finGlobal: canViewFinance ? finGlobal || null : null,
+      finGlobal: canViewFinance ? finGlobalRes.data : null,
+      finGlobalError: canViewFinance ? finGlobalRes.error : null,
       finDailyToday: canViewFinance ? finDailyToday : null,
+      finDailyLoaded: canViewFinance ? finDailyRes.loaded : false,
+      finDailyError: canViewFinance ? finDailyRes.error : null,
+      finAccounts: canViewFinance ? finAccountsRes.list : [],
+      finAccountsLoaded: canViewFinance ? finAccountsRes.loaded : false,
+      finAccountsError: canViewFinance ? finAccountsRes.error : null,
+      suppliersSummary: canViewFinance ? suppliersRes.data : null,
+      suppliersSummaryLoaded: canViewFinance ? suppliersRes.loaded : false,
+      suppliersSummaryError: canViewFinance ? suppliersRes.error : null,
       numberFormat,
       fetchedAt,
     };
@@ -280,8 +451,17 @@ export async function loadDashboardOverviewData(params: {
       invSummary: invDoc ?? activeAdapter.getCachedInventory(),
       salesOverview,
       preOrderStats: preOrderStats || null,
-      finGlobal: canViewFinance ? finGlobal || null : null,
-      finDailyToday: canViewFinance ? finDailyToday : null,
+      finGlobal: cachedOverviewBundle.finGlobal,
+      finGlobalError: cachedOverviewBundle.finGlobalError,
+      finDailyToday: cachedOverviewBundle.finDailyToday,
+      finDailyLoaded: cachedOverviewBundle.finDailyLoaded,
+      finDailyError: cachedOverviewBundle.finDailyError,
+      finAccounts: cachedOverviewBundle.finAccounts,
+      finAccountsLoaded: cachedOverviewBundle.finAccountsLoaded,
+      finAccountsError: cachedOverviewBundle.finAccountsError,
+      suppliersSummary: cachedOverviewBundle.suppliersSummary,
+      suppliersSummaryLoaded: cachedOverviewBundle.suppliersSummaryLoaded,
+      suppliersSummaryError: cachedOverviewBundle.suppliersSummaryError,
       numberFormat,
       fetchedAt,
       fromCache: Boolean(salesOverview.fromCache) && !forceRefresh,
@@ -294,6 +474,16 @@ export async function loadDashboardOverviewData(params: {
 
   overviewInFlight.set(flightKey, run);
   return run;
+}
+
+export interface FinUnavailableReasons {
+  totalBalance?: string;
+  cityBank?: string;
+  walletTotal?: string;
+  todayIncome?: string;
+  todayExpense?: string;
+  supplierPayable?: string;
+  courierReceivable?: string;
 }
 
 export interface ComputedOverviewMetrics {
@@ -354,6 +544,7 @@ export interface ComputedOverviewMetrics {
   finTodayIncome: number | null;
   finTodayExpense: number | null;
   finSupplierPayable: number | null;
+  finUnavailableReasons: FinUnavailableReasons;
 }
 
 function finiteOrNull(val: unknown): number | null {
@@ -366,7 +557,16 @@ export function computeDashboardOverviewMetrics(params: {
   salesOverview: DashboardOverviewSalesSnapshot | null;
   preOrderStats: PreOrderStats | null;
   finGlobal: FinGlobalSummaryDoc | null;
+  finGlobalError?: string | null;
   finDailyToday: FinDailySummaryDoc | null;
+  finDailyLoaded?: boolean;
+  finDailyError?: string | null;
+  finAccounts?: FinAccount[];
+  finAccountsLoaded?: boolean;
+  finAccountsError?: string | null;
+  suppliersSummary?: DashboardSuppliersSummary | null;
+  suppliersSummaryLoaded?: boolean;
+  suppliersSummaryError?: string | null;
   brandScope: string;
   isSuperAdmin: boolean;
   canViewFinance: boolean;
@@ -517,6 +717,96 @@ export function computeDashboardOverviewMetrics(params: {
       ? inv.pendingSignupsCount
       : null;
 
+  // Group (চ) টাকা — strictly Super Admin + finView
+  const finUnavailableReasons: FinUnavailableReasons = {};
+  let finTotalBalance: number | null = null;
+  let finCityBankBalance: number | null = null;
+  let finWalletTotal: number | null = null;
+  let finTodayIncome: number | null = null;
+  let finTodayExpense: number | null = null;
+  let finSupplierPayable: number | null = null;
+
+  if (!params.canViewFinance) {
+    const noPerm = 'শুধু Super Admin-এর জন্য';
+    finUnavailableReasons.totalBalance = noPerm;
+    finUnavailableReasons.cityBank = noPerm;
+    finUnavailableReasons.walletTotal = noPerm;
+    finUnavailableReasons.todayIncome = noPerm;
+    finUnavailableReasons.todayExpense = noPerm;
+    finUnavailableReasons.supplierPayable = noPerm;
+    finUnavailableReasons.courierReceivable = noPerm;
+  } else {
+    if (courierReceivable === null) {
+      finUnavailableReasons.courierReceivable =
+        params.finGlobalError || 'কুরিয়ার পাওনা লোড হয়নি';
+    }
+
+    // 1. Account balances from fin_accounts
+    if (params.finAccountsError || params.finAccountsLoaded === false) {
+      const reason = params.finAccountsError || 'অ্যাকাউন্ট ব্যালেন্স লোড করা যায়নি';
+      finUnavailableReasons.totalBalance = reason;
+      finUnavailableReasons.cityBank = reason;
+      finUnavailableReasons.walletTotal = reason;
+    } else if (Array.isArray(params.finAccounts)) {
+      const activeAccounts = params.finAccounts.filter((a) => Boolean(a?.active));
+      finTotalBalance = roundMoney2(
+        activeAccounts.reduce((sum, a) => sum + roundMoney2(finiteOrNull(a?.currentBalance) ?? 0), 0)
+      );
+      const cityBankAcc =
+        activeAccounts.find((a) => a.id === 'city_bank') ||
+        params.finAccounts.find((a) => a.id === 'city_bank');
+      finCityBankBalance = roundMoney2(finiteOrNull(cityBankAcc?.currentBalance) ?? 0);
+      finWalletTotal = roundMoney2(
+        activeAccounts
+          .filter((a) => a.id !== 'city_bank' && a.id !== 'cash_in_hand')
+          .reduce((sum, a) => sum + roundMoney2(finiteOrNull(a?.currentBalance) ?? 0), 0)
+      );
+    } else if (params.finGlobal) {
+      finTotalBalance = finiteOrNull(params.finGlobal.totalBalance);
+      finCityBankBalance = finiteOrNull(params.finGlobal.cityBankBalance);
+      finWalletTotal = finiteOrNull(params.finGlobal.walletTotal);
+      if (finTotalBalance === null) finUnavailableReasons.totalBalance = 'অ্যাকাউন্ট তথ্য অনুপলব্ধ';
+      if (finCityBankBalance === null) finUnavailableReasons.cityBank = 'City Bank তথ্য অনুপলব্ধ';
+      if (finWalletTotal === null) finUnavailableReasons.walletTotal = 'ওয়ালেট তথ্য অনুপলব্ধ';
+    } else {
+      finUnavailableReasons.totalBalance = 'অ্যাকাউন্ট তথ্য লোড হয়নি';
+      finUnavailableReasons.cityBank = 'City Bank তথ্য লোড হয়নি';
+      finUnavailableReasons.walletTotal = 'ওয়ালেট তথ্য লোড হয়নি';
+    }
+
+    // 2. Today's Income & Expense from fin_summary/daily_{today} (missing today doc => 0 / ৳০.০০)
+    if (params.finDailyError || params.finDailyLoaded === false) {
+      const reason = params.finDailyError || 'আজকের আয়-ব্যয় লোড করা যায়নি';
+      finUnavailableReasons.todayIncome = reason;
+      finUnavailableReasons.todayExpense = reason;
+    } else if (params.finDailyToday) {
+      finTodayIncome = roundMoney2(finiteOrNull(params.finDailyToday.totalIncome) ?? 0);
+      finTodayExpense = roundMoney2(finiteOrNull(params.finDailyToday.totalExpense) ?? 0);
+    } else if (params.finDailyLoaded === true) {
+      finTodayIncome = 0;
+      finTodayExpense = 0;
+    } else {
+      finUnavailableReasons.todayIncome = 'আজকের আয়ের তথ্য লোড হয়নি';
+      finUnavailableReasons.todayExpense = 'আজকের খরচের তথ্য লোড হয়নি';
+    }
+
+    // 3. Supplier Payable from suppliers aggregate
+    if (params.suppliersSummaryError || params.suppliersSummaryLoaded === false) {
+      finUnavailableReasons.supplierPayable =
+        params.suppliersSummaryError || 'সাপ্লায়ার দেনা লোড করা যায়নি';
+    } else if (params.suppliersSummary) {
+      finSupplierPayable = roundMoney2(
+        finiteOrNull(params.suppliersSummary.totalOutstandingDue) ?? 0
+      );
+    } else if (params.suppliersSummaryLoaded === true) {
+      finSupplierPayable = 0;
+    } else if (params.finGlobal && finiteOrNull(params.finGlobal.supplierPayableTotal) !== null) {
+      finSupplierPayable = finiteOrNull(params.finGlobal.supplierPayableTotal);
+    } else {
+      finUnavailableReasons.supplierPayable = 'সাপ্লায়ার দেনা লোড হয়নি';
+    }
+  }
+
   // Touch normalizedMonthDoc so TypeScript knows helper stays consistent
   void normalizedMonthDoc;
 
@@ -565,29 +855,13 @@ export function computeDashboardOverviewMetrics(params: {
     preOrderDeliveredThisMonth,
 
     canViewFinance: params.canViewFinance,
-    finTotalBalance:
-      params.canViewFinance && params.finGlobal
-        ? finiteOrNull(params.finGlobal.totalBalance)
-        : null,
-    finCityBankBalance:
-      params.canViewFinance && params.finGlobal
-        ? finiteOrNull(params.finGlobal.cityBankBalance)
-        : null,
-    finWalletTotal:
-      params.canViewFinance && params.finGlobal
-        ? finiteOrNull(params.finGlobal.walletTotal)
-        : null,
-    finTodayIncome:
-      params.canViewFinance && params.finDailyToday
-        ? finiteOrNull(params.finDailyToday.totalIncome)
-        : null,
-    finTodayExpense:
-      params.canViewFinance && params.finDailyToday
-        ? finiteOrNull(params.finDailyToday.totalExpense)
-        : null,
-    finSupplierPayable:
-      params.canViewFinance && params.finGlobal
-        ? finiteOrNull(params.finGlobal.supplierPayableTotal)
-        : null,
+    finTotalBalance,
+    finCityBankBalance,
+    finWalletTotal,
+    finTodayIncome,
+    finTodayExpense,
+    finSupplierPayable,
+    finUnavailableReasons,
   };
 }
+

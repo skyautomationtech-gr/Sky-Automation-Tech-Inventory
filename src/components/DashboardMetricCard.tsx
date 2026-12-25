@@ -24,6 +24,7 @@ export interface DashboardMetricCardProps {
   icon: React.ComponentType<{ size?: number; className?: string }>;
   onClick?: () => void;
   ariaLabel?: string;
+  unavailableReason?: string | null;
 }
 
 const ACCENT_TOKENS: Record<
@@ -185,17 +186,23 @@ export default function DashboardMetricCard({
   icon: Icon,
   onClick,
   ariaLabel,
+  unavailableReason = null,
 }: DashboardMetricCardProps) {
   const animatedValue = useCountUpValue(value);
   const formatted = formatMetricDisplayValue(animatedValue, kind, numberFormat);
   const deltaInfo = formatMetricDeltaText(deltaPercent, numberFormat, deltaPrefix);
   const tokens = ACCENT_TOKENS[accent];
+  const tooltipText = formatted === '—' && unavailableReason ? unavailableReason : undefined;
 
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-label={ariaLabel || `${label}: ${formatted}`}
+      title={tooltipText}
+      aria-label={
+        ariaLabel ||
+        `${label}: ${formatted}${tooltipText ? ` (${tooltipText})` : ''}`
+      }
       className="group relative w-full h-full min-h-[108px] text-left rounded-2xl overflow-hidden bg-white/75 dark:bg-slate-900/65 backdrop-blur-md border border-slate-200/80 dark:border-white/10 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_-3px_rgba(0,0,0,0.45)] hover:bg-white/95 dark:hover:bg-slate-900/85 hover:border-slate-300/90 dark:hover:border-white/20 hover:shadow-[0_12px_24px_-8px_rgba(15,23,42,0.12)] dark:hover:shadow-[0_14px_28px_-8px_rgba(0,0,0,0.65)] hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37] transition-all duration-200 ease-out cursor-pointer flex flex-col justify-between p-3.5"
     >
       {/* Hairline top gradient accent */}
@@ -236,7 +243,7 @@ export default function DashboardMetricCard({
               ? 'text-slate-400 dark:text-slate-500'
               : 'text-slate-900 dark:text-white'
           }`}
-          title={formatted}
+          title={tooltipText || formatted}
         >
           {formatted}
         </div>

@@ -5656,12 +5656,17 @@ export async function getSuppliersPage(options?: {
   return options?.cursor ? fetchFn() : dedupeDbRead(`getSuppliersPage:${pageSize}`, fetchFn, Boolean(options?.forceRefresh));
 }
 
-export async function getSuppliersSummaryAggregate(): Promise<{
+export async function getSuppliersSummaryAggregate(options?: {
+  throwOnError?: boolean;
+}): Promise<{
   totalCount: number;
   totalPurchases: number;
   totalOutstandingDue: number;
 }> {
   if (!auth?.currentUser) {
+    if (options?.throwOnError) {
+      throw new Error('Authentication required to read supplier summary.');
+    }
     return { totalCount: 0, totalPurchases: 0, totalOutstandingDue: 0 };
   }
   try {
@@ -5681,7 +5686,10 @@ export async function getSuppliersSummaryAggregate(): Promise<{
       totalPurchases,
       totalOutstandingDue: totalOpeningBalance + totalPurchases - totalPaid,
     };
-  } catch {
+  } catch (err) {
+    if (options?.throwOnError) {
+      throw err;
+    }
     const all = await getSuppliers().catch(() => [] as Supplier[]);
     return {
       totalCount: all.length,
@@ -5693,6 +5701,7 @@ export async function getSuppliersSummaryAggregate(): Promise<{
 
 export async function addSupplier(supplierData: Omit<Supplier, 'id' | 'supplierCode' | 'totalPurchases' | 'totalPaid' | 'outstandingDue' | 'currentBalance' | 'createdAt'>): Promise<string> {
   dbCache.suppliers = null;
+  localStore.invalidate('dashboard_suppliers_summary');
   try {
     const supplierCode = await getNextSupplierCode();
     const openingBal = supplierData.openingBalance ?? 0;
@@ -5719,6 +5728,7 @@ export async function addSupplier(supplierData: Omit<Supplier, 'id' | 'supplierC
 
 export async function updateSupplier(id: string, updates: Partial<Supplier>): Promise<void> {
   dbCache.suppliers = null;
+  localStore.invalidate('dashboard_suppliers_summary');
   try {
     const docRef = doc(db, 'suppliers', id);
     // If openingBalance or totalPurchases or totalPaid changes, recompute currentBalance / outstandingDue
@@ -5743,6 +5753,7 @@ export async function updateSupplier(id: string, updates: Partial<Supplier>): Pr
 
 export async function deleteSupplier(id: string): Promise<void> {
   dbCache.suppliers = null;
+  localStore.invalidate('dashboard_suppliers_summary');
   try {
     const docRef = doc(db, 'suppliers', id);
     await deleteDoc(docRef);
@@ -5802,6 +5813,7 @@ export async function addSupplierPayment(
   paymentData: Omit<SupplierPayment, 'id' | 'createdAt'>
 ): Promise<string> {
   localStore.invalidate('supplier_payments_ALL');
+  localStore.invalidate('dashboard_suppliers_summary');
   if (paymentData.supplierId) {
     localStore.invalidate(`supplier_payments_${paymentData.supplierId}`);
   }
@@ -5835,6 +5847,7 @@ export async function addSupplierPayment(
 
 export async function recordSupplierPurchase(supplierId: string, purchaseAmount: number): Promise<void> {
   dbCache.suppliers = null;
+  localStore.invalidate('dashboard_suppliers_summary');
   try {
     const supplierRef = doc(db, 'suppliers', supplierId);
     const supplierSnap = await getDoc(supplierRef);
