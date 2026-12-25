@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { findInvoiceForVerification } from '../firebase/db';
 import { Invoice, Order } from '../types';
-import { getSubBrandCompanyInfo } from '../utils/brandLogos';
+import { APP_LOGO_URL, getSubBrandCompanyInfo } from '../utils/brandLogos';
 import { getImageUrl } from '../utils/imgUrl';
 import { DEFAULT_SELLING_SUB_BRANDS, formatBrandBadgeMeta } from '../utils/subBrands';
 
@@ -166,7 +166,7 @@ export const PublicInvoiceVerification: React.FC<PublicInvoiceVerificationProps>
                 className="w-full h-full object-contain"
                 onError={(e) => {
                   e.currentTarget.onerror = null;
-                  e.currentTarget.src = '/sat_logo.jpg';
+                  e.currentTarget.src = APP_LOGO_URL;
                 }}
               />
             </div>

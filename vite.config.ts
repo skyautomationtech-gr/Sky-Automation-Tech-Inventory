@@ -14,9 +14,10 @@ export default defineConfig(() => {
         includeAssets: [
           'favicon.ico',
           'apple-touch-icon.png',
-          'icon.svg',
+          'assets/aistudio/f7655215-ebc5-41e0-bb3e-58d6744158a3_02df8a9e.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
         ],
         manifest: {
           id: '/',

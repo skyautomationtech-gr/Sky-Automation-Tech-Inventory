@@ -19,6 +19,7 @@ import {
   getSellingSubBrands,
   getUserAllowedSubBrandIds,
 } from '../utils/subBrands';
+import { APP_LOGO_URL, resolveAppLogoUrl } from '../utils/brandLogos';
 import { getImageUrl } from '../utils/imgUrl';
 
 interface SidebarProps {
@@ -396,15 +397,15 @@ export default function Sidebar({
                 className="flex items-center gap-2.5 min-w-0 cursor-pointer flex-1"
                 title="Collapse sidebar"
               >
-                <div className="w-9 h-9 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-[#D4AF37]/30 flex items-center justify-center p-1 shrink-0 shadow-xs">
+                <div className="w-9 h-9 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-[#D4AF37]/30 flex items-center justify-center p-0.5 shrink-0 shadow-xs">
                   <img
-                    src={logoUrl ? getImageUrl(logoUrl, { width: 120 }) : '/sat_logo.jpg'}
+                    src={getImageUrl(resolveAppLogoUrl(logoUrl), { width: 120 })}
                     alt="Sky Automation Tech"
                     loading="lazy"
-                    className="w-full h-full rounded-lg object-contain bg-white p-0.5"
+                    className="w-full h-full rounded-lg object-contain"
                     onError={(e) => {
                       e.currentTarget.onerror = null;
-                      e.currentTarget.src = '/sat_logo.jpg';
+                      e.currentTarget.src = APP_LOGO_URL;
                     }}
                   />
                 </div>
@@ -438,13 +439,13 @@ export default function Sidebar({
                 title="Expand sidebar"
               >
                 <img
-                  src={logoUrl ? getImageUrl(logoUrl, { width: 120 }) : '/sat_logo.jpg'}
+                  src={getImageUrl(resolveAppLogoUrl(logoUrl), { width: 120 })}
                   alt="Sky Automation Tech"
                   loading="lazy"
-                  className="w-full h-full rounded-lg object-contain bg-white p-0.5"
+                  className="w-full h-full rounded-lg object-contain"
                   onError={(e) => {
                     e.currentTarget.onerror = null;
-                    e.currentTarget.src = '/sat_logo.jpg';
+                    e.currentTarget.src = APP_LOGO_URL;
                   }}
                 />
               </div>

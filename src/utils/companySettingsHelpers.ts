@@ -6,6 +6,7 @@ import {
   DEFAULT_TRACKING_SHARE_TEMPLATE_EN,
 } from '../preOrders/tracking';
 import { DEFAULT_PARENT_CREDIT_LINE, PARENT_COMPANY_NAME } from './subBrands';
+import { resolveAppLogoUrl } from './brandLogos';
 import {
   type CompanyDateFormat,
   type CompanyDigitLanguage,
@@ -245,7 +246,7 @@ export function buildCompanySettingsSnapshot(
     address: companySettings?.address || 'House #12, Road #3, Block-A, Banasree, Dhaka',
     phone: companySettings?.phone || '01577351518',
     email: companySettings?.email || 'skyautomationtech@gmail.com',
-    logoUrl: companySettings?.logoUrl || '/sat_logo.jpg',
+    logoUrl: resolveAppLogoUrl(companySettings?.logoUrl),
     parentCreditLine: companySettings?.parentCreditLine || DEFAULT_PARENT_CREDIT_LINE,
     showParentCreditLine: companySettings?.showParentCreditLine ?? true,
     bkashNagad:

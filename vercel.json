@@ -52,7 +52,7 @@
       "destination": "/index.html"
     },
     {
-      "source": "/((?!api/|assets/|sw\\.js|workbox-|version\\.json|favicon\\.ico|robots\\.txt|pwa-|icon\\.svg|manifest\\.webmanifest).*)",
+      "source": "/((?!api/|assets/|sw\\.js|workbox-|version\\.json|favicon\\.ico|robots\\.txt|pwa-|manifest\\.webmanifest).*)",
       "destination": "/index.html"
     }
   ]

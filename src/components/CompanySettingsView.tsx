@@ -18,6 +18,7 @@ import {
   isCloudinaryUrl,
   isImageKitUrl,
 } from '../utils/imgUrl';
+import { APP_LOGO_URL, resolveAppLogoUrl } from '../utils/brandLogos';
 import { normalizeProductImages } from '../utils/productImageUpload';
 import {
   type CompanyDateFormat,
@@ -1771,12 +1772,12 @@ export default function CompanySettingsView({
                         }}
                       >
                         <img
-                          src={logoPreview || imgUrl(logoUrl || '/sat_logo.jpg', 'thumb')}
+                          src={logoPreview || imgUrl(resolveAppLogoUrl(logoUrl), 'thumb')}
                           alt="Logo Preview"
                           className="w-full h-full object-contain rounded"
                           onError={(e) => {
                             e.currentTarget.onerror = null;
-                            e.currentTarget.src = '/sat_logo.jpg';
+                            e.currentTarget.src = APP_LOGO_URL;
                           }}
                         />
                       </div>
@@ -1805,7 +1806,7 @@ export default function CompanySettingsView({
                                 setLogoStatus('idle');
                                 setLogoProgress(0);
                                 setLogoError(undefined);
-                                setLogoUrl('/sat_logo.jpg');
+                                setLogoUrl(APP_LOGO_URL);
                               }}
                               className="text-[11px] font-semibold px-2 py-1 cursor-pointer hover:underline"
                               style={{ color: 'var(--color-text-muted)' }}

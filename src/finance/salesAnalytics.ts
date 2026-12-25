@@ -27,6 +27,7 @@ import {
   normalizeSubBrandCode,
   resolveSubBrandMeta,
 } from '../utils/subBrands';
+import { APP_LOGO_URL, resolveAppLogoUrl } from '../utils/brandLogos';
 import type {
   CompanySettings,
   FinAccount,
@@ -1117,7 +1118,7 @@ function resolveBrandHeaderForExport(params: {
   if (!clean || clean === 'ALL') {
     return {
       title: PARENT_COMPANY_NAME,
-      logoUrl: params.companySettings?.logoUrl || '/sat_logo.jpg',
+      logoUrl: resolveAppLogoUrl(params.companySettings?.logoUrl),
       accentHex: '#0F172A',
     };
   }
@@ -1125,7 +1126,7 @@ function resolveBrandHeaderForExport(params: {
   const badge = formatBrandBadgeMeta(clean, params.subBrands, params.companySettings);
   return {
     title: `${meta?.name || badge.label} (${PARENT_COMPANY_NAME})`,
-    logoUrl: meta?.logoUrl || '/sat_logo.jpg',
+    logoUrl: resolveAppLogoUrl(meta?.logoUrl),
     accentHex: badge.accentColor || '#0F172A',
   };
 }
@@ -1306,8 +1307,8 @@ export async function exportFinanceTableToPdf(params: {
 
       const safeLogoUrl =
         brand.logoUrl && (brand.logoUrl.startsWith('/') || brand.logoUrl.startsWith('https://'))
-          ? getImageUrl(brand.logoUrl, { width: 160 })
-          : '/sat_logo.jpg';
+          ? getImageUrl(resolveAppLogoUrl(brand.logoUrl), { width: 160 })
+          : APP_LOGO_URL;
 
       pageEl.innerHTML = `
         <div>

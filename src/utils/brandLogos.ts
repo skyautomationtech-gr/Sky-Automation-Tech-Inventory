@@ -10,8 +10,18 @@ import {
   sanitizeHexColor,
 } from './subBrands';
 
+export const APP_LOGO_URL = '/assets/aistudio/f7655215-ebc5-41e0-bb3e-58d6744158a3_02df8a9e.png';
+
+export function resolveAppLogoUrl(rawUrl?: string | null): string {
+  const cleaned = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!cleaned || cleaned === '/sat_logo.jpg' || cleaned === 'sat_logo.jpg') {
+    return APP_LOGO_URL;
+  }
+  return cleaned;
+}
+
 export const BRAND_LOGOS: Record<string, string> = {
-  SAT: '/sat_logo.jpg',
+  SAT: APP_LOGO_URL,
   GZ: '/gz_logo.jpg',
   RTX: '/rtx_logo.jpg',
 };
@@ -29,19 +39,19 @@ export function getBrandLogo(
 ): string {
   const key = normalizeSubBrandCode(subBrand || PARENT_COMPANY_ID);
   if (isLegacySatCode(key)) {
-    return defaultLogoUrl || BRAND_LOGOS.SAT;
+    return resolveAppLogoUrl(defaultLogoUrl);
   }
   const found = resolveSubBrandMeta(key, subBrands);
   if (found?.logoUrl && found.logoUrl.trim()) {
-    return found.logoUrl.trim();
+    return resolveAppLogoUrl(found.logoUrl);
   }
   if (key === 'GZ' || key === 'GADGETZU') {
-    return defaultLogoUrl || BRAND_LOGOS.GZ;
+    return resolveAppLogoUrl(defaultLogoUrl || BRAND_LOGOS.GZ);
   }
   if (key === 'RTX' || key === 'RTXGADGET') {
-    return defaultLogoUrl || BRAND_LOGOS.RTX;
+    return resolveAppLogoUrl(defaultLogoUrl || BRAND_LOGOS.RTX);
   }
-  return defaultLogoUrl || BRAND_LOGOS.SAT;
+  return resolveAppLogoUrl(defaultLogoUrl);
 }
 
 export function getBrandDisplayName(
@@ -101,7 +111,7 @@ export function getSubBrandCompanyInfo(
   const defaultLogo =
     registryEntry?.logoUrl ||
     BRAND_LOGOS[resolvedCode] ||
-    (isLegacySat ? '/sat_logo.jpg' : '/sat_logo.jpg');
+    APP_LOGO_URL;
 
   const defaultPhone =
     registryEntry?.phone || custom?.phone || companySettings?.phone || '01577351518';
@@ -121,14 +131,17 @@ export function getSubBrandCompanyInfo(
       ? companySettings.logoUrl.trim()
       : defaultLogo;
 
-  rawCandidate = rawCandidate.replace(/\\/g, '/');
-  if (rawCandidate.startsWith('file://') || rawCandidate.includes('C:') || rawCandidate.includes('assets/')) {
+  rawCandidate = resolveAppLogoUrl(rawCandidate.replace(/\\/g, '/'));
+  if (
+    !rawCandidate.startsWith('/assets/aistudio/') &&
+    (rawCandidate.startsWith('file://') || rawCandidate.includes('C:') || rawCandidate.includes('assets/'))
+  ) {
     if (rawCandidate.toLowerCase().includes('gadgetzu') || rawCandidate.toLowerCase().includes('gz')) {
       rawCandidate = BRAND_LOGOS.GZ;
     } else if (rawCandidate.toLowerCase().includes('rtx')) {
       rawCandidate = BRAND_LOGOS.RTX;
     } else {
-      rawCandidate = BRAND_LOGOS.SAT;
+      rawCandidate = APP_LOGO_URL;
     }
   }
 

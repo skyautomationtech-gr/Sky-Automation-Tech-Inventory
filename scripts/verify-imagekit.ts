@@ -500,7 +500,7 @@ function testGetImageUrlAndLegacyCompatibility() {
   const ikUrlWithExistingTr = 'https://ik.imagekit.io/sat_test_account/products/item.webp?tr=w-900,q-80';
   const cloudinaryUrl = 'https://res.cloudinary.com/cdysd6og/image/upload/v1700000000/products/old_item.webp';
   const firebaseUrl = 'https://firebasestorage.googleapis.com/v0/b/sat/o/products%2Flegacy.jpg?alt=media&token=xyz';
-  const localLogo = '/sat_logo.jpg';
+  const localLogo = '/assets/aistudio/f7655215-ebc5-41e0-bb3e-58d6744158a3_02df8a9e.png';
   const blobUrl = 'blob:https://app.example.com/1234-5678';
   const dataUrl = 'data:image/png;base64,iVBORw0KGgo=';
 

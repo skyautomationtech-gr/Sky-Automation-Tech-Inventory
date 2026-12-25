@@ -19,6 +19,7 @@ import { auth as firebaseAuth, authPersistenceReady, db, isFirebaseConfigured } 
 import { sendOTPEmail } from '../lib/email';
 import { UserProfile, UserRole } from '../types';
 import { getSellingSubBrands } from '../utils/subBrands';
+import { APP_LOGO_URL } from '../utils/brandLogos';
 import { imgUrl } from '../utils/imgUrl';
 import {
   perfMarkLoginClicked,
@@ -746,14 +747,14 @@ export default function SplashAndAuth({
 
         {/* Logo Container */}
         <div className="flex flex-col items-center">
-          <div className="w-28 h-28 bg-slate-900 rounded-3xl flex items-center justify-center border border-[#D4AF37]/40 shadow-[0_0_60px_rgba(212,175,55,0.2)] mb-6 animate-bounce overflow-hidden p-2">
-            <img 
-              src="/sat_logo.jpg" 
-              alt="Sky Automation Tech Logo" 
-              className="w-full h-full object-contain rounded-2xl bg-white p-1" 
+          <div className="w-28 h-28 bg-slate-900 rounded-3xl flex items-center justify-center border border-[#D4AF37]/40 shadow-[0_0_60px_rgba(212,175,55,0.2)] mb-6 animate-bounce overflow-hidden p-1.5">
+            <img
+              src={APP_LOGO_URL}
+              alt="Sky Automation Tech Logo"
+              className="w-full h-full object-contain rounded-2xl"
               onError={(e) => {
                 e.currentTarget.onerror = null;
-                e.currentTarget.src = "/sat_logo.jpg";
+                e.currentTarget.src = APP_LOGO_URL;
               }}
             />
           </div>
@@ -834,13 +835,13 @@ export default function SplashAndAuth({
           {/* Logo & Header */}
           <div className="flex items-center gap-4">
             <div className="w-14 h-14 bg-slate-900 rounded-2xl flex items-center justify-center border border-[#D4AF37]/40 shadow-[0_0_30px_rgba(212,175,55,0.2)] p-1 overflow-hidden shrink-0">
-              <img 
-                src="/sat_logo.jpg" 
-                alt="Sky Automation Tech Logo" 
-                className="w-full h-full object-contain rounded-xl bg-white p-0.5" 
+              <img
+                src={APP_LOGO_URL}
+                alt="Sky Automation Tech Logo"
+                className="w-full h-full object-contain rounded-xl"
                 onError={(e) => {
                   e.currentTarget.onerror = null;
-                  e.currentTarget.src = "/sat_logo.jpg";
+                  e.currentTarget.src = APP_LOGO_URL;
                 }}
               />
             </div>
@@ -929,13 +930,13 @@ export default function SplashAndAuth({
           {/* Mobile Header Brand Lockup */}
           <div className="lg:hidden text-center mb-8">
             <div className="w-16 h-16 bg-slate-900 rounded-2xl flex items-center justify-center border border-[#D4AF37]/30 shadow-lg p-1 mx-auto mb-3">
-              <img 
-                src="/sat_logo.jpg" 
-                alt="Sky Automation Tech Logo" 
-                className="w-full h-full object-contain rounded-xl bg-white p-0.5" 
+              <img
+                src={APP_LOGO_URL}
+                alt="Sky Automation Tech Logo"
+                className="w-full h-full object-contain rounded-xl"
                 onError={(e) => {
                   e.currentTarget.onerror = null;
-                  e.currentTarget.src = "/sat_logo.jpg";
+                  e.currentTarget.src = APP_LOGO_URL;
                 }}
               />
             </div>

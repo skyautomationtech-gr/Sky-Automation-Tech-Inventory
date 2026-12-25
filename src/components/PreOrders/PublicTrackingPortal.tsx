@@ -42,6 +42,7 @@ import { PRE_ORDER_FORWARD_FLOW, formatBDT, normalizeBdPhone } from '../../preOr
 import { sanitizePublicHref, sanitizePublicImageUrl } from '../../preOrders/tracking';
 import { sanitizeHexColor } from '../../utils/subBrands';
 import { getDhakaParts } from '../../utils/dhakaDate';
+import { APP_LOGO_URL } from '../../utils/brandLogos';
 import { imgUrl } from '../../utils/imgUrl';
 import { PublicTrackingFetchResult, getPublicTrackingByToken } from '../../firebase/publicTrackingClient';
 
@@ -863,7 +864,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
 
           {/* STATE 4: ACTIVE ORDER TRACKING */}
           {state.status === 'ok' && record && (() => {
-            const safeLogo = sanitizePublicImageUrl(record.brandLogoUrl, '/sat_logo.jpg');
+            const safeLogo = sanitizePublicImageUrl(record.brandLogoUrl, APP_LOGO_URL);
             const safeRootImg = sanitizePublicImageUrl(
               record.productThumbUrl || record.productImageUrl,
               ''
@@ -998,7 +999,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                             className="w-full h-full object-contain"
                             onError={(e) => {
                               e.currentTarget.onerror = null;
-                              e.currentTarget.src = '/sat_logo.jpg';
+                              e.currentTarget.src = APP_LOGO_URL;
                             }}
                           />
                         </div>

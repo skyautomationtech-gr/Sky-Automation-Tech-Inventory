@@ -10,7 +10,7 @@ import {
   PublicTrackingShipmentEvent,
   PublicTrackingTimelineItem,
 } from '../types';
-import { BRAND_LOGOS, BRAND_NAMES, getSubBrandCompanyInfo } from '../utils/brandLogos';
+import { APP_LOGO_URL, BRAND_LOGOS, BRAND_NAMES, getSubBrandCompanyInfo } from '../utils/brandLogos';
 import { imgUrl } from '../utils/imgUrl';
 import { formatBDT, formatPreOrderProductLabel, normalizeBdPhone, normalizePreOrderItems } from './constants';
 
@@ -369,7 +369,7 @@ export function buildWhitelistedPublicTrackingDoc(
 
   const primaryItem = lineItems[0];
   const primaryWhitelisted = whitelistedItems[0];
-  const defaultBrandLogo = BRAND_LOGOS[subBrand] || '/sat_logo.jpg';
+  const defaultBrandLogo = BRAND_LOGOS[subBrand] || APP_LOGO_URL;
   const brandLogoUrl = sanitizePublicImageUrl(imgUrl(brandInfo.logoUrl, 'thumb'), defaultBrandLogo);
   const rootRawImg =
     order.productImage ||

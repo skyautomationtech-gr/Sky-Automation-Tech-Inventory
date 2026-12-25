@@ -62,6 +62,7 @@ import {
 import { hasPermission } from './preOrders/constants';
 import { SidebarBadgeCounts, normalizeDefaultSubAction } from './navigation/sidebarConfig';
 import { setActiveImageHostingSettings } from './utils/imgUrl';
+import { resolveAppLogoUrl } from './utils/brandLogos';
 import {
   getRegistrySubBrandsSync,
   getSellingSubBrands,
@@ -1989,7 +1990,7 @@ function AppContent() {
                 isOpen={isSidebarOpen}
                 setIsOpen={setIsSidebarOpen}
                 companyName={companySettings?.companyName || 'Sky Automation Tech'}
-                logoUrl={companySettings?.logoUrl || '/sat_logo.jpg'}
+                logoUrl={resolveAppLogoUrl(companySettings?.logoUrl)}
                 isCollapsed={isSidebarCollapsed}
                 setIsCollapsed={(collapsed) => {
                   setIsSidebarCollapsed(collapsed);
