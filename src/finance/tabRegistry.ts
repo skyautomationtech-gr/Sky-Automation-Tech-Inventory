@@ -6,8 +6,6 @@ import {
   ShoppingBag,
   Truck,
   UserCheck,
-  ClipboardCheck,
-  ShieldCheck,
   Settings2,
 } from 'lucide-react';
 import type { CompanySettings, Product, SubBrand, UserProfile } from '../types';
@@ -20,8 +18,6 @@ export type FinanceTabId =
   | 'fin_sales'
   | 'fin_courier'
   | 'fin_customer_due'
-  | 'fin_opening'
-  | 'fin_opening_setup'
   | 'fin_settings';
 
 export interface FinanceTabCommonProps {
@@ -80,18 +76,6 @@ const FinanceCustomerDueView = lazyWithRetry<ComponentType<FinanceTabCommonProps
   { label: 'Finance Customer Due' }
 );
 
-const FinanceOpeningWizard = lazyWithRetry<ComponentType<FinanceTabCommonProps>>(
-  () => import('../components/Finance/FinanceOpeningWizard'),
-  'src/components/Finance/FinanceOpeningWizard.tsx',
-  { label: 'Finance Opening Balances' }
-);
-
-const FinanceOpeningSetupView = lazyWithRetry<ComponentType<FinanceTabCommonProps>>(
-  () => import('../components/Finance/FinanceOpeningSetupView'),
-  'src/components/Finance/FinanceOpeningSetupView.tsx',
-  { label: 'Finance Opening Setup' }
-);
-
 const FinanceSettingsView = lazyWithRetry<ComponentType<FinanceTabCommonProps>>(
   () => import('../components/Finance/FinanceSettingsView'),
   'src/components/Finance/FinanceSettingsView.tsx',
@@ -108,7 +92,6 @@ const FinanceSettingsView = lazyWithRetry<ComponentType<FinanceTabCommonProps>>(
  *  50 Courier Settlement
  *  60 Customer Due
  *  70 (Purchases & Suppliers — future prompt)
- *  80 Opening Balances
  *  90 Couriers & Settings
  */
 const RAW_FINANCE_TABS: FinanceTabDefinition[] = [
@@ -171,26 +154,6 @@ const RAW_FINANCE_TABS: FinanceTabDefinition[] = [
     icon: UserCheck,
     keywords: 'customer due aging advances held cod in transit collection',
     component: FinanceCustomerDueView,
-  },
-  {
-    id: 'fin_opening',
-    slug: 'opening-balances',
-    label: 'Opening Balances',
-    route: '/finance/opening-balances',
-    order: 80,
-    icon: ClipboardCheck,
-    keywords: 'opening balances wizard capital pre-opening reconciliation',
-    component: FinanceOpeningWizard,
-  },
-  {
-    id: 'fin_opening_setup',
-    slug: 'opening-setup',
-    label: 'Opening Setup',
-    route: '/finance/opening-setup',
-    order: 85,
-    icon: ShieldCheck,
-    keywords: 'opening setup preset city bank 4091.77 historical expenses 2026-03-31 sat',
-    component: FinanceOpeningSetupView,
   },
   {
     id: 'fin_settings',

@@ -1,6 +1,5 @@
 import {
   collection,
-  collectionGroup,
   doc,
   documentId,
   getDoc,
@@ -43,8 +42,6 @@ import type {
   FinLedgerEntryType,
   FinLedgerSummaryAggregations,
   FinNumberDisplayFormat,
-  FinOpeningLinkedPaymentMatch,
-  FinOpeningWizardPayload,
   FinReceiptAttachment,
   FinReceivableEntry,
   FinReceivableType,
@@ -70,12 +67,7 @@ import {
   mergeCategoriesWithDefaults,
 } from './categories';
 import { roundMoney2 } from './format';
-import {
-  buildOpeningLedgerEntries,
-  buildSeededAccounts,
-  buildSeededCouriers,
-  FINANCE_OPENING_DATE,
-} from './openingDefaults';
+import { FINANCE_OPENING_DATE } from './openingDefaults';
 import {
   applyLedgerEntryToSummaryState,
   buildEmptyGlobalSummary,
@@ -2690,353 +2682,6 @@ export async function recordReceivableReceivedTransaction(
   }
 }
 
-/**
- * Read-only lookup to find the existing ৳600 Pre-Order payment in `preOrders/{id}/payments`
- * so the Opening Wizard can link it without creating any duplicate Pre-Order records.
- */
-export async function findExistingPreOrderAdvanceMatch(
-  expectedAmount = 600
-): Promise<FinOpeningLinkedPaymentMatch | null> {
-  try {
-    const paymentsSnap = await getDocs(
-      query(collectionGroup(db, 'payments'), orderBy('createdAt', 'desc'), limit(25))
-    );
-    const matchDoc = paymentsSnap.docs.find((d) => {
-      const data = d.data() as any;
-      const amt = roundMoney2(Number(data?.amount || 0));
-      const isRejected = data?.status === 'rejected';
-      const isCustomerInflow =
-        data?.type === 'advance' || data?.type === 'installment' || data?.type === 'additional';
-      return !isRejected && isCustomerInflow && amt === roundMoney2(expectedAmount);
-    });
-
-    if (!matchDoc) return null;
-    const pData = matchDoc.data() as any;
-    const preOrderRef = matchDoc.ref.parent.parent;
-    let customerName: string | undefined;
-    if (preOrderRef) {
-      const parentSnap = await getDoc(preOrderRef);
-      if (parentSnap.exists()) {
-        customerName = (parentSnap.data() as any)?.customerName || undefined;
-      }
-    }
-
-    return {
-      paymentId: matchDoc.id,
-      preOrderId: pData.preOrderId || preOrderRef?.id || '',
-      preOrderNumber: pData.preOrderNumber || undefined,
-      customerName,
-      amount: roundMoney2(Number(pData.amount || expectedAmount)),
-      method: pData.method || undefined,
-      date: pData.date || undefined,
-    };
-  } catch (err) {
-    console.warn('[Finance] Pre-order ৳600 advance lookup skipped:', err);
-    return null;
-  }
-}
-
-/**
- * Atomically seeds the 6 cash/bank/MFS accounts, 4 couriers, opening double-entry ledger entries,
- * pre-opening expenses/losses, Sakibul/opening receivables, and marks `fin_settings/config.openingConfirmed = true`.
- * Fails immediately if already confirmed to prevent duplicate opening postings.
- */
-export async function confirmOpeningBalancesBatch(params: {
-  payload: FinOpeningWizardPayload;
-  linkedPreOrderPayment: FinOpeningLinkedPaymentMatch | null;
-  user: Pick<UserProfile, 'id' | 'email' | 'name'>;
-}): Promise<FinSettings> {
-  const { payload, linkedPreOrderPayment, user } = params;
-  const settingsPath = `${FIN_COLLECTIONS.SETTINGS}/config`;
-
-  try {
-    const currentSettings = await getFinSettings({ forceRefresh: true });
-    if (currentSettings.openingConfirmed) {
-      throw new Error('Opening balances have already been confirmed and locked.');
-    }
-
-    const now = Date.now();
-    const openingDate = payload.openingDate || FINANCE_OPENING_DATE;
-    const actorName = user.name || user.email || 'Super Admin';
-
-    const accounts = buildSeededAccounts(payload, now, user.id);
-    const couriers = buildSeededCouriers(now);
-    const ledgerEntries = buildOpeningLedgerEntries({
-      payload,
-      linkedPreOrderPayment,
-      actorUid: user.id,
-      actorName,
-      createdAt: now,
-    });
-
-    const receivables: FinReceivableEntry[] = [
-      {
-        id: 'opening_other_sakibul',
-        type: 'other_receivable',
-        personName: 'Sakibul',
-        description: 'Other receivable recorded in Opening Balances Wizard',
-        amount:
-          payload.sakibulAmount !== null && Number.isFinite(payload.sakibulAmount)
-            ? roundMoney2(Math.max(0, payload.sakibulAmount))
-            : null,
-        status: 'open',
-        isOpening: true,
-        date: openingDate,
-        createdAt: now,
-        updatedAt: now,
-        createdBy: user.id,
-      },
-    ];
-
-    if (roundMoney2(payload.customerDueOpening) > 0) {
-      receivables.push({
-        id: 'opening_customer_due_2026_12_01',
-        type: 'customer_due_opening',
-        personName: 'Opening Customer Due',
-        description: 'Opening customer receivable baseline',
-        amount: roundMoney2(payload.customerDueOpening),
-        status: 'open',
-        isOpening: true,
-        date: openingDate,
-        createdAt: now + 1,
-        updatedAt: now + 1,
-        createdBy: user.id,
-      });
-    }
-    if (roundMoney2(payload.supplierPayableOpening) > 0) {
-      receivables.push({
-        id: 'opening_supplier_payable_2026_12_01',
-        type: 'supplier_payable_opening',
-        personName: 'Opening Supplier Payable',
-        description: 'Opening supplier payable baseline',
-        amount: roundMoney2(payload.supplierPayableOpening),
-        status: 'open',
-        isOpening: true,
-        date: openingDate,
-        createdAt: now + 2,
-        updatedAt: now + 2,
-        createdBy: user.id,
-      });
-    }
-    if (roundMoney2(payload.courierReceivableOpening) > 0) {
-      receivables.push({
-        id: 'opening_courier_receivable_2026_12_01',
-        type: 'courier_receivable_opening',
-        personName: 'Opening Courier Receivable',
-        description: 'Opening courier COD receivable baseline',
-        amount: roundMoney2(payload.courierReceivableOpening),
-        status: 'open',
-        isOpening: true,
-        date: openingDate,
-        createdAt: now + 3,
-        updatedAt: now + 3,
-        createdBy: user.id,
-      });
-    }
-
-    (payload.customItems || []).forEach((item, idx) => {
-      if (!item.personName.trim() || !(roundMoney2(item.amount) > 0)) return;
-      receivables.push({
-        id: `opening_custom_${now}_${idx}`,
-        type: item.type,
-        personName: item.personName.trim().slice(0, 100),
-        description: (item.description || item.personName).trim().slice(0, 200),
-        amount: roundMoney2(item.amount),
-        status: 'open',
-        isOpening: true,
-        date: openingDate,
-        createdAt: now + 10 + idx,
-        updatedAt: now + 10 + idx,
-        createdBy: user.id,
-      });
-    });
-
-    const [
-      existingAccSnap,
-      existingCouriersSnap,
-      existingReceivablesSnap,
-      existingGlobalSnap,
-      existingLedgerSnap,
-    ] = await Promise.all([
-      getDocs(query(collection(db, FIN_COLLECTIONS.ACCOUNTS), limit(50))),
-      getDocs(query(collection(db, FIN_COLLECTIONS.COURIERS), limit(50))),
-      getDocs(query(collection(db, FIN_COLLECTIONS.RECEIVABLES), limit(50))),
-      getDoc(getFinSummaryGlobalRef()),
-      ledgerEntries.length > 0
-        ? getDocs(
-            query(
-              collection(db, FIN_COLLECTIONS.LEDGER),
-              where(
-                documentId(),
-                'in',
-                ledgerEntries.map((e) => e.id).slice(0, 30)
-              ),
-              limit(30)
-            )
-          )
-        : Promise.resolve(null),
-    ]);
-
-    const existingAccById = new Map<string, FinAccount>();
-    existingAccSnap.docs.forEach((d) => {
-      existingAccById.set(d.id, { ...(d.data() as FinAccount), id: d.id });
-    });
-    const existingCourierIds = new Set(existingCouriersSnap.docs.map((d) => d.id));
-    const existingReceivableIds = new Set(existingReceivablesSnap.docs.map((d) => d.id));
-    const existingLedgerIds = new Set(
-      existingLedgerSnap ? existingLedgerSnap.docs.map((d) => d.id) : []
-    );
-
-    // Guard against duplicate or non-zero City Bank before committing
-    const existingCityBanks = Array.from(existingAccById.values()).filter(
-      (a) =>
-        a.id.toLowerCase() === 'city_bank' ||
-        String(a.name || '').trim().toLowerCase() === 'city bank'
-    );
-    if (existingCityBanks.length > 1) {
-      throw new Error(
-        `একাধিক "City Bank" অ্যাকাউন্ট পাওয়া গেছে (${existingCityBanks.length}টি)। আগে ডুপ্লিকেট ঠিক করুন।`
-      );
-    }
-    if (existingCityBanks.length === 1) {
-      const cb = existingCityBanks[0];
-      if (cb.id !== 'city_bank') {
-        throw new Error(
-          `বিদ্যমান "City Bank" অ্যাকাউন্টের ID "${cb.id}" ("city_bank" নয়)। ডুপ্লিকেট এড়াতে থামানো হলো।`
-        );
-      }
-      const existingBal = roundMoney2(Number(cb.currentBalance || 0));
-      if (existingBal !== 0) {
-        throw new Error(
-          `"City Bank"-এর বর্তমান ব্যালেন্স ৳${existingBal.toFixed(2)} (০ নয়)। তাই Opening Balance বসানো হয়নি।`
-        );
-      }
-    }
-
-    // Filter out any already-existing opening ledger IDs (never trigger allow update: if false)
-    const collidingOpeningIds = ledgerEntries
-      .map((e) => e.id)
-      .filter((id) => existingLedgerIds.has(id));
-    if (collidingOpeningIds.length > 0) {
-      throw new Error(
-        `Opening ledger এন্ট্রি আগেই তৈরি আছে (${collidingOpeningIds.join(', ')})। ডুপ্লিকেট এড়াতে থামানো হলো।`
-      );
-    }
-
-    // Explicitly whitelist ONLY keys allowed by firestore.rules isValidFinSettings hasOnly()
-    const safeDefaultCashAccountId =
-      currentSettings.defaultCashAccountId &&
-      currentSettings.defaultCashAccountId !== 'cash_in_hand'
-        ? currentSettings.defaultCashAccountId
-        : undefined;
-    const nextSettings: FinSettings = {
-      id: 'config',
-      numberFormat: currentSettings.numberFormat === 'en' ? 'en' : 'bn',
-      ...(safeDefaultCashAccountId
-        ? { defaultCashAccountId: safeDefaultCashAccountId }
-        : {}),
-      saleRecognitionPoint:
-        currentSettings.saleRecognitionPoint === 'delivered'
-          ? 'delivered'
-          : 'confirmation',
-      legacyAccountingPostingsEnabled: Boolean(
-        currentSettings.legacyAccountingPostingsEnabled
-      ),
-      courierUnsettledThresholdDays:
-        typeof currentSettings.courierUnsettledThresholdDays === 'number' &&
-        Number.isFinite(currentSettings.courierUnsettledThresholdDays) &&
-        currentSettings.courierUnsettledThresholdDays >= 1
-          ? Math.min(90, Math.round(currentSettings.courierUnsettledThresholdDays))
-          : 7,
-      autoPosting: {
-        salesPayments: Boolean(currentSettings.autoPosting?.salesPayments),
-        advances: Boolean(currentSettings.autoPosting?.advances),
-        courierSettlement: Boolean(currentSettings.autoPosting?.courierSettlement),
-        supplierPayments: Boolean(currentSettings.autoPosting?.supplierPayments),
-      },
-      openingConfirmed: true,
-      openingDate,
-      openingConfirmedAt: now,
-      openingConfirmedBy: user.id,
-      openingConfirmedByName: actorName.slice(0, 120),
-      updatedAt: now,
-      updatedBy: user.id,
-    };
-
-    const audit = buildAuditEntry({
-      id: `audit_opening_${now}`,
-      action: 'OPENING_CONFIRMED',
-      targetCollection: FIN_COLLECTIONS.SETTINGS,
-      targetId: 'config',
-      summary: `Confirmed Opening Balances (${openingDate}) with ${accounts.length} accounts, ${couriers.length} couriers, ${ledgerEntries.length} ledger entries`,
-      details: {
-        openingDate,
-        investmentAmount: roundMoney2(payload.investmentAmount),
-        cityBankBalance: roundMoney2(payload.cityBankBalance),
-        customerAdvanceAmount: roundMoney2(payload.customerAdvanceAmount),
-        expensesCount: payload.expenses.length,
-        lossesCount: payload.losses.length,
-        sakibulAmount: receivables[0].amount,
-      },
-      user,
-      createdAt: now,
-    });
-
-    const batch = writeBatch(db);
-    for (const acc of accounts) {
-      const existingAcc = existingAccById.get(acc.id);
-      if (!existingAcc) {
-        batch.set(doc(db, FIN_COLLECTIONS.ACCOUNTS, acc.id), sanitizeData(acc));
-      } else if (roundMoney2(acc.currentBalance) !== 0 && acc.lastLedgerEntryId) {
-        // Update ONLY allowed mutable fields so createdAt/openingBalance/createdBy stay immutable
-        batch.update(doc(db, FIN_COLLECTIONS.ACCOUNTS, acc.id), {
-          currentBalance: roundMoney2(acc.currentBalance),
-          lastLedgerEntryId: acc.lastLedgerEntryId,
-          updatedAt: now,
-          updatedBy: user.id,
-        });
-      }
-    }
-    for (const courier of couriers) {
-      if (!existingCourierIds.has(courier.id)) {
-        batch.set(doc(db, FIN_COLLECTIONS.COURIERS, courier.id), sanitizeData(courier));
-      }
-    }
-    for (const entry of ledgerEntries) {
-      batch.set(doc(db, FIN_COLLECTIONS.LEDGER, entry.id), sanitizeData(entry));
-    }
-    for (const rec of receivables) {
-      if (!existingReceivableIds.has(rec.id)) {
-        batch.set(doc(db, FIN_COLLECTIONS.RECEIVABLES, rec.id), sanitizeData(rec));
-      }
-    }
-
-    // Preserve existing fin_summary/global (e.g., Historical expenses posted before Opening Setup)
-    const summaryState = createSummaryMutableState(existingGlobalSnap, new Map(), now);
-    for (const entry of ledgerEntries) {
-      applyLedgerEntryToSummaryState({ state: summaryState, entry, now });
-    }
-    if (summaryState.globalDirty && ledgerEntries.length > 0) {
-      batch.set(getFinSummaryGlobalRef(), sanitizeData(summaryState.global));
-    }
-    for (const dIso of summaryState.dirtyDates) {
-      const dayDoc = summaryState.dailyByDate.get(dIso);
-      if (dayDoc) {
-        batch.set(getFinSummaryDailyRef(dIso), sanitizeData(dayDoc));
-      }
-    }
-
-    batch.set(doc(db, FIN_COLLECTIONS.SETTINGS, 'config'), sanitizeData(nextSettings));
-    batch.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
-
-    await batch.commit();
-    invalidateFinCache();
-    return nextSettings;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, settingsPath);
-  }
-}
-
 // ==========================================
 // MANUAL BOUNDED INTEGRITY CHECK & SUMMARY REBUILD (OFF BY DEFAULT)
 // ==========================================
@@ -3231,13 +2876,6 @@ export interface HistoricalExpenseBatchResult {
   totalPostedAmount: number;
 }
 
-export interface OpeningSetupPresetGuardResult {
-  canConfirm: boolean;
-  reasons: string[];
-  cityBankCount: number;
-  cityBankBalance: number | null;
-}
-
 export function isFinSuperAdminUser(
   user: Partial<Pick<UserProfile, 'role' | 'email'>> | null | undefined
 ): boolean {
@@ -3250,7 +2888,7 @@ export function assertFinSuperAdminUser(
   user: Partial<Pick<UserProfile, 'role' | 'email'>> | null | undefined
 ): void {
   if (!isFinSuperAdminUser(user)) {
-    throw new Error('শুধুমাত্র Super Admin এই Historical / Opening Setup কাজটি করতে পারবেন।');
+    throw new Error('শুধুমাত্র Super Admin এই Historical কাজটি করতে পারবেন।');
   }
 }
 
@@ -3336,85 +2974,6 @@ export function buildHistoricalExpenseLedgerEntry(params: {
     createdBy: user.id,
     createdByName: user.name || user.email || 'Super Admin',
   };
-}
-
-/**
- * Pure safety guard for the Super Admin Opening Setup preset (City Bank = 4091.77, 2026-12-25).
- * Blocks posting if non-Super Admin, already confirmed, City Bank duplicated/missing (when accounts exist),
- * or City Bank balance !== 0.
- */
-export function evaluateOpeningSetupPresetGuard(params: {
-  settings: Pick<FinSettings, 'openingConfirmed'>;
-  accounts: Array<Pick<FinAccount, 'id' | 'name' | 'currentBalance'>>;
-  user: Partial<Pick<UserProfile, 'role' | 'email'>> | null | undefined;
-}): OpeningSetupPresetGuardResult {
-  const { settings, accounts, user } = params;
-  const reasons: string[] = [];
-
-  if (!isFinSuperAdminUser(user)) {
-    reasons.push('শুধুমাত্র Super Admin এই অপারেশনটি করতে পারবেন।');
-  }
-  if (settings.openingConfirmed) {
-    reasons.push('Opening Balance আগেই confirm ও lock করা আছে। নতুন করে বসানো যাবে না।');
-  }
-
-  const cityBankMatches = (accounts || []).filter((acc) => {
-    const idNorm = String(acc.id || '').trim().toLowerCase();
-    const nameNorm = String(acc.name || '').trim().toLowerCase();
-    return idNorm === 'city_bank' || nameNorm === 'city bank';
-  });
-
-  if (accounts.length > 0 && cityBankMatches.length === 0) {
-    reasons.push('বিদ্যমান অ্যাকাউন্ট তালিকায় "City Bank" পাওয়া যায়নি।');
-  } else if (cityBankMatches.length > 1) {
-    reasons.push(`একাধিক "City Bank" অ্যাকাউন্ট পাওয়া গেছে (${cityBankMatches.length}টি)। আগে ডুপ্লিকেট ঠিক করুন।`);
-  } else if (cityBankMatches.length === 1) {
-    const bal = roundMoney2(Number(cityBankMatches[0].currentBalance || 0));
-    if (bal !== 0) {
-      reasons.push(`"City Bank"-এর বর্তমান ব্যালেন্স ৳${bal.toFixed(2)} (০ নয়)। তাই Opening Balance বসানো নিষ্ক্রিয়।`);
-    }
-  }
-
-  const cityBankBalance =
-    cityBankMatches.length === 1 ? roundMoney2(Number(cityBankMatches[0].currentBalance || 0)) : null;
-
-  return {
-    canConfirm: reasons.length === 0,
-    reasons,
-    cityBankCount: cityBankMatches.length,
-    cityBankBalance,
-  };
-}
-
-/**
- * Bounded point-lookup of deterministic historical ledger IDs (never lists fin_ledger).
- */
-export async function checkExistingHistoricalLedgerIds(
-  idempotencyKeys: string[]
-): Promise<string[]> {
-  const uniqueIds = Array.from(
-    new Set(
-      (idempotencyKeys || [])
-        .map((k) => {
-          try {
-            return toHistoricalLedgerId(k);
-          } catch {
-            return '';
-          }
-        })
-        .filter(Boolean)
-    )
-  ).slice(0, 30);
-
-  if (uniqueIds.length === 0) return [];
-  const snap = await getDocs(
-    query(
-      collection(db, FIN_COLLECTIONS.LEDGER),
-      where(documentId(), 'in', uniqueIds),
-      limit(30)
-    )
-  );
-  return snap.docs.map((d) => d.id);
 }
 
 /**

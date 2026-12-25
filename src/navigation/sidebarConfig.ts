@@ -320,18 +320,6 @@ export function buildSidebarGroups({
                 keywords: 'finance customer due aging advances cod in transit',
               },
               {
-                id: 'fin_opening',
-                label: 'Opening Balances',
-                tab: 'fin_opening',
-                keywords: 'finance opening balances wizard capital reconciliation',
-              },
-              {
-                id: 'fin_opening_setup',
-                label: 'Opening Setup',
-                tab: 'fin_opening_setup',
-                keywords: 'finance opening setup preset historical expense city bank',
-              },
-              {
                 id: 'fin_settings',
                 label: 'Couriers & Settings',
                 tab: 'fin_settings',

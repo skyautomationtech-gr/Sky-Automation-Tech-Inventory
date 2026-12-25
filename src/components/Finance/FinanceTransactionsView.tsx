@@ -586,16 +586,12 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
               icon={<BookOpen size={24} />}
               title="No Ledger Entries Found"
               description={
-                settings.openingConfirmed
+                hasActiveFilters
                   ? 'No entries matched the active filters.'
-                  : 'Opening balances have not been confirmed yet. Open the Opening Balances wizard to seed the ledger.'
+                  : 'No ledger entries have been posted yet.'
               }
               action={
-                !settings.openingConfirmed ? (
-                  <Button variant="primary" size="sm" onClick={() => onNavigate('fin_opening')}>
-                    Go to Opening Wizard
-                  </Button>
-                ) : hasActiveFilters ? (
+                hasActiveFilters ? (
                   <Button variant="secondary" size="sm" onClick={clearFilters}>
                     Reset Filters
                   </Button>

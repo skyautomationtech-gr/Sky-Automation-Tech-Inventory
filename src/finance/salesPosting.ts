@@ -2187,7 +2187,7 @@ export async function applyBackfillEntries(
       for (let i = 0; i < uniqueAccIds.length; i += 1) {
         const snap = accSnaps[i];
         if (!snap.exists()) {
-          throw new Error(`Account "${uniqueAccIds[i]}" does not exist. Confirm Opening Balances first.`);
+          throw new Error(`Account "${uniqueAccIds[i]}" does not exist. Add the account in Finance Accounts first.`);
         }
         accountMap.set(uniqueAccIds[i], { ...(snap.data() as FinAccount), id: snap.id });
       }

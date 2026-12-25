@@ -123,11 +123,9 @@ function run() {
       'fin_sales',
       'fin_courier',
       'fin_customer_due',
-      'fin_opening',
-      'fin_opening_setup',
       'fin_settings',
     ],
-    'Finance sidebar items must match the exact order including Opening Setup'
+    'Finance sidebar items must match the 7 remaining tabs (Opening tabs removed)'
   );
   assert.equal(findActiveNavigationMatch(superAdminSidebar, 'fin_income_expense')?.group.id, 'finance');
   assert.equal(findActiveNavigationMatch(superAdminSidebar, 'fin_courier')?.group.id, 'finance');
@@ -148,8 +146,6 @@ function run() {
       'fin_sales',
       'fin_courier',
       'fin_customer_due',
-      'fin_opening',
-      'fin_opening_setup',
       'fin_settings',
     ]
   );

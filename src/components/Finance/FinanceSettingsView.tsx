@@ -672,13 +672,8 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
           <div className="p-6">
             <EmptyState
               icon={<Truck size={24} />}
-              title="No Couriers Seeded Yet"
-              description="Confirm Opening Balances to automatically seed Carrybee, Steadfast, Paperfly, and Sky Express, or add one manually."
-              action={
-                <Button variant="primary" size="sm" onClick={() => onNavigate('fin_opening')}>
-                  Open Opening Wizard
-                </Button>
-              }
+              title="No Couriers Added Yet"
+              description="Add a courier manually using the button above to configure delivery settlement."
             />
           </div>
         ) : (

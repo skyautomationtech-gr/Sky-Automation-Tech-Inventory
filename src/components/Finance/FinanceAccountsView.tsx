@@ -890,29 +890,6 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         </div>
       )}
 
-      {/* Pending Opening Setup Callout */}
-      {!loading && !settings.openingConfirmed && (
-        <div className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-sm font-bold text-amber-900 dark:text-amber-200">
-              <ClipboardCheck size={16} />
-              <span>Opening Balances Not Yet Confirmed (Target Date: {settings.openingDate})</span>
-            </div>
-            <p className="text-xs text-amber-800 dark:text-amber-300/90">
-              Preview your seeded accounts (City Bank, bKash, Nagad, Rocket, RedotPay), pre-opening expenses/losses, and live inventory before locking them into the ledger.
-            </p>
-          </div>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => onNavigate('fin_opening')}
-            leftIcon={<ClipboardCheck size={14} />}
-          >
-            Open Opening Wizard
-          </Button>
-        </div>
-      )}
-
       {/* Uninitialized fin_summary/global Callout */}
       {!loading && settings.openingConfirmed && !summaryGlobal && (
         <div className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1095,12 +1072,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
           <EmptyState
             icon={<Landmark size={24} />}
             title="No Treasury Accounts Yet"
-            description="Confirm Opening Balances to automatically seed City Bank, bKash, Nagad, Rocket, and RedotPay, or add a custom MFS/bank account."
-            action={
-              <Button variant="primary" size="sm" onClick={() => onNavigate('fin_opening')}>
-                Review Opening Balances
-              </Button>
-            }
+            description="No treasury accounts found. Use the Add Account button to create a bank or MFS wallet account."
           />
         </Card>
       ) : (

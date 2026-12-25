@@ -1111,7 +1111,7 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
               <div className="text-xs text-slate-500 py-4">Computing account previews...</div>
             ) : balancePreviews.length === 0 ? (
               <div className="text-xs text-slate-500 py-2">
-                No Finance accounts found yet. Confirm Opening Balances first.
+                No Finance accounts found yet. Add an account in Finance Accounts first.
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">

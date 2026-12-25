@@ -41,27 +41,15 @@ function readSource(relPath: string): string {
 }
 
 function verifyStaticGuards() {
-  // 1. Finance Opening Balances
-  const openingWizard = readSource('src/components/Finance/FinanceOpeningWizard.tsx');
+  // 1. Finance Opening Balances & Opening Setup permanently removed
   assert.ok(
-    openingWizard.includes('getInventoryDashboardSummary'),
-    'FinanceOpeningWizard must read getInventoryDashboardSummary (1 doc)'
+    !fs.existsSync(path.join(process.cwd(), 'src/components/Finance/FinanceOpeningWizard.tsx')),
+    'FinanceOpeningWizard.tsx must stay removed'
   );
   assert.ok(
-    !openingWizard.includes('getProducts('),
-    'FinanceOpeningWizard must NOT load the whole product catalog'
+    !fs.existsSync(path.join(process.cwd(), 'src/components/Finance/FinanceOpeningSetupView.tsx')),
+    'FinanceOpeningSetupView.tsx must stay removed'
   );
-  assert.ok(
-    openingWizard.includes('Check Existing Payment') && openingWizard.includes('handleCheckExistingPayment'),
-    'FinanceOpeningWizard must gate linked pre-order payment lookup behind explicit button click'
-  );
-  const effectMatch = openingWizard.match(/useEffect\([\s\S]*?\n\s*\}, \[isOpen\]\);/);
-  if (effectMatch) {
-    assert.ok(
-      !effectMatch[0].includes('findExistingPreOrderAdvanceMatch'),
-      'FinanceOpeningWizard must NOT auto-run findExistingPreOrderAdvanceMatch on mount/open'
-    );
-  }
 
   // 2. Finance Metadata Cache
   const finDbSrc = readSource('src/finance/finDb.ts');

@@ -5,7 +5,6 @@ import {
   RefreshCw,
   ShieldCheck,
   CheckCircle2,
-  AlertTriangle,
 } from 'lucide-react';
 import type { FinNumberDisplayFormat, FinSettings } from '../../types';
 import {
@@ -153,20 +152,11 @@ export const FinanceHeaderBar: React.FC<FinanceHeaderBarProps> = ({
             )}
           </div>
 
-          {settings.openingConfirmed ? (
+          {settings.openingConfirmed && (
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 px-2 py-1 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/60 whitespace-nowrap shrink-0">
               <CheckCircle2 size={12} />
               <span>Opening Locked ({settings.openingDate})</span>
             </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onNavigate('fin_opening')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <AlertTriangle size={12} />
-              <span>Opening Setup Pending</span>
-            </button>
           )}
 
           {onRefresh && (
