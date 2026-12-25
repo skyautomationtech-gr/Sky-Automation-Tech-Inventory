@@ -569,18 +569,18 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               onClick={() => openEditModal(acc)}
               title="রিনেম / এডিট"
               aria-label={`${acc.name} রিনেম করুন`}
-              className="fin-btn-motion p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/70 cursor-pointer"
+              className="fin-btn-motion w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/70 cursor-pointer"
             >
-              <Pencil size={13} />
+              <Pencil size={14} />
             </button>
             <button
               type="button"
               onClick={() => void handleToggleActive(acc)}
               title={acc.active ? 'নিষ্ক্রিয় করুন' : 'সক্রিয় করুন'}
               aria-label={acc.active ? `${acc.name} নিষ্ক্রিয় করুন` : `${acc.name} সক্রিয় করুন`}
-              className="fin-btn-motion p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/70 cursor-pointer"
+              className="fin-btn-motion w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/70 cursor-pointer"
             >
-              <Power size={13} />
+              <Power size={14} />
             </button>
           </div>
         </div>

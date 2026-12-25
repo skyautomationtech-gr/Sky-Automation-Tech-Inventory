@@ -751,8 +751,9 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
                                 <div className="space-y-0.5 min-w-0">
                                   <button
                                     type="button"
+                                    data-fin-compact="true"
                                     onClick={() => onOpenOrder?.(ordItem.orderId)}
-                                    className="inline-flex items-center gap-1 font-mono font-bold text-slate-900 dark:text-white hover:text-[#D4AF37] cursor-pointer"
+                                    className="inline-flex items-center gap-1 py-0.5 font-mono font-bold text-slate-900 dark:text-white hover:text-[#D4AF37] cursor-pointer rounded"
                                   >
                                     <span>{ordItem.invoiceLabel}</span>
                                     {onOpenOrder && <ExternalLink size={10} />}

@@ -74,7 +74,7 @@ export const FinResponsiveSheet: React.FC<FinResponsiveSheetProps> = ({
 
       {/* Sheet Container */}
       <div
-        className={`fixed ${panelClasses} z-10 flex flex-col bg-[#fffdf8]/95 dark:bg-slate-900/95 backdrop-blur-xl border-slate-200/90 dark:border-[#D4AF37]/25 shadow-2xl overflow-hidden`}
+        className={`fin-sheet-panel fixed ${panelClasses} z-10 flex flex-col bg-[#fffdf8]/95 dark:bg-slate-900/95 backdrop-blur-xl border-slate-200/90 dark:border-[#D4AF37]/25 shadow-2xl overflow-hidden`}
       >
         {/* Mobile grab handle */}
         <div className={`${mobileOnlyBottom ? 'flex' : 'flex md:hidden'} justify-center pt-2.5 pb-1 shrink-0`}>
@@ -98,9 +98,9 @@ export const FinResponsiveSheet: React.FC<FinResponsiveSheetProps> = ({
             disabled={disableClose}
             onClick={onClose}
             aria-label="বন্ধ করুন"
-            className="fin-btn-motion w-8 h-8 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+            className="fin-btn-motion w-10 h-10 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
           >
-            <X size={16} />
+            <X size={17} />
           </button>
         </div>
 

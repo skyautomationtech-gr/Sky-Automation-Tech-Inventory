@@ -115,7 +115,7 @@ export const FinanceShell: React.FC<FinanceShellProps> = ({
 
   return (
     <div className="fin-canvas-mesh border border-slate-200/70 dark:border-slate-800/80 overflow-x-clip">
-      <div className="fin-ledger-motif p-3 sm:p-5 pb-24 md:pb-6 space-y-4 sm:space-y-5">
+      <div className="fin-ledger-motif p-3 sm:p-5 pb-28 md:pb-6 space-y-4 sm:space-y-5">
         {/* Top Minimal Bar + Desktop Centered Floating Glass Capsule */}
         <header className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 shrink-0">
@@ -168,7 +168,7 @@ export const FinanceShell: React.FC<FinanceShellProps> = ({
                     title={labelMeta?.full || tab.label}
                     onKeyDown={(e) => handleTabKeyDown(e, idx)}
                     onClick={() => onNavigate(tab.id)}
-                    className={`fin-btn-motion relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
+                    className={`fin-btn-motion relative inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-full text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
                       isActive
                         ? 'bg-slate-900/95 text-[#E2C255] dark:bg-[#D4AF37]/20 dark:text-[#E2C255] shadow-[0_0_16px_rgba(212,175,55,0.24)]'
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
@@ -191,16 +191,16 @@ export const FinanceShell: React.FC<FinanceShellProps> = ({
                 disabled={loading}
                 aria-label="পুনরায় লোড করুন"
                 title="পুনরায় লোড করুন"
-                className="fin-nav-capsule fin-btn-motion w-9 h-9 rounded-full inline-flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white disabled:opacity-50 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                className="fin-nav-capsule fin-btn-motion w-10 h-10 rounded-full inline-flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white disabled:opacity-50 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
               >
-                <RefreshCw size={14} className={loading ? 'animate-spin text-[#D4AF37]' : ''} />
+                <RefreshCw size={15} className={loading ? 'animate-spin text-[#D4AF37]' : ''} />
               </button>
             )}
           </div>
         </header>
 
-        {/* Page Body with Fade-Slide */}
-        <div className="fin-enter">{children}</div>
+        {/* Page Body with Fade-Slide on Tab Switch */}
+        <div key={activeTab} className="fin-enter">{children}</div>
       </div>
 
       {/* Mobile Overflow Popover ("আরও") */}
@@ -213,17 +213,18 @@ export const FinanceShell: React.FC<FinanceShellProps> = ({
           <div
             role="menu"
             aria-label="অন্যান্য Finance পাতা"
-            className="md:hidden fixed bottom-[76px] right-3 z-40 fin-nav-capsule rounded-2xl p-1.5 min-w-[200px] fin-enter space-y-1"
+            className="md:hidden fixed bottom-[82px] right-3 z-40 fin-nav-capsule rounded-2xl p-2 min-w-[210px] fin-enter space-y-1"
           >
             <div className="flex items-center justify-between px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               <span>আরও পাতা</span>
               <button
                 type="button"
+                data-fin-compact="true"
                 onClick={() => setMoreOpen(false)}
                 aria-label="বন্ধ করুন"
-                className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                className="w-8 h-8 rounded-full inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
               >
-                <X size={13} />
+                <X size={14} />
               </button>
             </div>
             {MOBILE_OVERFLOW_IDS.map((id) => {
@@ -241,7 +242,7 @@ export const FinanceShell: React.FC<FinanceShellProps> = ({
                     setMoreOpen(false);
                     onNavigate(id);
                   }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-semibold cursor-pointer transition-colors ${
+                  className={`w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-semibold cursor-pointer transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
                     isActive
                       ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37]/20 dark:text-[#E2C255]'
                       : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/70'
@@ -274,7 +275,7 @@ export const FinanceShell: React.FC<FinanceShellProps> = ({
               type="button"
               onClick={() => onNavigate(id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`fin-btn-motion relative flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-xl min-w-[46px] cursor-pointer ${
+              className={`fin-btn-motion relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-2 py-1.5 rounded-xl min-w-[48px] cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
                 isActive
                   ? 'text-[#93741E] dark:text-[#E2C255] bg-[#D4AF37]/12 dark:bg-[#D4AF37]/18'
                   : 'text-slate-600 dark:text-slate-400'
@@ -298,7 +299,7 @@ export const FinanceShell: React.FC<FinanceShellProps> = ({
           type="button"
           onClick={() => setMoreOpen((v) => !v)}
           aria-expanded={moreOpen}
-          className={`fin-btn-motion relative flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-xl min-w-[46px] cursor-pointer ${
+          className={`fin-btn-motion relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-2 py-1.5 rounded-xl min-w-[48px] cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
             isOverflowActive || moreOpen
               ? 'text-[#93741E] dark:text-[#E2C255] bg-[#D4AF37]/12 dark:bg-[#D4AF37]/18'
               : 'text-slate-600 dark:text-slate-400'

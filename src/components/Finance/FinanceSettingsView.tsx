@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  CheckCircle2,
   Clock,
   Pencil,
   Plus,
   Power,
+  ShieldCheck,
   Sliders,
   Truck,
   Wallet,
@@ -28,7 +30,8 @@ import {
   upsertFinCourier,
 } from '../../finance/finDb';
 import { formatBDTAmount, formatDigits } from '../../finance/format';
-import { Badge, Button, EmptyState, Modal, useToast } from '../../design-system';
+import { Button, EmptyState, useToast } from '../../design-system';
+import { FinResponsiveSheet } from './FinResponsiveSheet';
 import { FinanceShell, type FinanceTabId } from './FinanceShell';
 import { formatCountDisplay } from './finUiKit';
 
@@ -76,10 +79,10 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
   const [savingSettings, setSavingSettings] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Switch Confirmation Modal (prevents accidental toggling of Auto-Posting)
+  // Switch Confirmation Sheet (prevents accidental toggling of Auto-Posting)
   const [pendingSwitchKey, setPendingSwitchKey] = useState<keyof FinAutoPostingFlags | null>(null);
 
-  // Add/Edit Courier Modal
+  // Add/Edit Courier Sheet
   const [courierModalOpen, setCourierModalOpen] = useState(false);
   const [editingCourier, setEditingCourier] = useState<FinCourier | null>(null);
   const [cName, setCName] = useState('');
@@ -88,6 +91,7 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
   const [cSettlementAccId, setCSettlementAccId] = useState('city_bank');
   const [cSaving, setCSaving] = useState(false);
   const [cError, setCError] = useState<string | null>(null);
+  const [togglingCourierId, setTogglingCourierId] = useState<string | null>(null);
 
   const loadAll = useCallback(
     async (forceRefresh = false) => {
@@ -278,6 +282,8 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
   };
 
   const handleToggleCourierActive = async (courier: FinCourier) => {
+    if (togglingCourierId) return;
+    setTogglingCourierId(courier.id);
     setErrorMsg(null);
     try {
       await upsertFinCourier(
@@ -300,6 +306,8 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
       const msg = err?.message || 'কুরিয়ারের অবস্থা পরিবর্তন করা যায়নি।';
       setErrorMsg(msg);
       showToast(msg, 'error');
+    } finally {
+      setTogglingCourierId(null);
     }
   };
 
@@ -312,6 +320,9 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
     : null;
   const pendingNextEnabled = pendingSwitchKey ? !settings.autoPosting[pendingSwitchKey] : false;
 
+  const activeAutoCount = AUTO_POSTING_META.filter((m) => settings.autoPosting[m.key]).length;
+  const thresholdDays = settings.courierUnsettledThresholdDays ?? 7;
+
   return (
     <FinanceShell
       activeTab="fin_settings"
@@ -319,167 +330,231 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
       loading={loading}
       onRefresh={() => void loadAll(true)}
     >
-      <div className="space-y-3.5">
-
-      {errorMsg && (
-        <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300 fin-enter">
-          <AlertCircle size={14} className="shrink-0" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
-
-      {/* Top Row: Number Format + Auto-Posting Switches */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-        {/* Section 1: সংখ্যা প্রদর্শন */}
-        <section className="fin-glass-card rounded-2xl p-3.5 space-y-3 fin-enter">
-          <div className="flex items-center gap-2">
-            <Sliders size={15} className="text-[#D4AF37] shrink-0" />
-            <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">
-              সংখ্যা প্রদর্শন
-            </h2>
+      <div className="space-y-4 sm:space-y-5">
+        {errorMsg && (
+          <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-rose-50/90 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800 text-[13px] font-medium text-rose-800 dark:text-rose-300 fin-enter">
+            <AlertCircle size={15} className="shrink-0" />
+            <span>{errorMsg}</span>
           </div>
+        )}
 
-          <p className="text-[12px] text-slate-600 dark:text-slate-400">
-            Finance পাতায় টাকার অঙ্ক কীভাবে দেখাবে বেছে নিন। ইনপুটে বাংলা ও ইংরেজি দুই ধরনের সংখ্যাই লেখা যাবে।
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              disabled={savingSettings}
-              onClick={() => void handleNumberFormatChange('bn')}
-              className={`fin-btn-motion p-3 rounded-xl border text-left cursor-pointer ${
-                numFmt === 'bn'
-                  ? 'border-[#D4AF37] bg-[#D4AF37]/10 dark:bg-[#D4AF37]/15 ring-1 ring-[#D4AF37]/40'
-                  : 'border-slate-200/80 dark:border-slate-800 bg-white/60 dark:bg-slate-950/40 hover:border-slate-300 dark:hover:border-slate-700'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] font-semibold text-slate-900 dark:text-white">
-                  বাংলা ডিজিট
-                </span>
-                {numFmt === 'bn' && <Badge variant="gold" size="xs">চালু</Badge>}
-              </div>
-              <div className="mt-1.5 text-[18px] font-bold tabular-nums text-slate-900 dark:text-white">
-                {formatBDTAmount(1234.5, 'bn')}
-              </div>
-            </button>
-
-            <button
-              type="button"
-              disabled={savingSettings}
-              onClick={() => void handleNumberFormatChange('en')}
-              className={`fin-btn-motion p-3 rounded-xl border text-left cursor-pointer ${
-                numFmt === 'en'
-                  ? 'border-[#D4AF37] bg-[#D4AF37]/10 dark:bg-[#D4AF37]/15 ring-1 ring-[#D4AF37]/40'
-                  : 'border-slate-200/80 dark:border-slate-800 bg-white/60 dark:bg-slate-950/40 hover:border-slate-300 dark:hover:border-slate-700'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] font-semibold text-slate-900 dark:text-white">
-                  ইংরেজি ডিজিট
-                </span>
-                {numFmt === 'en' && <Badge variant="gold" size="xs">চালু</Badge>}
-              </div>
-              <div className="mt-1.5 text-[18px] font-bold tabular-nums text-slate-900 dark:text-white">
-                {formatBDTAmount(1234.5, 'en')}
-              </div>
-            </button>
+        {/* Top Header */}
+        <section className="fin-enter flex flex-wrap items-center justify-between gap-2.5">
+          <div>
+            <h2 className="text-[16px] sm:text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
+              কুরিয়ার ও সেটিংস
+            </h2>
+            <p className="text-[12px] text-slate-600 dark:text-slate-400">
+              হিসাবের প্রদর্শন, স্বয়ংক্রিয় পোস্টিং, বিক্রয় স্বীকৃতি ও কুরিয়ার সার্ভিস পরিচালনা করুন।
+            </p>
           </div>
         </section>
 
-        {/* Section 2: স্বয়ংক্রিয় হিসাব পোস্টিং */}
-        <section className="fin-glass-card rounded-2xl p-3.5 space-y-2.5 fin-enter fin-enter-d1">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">
-              স্বয়ংক্রিয় হিসাব পোস্টিং
-            </h2>
-          </div>
+        {/* Row 1: সংখ্যা প্রদর্শন + স্বয়ংক্রিয় পোস্টিং */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+          {/* Card 1: সংখ্যা প্রদর্শন */}
+          <section className="fin-glass-card rounded-3xl p-4 sm:p-5 space-y-4 flex flex-col justify-between fin-enter">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/35 flex items-center justify-center text-[#93741E] dark:text-[#E2C255] shrink-0">
+                <Sliders size={18} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-[15px] font-bold text-slate-900 dark:text-white tracking-tight">
+                  সংখ্যা প্রদর্শন
+                </h3>
+                <p className="text-[12px] text-slate-600 dark:text-slate-400 mt-0.5 leading-snug">
+                  Finance-এর সব টাকার অঙ্ক কোন অক্ষরে দেখাবে বেছে নিন; ইনপুটে দুই লিপিই কাজ করবে।
+                </p>
+              </div>
+            </div>
 
-          <div className="flex items-center gap-1.5 text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50/75 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/60 rounded-lg px-2.5 py-1.5">
-            <AlertTriangle size={12} className="shrink-0" />
-            <span>বন্ধ থাকলে Finance-এ নতুন এন্ট্রি আসবে না।</span>
-          </div>
-
-          <div className="divide-y divide-slate-100/80 dark:divide-slate-800/70">
-            {AUTO_POSTING_META.map((item) => {
-              const enabled = settings.autoPosting[item.key];
-              return (
-                <div
-                  key={item.key}
-                  className="py-2.5 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="text-[13px] font-semibold text-slate-900 dark:text-white">
-                      {item.label}
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
-                      {item.description}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={savingSettings || loading}
-                    onClick={() => setPendingSwitchKey(item.key)}
-                    aria-pressed={enabled}
-                    aria-label={`${item.label} ${enabled ? 'চালু আছে' : 'বন্ধ আছে'}`}
-                    className={`fin-btn-motion px-3 py-1 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer border ${
-                      enabled
-                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
-                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => void handleNumberFormatChange('bn')}
+                className={`fin-btn-motion min-h-[88px] p-3.5 rounded-2xl border text-left cursor-pointer flex flex-col justify-between gap-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
+                  numFmt === 'bn'
+                    ? 'border-[#D4AF37] bg-[#D4AF37]/12 dark:bg-[#D4AF37]/18 ring-1 ring-[#D4AF37]/45'
+                    : 'border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-950/45 hover:border-slate-300 dark:hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <span className="text-[13px] font-bold text-slate-900 dark:text-white">
+                    বাংলা ডিজিট
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                      numFmt === 'bn'
+                        ? 'bg-[#D4AF37]/20 text-[#7A5E14] dark:text-[#E2C255]'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
                     }`}
                   >
-                    {enabled ? 'চালু' : 'বন্ধ'}
-                  </button>
+                    {numFmt === 'bn' ? 'সক্রিয়' : 'নির্বাচন'}
+                  </span>
                 </div>
-              );
-            })}
-          </div>
-        </section>
-      </div>
+                <div className="text-[20px] font-bold font-mono tabular-nums text-slate-950 dark:text-white">
+                  {formatBDTAmount(1234.5, 'bn')}
+                </div>
+              </button>
 
-      {/* Section 3: হিসাব নিয়ম ও সতর্কতা */}
-      <section className="fin-glass-card rounded-2xl p-3.5 space-y-3 fin-enter fin-enter-d2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">
-            হিসাব নিয়ম ও সতর্কতা
-          </h2>
-          <Badge variant="gold" size="xs">
-            {(settings.saleRecognitionPoint || 'confirmation') === 'confirmation'
-              ? 'অর্ডার নিশ্চিত হলে'
-              : 'ডেলিভারি হলে'}
-          </Badge>
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => void handleNumberFormatChange('en')}
+                className={`fin-btn-motion min-h-[88px] p-3.5 rounded-2xl border text-left cursor-pointer flex flex-col justify-between gap-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
+                  numFmt === 'en'
+                    ? 'border-[#D4AF37] bg-[#D4AF37]/12 dark:bg-[#D4AF37]/18 ring-1 ring-[#D4AF37]/45'
+                    : 'border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-950/45 hover:border-slate-300 dark:hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <span className="text-[13px] font-bold text-slate-900 dark:text-white">
+                    ইংরেজি ডিজিট
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                      numFmt === 'en'
+                        ? 'bg-[#D4AF37]/20 text-[#7A5E14] dark:text-[#E2C255]'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                    }`}
+                  >
+                    {numFmt === 'en' ? 'সক্রিয়' : 'নির্বাচন'}
+                  </span>
+                </div>
+                <div className="text-[20px] font-bold font-mono tabular-nums text-slate-950 dark:text-white">
+                  {formatBDTAmount(1234.5, 'en')}
+                </div>
+              </button>
+            </div>
+          </section>
+
+          {/* Card 2: স্বয়ংক্রিয় পোস্টিং */}
+          <section className="fin-glass-card rounded-3xl p-4 sm:p-5 space-y-3.5 fin-enter fin-enter-d1">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/12 border border-amber-500/30 flex items-center justify-center text-amber-700 dark:text-amber-300 shrink-0">
+                  <Power size={18} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-bold text-slate-900 dark:text-white tracking-tight">
+                    স্বয়ংক্রিয় পোস্টিং
+                  </h3>
+                  <p className="text-[12px] text-slate-600 dark:text-slate-400 mt-0.5 leading-snug">
+                    বন্ধ থাকলে নতুন অর্ডার বা অগ্রিম থেকে লেডজারে স্বয়ংক্রিয় এন্ট্রি যুক্ত হবে না।
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`shrink-0 inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums border ${
+                  activeAutoCount === 0
+                    ? 'bg-rose-500/10 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300 border-rose-300/60 dark:border-rose-800/70'
+                    : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-300/60 dark:border-emerald-800/70'
+                }`}
+              >
+                {activeAutoCount === 0
+                  ? 'সব বন্ধ'
+                  : `${formatCountDisplay(activeAutoCount, numFmt)}টি চালু`}
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {AUTO_POSTING_META.map((item) => {
+                const enabled = settings.autoPosting[item.key];
+                return (
+                  <div
+                    key={item.key}
+                    className="rounded-2xl border border-slate-200/75 dark:border-slate-800/80 bg-white/65 dark:bg-slate-950/45 px-3.5 py-2.5 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-semibold text-slate-900 dark:text-white">
+                        {item.label}
+                      </div>
+                      <p className="text-[11.5px] text-slate-600 dark:text-slate-400 leading-snug mt-0.5">
+                        {item.description}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                          enabled
+                            ? 'bg-emerald-500/12 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300/70 dark:border-emerald-700/70'
+                            : 'bg-rose-500/10 text-rose-700 dark:bg-rose-950/45 dark:text-rose-300 border-rose-300/60 dark:border-rose-800/65'
+                        }`}
+                      >
+                        {enabled ? 'চালু' : 'বন্ধ'}
+                      </span>
+
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={enabled}
+                        aria-label={`${item.label} ${enabled ? 'চালু আছে' : 'বন্ধ আছে'}`}
+                        disabled={savingSettings || loading}
+                        onClick={() => setPendingSwitchKey(item.key)}
+                        className="fin-btn-motion min-h-[40px] inline-flex items-center justify-center px-1 rounded-full cursor-pointer disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                      >
+                        <span
+                          className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors duration-200 ${
+                            enabled
+                              ? 'bg-emerald-600 border-emerald-500'
+                              : 'bg-slate-300/90 dark:bg-slate-700 border-slate-400/60 dark:border-slate-600'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                              enabled ? 'translate-x-6' : 'translate-x-1'
+                            }`}
+                          />
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start">
-          {/* বিক্রয় স্বীকৃতির সময় */}
-          <div className="space-y-2">
-            <div className="text-[13px] font-semibold text-slate-900 dark:text-white">
-              বিক্রয় স্বীকৃতির সময়
+        {/* Row 2: বিক্রয় স্বীকৃতি ও নগদ জমা + কুরিয়ার বিলম্ব সতর্কতা */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+          {/* Card 3: বিক্রয় স্বীকৃতি ও নগদ জমা */}
+          <section className="fin-glass-card rounded-3xl p-4 sm:p-5 space-y-4 fin-enter fin-enter-d2">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/12 border border-emerald-500/30 flex items-center justify-center text-emerald-700 dark:text-emerald-300 shrink-0">
+                <Wallet size={18} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-[15px] font-bold text-slate-900 dark:text-white tracking-tight">
+                  বিক্রয় স্বীকৃতি ও নগদ জমা
+                </h3>
+                <p className="text-[12px] text-slate-600 dark:text-slate-400 mt-0.5 leading-snug">
+                  অর্ডারের বিক্রয় কখন হিসাবভুক্ত হবে এবং নগদ পেমেন্ট কোন অ্যাকাউন্টে জমা হবে তা ঠিক করুন।
+                </p>
+              </div>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              কখন একটি অর্ডারের আয় ও খরচ হিসাবে যুক্ত হবে তা বেছে নিন।
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
                 disabled={savingSettings}
                 onClick={() => void handleSaleRecognitionChange('confirmation')}
-                className={`fin-btn-motion p-3 rounded-xl border text-left cursor-pointer ${
+                className={`fin-btn-motion min-h-[82px] p-3.5 rounded-2xl border text-left cursor-pointer flex flex-col justify-between gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
                   (settings.saleRecognitionPoint || 'confirmation') === 'confirmation'
-                    ? 'border-[#D4AF37] bg-[#D4AF37]/10 dark:bg-[#D4AF37]/15 ring-1 ring-[#D4AF37]/40'
-                    : 'border-slate-200/80 dark:border-slate-800 bg-white/60 dark:bg-slate-950/40 hover:border-slate-300 dark:hover:border-slate-700'
+                    ? 'border-[#D4AF37] bg-[#D4AF37]/12 dark:bg-[#D4AF37]/18 ring-1 ring-[#D4AF37]/45'
+                    : 'border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-950/45 hover:border-slate-300 dark:hover:border-slate-700'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-semibold text-slate-900 dark:text-white">
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <span className="text-[13px] font-bold text-slate-900 dark:text-white">
                     অর্ডার নিশ্চিত হলে
                   </span>
                   {(settings.saleRecognitionPoint || 'confirmation') === 'confirmation' && (
-                    <Badge variant="gold" size="xs">চালু</Badge>
+                    <CheckCircle2 size={15} className="text-[#93741E] dark:text-[#E2C255] shrink-0" />
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                <p className="text-[11.5px] text-slate-600 dark:text-slate-400 leading-snug">
                   অর্ডার নিশ্চিত হওয়ার সাথে সাথে বিক্রি ও খরচ পোস্ট হবে।
                 </p>
               </button>
@@ -488,40 +563,40 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                 type="button"
                 disabled={savingSettings}
                 onClick={() => void handleSaleRecognitionChange('delivered')}
-                className={`fin-btn-motion p-3 rounded-xl border text-left cursor-pointer ${
+                className={`fin-btn-motion min-h-[82px] p-3.5 rounded-2xl border text-left cursor-pointer flex flex-col justify-between gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
                   settings.saleRecognitionPoint === 'delivered'
-                    ? 'border-[#D4AF37] bg-[#D4AF37]/10 dark:bg-[#D4AF37]/15 ring-1 ring-[#D4AF37]/40'
-                    : 'border-slate-200/80 dark:border-slate-800 bg-white/60 dark:bg-slate-950/40 hover:border-slate-300 dark:hover:border-slate-700'
+                    ? 'border-[#D4AF37] bg-[#D4AF37]/12 dark:bg-[#D4AF37]/18 ring-1 ring-[#D4AF37]/45'
+                    : 'border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-950/45 hover:border-slate-300 dark:hover:border-slate-700'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-semibold text-slate-900 dark:text-white">
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <span className="text-[13px] font-bold text-slate-900 dark:text-white">
                     ডেলিভারি হলে
                   </span>
                   {settings.saleRecognitionPoint === 'delivered' && (
-                    <Badge variant="gold" size="xs">চালু</Badge>
+                    <CheckCircle2 size={15} className="text-[#93741E] dark:text-[#E2C255] shrink-0" />
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                <p className="text-[11.5px] text-slate-600 dark:text-slate-400 leading-snug">
                   ডেলিভারি সম্পন্ন না হওয়া পর্যন্ত প্রাপ্ত টাকা অগ্রিম হিসেবে থাকবে।
                 </p>
               </button>
             </div>
-          </div>
 
-          {/* নগদ পেমেন্ট অ্যাকাউন্ট ও কুরিয়ার বিলম্ব সতর্কতা */}
-          <div className="space-y-2.5">
-            <div className="p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-2.5">
-              <div className="space-y-0.5 max-w-xs">
-                <div className="text-[13px] font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <Wallet size={13} className="text-[#D4AF37]" />
-                  <span>নগদ পেমেন্ট কোন অ্যাকাউন্টে জমা</span>
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  নগদ হিসেবে নেওয়া পেমেন্ট সরাসরি এই অ্যাকাউন্টে জমা হবে।
+            <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/65 dark:bg-slate-950/45 p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <label
+                  htmlFor="fin-default-cash-account"
+                  className="block text-[13px] font-semibold text-slate-900 dark:text-white"
+                >
+                  নগদ পেমেন্ট জমার অ্যাকাউন্ট
+                </label>
+                <p className="text-[11.5px] text-slate-600 dark:text-slate-400 mt-0.5">
+                  নগদ হিসেবে পাওয়া টাকা সরাসরি এই অ্যাকাউন্টে যোগ হবে।
                 </p>
               </div>
               <select
+                id="fin-default-cash-account"
                 value={
                   settings.defaultCashAccountId && settings.defaultCashAccountId !== 'cash_in_hand'
                     ? settings.defaultCashAccountId
@@ -530,7 +605,7 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                 disabled={savingSettings}
                 onChange={(e) => void handleDefaultCashAccountChange(e.target.value)}
                 aria-label="নগদ পেমেন্ট কোন অ্যাকাউন্টে জমা"
-                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100"
+                className="min-h-[40px] rounded-xl border border-slate-300/90 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[12.5px] font-semibold text-slate-900 dark:text-slate-100 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
               >
                 {eligibleBankMfsAccounts.length > 0 ? (
                   eligibleBankMfsAccounts.map((acc) => (
@@ -548,208 +623,210 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                 )}
               </select>
             </div>
+          </section>
 
-            <div className="p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-2.5">
-              <div className="space-y-0.5 max-w-xs">
-                <div className="text-[13px] font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <Clock size={13} className="text-[#D4AF37]" />
-                  <span>কুরিয়ার বিলম্ব সতর্কতা</span>
+          {/* Card 4: কুরিয়ার বিলম্ব সতর্কতা */}
+          <section className="fin-glass-card rounded-3xl p-4 sm:p-5 space-y-4 flex flex-col justify-between fin-enter fin-enter-d2">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-rose-500/12 border border-rose-500/30 flex items-center justify-center text-rose-700 dark:text-rose-300 shrink-0">
+                  <Clock size={18} />
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  ডেলিভারির পর এত দিন পেরিয়ে গেলে কুরিয়ারের টাকা বাকি হিসেবে সতর্ক করবে।
-                </p>
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-bold text-slate-900 dark:text-white tracking-tight">
+                    কুরিয়ার বিলম্ব সতর্কতা
+                  </h3>
+                  <p className="text-[12px] text-slate-600 dark:text-slate-400 mt-0.5 leading-snug">
+                    ডেলিভারির কত দিন পেরিয়ে গেলে কুরিয়ারের বকেয়ায় লাল সতর্কতা দেখাবে তা নির্ধারণ করুন।
+                  </p>
+                </div>
               </div>
-              <div className="inline-flex items-center gap-1.5">
+
+              <span className="shrink-0 inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums bg-[#D4AF37]/15 text-[#7A5E14] dark:text-[#E2C255] border border-[#D4AF37]/30">
+                {formatDigits(String(thresholdDays), numFmt)} দিন
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {[3, 5, 7, 14].map((d) => {
-                  const active = (settings.courierUnsettledThresholdDays ?? 7) === d;
+                  const active = thresholdDays === d;
                   return (
                     <button
                       key={d}
                       type="button"
                       disabled={savingSettings}
                       onClick={() => void handleThresholdDaysChange(d)}
-                      className={`fin-btn-motion px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer tabular-nums ${
+                      aria-pressed={active}
+                      className={`fin-btn-motion min-h-[48px] px-3 py-2.5 rounded-2xl text-[13px] font-bold cursor-pointer tabular-nums border flex flex-col items-center justify-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
                         active
-                          ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950'
-                          : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                          ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950 border-slate-900 dark:border-[#D4AF37] shadow-xs'
+                          : 'bg-white/75 dark:bg-slate-950/50 border-slate-200/80 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
                       }`}
                     >
-                      {formatDigits(String(d), numFmt)} দিন
+                      <span>{formatDigits(String(d), numFmt)} দিন</span>
                     </button>
                   );
                 })}
               </div>
-            </div>
-          </div>
-        </div>
-      </section>
 
-      {/* Section 4: কুরিয়ার তালিকা */}
-      <section className="fin-glass-card rounded-2xl overflow-hidden fin-enter fin-enter-d3">
-        <div className="px-3.5 py-2.5 border-b border-slate-200/70 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Truck size={15} className="text-[#D4AF37] shrink-0" />
-            <div>
-              <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">
-                কুরিয়ার তালিকা ({formatCountDisplay(couriers.length, numFmt)})
-              </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                নিজস্ব ডেলিভারি ও বাইরের কুরিয়ারের সেটিংস পরিচালনা করুন।
-              </p>
+              <div className="rounded-2xl border border-slate-200/75 dark:border-slate-800 bg-white/60 dark:bg-slate-950/40 px-3.5 py-2.5 flex items-center gap-2 text-[12px] text-slate-600 dark:text-slate-300">
+                <ShieldCheck size={15} className="text-[#93741E] dark:text-[#E2C255] shrink-0" />
+                <span>
+                  কুরিয়ার সেটেলমেন্ট বোর্ডে {formatDigits(String(thresholdDays), numFmt)} দিনের বেশি বকেয়া অর্ডার স্বয়ংক্রিয়ভাবে লাল ব্যাজে হাইলাইট হবে।
+                </span>
+              </div>
             </div>
-          </div>
-          <Button
-            variant="primary"
-            size="xs"
-            onClick={() => openCourierModal(null)}
-            leftIcon={<Plus size={13} />}
-            className="fin-btn-motion"
-          >
-            কুরিয়ার যোগ করুন
-          </Button>
+          </section>
         </div>
 
-        {loading ? (
-          <div className="p-4 space-y-2.5 animate-pulse">
-            {Array.from({ length: 3 }).map((_, idx) => (
-              <div key={idx} className="h-10 rounded-lg bg-slate-200/70 dark:bg-slate-800/70" />
-            ))}
-          </div>
-        ) : couriers.length === 0 ? (
-          <div className="p-6">
-            <EmptyState
-              icon={<Truck size={24} className="text-slate-400" />}
-              title="এখনো কোনো কুরিয়ার যোগ করা হয়নি"
-              description="উপরের বোতামে ক্লিক করে কুরিয়ার যোগ করুন।"
-            />
-          </div>
-        ) : (
-          <>
-            {/* Desktop Table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse text-[13px]">
-                <thead>
-                  <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/50 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    <th className="py-2 px-3.5">নাম</th>
-                    <th className="py-2 px-3">ডেলিভারি মোড</th>
-                    <th className="py-2 px-3">কভারেজ</th>
-                    <th className="py-2 px-3">নিষ্পত্তি অ্যাকাউন্ট</th>
-                    <th className="py-2 px-3">অবস্থা</th>
-                    <th className="py-2 px-3.5 text-right">কাজ</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100/80 dark:divide-slate-800/70">
-                  {couriers.map((courier) => (
-                    <tr
-                      key={courier.id}
-                      className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/35 ${
-                        !courier.active ? 'opacity-60' : ''
-                      }`}
-                    >
-                      <td className="py-2.5 px-3.5 font-semibold text-slate-900 dark:text-white">
-                        {courier.name}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        {courier.deliveryType === 'own_delivery' ? (
-                          <Badge variant="gold" size="xs">নিজস্ব ডেলিভারি</Badge>
-                        ) : (
-                          <Badge variant="info" size="xs">বাইরের কুরিয়ার</Badge>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
-                        {courier.coverageNote || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 font-medium text-slate-700 dark:text-slate-200">
-                        {accountNameById(courier.defaultSettlementAccountId)}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <Badge variant={courier.active ? 'success' : 'neutral'} size="xs">
-                          {courier.active ? 'চালু' : 'বন্ধ'}
-                        </Badge>
-                      </td>
-                      <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="xs"
-                            onClick={() => openCourierModal(courier)}
-                            leftIcon={<Pencil size={12} />}
-                            className="fin-btn-motion"
-                          >
-                            এডিট
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="xs"
-                            onClick={() => void handleToggleCourierActive(courier)}
-                            leftIcon={<Power size={12} />}
-                            className="fin-btn-motion"
-                          >
-                            {courier.active ? 'বন্ধ করুন' : 'চালু করুন'}
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        {/* Row 3: কুরিয়ার তালিকা — Mesh-Glass Card Grid */}
+        <section className="fin-glass-card rounded-3xl p-4 sm:p-5 space-y-4 fin-enter fin-enter-d3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-sky-500/12 border border-sky-500/30 flex items-center justify-center text-sky-700 dark:text-sky-300 shrink-0">
+                <Truck size={18} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-[15px] font-bold text-slate-900 dark:text-white tracking-tight">
+                  কুরিয়ার তালিকা ({formatCountDisplay(couriers.length, numFmt)})
+                </h3>
+                <p className="text-[12px] text-slate-600 dark:text-slate-400 mt-0.5 leading-snug">
+                  নিজস্ব ডেলিভারি ও বাইরের কুরিয়ারের মোড, এলাকা ও নিষ্পত্তি অ্যাকাউন্ট কার্ড আকারে পরিচালনা করুন।
+                </p>
+              </div>
             </div>
 
-            {/* Mobile Card List */}
-            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
-              {couriers.map((courier) => (
-                <div
-                  key={courier.id}
-                  className={`p-3 space-y-2 text-[12px] ${!courier.active ? 'opacity-65' : ''}`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-[13px] font-bold text-slate-900 dark:text-white">
-                        {courier.name}
+            <button
+              type="button"
+              onClick={() => openCourierModal(null)}
+              className="fin-btn-motion min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl text-[12.5px] font-semibold bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950 shadow-xs cursor-pointer whitespace-nowrap focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+            >
+              <Plus size={15} />
+              <span>কুরিয়ার যোগ</span>
+            </button>
+          </div>
+
+          {loading ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+              {Array.from({ length: 3 }).map((_, idx) => (
+                <div key={idx} className="h-40 rounded-2xl fin-skeleton" />
+              ))}
+            </div>
+          ) : couriers.length === 0 ? (
+            <div className="py-6">
+              <EmptyState
+                icon={<Truck size={26} className="text-slate-400" />}
+                title="এখনো কোনো কুরিয়ার যোগ করা হয়নি"
+                description="উপরের 'কুরিয়ার যোগ' বোতামে ক্লিক করে নতুন কুরিয়ার যুক্ত করুন।"
+              />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+              {couriers.map((courier) => {
+                const isOwn = courier.deliveryType === 'own_delivery';
+                const busy = togglingCourierId === courier.id;
+                return (
+                  <article
+                    key={courier.id}
+                    className={`fin-glass-card fin-card-hover rounded-2xl p-4 flex flex-col justify-between gap-3.5 ${
+                      !courier.active ? 'opacity-70' : ''
+                    }`}
+                  >
+                    {/* Card Header: Name + Mode Pill + Status Switch */}
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="min-w-0 space-y-1.5">
+                        <h4 className="text-[15px] font-bold text-slate-900 dark:text-white truncate">
+                          {courier.name}
+                        </h4>
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                            isOwn
+                              ? 'bg-[#D4AF37]/15 text-[#7A5E14] dark:text-[#E2C255] border-[#D4AF37]/35'
+                              : 'bg-sky-500/12 text-sky-800 dark:text-sky-300 border-sky-300/60 dark:border-sky-700/60'
+                          }`}
+                        >
+                          {isOwn ? 'নিজস্ব ডেলিভারি' : 'বাইরের কুরিয়ার'}
+                        </span>
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                        {courier.coverageNote || 'কভারেজ উল্লেখ নেই'} ·{' '}
-                        {accountNameById(courier.defaultSettlementAccountId)}
+
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={courier.active}
+                        aria-label={`${courier.name} ${courier.active ? 'চালু আছে' : 'বন্ধ আছে'}`}
+                        disabled={busy}
+                        onClick={() => void handleToggleCourierActive(courier)}
+                        className="fin-btn-motion min-h-[40px] inline-flex items-center gap-2 pl-2 pr-1 rounded-full cursor-pointer disabled:opacity-50 shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                      >
+                        <span
+                          className={`text-[11px] font-bold ${
+                            courier.active
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : 'text-rose-700 dark:text-rose-300'
+                          }`}
+                        >
+                          {courier.active ? 'চালু' : 'বন্ধ'}
+                        </span>
+                        <span
+                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-200 ${
+                            courier.active
+                              ? 'bg-emerald-600 border-emerald-500'
+                              : 'bg-slate-300/90 dark:bg-slate-700 border-slate-400/60 dark:border-slate-600'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                              courier.active ? 'translate-x-5.5' : 'translate-x-1'
+                            }`}
+                          />
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* Metadata Box: কভারেজ & নিষ্পত্তি অ্যাকাউন্ট */}
+                    <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200/75 dark:border-slate-800/80 bg-white/60 dark:bg-slate-950/40 px-3 py-2.5 text-[12px]">
+                      <div className="min-w-0">
+                        <span className="block text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                          কভারেজ
+                        </span>
+                        <span className="mt-0.5 block font-medium text-slate-800 dark:text-slate-200 truncate">
+                          {courier.coverageNote || 'উল্লেখ নেই'}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                          নিষ্পত্তি অ্যাকাউন্ট
+                        </span>
+                        <span className="mt-0.5 block font-semibold text-slate-900 dark:text-white truncate">
+                          {accountNameById(courier.defaultSettlementAccountId)}
+                        </span>
                       </div>
                     </div>
-                    <Badge variant={courier.active ? 'success' : 'neutral'} size="xs">
-                      {courier.active ? 'চালু' : 'বন্ধ'}
-                    </Badge>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    {courier.deliveryType === 'own_delivery' ? (
-                      <Badge variant="gold" size="xs">নিজস্ব ডেলিভারি</Badge>
-                    ) : (
-                      <Badge variant="info" size="xs">বাইরের কুরিয়ার</Badge>
-                    )}
-                    <div className="inline-flex items-center gap-1">
+
+                    {/* Card Footer Action */}
+                    <div className="flex items-center justify-end pt-0.5">
                       <Button
-                        variant="ghost"
-                        size="xs"
+                        type="button"
+                        variant="secondary"
+                        size="sm"
                         onClick={() => openCourierModal(courier)}
-                        leftIcon={<Pencil size={12} />}
+                        leftIcon={<Pencil size={13} />}
+                        className="fin-btn-motion min-h-[40px] w-full sm:w-auto rounded-xl"
                       >
                         এডিট
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={() => void handleToggleCourierActive(courier)}
-                        leftIcon={<Power size={12} />}
-                      >
-                        {courier.active ? 'বন্ধ করুন' : 'চালু করুন'}
-                      </Button>
                     </div>
-                  </div>
-                </div>
-              ))}
+                  </article>
+                );
+              })}
             </div>
-          </>
-        )}
-      </section>
+          )}
+        </section>
+      </div>
 
-      {/* Auto-Posting Switch Confirmation Modal */}
-      <Modal
+      {/* Auto-Posting Switch Confirmation Sheet */}
+      <FinResponsiveSheet
         isOpen={Boolean(pendingSwitchKey)}
         onClose={() => !savingSettings && setPendingSwitchKey(null)}
         title={
@@ -757,64 +834,67 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
             ? `${pendingMeta?.label || ''} চালু করবেন?`
             : `${pendingMeta?.label || ''} বন্ধ করবেন?`
         }
-        size="sm"
+        subtitle="স্বয়ংক্রিয় লেডজার পোস্টিং পরিবর্তনের আগে নিশ্চিত করুন"
+        disableClose={savingSettings}
       >
-        <div className="space-y-3 text-xs">
+        <div className="space-y-4 text-[13px]">
           <div
-            className={`p-3 rounded-xl border flex items-start gap-2 ${
+            className={`p-3.5 rounded-2xl border flex items-start gap-2.5 ${
               pendingNextEnabled
-                ? 'bg-amber-50/80 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-100'
+                ? 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-100'
                 : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
             }`}
           >
-            <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
             <p className="leading-relaxed">
               {pendingNextEnabled
-                ? 'এটি চালু করলে এখন থেকে নতুন লেনদেন Finance-এ পোস্ট হবে।'
-                : 'এটি বন্ধ করলে নতুন লেনদেন Finance-এ স্বয়ংক্রিয়ভাবে পোস্ট হবে না।'}
+                ? 'এটি চালু করলে এখন থেকে নতুন লেনদেন Finance লেডজারে স্বয়ংক্রিয়ভাবে পোস্ট হবে।'
+                : 'এটি বন্ধ করলে নতুন লেনদেন Finance লেডজারে স্বয়ংক্রিয়ভাবে পোস্ট হবে না।'}
             </p>
           </div>
 
-          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-slate-200/75 dark:border-slate-800">
             <Button
               type="button"
               variant="ghost"
-              size="sm"
+              size="md"
               disabled={savingSettings}
               onClick={() => setPendingSwitchKey(null)}
+              className="min-h-[40px]"
             >
               বাতিল
             </Button>
             <Button
               type="button"
               variant={pendingNextEnabled ? 'primary' : 'danger'}
-              size="sm"
+              size="md"
               isLoading={savingSettings}
               onClick={() => void handleConfirmToggleAutoPosting()}
+              className="min-h-[40px]"
             >
               {pendingNextEnabled ? 'হ্যাঁ, চালু করুন' : 'হ্যাঁ, বন্ধ করুন'}
             </Button>
           </div>
         </div>
-      </Modal>
+      </FinResponsiveSheet>
 
-      {/* Add / Edit Courier Modal */}
-      <Modal
+      {/* Add / Edit Courier Sheet */}
+      <FinResponsiveSheet
         isOpen={courierModalOpen}
         onClose={() => !cSaving && setCourierModalOpen(false)}
         title={editingCourier ? `${editingCourier.name} সম্পাদনা` : 'নতুন কুরিয়ার যোগ করুন'}
         subtitle="কুরিয়ার পরিবর্তন বা বন্ধ করলে পুরোনো অর্ডারের ইতিহাস অক্ষত থাকবে।"
-        size="sm"
+        disableClose={cSaving}
       >
-        <form onSubmit={handleSaveCourier} className="space-y-3 text-xs">
+        <form onSubmit={handleSaveCourier} className="space-y-4 text-[13px]">
           {cError && (
-            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800 text-[12.5px] font-semibold text-rose-800 dark:text-rose-300">
               {cError}
             </div>
           )}
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-[12px] font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
               কুরিয়ারের নাম *
             </label>
             <input
@@ -823,18 +903,18 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
               value={cName}
               onChange={(e) => setCName(e.target.value)}
               placeholder="যেমন: RedX বা Pathao"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              className="w-full min-h-[42px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-[12px] font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
               ডেলিভারি মোড
             </label>
             <select
               value={cDeliveryType}
               onChange={(e) => setCDeliveryType(e.target.value as FinCourierDeliveryType)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              className="w-full min-h-[42px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100"
             >
               <option value="external_courier">বাইরের কুরিয়ার (COD ও নিষ্পত্তি)</option>
               <option value="own_delivery">নিজস্ব ডেলিভারি (বাইরের ফি নেই)</option>
@@ -842,7 +922,7 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-[12px] font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
               কভারেজ নোট
             </label>
             <input
@@ -850,18 +930,18 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
               value={cCoverage}
               onChange={(e) => setCCoverage(e.target.value)}
               placeholder="যেমন: ঢাকার ভেতরে / সারা বাংলাদেশ"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              className="w-full min-h-[42px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-[12px] font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
               নিষ্পত্তি অ্যাকাউন্ট
             </label>
             <select
               value={cSettlementAccId}
               onChange={(e) => setCSettlementAccId(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              className="w-full min-h-[42px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100"
             >
               {eligibleBankMfsAccounts.length > 0 ? (
                 eligibleBankMfsAccounts.map((acc) => (
@@ -880,17 +960,28 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
             </select>
           </div>
 
-          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setCourierModalOpen(false)}>
+          <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-slate-200/75 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="ghost"
+              size="md"
+              onClick={() => setCourierModalOpen(false)}
+              className="min-h-[40px]"
+            >
               বাতিল
             </Button>
-            <Button type="submit" variant="primary" size="sm" isLoading={cSaving}>
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              isLoading={cSaving}
+              className="min-h-[40px]"
+            >
               সংরক্ষণ করুন
             </Button>
           </div>
         </form>
-      </Modal>
-      </div>
+      </FinResponsiveSheet>
     </FinanceShell>
   );
 };

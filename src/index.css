@@ -815,10 +815,6 @@ textarea.cs-input {
   }
 }
 
-.fin-sheet-right {
-  animation: finSheetSlideRight 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
 .fin-sheet-up {
   animation: finSheetSlideUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -831,6 +827,22 @@ textarea.cs-input {
   .fin-sheet-responsive {
     animation: finSheetSlideRight 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
+}
+
+/* Unified Finance accessibility polish: clear focus-visible ring & 40px minimum touch target */
+.fin-canvas-mesh button:not([data-fin-compact]),
+.fin-canvas-mesh select,
+.fin-canvas-mesh input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.fin-sheet-panel button:not([data-fin-compact]),
+.fin-sheet-panel select,
+.fin-sheet-panel input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+  min-height: 40px;
+}
+
+.fin-canvas-mesh :is(button, a, select, input, textarea, [role="switch"], [role="tab"], [role="menuitem"]):focus-visible,
+.fin-sheet-panel :is(button, a, select, input, textarea, [role="switch"], [role="tab"], [role="menuitem"]):focus-visible {
+  outline: 2px solid #D4AF37;
+  outline-offset: 2px;
 }
 
 .fin-skeleton {
@@ -868,7 +880,6 @@ textarea.cs-input {
   .fin-enter-d3,
   .fin-enter-d4,
   .fin-bar-fill,
-  .fin-sheet-right,
   .fin-sheet-up,
   .fin-sheet-responsive,
   .fin-skeleton::after {
