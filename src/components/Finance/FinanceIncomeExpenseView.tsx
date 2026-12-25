@@ -66,7 +66,7 @@ import {
 import { getImageUrl } from '../../utils/imgUrl';
 import { uploadImage, validateImageUploadFile } from '../../utils/mediaUpload';
 import { Button, EmptyState, Modal, useToast } from '../../design-system';
-import { FinanceHeaderBar, FinanceTabId } from './FinanceHeaderBar';
+import { FinanceShell, type FinanceTabId } from './FinanceShell';
 import { FinReceiptModal } from './FinReceiptModal';
 import { FinSummaryStrip } from './FinSummaryStrip';
 import { NumberInput } from './NumberInput';
@@ -1103,15 +1103,13 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   const manageCategoriesList = categories.filter((c) => c.group === catTab);
 
   return (
-    <div className="space-y-4 pb-20 md:pb-0">
-      <FinanceHeaderBar
-        activeTab="fin_income_expense"
-        onNavigate={onNavigate}
-        settings={settings}
-        loading={loading}
-        onRefresh={handleRefresh}
-        numberFormat={settings.numberFormat}
-      />
+    <FinanceShell
+      activeTab="fin_income_expense"
+      onNavigate={onNavigate}
+      loading={loading}
+      onRefresh={handleRefresh}
+    >
+      <div className="space-y-4 pb-16 md:pb-0">
 
       {errorMsg && (
         <div className="fin-enter flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[13px] font-medium text-rose-800 dark:text-rose-300">
@@ -1649,7 +1647,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
       <button
         type="button"
         onClick={() => openSingleModal('expense')}
-        className="md:hidden fin-btn-motion fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 z-30 inline-flex items-center gap-2 px-4 py-3 rounded-full bg-slate-900 dark:bg-[#D4AF37] text-[#E2C255] dark:text-slate-950 text-[13px] font-semibold shadow-lg border border-[#D4AF37]/40 cursor-pointer"
+        className="md:hidden fin-btn-motion fixed bottom-20 right-4 z-30 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-slate-900 dark:bg-[#D4AF37] text-[#E2C255] dark:text-slate-950 text-[13px] font-semibold shadow-lg border border-[#D4AF37]/40 cursor-pointer"
         aria-label="খরচ যোগ করো"
       >
         <Plus size={16} />
@@ -2552,7 +2550,8 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
           </div>
         </form>
       </Modal>
-    </div>
+      </div>
+    </FinanceShell>
   );
 };
 

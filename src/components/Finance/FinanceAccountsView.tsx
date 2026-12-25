@@ -1,15 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Landmark,
-  Wallet,
-  Smartphone,
+  AlertCircle,
   ArrowLeftRight,
   ArrowUpRight,
-  Plus,
-  Pencil,
-  Power,
-  AlertCircle,
   CheckCircle2,
+  Landmark,
+  Pencil,
+  Plus,
+  Power,
+  ReceiptText,
+  Smartphone,
+  Wallet,
 } from 'lucide-react';
 import type {
   FinAccount,
@@ -32,7 +33,7 @@ import {
 import { formatBDTAmount, roundMoney2 } from '../../finance/format';
 import { getDhakaIsoDate } from '../../utils/dhakaDate';
 import { Button, EmptyState, Modal, useToast } from '../../design-system';
-import { FinanceHeaderBar, FinanceTabId } from './FinanceHeaderBar';
+import { FinanceShell, type FinanceTabId } from './FinanceShell';
 import { NumberInput } from './NumberInput';
 import {
   AnimatedMoney,
@@ -44,6 +45,50 @@ import {
 interface FinanceAccountsViewProps {
   user: UserProfile;
   onNavigate: (tab: FinanceTabId) => void;
+}
+
+function getWalletCardTint(acc: FinAccount): { surface: string; badgeBg: string } {
+  const key = `${acc.id} ${acc.name}`.toLowerCase();
+  if (key.includes('bkash')) {
+    return {
+      surface:
+        'bg-linear-to-br from-rose-500/[0.09] via-white/80 to-pink-500/[0.06] dark:from-rose-500/[0.14] dark:via-slate-900/80 dark:to-pink-950/30 border-rose-300/45 dark:border-rose-500/25',
+      badgeBg: 'bg-rose-500/12 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300',
+    };
+  }
+  if (key.includes('nagad')) {
+    return {
+      surface:
+        'bg-linear-to-br from-orange-500/[0.09] via-white/80 to-amber-500/[0.06] dark:from-orange-500/[0.14] dark:via-slate-900/80 dark:to-amber-950/30 border-orange-300/45 dark:border-orange-500/25',
+      badgeBg: 'bg-orange-500/12 text-orange-700 dark:bg-orange-500/20 dark:text-orange-300',
+    };
+  }
+  if (key.includes('rocket')) {
+    return {
+      surface:
+        'bg-linear-to-br from-violet-500/[0.09] via-white/80 to-purple-500/[0.06] dark:from-violet-500/[0.14] dark:via-slate-900/80 dark:to-purple-950/30 border-violet-300/45 dark:border-violet-500/25',
+      badgeBg: 'bg-violet-500/12 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300',
+    };
+  }
+  if (key.includes('upay')) {
+    return {
+      surface:
+        'bg-linear-to-br from-sky-500/[0.09] via-white/80 to-cyan-500/[0.06] dark:from-sky-500/[0.14] dark:via-slate-900/80 dark:to-cyan-950/30 border-sky-300/45 dark:border-sky-500/25',
+      badgeBg: 'bg-sky-500/12 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300',
+    };
+  }
+  if (key.includes('redot')) {
+    return {
+      surface:
+        'bg-linear-to-br from-emerald-500/[0.09] via-white/80 to-teal-500/[0.06] dark:from-emerald-500/[0.14] dark:via-slate-900/80 dark:to-teal-950/30 border-emerald-300/45 dark:border-emerald-500/25',
+      badgeBg: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300',
+    };
+  }
+  return {
+    surface:
+      'bg-linear-to-br from-amber-500/[0.06] via-white/80 to-slate-200/40 dark:from-[#D4AF37]/[0.10] dark:via-slate-900/80 dark:to-slate-950/60 border-slate-300/45 dark:border-slate-700/60',
+    badgeBg: 'bg-slate-900/8 text-slate-700 dark:bg-[#D4AF37]/15 dark:text-[#E2C255]',
+  };
 }
 
 export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
@@ -164,12 +209,22 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
 
   const pendingSweepWallets = useMemo(
     () =>
-      activeAccounts.filter(
-        (a) =>
-          a.id !== 'city_bank' &&
-          a.role === 'collection_wallet' &&
-          roundMoney2(a.currentBalance) > 0
-      ),
+      activeAccounts
+        .filter(
+          (a) =>
+            a.id !== 'city_bank' &&
+            a.role === 'collection_wallet' &&
+            roundMoney2(a.currentBalance) > 0
+        )
+        .sort((a, b) => b.currentBalance - a.currentBalance),
+    [activeAccounts]
+  );
+
+  const anySweepableAccounts = useMemo(
+    () =>
+      activeAccounts
+        .filter((a) => a.id !== 'city_bank' && roundMoney2(a.currentBalance) > 0)
+        .sort((a, b) => b.currentBalance - a.currentBalance),
     [activeAccounts]
   );
 
@@ -181,7 +236,6 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     const totalPendingToBank = roundMoney2(
       pendingSweepWallets.reduce((sum, a) => sum + roundMoney2(a.currentBalance), 0)
     );
-    // Customer advance held sourced from existing atomic fin_summary/global (zero extra reads)
     const customerAdvanceHeld = settings.openingConfirmed
       ? roundMoney2(Math.max(0, summaryGlobal?.coa2100Balance ?? 0))
       : 0;
@@ -190,12 +244,19 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       : 0;
     const totalOwnMoney = roundMoney2(totalCashAll - customerAdvanceHeld);
 
+    const ownPositive = Math.max(0, totalOwnMoney);
+    const denom = ownPositive + customerAdvanceHeld;
+    const ownSharePct = denom > 0 ? Math.min(100, Math.max(0, (ownPositive / denom) * 100)) : 100;
+    const advanceSharePct = denom > 0 ? 100 - ownSharePct : 0;
+
     return {
       totalCashAll,
       totalPendingToBank,
       customerAdvanceHeld,
       cityBankOwnMoney,
       totalOwnMoney,
+      ownSharePct,
+      advanceSharePct,
     };
   }, [accounts, cityBank, pendingSweepWallets, settings.openingConfirmed, summaryGlobal]);
 
@@ -230,7 +291,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     if (totalDeducted > available) {
       if (!sweepAllowOverdraft) {
         setSweepError(
-          `পর্যাপ্ত ব্যালেন্স নেই: ${sweepTarget.name}-এ আছে ${fmt(available)}, প্রয়োজন ${fmt(totalDeducted)} (টাকা + চার্জ)।`
+          `পর্যাপ্ত ব্যালেন্স নেই: ${sweepTarget.name}-এ আছে ${fmt(available)}, প্রয়োজন ${fmt(totalDeducted)}।`
         );
         return;
       }
@@ -425,11 +486,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     }
     setEditSubmitting(true);
     try {
-      await updateFinAccount(
-        editTarget.id,
-        { name: editName, note: editNote },
-        user
-      );
+      await updateFinAccount(editTarget.id, { name: editName, note: editNote }, user);
       setEditTarget(null);
       const msg = `"${editName.trim()}" আপডেট হয়েছে।`;
       setToastMsg(msg);
@@ -465,362 +522,466 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     return <Smartphone size={15} />;
   };
 
-  return (
-    <div className="space-y-4">
-      <FinanceHeaderBar
-        activeTab="fin_accounts"
-        onNavigate={onNavigate}
-        settings={settings}
-        loading={loading}
-        onRefresh={() => void loadData(true)}
-        numberFormat={settings.numberFormat}
-      />
+  const renderWalletCard = (acc: FinAccount, staggerIdx: number, isCarousel = false) => {
+    const isLegacyCash = acc.id === 'cash_in_hand';
+    const isNeg = roundMoney2(acc.currentBalance) < 0;
+    const pendingAmt = isNeg ? 0 : Math.max(0, roundMoney2(acc.currentBalance));
+    const tint = getWalletCardTint(acc);
+    const delayClass =
+      staggerIdx === 0
+        ? 'fin-enter'
+        : staggerIdx === 1
+        ? 'fin-enter-d1'
+        : staggerIdx === 2
+        ? 'fin-enter-d2'
+        : 'fin-enter-d3';
 
-      {toastMsg && (
-        <div className="fin-enter flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[13px] font-medium text-emerald-800 dark:text-emerald-300">
-          <CheckCircle2 size={14} className="shrink-0" />
-          <span>{toastMsg}</span>
-        </div>
-      )}
-
-      {errorMsg && (
-        <div className="fin-enter flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[13px] font-medium text-rose-800 dark:text-rose-300">
-          <AlertCircle size={14} className="shrink-0" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
-
-      {/* Top 4 Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <div className="fin-glass-card fin-enter rounded-xl px-3.5 py-3">
-          <div className="text-[12px] font-medium text-slate-600 dark:text-slate-400">
-            মোট কোম্পানির টাকা
-          </div>
-          {loading && accounts.length === 0 ? (
-            <div className="mt-1.5 h-6 w-24 rounded-md bg-slate-200/80 dark:bg-slate-800 animate-pulse" />
-          ) : (
-            <div className="mt-0.5 text-[20px] sm:text-[22px] leading-tight font-semibold font-mono text-slate-900 dark:text-slate-100">
-              <AnimatedMoney value={summary.totalCashAll} format={settings.numberFormat} />
+    return (
+      <div
+        key={`${isCarousel ? 'm-' : 'd-'}${acc.id}`}
+        className={`fin-card-hover ${delayClass} ${tint.surface} backdrop-blur-md border rounded-2xl p-4 flex flex-col justify-between gap-3.5 shadow-xs ${
+          isCarousel ? 'min-w-[82%] sm:min-w-[300px] snap-center shrink-0' : ''
+        } ${!acc.active ? 'opacity-60' : ''} ${
+          isNeg || isLegacyCash ? 'border-rose-400/70 dark:border-rose-700/70' : ''
+        }`}
+      >
+        {/* Wallet Top Strip */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${tint.badgeBg}`}>
+              {renderAccountIcon(acc.type)}
             </div>
-          )}
-          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            {formatCountDisplay(activeAccounts.length, settings.numberFormat)}টি সক্রিয় অ্যাকাউন্ট
-          </div>
-        </div>
-
-        <div className="fin-glass-card fin-enter-d1 rounded-xl px-3.5 py-3">
-          <div className="text-[12px] font-medium text-slate-600 dark:text-slate-400">
-            নিজের টাকা
-          </div>
-          {loading && accounts.length === 0 ? (
-            <div className="mt-1.5 h-6 w-24 rounded-md bg-slate-200/80 dark:bg-slate-800 animate-pulse" />
-          ) : (
-            <div className="mt-0.5 text-[20px] sm:text-[22px] leading-tight font-semibold font-mono text-emerald-700 dark:text-emerald-400">
-              <AnimatedMoney value={summary.totalOwnMoney} format={settings.numberFormat} />
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-bold text-slate-900 dark:text-white truncate">
+                {acc.name}
+              </h3>
+              <div className="text-[11px] font-medium tracking-wide text-slate-500 dark:text-slate-400 truncate">
+                {FIN_ACCOUNT_TYPE_BN[acc.type]}
+                {!acc.active ? ' · নিষ্ক্রিয়' : ''}
+                {isNeg ? ' · ঋণাত্মক' : ''}
+              </div>
             </div>
-          )}
-          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            অগ্রিম বাদে নিট
+          </div>
+
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => openEditModal(acc)}
+              title="রিনেম / এডিট"
+              aria-label={`${acc.name} রিনেম করুন`}
+              className="fin-btn-motion p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/70 cursor-pointer"
+            >
+              <Pencil size={13} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleToggleActive(acc)}
+              title={acc.active ? 'নিষ্ক্রিয় করুন' : 'সক্রিয় করুন'}
+              aria-label={acc.active ? `${acc.name} নিষ্ক্রিয় করুন` : `${acc.name} সক্রিয় করুন`}
+              className="fin-btn-motion p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/70 cursor-pointer"
+            >
+              <Power size={13} />
+            </button>
           </div>
         </div>
 
-        <div className="fin-glass-card fin-enter-d2 rounded-xl px-3.5 py-3">
+        {/* Balance + Pending Sweep Readout */}
+        <div className="space-y-1">
           <div
-            className="text-[12px] font-medium text-slate-600 dark:text-slate-400"
-            title="প্রি-অর্ডার গ্রাহকের অগ্রিম (COA 2100)"
+            className={`text-[22px] leading-tight font-bold font-mono tabular-nums ${
+              isNeg ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'
+            }`}
           >
-            গ্রাহকের অগ্রিম
+            <AnimatedMoney value={acc.currentBalance} format={settings.numberFormat} />
           </div>
-          {loading && accounts.length === 0 ? (
-            <div className="mt-1.5 h-6 w-24 rounded-md bg-slate-200/80 dark:bg-slate-800 animate-pulse" />
-          ) : (
-            <div className="mt-0.5 text-[20px] sm:text-[22px] leading-tight font-semibold font-mono text-amber-700 dark:text-amber-300">
-              <AnimatedMoney value={summary.customerAdvanceHeld} format={settings.numberFormat} />
-            </div>
-          )}
-          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            প্রি-অর্ডার জমা
+          <div className="text-[12px] text-slate-600 dark:text-slate-300 tabular-nums">
+            অপেক্ষায়{' '}
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              {fmt(pendingAmt)}
+            </span>
           </div>
         </div>
 
-        <div className="fin-glass-card fin-enter-d3 rounded-xl px-3.5 py-3">
-          <div className="text-[12px] font-medium text-slate-600 dark:text-slate-400">
-            ব্যাংকে যাওয়ার অপেক্ষায় থাকা ওয়ালেট
+        {isLegacyCash && (
+          <div className="px-2.5 py-1.5 rounded-xl bg-rose-50/90 dark:bg-rose-950/40 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+            পুরোনো ক্যাশ ব্যালেন্স। রিভার্স করে ০ করে নিষ্ক্রিয় করুন।
           </div>
-          {loading && accounts.length === 0 ? (
-            <div className="mt-1.5 h-6 w-24 rounded-md bg-slate-200/80 dark:bg-slate-800 animate-pulse" />
-          ) : (
-            <div className="mt-0.5 text-[20px] sm:text-[22px] leading-tight font-semibold font-mono text-sky-700 dark:text-sky-400">
-              <AnimatedMoney value={summary.totalPendingToBank} format={settings.numberFormat} />
-            </div>
+        )}
+
+        {/* Wallet Action Bar */}
+        <div className="pt-2.5 border-t border-slate-300/40 dark:border-slate-700/50 flex flex-wrap items-center gap-1.5">
+          {cityBank && cityBank.active && !isLegacyCash && (
+            <button
+              type="button"
+              disabled={!acc.active || roundMoney2(acc.currentBalance) <= 0}
+              onClick={() => openSweepModal(acc)}
+              className="fin-btn-motion inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[12px] font-semibold bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              <ArrowUpRight size={13} />
+              <span>City Bank-এ পাঠান</span>
+            </button>
           )}
-          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            {formatCountDisplay(pendingSweepWallets.length, settings.numberFormat)}টি ওয়ালেটে
-          </div>
+          {!isLegacyCash && (
+            <button
+              type="button"
+              disabled={!acc.active || activeAccounts.length < 2}
+              onClick={() => openTransferModal(acc.id)}
+              className="fin-btn-motion inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[12px] font-semibold bg-white/75 dark:bg-slate-800/80 text-slate-800 dark:text-slate-100 border border-slate-300/50 dark:border-slate-700/60 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              <ArrowLeftRight size={12} />
+              <span>ট্রান্সফার</span>
+            </button>
+          )}
         </div>
       </div>
+    );
+  };
 
-      {/* Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
-          <h2 className="text-[16px] font-semibold text-slate-900 dark:text-white tracking-tight">
-            অ্যাকাউন্টসমূহ
-          </h2>
-          <label className="inline-flex items-center gap-1.5 text-[12px] text-slate-600 dark:text-slate-400 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showInactive}
-              onChange={(e) => setShowInactive(e.target.checked)}
-              className="rounded border-slate-300 dark:border-slate-700 text-[#D4AF37]"
-            />
-            <span>নিষ্ক্রিয় দেখান</span>
-          </label>
-        </div>
+  const renderCityBankVaultCard = (isCarousel = false) => {
+    if (!cityBank) return null;
+    const isNeg = roundMoney2(cityBank.currentBalance) < 0;
+    return (
+      <div
+        className={`fin-vault-card fin-card-hover fin-enter rounded-3xl p-5 flex flex-col justify-between gap-5 text-white relative overflow-hidden ${
+          isCarousel ? 'min-w-[88%] snap-center shrink-0' : 'h-full'
+        } ${!cityBank.active ? 'opacity-65' : ''}`}
+      >
+        {/* Subtle top brass accent hairline */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 inset-x-0 h-[1px] bg-linear-to-r from-transparent via-[#E2C255]/70 to-transparent"
+        />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            className="fin-btn-motion whitespace-nowrap"
-            disabled={activeAccounts.length < 2}
-            onClick={() => openTransferModal()}
-            leftIcon={<ArrowLeftRight size={14} />}
-          >
-            ট্রান্সফার
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            className="fin-btn-motion whitespace-nowrap"
-            onClick={() => {
-              setAddError(null);
-              setAddOpen(true);
-            }}
-            leftIcon={<Plus size={14} />}
-          >
-            অ্যাকাউন্ট যোগ করুন
-          </Button>
-        </div>
-      </div>
-
-      {loading && accounts.length === 0 ? (
-        <div className="space-y-3">
-          <div className="h-28 rounded-2xl fin-glass-card animate-pulse" />
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="h-28 rounded-xl fin-glass-card animate-pulse" />
-            ))}
+        {/* Bank Card Header */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/45 text-[#E2C255] flex items-center justify-center shrink-0">
+              <Landmark size={18} />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-[18px] font-bold tracking-tight text-white truncate">
+                {cityBank.name}
+              </h3>
+              <div className="text-[11px] uppercase tracking-wider text-slate-300/80">
+                প্রধান ব্যাংক
+                {isNeg ? ' · ঋণাত্মক' : ''}
+                {!cityBank.active ? ' · নিষ্ক্রিয়' : ''}
+              </div>
+            </div>
           </div>
-        </div>
-      ) : visibleAccounts.length === 0 ? (
-        <div className="fin-glass-card rounded-2xl p-6">
-          <EmptyState
-            icon={<Landmark size={24} />}
-            title="কোনো অ্যাকাউন্ট পাওয়া যায়নি"
-            description="নতুন ব্যাংক বা MFS ওয়ালেট যোগ করতে উপরের 'অ্যাকাউন্ট যোগ করুন' বোতাম চাপুন।"
+
+          {/* Minimalist metallic card chip motif */}
+          <div
+            aria-hidden="true"
+            className="w-8 h-6 rounded-md border border-[#E2C255]/45 bg-linear-to-br from-[#E2C255]/25 to-transparent shrink-0"
           />
         </div>
-      ) : (
-        <div className="space-y-3.5">
-          {/* City Bank Main Card */}
-          {cityBank && (
-            <div className="fin-glass-hero fin-enter rounded-2xl p-4 sm:p-5">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="space-y-2.5 min-w-0">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-slate-950 text-[#D4AF37] border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
-                      <Landmark size={18} />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        <h3 className="text-[17px] sm:text-[18px] font-semibold text-slate-900 dark:text-white tracking-tight">
-                          {cityBank.name}
-                        </h3>
-                        <span className="text-[12px] text-slate-500 dark:text-slate-400">
-                          প্রধান ব্যাংক
-                        </span>
-                        {cityBank.currentBalance < 0 && (
-                          <span className="text-[12px] font-semibold text-rose-600 dark:text-rose-400">
-                            · ঋণাত্মক
-                          </span>
-                        )}
-                        {!cityBank.active && (
-                          <span className="text-[12px] text-slate-500">· নিষ্ক্রিয়</span>
-                        )}
-                      </div>
-                      <p className="text-[12px] text-slate-500 dark:text-slate-400 tabular-nums">
-                        প্রারম্ভিক ব্যালেন্স {fmt(cityBank.openingBalance)}
-                      </p>
-                    </div>
+
+        {/* Main Vault Balance */}
+        <div className="space-y-2.5">
+          <div>
+            <div className="text-[11px] uppercase tracking-wider text-slate-400">
+              বর্তমান ব্যালেন্স
+            </div>
+            <div
+              className={`mt-1 text-[26px] sm:text-[28px] leading-tight font-bold font-mono tabular-nums ${
+                isNeg ? 'text-rose-300' : 'text-white'
+              }`}
+            >
+              <AnimatedMoney value={cityBank.currentBalance} format={settings.numberFormat} />
+            </div>
+          </div>
+
+          <div className="pt-2.5 border-t border-white/10 space-y-1 text-[12px] tabular-nums">
+            <div className="flex items-center justify-between text-slate-300">
+              <span>নিজের টাকা</span>
+              <span className="font-semibold text-emerald-300">
+                {fmt(summary.cityBankOwnMoney)}
+              </span>
+            </div>
+            <div
+              className="flex items-center justify-between text-slate-300"
+              title="প্রি-অর্ডার গ্রাহকের অগ্রিম (COA 2100)"
+            >
+              <span>গ্রাহকের অগ্রিম</span>
+              <span className="font-semibold text-[#E2C255]">
+                {fmt(summary.customerAdvanceHeld)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-slate-400">
+              <span>অপেক্ষায়</span>
+              <span className="font-medium text-slate-200">{fmt(0)}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Vault Card Actions */}
+        <div className="pt-2 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!cityBank.active || activeAccounts.length < 2}
+            onClick={() => openTransferModal(cityBank.id)}
+            className="fin-btn-motion inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold bg-[#D4AF37] text-slate-950 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+          >
+            <ArrowLeftRight size={13} />
+            <span>ট্রান্সফার</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openEditModal(cityBank)}
+            className="fin-btn-motion inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold bg-white/10 hover:bg-white/16 text-slate-100 border border-white/15 cursor-pointer whitespace-nowrap"
+          >
+            <Pencil size={12} />
+            <span>রিনেম</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <FinanceShell
+      activeTab="fin_accounts"
+      onNavigate={onNavigate}
+      loading={loading}
+      onRefresh={() => void loadData(true)}
+    >
+      <div className="space-y-4 sm:space-y-5">
+        {toastMsg && (
+          <div className="fin-enter flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/45 border border-emerald-200 dark:border-emerald-800 text-[13px] font-medium text-emerald-800 dark:text-emerald-300">
+            <CheckCircle2 size={15} className="shrink-0" />
+            <span>{toastMsg}</span>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="fin-enter flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-rose-50/90 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800 text-[13px] font-medium text-rose-800 dark:text-rose-300">
+            <AlertCircle size={15} className="shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {/* (ক) Hero Panel: মোট কোম্পানির টাকা */}
+        <section className="fin-glass-hero fin-enter rounded-3xl p-4 sm:p-6">
+          {loading && accounts.length === 0 ? (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+              <div className="lg:col-span-7 space-y-3">
+                <div className="h-3.5 w-32 rounded-md fin-skeleton" />
+                <div className="h-9 w-48 rounded-lg fin-skeleton" />
+                <div className="h-2 w-full rounded-full fin-skeleton" />
+              </div>
+              <div className="lg:col-span-5 grid grid-cols-2 gap-4">
+                <div className="h-14 rounded-xl fin-skeleton" />
+                <div className="h-14 rounded-xl fin-skeleton" />
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+              {/* Primary Treasury Figure & Split Bar */}
+              <div className="lg:col-span-7 space-y-3.5">
+                <div>
+                  <div className="text-[11px] sm:text-[12px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                    মোট কোম্পানির টাকা
+                  </div>
+                  <div className="mt-1 text-[26px] sm:text-[32px] leading-tight font-bold font-mono tabular-nums text-slate-950 dark:text-white">
+                    <AnimatedMoney value={summary.totalCashAll} format={settings.numberFormat} />
+                  </div>
+                </div>
+
+                {/* Thin Proportional Split Bar: নিজের টাকা vs গ্রাহকের অগ্রিম */}
+                <div className="space-y-2 max-w-xl">
+                  <div
+                    role="img"
+                    aria-label="নিজের টাকা বনাম গ্রাহকের অগ্রিম অনুপাত"
+                    className="h-2 rounded-full bg-slate-200/80 dark:bg-slate-800/90 overflow-hidden flex"
+                  >
+                    <div
+                      style={{ width: `${summary.ownSharePct}%` }}
+                      className="h-full bg-linear-to-r from-emerald-600 to-emerald-500 fin-bar-fill"
+                    />
+                    {summary.advanceSharePct > 0 && (
+                      <div
+                        style={{ width: `${summary.advanceSharePct}%` }}
+                        className="h-full bg-linear-to-r from-amber-500 to-[#D4AF37] fin-bar-fill"
+                      />
+                    )}
                   </div>
 
-                  {/* Clean inline split without card-inside-card clutter */}
-                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13px] pt-0.5">
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-slate-500 dark:text-slate-400">নিজের টাকা:</span>
-                      <span className="font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
-                        {fmt(summary.cityBankOwnMoney)}
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] sm:text-[13px] tabular-nums">
+                    <div className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                      <span className="text-slate-600 dark:text-slate-400">নিজের টাকা</span>
+                      <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                        {fmt(summary.totalOwnMoney)}
                       </span>
                     </div>
-                    <span className="hidden sm:inline text-slate-300 dark:text-slate-700">·</span>
                     <div
-                      className="flex items-baseline gap-1.5"
+                      className="inline-flex items-center gap-1.5"
                       title="প্রি-অর্ডার গ্রাহকের অগ্রিম (COA 2100)"
                     >
-                      <span className="text-slate-500 dark:text-slate-400">গ্রাহকের অগ্রিম:</span>
-                      <span className="font-mono font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                      <span className="w-2 h-2 rounded-full bg-amber-500" aria-hidden="true" />
+                      <span className="text-slate-600 dark:text-slate-400">গ্রাহকের অগ্রিম</span>
+                      <span className="font-bold text-amber-700 dark:text-[#E2C255]">
                         {fmt(summary.customerAdvanceHeld)}
                       </span>
                     </div>
                   </div>
                 </div>
+              </div>
 
-                <div className="flex flex-col sm:flex-row md:flex-col md:items-end justify-between gap-2.5 shrink-0">
-                  <div className="md:text-right">
-                    <div className="text-[12px] text-slate-500 dark:text-slate-400">
-                      মোট ব্যালেন্স
-                    </div>
-                    <div
-                      className={`text-[22px] sm:text-[24px] leading-tight font-semibold font-mono ${
-                        cityBank.currentBalance < 0
-                          ? 'text-rose-600 dark:text-rose-400'
-                          : 'text-slate-900 dark:text-white'
-                      }`}
-                    >
-                      <AnimatedMoney value={cityBank.currentBalance} format={settings.numberFormat} />
-                    </div>
+              {/* Side Compact Treasury Metrics */}
+              <div className="lg:col-span-5 lg:border-l border-slate-300/50 dark:border-slate-700/60 lg:pl-6 grid grid-cols-2 gap-4 pt-3 lg:pt-0 border-t lg:border-t-0">
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    ব্যাংকে যাওয়ার অপেক্ষায় ওয়ালেট
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      className="fin-btn-motion whitespace-nowrap"
-                      disabled={!cityBank.active || activeAccounts.length < 2}
-                      onClick={() => openTransferModal(cityBank.id)}
-                      leftIcon={<ArrowLeftRight size={12} />}
-                    >
-                      ট্রান্সফার
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      className="fin-btn-motion whitespace-nowrap"
-                      onClick={() => openEditModal(cityBank)}
-                      leftIcon={<Pencil size={12} />}
-                    >
-                      রিনেম
-                    </Button>
+                  <div className="mt-1 text-[20px] sm:text-[22px] leading-tight font-bold font-mono tabular-nums text-sky-700 dark:text-sky-400">
+                    <AnimatedMoney value={summary.totalPendingToBank} format={settings.numberFormat} />
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    {formatCountDisplay(pendingSweepWallets.length, settings.numberFormat)}টি কালেকশন ওয়ালেট
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    সক্রিয় অ্যাকাউন্ট
+                  </div>
+                  <div className="mt-1 text-[20px] sm:text-[22px] leading-tight font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                    {formatCountDisplay(activeAccounts.length, settings.numberFormat)}টি
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    ব্যাংক ও ওয়ালেট চালু
                   </div>
                 </div>
               </div>
             </div>
           )}
+        </section>
 
-          {/* Compact Wallet Cards Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {otherAccounts.map((acc) => {
-              const isLegacyCash = acc.id === 'cash_in_hand';
-              const isNeg = roundMoney2(acc.currentBalance) < 0;
-              return (
-                <div
-                  key={acc.id}
-                  className={`fin-glass-card fin-card-hover fin-enter rounded-xl p-3.5 flex flex-col justify-between gap-3 ${
-                    !acc.active ? 'opacity-60' : ''
-                  } ${
-                    isNeg || isLegacyCash
-                      ? 'border-rose-300/80 dark:border-rose-800/80'
-                      : ''
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-[#E2C255] flex items-center justify-center shrink-0">
-                        {renderAccountIcon(acc.type)}
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="text-[14px] font-semibold text-slate-900 dark:text-white truncate">
-                          {acc.name}
-                        </h3>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                          {FIN_ACCOUNT_TYPE_BN[acc.type]}
-                          {!acc.active ? ' · নিষ্ক্রিয়' : ''}
-                          {isNeg ? ' · ঋণাত্মক' : ''}
-                        </div>
-                      </div>
-                    </div>
+        {/* (খ) দ্রুত কাজ সারি */}
+        <section aria-label="দ্রুত কাজ" className="fin-enter fin-enter-d1">
+          <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
+            <button
+              type="button"
+              disabled={activeAccounts.length < 2}
+              onClick={() => openTransferModal()}
+              className="fin-glass-card fin-btn-motion inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ArrowLeftRight size={14} className="text-[#93741E] dark:text-[#E2C255]" />
+              <span>ট্রান্সফার</span>
+            </button>
 
-                    <div
-                      className={`text-[17px] leading-tight font-semibold font-mono text-right shrink-0 ${
-                        isNeg
-                          ? 'text-rose-600 dark:text-rose-400'
-                          : 'text-slate-900 dark:text-white'
-                      }`}
-                    >
-                      <AnimatedMoney value={acc.currentBalance} format={settings.numberFormat} />
-                    </div>
-                  </div>
+            <button
+              type="button"
+              disabled={!cityBank?.active || anySweepableAccounts.length === 0}
+              title={
+                anySweepableAccounts.length === 0
+                  ? 'City Bank-এ পাঠানোর মতো ওয়ালেট ব্যালেন্স নেই'
+                  : 'ওয়ালেট থেকে City Bank-এ পাঠান'
+              }
+              onClick={() => {
+                const target = pendingSweepWallets[0] || anySweepableAccounts[0];
+                if (target) openSweepModal(target);
+              }}
+              className="fin-btn-motion inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950 disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+            >
+              <ArrowUpRight size={14} />
+              <span>City Bank-এ সুইপ</span>
+            </button>
 
-                  {isLegacyCash && (
-                    <div className="px-2.5 py-1.5 rounded-lg bg-rose-50/90 dark:bg-rose-950/40 text-[11px] font-medium text-rose-700 dark:text-rose-300">
-                      পুরোনো ক্যাশ ব্যালেন্স। রিভার্স করে ০ করে নিষ্ক্রিয় করুন।
-                    </div>
-                  )}
+            <button
+              type="button"
+              onClick={() => onNavigate('fin_income_expense')}
+              className="fin-glass-card fin-btn-motion inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ReceiptText size={14} className="text-[#93741E] dark:text-[#E2C255]" />
+              <span>খরচ যোগ</span>
+            </button>
 
-                  <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {cityBank && cityBank.active && !isLegacyCash && (
-                        <Button
-                          variant="primary"
-                          size="xs"
-                          className="fin-btn-motion whitespace-nowrap"
-                          disabled={!acc.active || roundMoney2(acc.currentBalance) <= 0}
-                          onClick={() => openSweepModal(acc)}
-                          leftIcon={<ArrowUpRight size={12} />}
-                        >
-                          City Bank-এ পাঠান
-                        </Button>
-                      )}
-                      {!isLegacyCash && (
-                        <Button
-                          variant="secondary"
-                          size="xs"
-                          className="fin-btn-motion whitespace-nowrap"
-                          disabled={!acc.active || activeAccounts.length < 2}
-                          onClick={() => openTransferModal(acc.id)}
-                          leftIcon={<ArrowLeftRight size={12} />}
-                        >
-                          ট্রান্সফার
-                        </Button>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-0.5">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(acc)}
-                        title="রিনেম / এডিট"
-                        aria-label={`${acc.name} রিনেম করুন`}
-                        className="fin-btn-motion p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
-                      >
-                        <Pencil size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleActive(acc)}
-                        title={acc.active ? 'নিষ্ক্রিয় করুন' : 'সক্রিয় করুন'}
-                        aria-label={acc.active ? `${acc.name} নিষ্ক্রিয় করুন` : `${acc.name} সক্রিয় করুন`}
-                        className="fin-btn-motion p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
-                      >
-                        <Power size={13} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+            <button
+              type="button"
+              onClick={() => {
+                setAddError(null);
+                setAddOpen(true);
+              }}
+              className="fin-glass-card fin-btn-motion inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus size={14} className="text-[#93741E] dark:text-[#E2C255]" />
+              <span>অ্যাকাউন্ট যোগ</span>
+            </button>
           </div>
-        </div>
-      )}
+        </section>
+
+        {/* (গ) ব্যাংক ও ওয়ালেট কার্ডসমূহ (অসমমিত Bento গ্রিড + মোবাইল ক্যারোসেল) */}
+        <section className="space-y-3 fin-enter fin-enter-d2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[15px] font-bold text-slate-900 dark:text-white tracking-tight">
+              অ্যাকাউন্ট ও ওয়ালেট কার্ড
+            </h2>
+            <label className="inline-flex items-center gap-1.5 text-[12px] text-slate-600 dark:text-slate-400 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showInactive}
+                onChange={(e) => setShowInactive(e.target.checked)}
+                className="rounded border-slate-300 dark:border-slate-700 text-[#D4AF37]"
+              />
+              <span>নিষ্ক্রিয় দেখান</span>
+            </label>
+          </div>
+
+          {loading && accounts.length === 0 ? (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-5 h-60 rounded-3xl fin-skeleton" />
+              <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {[1, 2, 3, 4].map((i) => (
+                  <div key={i} className="h-36 rounded-2xl fin-skeleton" />
+                ))}
+              </div>
+            </div>
+          ) : visibleAccounts.length === 0 ? (
+            <div className="fin-glass-card rounded-3xl p-6">
+              <EmptyState
+                icon={<Landmark size={24} />}
+                title="কোনো অ্যাকাউন্ট পাওয়া যায়নি"
+                description="উপরের 'অ্যাকাউন্ট যোগ' বোতাম চেপে নতুন ব্যাংক বা ওয়ালেট যোগ করুন।"
+              />
+            </div>
+          ) : (
+            <>
+              {/* Mobile Swipeable Card Carousel */}
+              <div className="md:hidden space-y-2">
+                <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 -mx-1 px-1 no-scrollbar">
+                  {renderCityBankVaultCard(true)}
+                  {otherAccounts.map((acc, idx) => renderWalletCard(acc, idx, true))}
+                </div>
+                {visibleAccounts.length > 1 && (
+                  <div className="text-center text-[11px] text-slate-500 dark:text-slate-400">
+                    ← কার্ড দেখতে পাশে সোয়াইপ করুন →
+                  </div>
+                )}
+              </div>
+
+              {/* Desktop Asymmetric Bento Grid */}
+              <div className="hidden md:grid md:grid-cols-12 gap-4 items-stretch">
+                {cityBank && (
+                  <div className="md:col-span-5 lg:col-span-5">
+                    {renderCityBankVaultCard(false)}
+                  </div>
+                )}
+
+                <div
+                  className={`${
+                    cityBank ? 'md:col-span-7 lg:col-span-7' : 'md:col-span-12'
+                  } grid grid-cols-1 sm:grid-cols-2 gap-3.5 content-start`}
+                >
+                  {otherAccounts.map((acc, idx) => renderWalletCard(acc, idx, false))}
+                </div>
+              </div>
+            </>
+          )}
+        </section>
+      </div>
 
       {/* Transfer Between Accounts Modal */}
       <Modal
@@ -1130,6 +1291,31 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               </div>
             )}
 
+            {anySweepableAccounts.length > 1 && (
+              <div>
+                <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  কোন ওয়ালেট থেকে
+                </label>
+                <select
+                  value={sweepTarget.id}
+                  onChange={(e) => {
+                    const nextAcc = activeAccounts.find((a) => a.id === e.target.value);
+                    if (nextAcc) {
+                      setSweepTarget(nextAcc);
+                      setSweepAmount(Math.max(0, roundMoney2(nextAcc.currentBalance)));
+                    }
+                  }}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[13px] text-slate-900 dark:text-slate-100"
+                >
+                  {anySweepableAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name} ({fmt(acc.currentBalance)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {(() => {
               const currSrc = roundMoney2(sweepTarget.currentBalance);
               const currBank = roundMoney2(cityBank?.currentBalance ?? 0);
@@ -1200,7 +1386,6 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Before / After Preview */}
                   <div
                     className={`rounded-xl border p-3 space-y-1.5 text-[13px] ${
                       isOverdraft
@@ -1290,7 +1475,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
           </form>
         )}
       </Modal>
-    </div>
+    </FinanceShell>
   );
 };
 

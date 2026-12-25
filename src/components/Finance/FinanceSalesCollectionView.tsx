@@ -38,7 +38,7 @@ import type { FinanceTabCommonProps } from '../../finance/tabRegistry';
 import { formatBDTAmount, formatDigits, formatFinDateLabel } from '../../finance/format';
 import { formatBrandBadgeMeta, getSellingSubBrands } from '../../utils/subBrands';
 import { Badge, Button, EmptyState, useToast } from '../../design-system';
-import { FinanceHeaderBar } from './FinanceHeaderBar';
+import { FinanceShell } from './FinanceShell';
 import { AnimatedMoney, formatCountDisplay } from './finUiKit';
 
 const PAGE_SIZE = 30;
@@ -296,15 +296,13 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
   };
 
   return (
-    <div className="space-y-3.5">
-      <FinanceHeaderBar
-        activeTab="fin_sales"
-        onNavigate={onNavigate}
-        settings={settings}
-        loading={ledgerLoading}
-        onRefresh={() => void loadSalesLedger(true)}
-        numberFormat={numFmt}
-      />
+    <FinanceShell
+      activeTab="fin_sales"
+      onNavigate={onNavigate}
+      loading={ledgerLoading}
+      onRefresh={() => void loadSalesLedger(true)}
+    >
+      <div className="space-y-3.5">
 
       {ledgerError && (
         <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300 fin-enter">
@@ -850,7 +848,8 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
           </div>
         )}
       </div>
-    </div>
+      </div>
+    </FinanceShell>
   );
 };
 

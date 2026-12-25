@@ -145,7 +145,7 @@ function run() {
     'src/navigation/sidebarConfig.ts',
     'src/App.tsx',
     'src/components/Breadcrumbs.tsx',
-    'src/components/Finance/FinanceHeaderBar.tsx',
+    'src/components/Finance/FinanceShell.tsx',
     'src/components/Finance/FinanceAccountsView.tsx',
     'src/components/Finance/FinanceTransactionsView.tsx',
     'src/components/Finance/FinanceSettingsView.tsx',

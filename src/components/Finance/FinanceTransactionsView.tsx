@@ -47,7 +47,7 @@ import {
   getDhakaWeekRange,
 } from '../../utils/dhakaDate';
 import { Button, EmptyState, Modal, useToast } from '../../design-system';
-import { FinanceHeaderBar, FinanceTabId } from './FinanceHeaderBar';
+import { FinanceShell, type FinanceTabId } from './FinanceShell';
 import { FinReceiptModal } from './FinReceiptModal';
 import { FinSummaryStrip } from './FinSummaryStrip';
 import { FIN_TYPE_LABELS_BN, formatCountDisplay } from './finUiKit';
@@ -498,15 +498,13 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
     Boolean(searchText.trim());
 
   return (
-    <div className="space-y-4">
-      <FinanceHeaderBar
-        activeTab="fin_transactions"
-        onNavigate={onNavigate}
-        settings={settings}
-        loading={loading}
-        onRefresh={handleRefresh}
-        numberFormat={settings.numberFormat}
-      />
+    <FinanceShell
+      activeTab="fin_transactions"
+      onNavigate={onNavigate}
+      loading={loading}
+      onRefresh={handleRefresh}
+    >
+      <div className="space-y-4">
 
       {toastMsg && (
         <div className="fin-enter flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[13px] font-medium text-emerald-800 dark:text-emerald-300">
@@ -1088,7 +1086,8 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
       </Modal>
 
       <FinReceiptModal entry={receiptTarget} onClose={() => setReceiptTarget(null)} />
-    </div>
+      </div>
+    </FinanceShell>
   );
 };
 

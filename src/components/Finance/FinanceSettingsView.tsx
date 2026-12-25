@@ -29,7 +29,7 @@ import {
 } from '../../finance/finDb';
 import { formatBDTAmount, formatDigits } from '../../finance/format';
 import { Badge, Button, EmptyState, Modal, useToast } from '../../design-system';
-import { FinanceHeaderBar, FinanceTabId } from './FinanceHeaderBar';
+import { FinanceShell, type FinanceTabId } from './FinanceShell';
 import { formatCountDisplay } from './finUiKit';
 
 interface FinanceSettingsViewProps {
@@ -313,15 +313,13 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
   const pendingNextEnabled = pendingSwitchKey ? !settings.autoPosting[pendingSwitchKey] : false;
 
   return (
-    <div className="space-y-3.5">
-      <FinanceHeaderBar
-        activeTab="fin_settings"
-        onNavigate={onNavigate}
-        settings={settings}
-        loading={loading}
-        onRefresh={() => void loadAll(true)}
-        numberFormat={numFmt}
-      />
+    <FinanceShell
+      activeTab="fin_settings"
+      onNavigate={onNavigate}
+      loading={loading}
+      onRefresh={() => void loadAll(true)}
+    >
+      <div className="space-y-3.5">
 
       {errorMsg && (
         <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300 fin-enter">
@@ -892,7 +890,8 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
           </div>
         </form>
       </Modal>
-    </div>
+      </div>
+    </FinanceShell>
   );
 };
 
