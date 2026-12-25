@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowRight,
   BarChart3,
   ChevronLeft,
   ChevronRight,
@@ -9,6 +10,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   ShoppingBag,
+  TrendingUp,
   Wallet,
 } from 'lucide-react';
 import type { DocumentSnapshot } from 'firebase/firestore';
@@ -35,9 +37,9 @@ import {
   type SalesDatePreset,
 } from '../../finance/salesAnalytics';
 import type { FinanceTabCommonProps } from '../../finance/tabRegistry';
-import { formatBDTAmount, formatDigits, formatFinDateLabel } from '../../finance/format';
+import { formatBDTAmount, formatDigits, formatFinDateLabel, roundMoney2 } from '../../finance/format';
 import { formatBrandBadgeMeta, getSellingSubBrands } from '../../utils/subBrands';
-import { Badge, Button, EmptyState, useToast } from '../../design-system';
+import { Button, useToast } from '../../design-system';
 import { FinanceShell } from './FinanceShell';
 import { AnimatedMoney, formatCountDisplay } from './finUiKit';
 
@@ -52,6 +54,14 @@ const ORDER_STATUS_BN: Record<string, string> = {
   Cancelled: 'বাতিল',
   Returned: 'ফেরত',
 };
+
+const DATE_PRESETS: Array<[SalesDatePreset, string]> = [
+  ['today', 'আজ'],
+  ['this_week', 'এই সপ্তাহ'],
+  ['this_month', 'এই মাস'],
+  ['last_month', 'গত মাস'],
+  ['custom', 'কাস্টম'],
+];
 
 export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
   subBrands,
@@ -79,6 +89,7 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
   const [ledgerLastDoc, setLedgerLastDoc] = useState<DocumentSnapshot | null>(null);
   const [ordersPage, setOrdersPage] = useState(0);
   const [exporting, setExporting] = useState<'excel' | 'pdf' | null>(null);
+  const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
 
   const loadSalesLedger = useCallback(
     async (forceRefresh = false) => {
@@ -167,6 +178,16 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
       setEndDate(range.endIso);
     }
     setOrdersPage(0);
+    setHoveredDayIdx(null);
+  };
+
+  const handleResetFilters = () => {
+    const range = resolveSalesDatePresetRange('this_month');
+    setDatePreset('this_month');
+    setStartDate(range.startIso);
+    setEndDate(range.endIso);
+    setBrandFilter('ALL');
+    setOrdersPage(0);
   };
 
   const analytics = useMemo(() => {
@@ -208,6 +229,16 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
     globalSummary,
   ]);
 
+  const totalDueNet = useMemo(
+    () => roundMoney2(analytics.kpis.dueCreatedNet + analytics.kpis.courierDueNet),
+    [analytics.kpis.dueCreatedNet, analytics.kpis.courierDueNet]
+  );
+
+  const grossMarginPct = useMemo(() => {
+    if (!(analytics.kpis.productSalesRevenue > 0)) return 0;
+    return Math.round((analytics.kpis.grossProfit / analytics.kpis.productSalesRevenue) * 100);
+  }, [analytics.kpis.grossProfit, analytics.kpis.productSalesRevenue]);
+
   const ordersTotalPages = Math.max(1, Math.ceil(analytics.orderRows.length / PAGE_SIZE));
   const pagedOrderRows = useMemo(() => {
     const idx = Math.min(ordersPage, ordersTotalPages - 1);
@@ -218,12 +249,62 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
     return accounts.reduce((m, acc) => Math.max(m, analytics.kpis.collectedByAccount[acc.id] || 0), 0);
   }, [accounts, analytics.kpis.collectedByAccount]);
 
+  const sortedAccounts = useMemo(() => {
+    return [...accounts].sort((a, b) => {
+      const av = analytics.kpis.collectedByAccount[a.id] || 0;
+      const bv = analytics.kpis.collectedByAccount[b.id] || 0;
+      return bv - av;
+    });
+  }, [accounts, analytics.kpis.collectedByAccount]);
+
   const chartSeries = useMemo(() => {
     const slice = analytics.dailySeries.slice(-14);
     const maxVal = slice.reduce((m, pt) => Math.max(m, pt.salesRevenue, pt.collected), 1);
     const hasActivity = slice.some((pt) => pt.salesRevenue > 0 || pt.collected > 0);
     return { slice, maxVal, hasActivity };
   }, [analytics.dailySeries]);
+
+  const svgAreaPoints = useMemo(() => {
+    const { slice, maxVal } = chartSeries;
+    if (slice.length === 0) return { salesPath: '', salesArea: '', collPath: '' };
+    const w = 560;
+    const h = 132;
+    const padX = 18;
+    const padY = 10;
+    const innerW = w - padX * 2;
+    const innerH = h - padY * 2;
+    const stepX = slice.length > 1 ? innerW / (slice.length - 1) : 0;
+
+    const ptsSales = slice.map((pt, i) => {
+      const x = slice.length === 1 ? w / 2 : padX + i * stepX;
+      const y = padY + innerH - (pt.salesRevenue / maxVal) * innerH;
+      return [Number(x.toFixed(1)), Number(y.toFixed(1))] as const;
+    });
+
+    const ptsColl = slice.map((pt, i) => {
+      const x = slice.length === 1 ? w / 2 : padX + i * stepX;
+      const y = padY + innerH - (pt.collected / maxVal) * innerH;
+      return [Number(x.toFixed(1)), Number(y.toFixed(1))] as const;
+    });
+
+    const toLine = (pts: ReadonlyArray<readonly [number, number]>) =>
+      pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x},${y}`).join(' ');
+
+    const salesPath = toLine(ptsSales);
+    const collPath = toLine(ptsColl);
+    const baseY = h - padY;
+    const salesArea =
+      ptsSales.length > 0
+        ? `${salesPath} L${ptsSales[ptsSales.length - 1][0]},${baseY} L${ptsSales[0][0]},${baseY} Z`
+        : '';
+
+    return { salesPath, salesArea, collPath, ptsSales, ptsColl };
+  }, [chartSeries]);
+
+  const activeChartPoint =
+    hoveredDayIdx !== null && chartSeries.slice[hoveredDayIdx]
+      ? chartSeries.slice[hoveredDayIdx]
+      : chartSeries.slice[chartSeries.slice.length - 1] || null;
 
   const handleExport = async (kind: 'excel' | 'pdf') => {
     if (exporting) return;
@@ -302,487 +383,569 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
       loading={ledgerLoading}
       onRefresh={() => void loadSalesLedger(true)}
     >
-      <div className="space-y-3.5">
-
-      {ledgerError && (
-        <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300 fin-enter">
-          <AlertCircle size={14} className="shrink-0" />
-          <span>{ledgerError}</span>
-        </div>
-      )}
-
-      {/* Filters & Exports */}
-      <div className="fin-glass-card rounded-2xl p-3 fin-enter">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                ['today', 'আজ'],
-                ['this_week', 'এই সপ্তাহ'],
-                ['this_month', 'এই মাস'],
-                ['last_month', 'গত মাস'],
-                ['custom', 'কাস্টম'],
-              ] as Array<[SalesDatePreset, string]>
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => handlePresetChange(key)}
-                title={key === 'this_week' ? 'শনিবার থেকে শুক্রবার (Asia/Dhaka)' : undefined}
-                className={`fin-btn-motion px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                  datePreset === key
-                    ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950'
-                    : 'bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700/70'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-
-            {datePreset === 'custom' && (
-              <div className="flex flex-wrap items-center gap-1.5 sm:ml-1">
-                <input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => {
-                    setStartDate(e.target.value);
-                    setOrdersPage(0);
-                  }}
-                  aria-label="শুরুর তারিখ"
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs font-mono text-slate-900 dark:text-white"
-                />
-                <span className="text-xs text-slate-500">থেকে</span>
-                <input
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => {
-                    setEndDate(e.target.value);
-                    setOrdersPage(0);
-                  }}
-                  aria-label="শেষ তারিখ"
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs font-mono text-slate-900 dark:text-white"
-                />
-              </div>
-            )}
+      <div className="space-y-4">
+        {ledgerError && (
+          <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300 fin-enter">
+            <AlertCircle size={14} className="shrink-0" />
+            <span>{ledgerError}</span>
           </div>
+        )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={brandFilter}
-              onChange={(e) => {
-                setBrandFilter(e.target.value);
-                setOrdersPage(0);
-              }}
-              aria-label="ব্র্যান্ড অনুযায়ী ফিল্টার"
-              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
-            >
-              <option value="ALL">সব ব্র্যান্ড</option>
-              {sellingSubBrands.map((sb) => (
-                <option key={sb.shortCode} value={sb.shortCode}>
-                  {sb.name} ({sb.shortCode})
-                </option>
-              ))}
-            </select>
-
-            <Button
-              variant="outline"
-              size="xs"
-              disabled={exporting !== null || ledgerLoading}
-              isLoading={exporting === 'excel'}
-              onClick={() => void handleExport('excel')}
-              leftIcon={<FileSpreadsheet size={12} />}
-              className="fin-btn-motion"
-            >
-              Excel
-            </Button>
-            <Button
-              variant="outline"
-              size="xs"
-              disabled={exporting !== null || ledgerLoading}
-              isLoading={exporting === 'pdf'}
-              onClick={() => void handleExport('pdf')}
-              leftIcon={<Download size={12} />}
-              className="fin-btn-motion"
-            >
-              PDF
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {/* 6 Compact KPI Cards */}
-      {ledgerLoading ? (
-        <div className="grid grid-cols-2 lg:grid-cols-6 gap-2.5">
-          {Array.from({ length: 6 }).map((_, idx) => (
-            <div key={idx} className="fin-glass-card rounded-2xl p-3 space-y-2 animate-pulse">
-              <div className="h-3 w-20 rounded bg-slate-200 dark:bg-slate-800" />
-              <div className="h-6 w-24 rounded bg-slate-200 dark:bg-slate-800" />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-6 gap-2.5 fin-enter fin-enter-d1">
-          <div className="fin-glass-card fin-card-hover rounded-2xl p-3" title="হিসাব খাত: পণ্য বিক্রি (4000)">
-            <div className="text-[12px] font-medium text-slate-600 dark:text-slate-400">
-              পণ্য বিক্রি
-            </div>
-            <div className="mt-1 text-lg sm:text-[20px] leading-tight font-bold text-slate-900 dark:text-white">
-              <AnimatedMoney value={analytics.kpis.productSalesRevenue} format={numFmt} />
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-              {formatCountDisplay(analytics.kpis.recognizedOrderCount, numFmt)}টি অর্ডার
-            </div>
-          </div>
-
-          <div className="fin-glass-card fin-card-hover rounded-2xl p-3" title="হিসাব খাত: COGS (5000)">
-            <div className="text-[12px] font-medium text-slate-600 dark:text-slate-400">
-              পণ্যের খরচ (COGS)
-            </div>
-            <div className="mt-1 text-lg sm:text-[20px] leading-tight font-bold text-slate-900 dark:text-white">
-              <AnimatedMoney value={analytics.kpis.cogs} format={numFmt} />
-            </div>
-          </div>
-
-          <div className="fin-glass-card fin-card-hover rounded-2xl p-3">
-            <div className="text-[12px] font-medium text-slate-600 dark:text-slate-400">
-              মোট লাভ
-            </div>
-            <div
-              className={`mt-1 text-lg sm:text-[20px] leading-tight font-bold ${
-                analytics.kpis.grossProfit >= 0
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-rose-600 dark:text-rose-400'
-              }`}
-            >
-              <AnimatedMoney value={analytics.kpis.grossProfit} format={numFmt} />
-            </div>
-            {analytics.kpis.belowCostCount > 0 && (
-              <div className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold mt-0.5 tabular-nums">
-                {formatCountDisplay(analytics.kpis.belowCostCount, numFmt)}টি লোকসানি অর্ডার
-              </div>
-            )}
-          </div>
-
-          <div
-            className="fin-glass-card fin-card-hover rounded-2xl p-3"
-            title="ধরে রাখা ডেলিভারি চার্জ খাত: 2150"
-          >
-            <div className="text-[12px] font-medium text-slate-600 dark:text-slate-400">
-              ডেলিভারি মার্জিন / ধরে রাখা
-            </div>
-            <div className="mt-1 text-lg sm:text-[20px] leading-tight font-bold text-slate-900 dark:text-white">
-              <AnimatedMoney value={analytics.kpis.deliveryMarginAndIncome} format={numFmt} />
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-              ধরে রাখা: {fmt(analytics.kpis.deliveryHeldNet)}
-            </div>
-          </div>
-
-          <div className="fin-glass-card fin-card-hover rounded-2xl p-3">
-            <div className="text-[12px] font-medium text-slate-600 dark:text-slate-400">
-              মোট আদায়
-            </div>
-            <div className="mt-1 text-lg sm:text-[20px] leading-tight font-bold text-emerald-700 dark:text-emerald-400">
-              <AnimatedMoney value={analytics.kpis.totalCollected} format={numFmt} />
-            </div>
-          </div>
-
-          <div className="fin-glass-card fin-card-hover rounded-2xl p-3">
-            <div className="text-[12px] font-medium text-slate-600 dark:text-slate-400">
-              বাকি
-            </div>
-            <div className="mt-1.5 space-y-1 text-[12px] tabular-nums">
-              <div
-                className="flex items-center justify-between gap-1.5"
-                title="হিসাব খাত: গ্রাহকের পাওনা (1310)"
-              >
-                <span className="text-slate-600 dark:text-slate-400 truncate">গ্রাহকের কাছে</span>
-                <span className="font-bold text-slate-900 dark:text-white shrink-0">
-                  {fmt(analytics.kpis.dueCreatedNet)}
-                </span>
-              </div>
-              <div
-                className="flex items-center justify-between gap-1.5"
-                title="হিসাব খাত: কুরিয়ারের পাওনা (1300)"
-              >
-                <span className="text-slate-600 dark:text-slate-400 truncate">কুরিয়ারের কাছে</span>
-                <span className="font-bold text-amber-700 dark:text-[#E2C255] shrink-0">
-                  {fmt(analytics.kpis.courierDueNet)}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Account Collection Breakdown + Compact Daily Sales vs Collection Chart */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 fin-enter fin-enter-d2">
-        <div className="fin-glass-card rounded-2xl p-3.5">
-          <div className="flex items-center gap-2 mb-3">
-            <Wallet size={15} className="text-[#D4AF37]" />
-            <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">
-              অ্যাকাউন্ট অনুযায়ী আদায়
-            </h2>
-          </div>
-
-          {accounts.length === 0 ? (
-            <p className="text-xs text-slate-500 py-4 text-center">কোনো অ্যাকাউন্ট পাওয়া যায়নি।</p>
-          ) : (
-            <div className="space-y-2">
-              {accounts.map((acc) => {
-                const val = analytics.kpis.collectedByAccount[acc.id] || 0;
-                const pct = maxAccountCollected > 0 ? Math.min(100, (val / maxAccountCollected) * 100) : 0;
-                return (
-                  <div key={acc.id} className="space-y-1">
-                    <div className="flex items-center justify-between text-[13px]">
-                      <span className="font-medium text-slate-700 dark:text-slate-200 truncate">
-                        {acc.name}
-                      </span>
-                      <span className="font-semibold tabular-nums text-slate-900 dark:text-white shrink-0 ml-2">
-                        {fmt(val)}
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800/80 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-[#D4AF37] fin-bar-fill"
-                        style={{ width: `${val > 0 ? Math.max(4, pct) : 0}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="fin-glass-card rounded-2xl p-3.5 lg:col-span-2 flex flex-col">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-            <div className="flex items-center gap-2">
-              <BarChart3 size={15} className="text-[#D4AF37]" />
-              <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">
-                দৈনিক বিক্রি বনাম আদায়
-              </h2>
-            </div>
-            <div className="flex items-center gap-3 text-[12px] font-medium text-slate-600 dark:text-slate-300">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-slate-800 dark:bg-[#D4AF37]" /> বিক্রি
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500" /> আদায়
-              </span>
-            </div>
-          </div>
-
-          {!chartSeries.hasActivity ? (
-            <div className="flex-1 min-h-[136px] flex flex-col items-center justify-center text-center rounded-xl bg-slate-50/70 dark:bg-slate-950/40 px-4 py-6">
-              <BarChart3 size={22} className="text-slate-400 mb-1.5" />
-              <p className="text-[13px] font-medium text-slate-700 dark:text-slate-300">
-                এই সময়ে কোনো বিক্রি বা আদায় নেই
-              </p>
-              <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
-                অন্য তারিখ বা ব্র্যান্ড বেছে নিয়ে দেখুন।
-              </p>
-            </div>
-          ) : (
-            <div className="h-36 flex items-end gap-1.5 pt-2 overflow-x-auto">
-              {chartSeries.slice.map((pt) => {
-                const salesPct =
-                  pt.salesRevenue > 0 ? Math.max(6, Math.round((pt.salesRevenue / chartSeries.maxVal) * 100)) : 0;
-                const collPct =
-                  pt.collected > 0 ? Math.max(6, Math.round((pt.collected / chartSeries.maxVal) * 100)) : 0;
-                return (
-                  <div
-                    key={pt.date}
-                    title={`${formatFinDateLabel(pt.date, numFmt)} · বিক্রি: ${fmt(pt.salesRevenue)} · আদায়: ${fmt(pt.collected)}`}
-                    className="flex-1 min-w-[26px] h-full flex flex-col items-center justify-end gap-1"
+        {/* Filter Bar: Segmented Date Chips + Brand Filter + Exports */}
+        <div className="fin-glass-card rounded-2xl p-2.5 sm:p-3 fin-enter">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100/85 dark:bg-slate-900/75 border border-slate-200/70 dark:border-slate-800/80">
+                {DATE_PRESETS.map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => handlePresetChange(key)}
+                    title={key === 'this_week' ? 'শনিবার থেকে শুক্রবার (Asia/Dhaka)' : undefined}
+                    className={`fin-btn-motion px-2.5 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                      datePreset === key
+                        ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
                   >
-                    <div className="flex-1 w-full flex items-end justify-center gap-1">
-                      <div
-                        style={{ height: `${salesPct}%` }}
-                        className="w-2.5 rounded-t bg-slate-800 dark:bg-[#D4AF37] fin-bar-fill"
-                      />
-                      <div
-                        style={{ height: `${collPct}%` }}
-                        className="w-2.5 rounded-t bg-emerald-500 fin-bar-fill"
-                      />
-                    </div>
-                    <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 shrink-0">
-                      {formatDigits(pt.date.slice(5), numFmt)}
-                    </span>
-                  </div>
-                );
-              })}
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {datePreset === 'custom' && (
+                <div className="flex flex-wrap items-center gap-1.5 sm:ml-1">
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => {
+                      setStartDate(e.target.value);
+                      setOrdersPage(0);
+                    }}
+                    aria-label="শুরুর তারিখ"
+                    className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white"
+                  />
+                  <span className="text-xs text-slate-500">থেকে</span>
+                  <input
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => {
+                      setEndDate(e.target.value);
+                      setOrdersPage(0);
+                    }}
+                    aria-label="শেষ তারিখ"
+                    className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white"
+                  />
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      </div>
 
-      {/* Recognized Orders Table */}
-      <div className="fin-glass-card rounded-2xl overflow-hidden fin-enter fin-enter-d3">
-        <div className="px-3.5 py-2.5 border-b border-slate-200/70 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ShoppingBag size={15} className="text-[#D4AF37]" />
-            <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">
-              স্বীকৃত অর্ডার ({formatCountDisplay(analytics.orderRows.length, numFmt)})
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={brandFilter}
+                onChange={(e) => {
+                  setBrandFilter(e.target.value);
+                  setOrdersPage(0);
+                }}
+                aria-label="ব্র্যান্ড অনুযায়ী ফিল্টার"
+                className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white/90 dark:bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-900 dark:text-white"
+              >
+                <option value="ALL">সব ব্র্যান্ড</option>
+                {sellingSubBrands.map((sb) => (
+                  <option key={sb.shortCode} value={sb.shortCode}>
+                    {sb.name} ({sb.shortCode})
+                  </option>
+                ))}
+              </select>
+
+              <Button
+                variant="outline"
+                size="xs"
+                disabled={exporting !== null || ledgerLoading}
+                isLoading={exporting === 'excel'}
+                onClick={() => void handleExport('excel')}
+                leftIcon={<FileSpreadsheet size={12} />}
+                className="fin-btn-motion whitespace-nowrap shrink-0"
+              >
+                Excel
+              </Button>
+              <Button
+                variant="outline"
+                size="xs"
+                disabled={exporting !== null || ledgerLoading}
+                isLoading={exporting === 'pdf'}
+                onClick={() => void handleExport('pdf')}
+                leftIcon={<Download size={12} />}
+                className="fin-btn-motion whitespace-nowrap shrink-0"
+              >
+                PDF
+              </Button>
+            </div>
           </div>
-          <span className="text-[12px] text-slate-500 dark:text-slate-400">
-            লাল সারি মানে খরচ (COGS) আয়ের চেয়ে বেশি
-          </span>
         </div>
 
+        {/* Horizontal Flow-Strip: বিক্রি → পণ্যের খরচ → মোট লাভ → আদায় → বাকি */}
         {ledgerLoading ? (
-          <div className="p-4 space-y-2.5 animate-pulse">
-            {Array.from({ length: 4 }).map((_, idx) => (
-              <div key={idx} className="h-9 rounded-lg bg-slate-200/70 dark:bg-slate-800/70" />
-            ))}
-          </div>
-        ) : pagedOrderRows.length === 0 ? (
-          <div className="p-6">
-            <EmptyState
-              icon={<ShoppingBag size={24} className="text-slate-400" />}
-              title="এই সময়ে কোনো স্বীকৃত অর্ডার নেই"
-              description="তারিখের পরিসর বা ব্র্যান্ড ফিল্টার বদলে আবার দেখুন।"
-            />
+          <div className="fin-glass-hero rounded-2xl p-4 space-y-3">
+            <div className="h-4 w-44 rounded fin-skeleton" />
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+              {Array.from({ length: 5 }).map((_, idx) => (
+                <div key={idx} className="h-20 rounded-xl fin-skeleton" />
+              ))}
+            </div>
           </div>
         ) : (
-          <>
-            {/* Desktop Compact Table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left text-[13px] border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/50 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    <th className="py-2 px-3">তারিখ</th>
-                    <th className="py-2 px-3">ইনভয়েস</th>
-                    <th className="py-2 px-3">ব্র্যান্ড</th>
-                    <th className="py-2 px-3">গ্রাহক</th>
-                    <th className="py-2 px-3 text-right">আয়</th>
-                    <th className="py-2 px-3 text-right">COGS</th>
-                    <th className="py-2 px-3 text-right">মোট লাভ</th>
-                    <th className="py-2 px-3 text-right">পরিশোধিত</th>
-                    <th className="py-2 px-3 text-right">বাকি</th>
-                    <th className="py-2 px-3">অবস্থা</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100/80 dark:divide-slate-800/70">
-                  {pagedOrderRows.map((row) => {
-                    const bMeta = formatBrandBadgeMeta(row.sellingBrand, subBrands, companySettings);
-                    return (
-                      <tr
-                        key={row.ledgerId}
-                        onClick={() => onOpenOrder?.(row.orderId)}
-                        title={
-                          row.isBelowCost
-                            ? 'লোকসানি মার্জিন: বিক্রয় আয় COGS-এর চেয়ে কম'
-                            : 'অর্ডার বিস্তারিত দেখতে ক্লিক করুন'
-                        }
-                        className={`transition-colors ${onOpenOrder ? 'cursor-pointer' : ''} ${
-                          row.isBelowCost
-                            ? 'bg-rose-50/80 dark:bg-rose-950/35 hover:bg-rose-100/70 dark:hover:bg-rose-950/50'
-                            : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/35'
-                        }`}
-                      >
-                        <td className="py-2 px-3 font-mono text-[12px] text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                          {formatFinDateLabel(row.date, numFmt)}
-                        </td>
-                        <td className="py-2 px-3 font-mono text-[12px] font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1">
-                            <span>{row.invoiceLabel}</span>
-                            {onOpenOrder && <ExternalLink size={10} className="opacity-60" />}
-                          </span>
-                        </td>
-                        <td className="py-2 px-3">
-                          <span
-                            style={bMeta.badgeStyle}
-                            className="inline-flex px-1.5 py-0.5 rounded border text-[10px] font-bold"
-                          >
-                            {bMeta.shortLabel}
-                          </span>
-                        </td>
-                        <td className="py-2 px-3 font-medium text-slate-800 dark:text-slate-200 max-w-[180px] truncate">
-                          {row.customerName}
-                        </td>
-                        <td className="py-2 px-3 text-right tabular-nums text-slate-800 dark:text-slate-200">
-                          {fmt(row.revenue)}
-                        </td>
-                        <td className="py-2 px-3 text-right tabular-nums text-slate-600 dark:text-slate-300">
-                          {fmt(row.cogs)}
-                        </td>
-                        <td
-                          className={`py-2 px-3 text-right tabular-nums font-semibold ${
-                            row.isBelowCost
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-emerald-700 dark:text-emerald-400'
-                          }`}
-                        >
-                          <span className="inline-flex items-center justify-end gap-1">
-                            {row.isBelowCost && <AlertTriangle size={11} />}
-                            <span>{fmt(row.grossProfit)}</span>
-                          </span>
-                        </td>
-                        <td className="py-2 px-3 text-right tabular-nums text-emerald-700 dark:text-emerald-400">
-                          {fmt(row.paid)}
-                        </td>
-                        <td className="py-2 px-3 text-right tabular-nums text-slate-600 dark:text-slate-300">
-                          {fmt(row.due)}
-                        </td>
-                        <td className="py-2 px-3">
-                          <Badge variant={row.status === 'Delivered' ? 'success' : 'info'} size="xs">
-                            {ORDER_STATUS_BN[row.status] || row.status}
-                          </Badge>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+          <section
+            aria-label="বিক্রি থেকে আদায় প্রবাহ"
+            className="fin-glass-hero rounded-2xl p-3.5 sm:p-4 space-y-3 fin-enter fin-enter-d1"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800 dark:text-slate-100">
+                <TrendingUp size={15} className="text-[#D4AF37] shrink-0" />
+                <span>বিক্রি থেকে আদায় প্রবাহ</span>
+              </div>
+
+              {/* Delivery Margin & Held as separate compact chips */}
+              <div className="flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
+                <div
+                  title="ডেলিভারি মার্জিন ও ধরে রাখা ডেলিভারি চার্জ"
+                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-white/75 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-700/75 text-slate-700 dark:text-slate-200"
+                >
+                  <span className="text-slate-500 dark:text-slate-400">ডেলিভারি মার্জিন:</span>
+                  <span className="font-bold text-slate-900 dark:text-white">
+                    <AnimatedMoney value={analytics.kpis.deliveryMarginAndIncome} format={numFmt} />
+                  </span>
+                </div>
+                <div
+                  title="ধরে রাখা ডেলিভারি চার্জ"
+                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-white/75 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-700/75 text-slate-700 dark:text-slate-200"
+                >
+                  <span className="text-slate-500 dark:text-slate-400">ধরে রাখা চার্জ:</span>
+                  <span className="font-bold text-amber-700 dark:text-[#E2C255]">
+                    {fmt(analytics.kpis.deliveryHeldNet)}
+                  </span>
+                </div>
+              </div>
             </div>
 
-            {/* Mobile Compact Card List */}
-            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:items-stretch gap-2">
+              {/* Step 1: বিক্রি */}
+              <div className="fin-glass-card fin-card-hover rounded-xl p-3 lg:flex-1 min-w-0">
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  ১. বিক্রি
+                </div>
+                <div className="mt-1 text-lg sm:text-[19px] font-bold text-slate-900 dark:text-white leading-tight truncate">
+                  <AnimatedMoney value={analytics.kpis.productSalesRevenue} format={numFmt} />
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  {formatCountDisplay(analytics.kpis.recognizedOrderCount, numFmt)}টি অর্ডার
+                </div>
+              </div>
+
+              <div className="hidden lg:flex items-center justify-center text-slate-400 dark:text-slate-500 shrink-0 px-0.5">
+                <ArrowRight size={15} />
+              </div>
+
+              {/* Step 2: পণ্যের খরচ */}
+              <div className="fin-glass-card fin-card-hover rounded-xl p-3 lg:flex-1 min-w-0">
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  ২. পণ্যের খরচ
+                </div>
+                <div className="mt-1 text-lg sm:text-[19px] font-bold text-slate-900 dark:text-white leading-tight truncate">
+                  <AnimatedMoney value={analytics.kpis.cogs} format={numFmt} />
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  COGS ব্যয়
+                </div>
+              </div>
+
+              <div className="hidden lg:flex items-center justify-center text-slate-400 dark:text-slate-500 shrink-0 px-0.5">
+                <ArrowRight size={15} />
+              </div>
+
+              {/* Step 3: মোট লাভ */}
+              <div className="fin-glass-card fin-card-hover rounded-xl p-3 lg:flex-1 min-w-0">
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  ৩. মোট লাভ
+                </div>
+                <div
+                  className={`mt-1 text-lg sm:text-[19px] font-bold leading-tight truncate ${
+                    analytics.kpis.grossProfit >= 0
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  <AnimatedMoney value={analytics.kpis.grossProfit} format={numFmt} />
+                </div>
+                <div className="mt-1 text-[11px] tabular-nums flex items-center gap-1.5">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    মার্জিন {formatDigits(grossMarginPct, numFmt)}%
+                  </span>
+                  {analytics.kpis.belowCostCount > 0 && (
+                    <span className="font-semibold text-rose-600 dark:text-rose-400">
+                      · {formatCountDisplay(analytics.kpis.belowCostCount, numFmt)}টি লোকসানি
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="hidden lg:flex items-center justify-center text-slate-400 dark:text-slate-500 shrink-0 px-0.5">
+                <ArrowRight size={15} />
+              </div>
+
+              {/* Step 4: আদায় */}
+              <div className="fin-glass-card fin-card-hover rounded-xl p-3 lg:flex-1 min-w-0">
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  ৪. আদায়
+                </div>
+                <div className="mt-1 text-lg sm:text-[19px] font-bold text-emerald-700 dark:text-emerald-400 leading-tight truncate">
+                  <AnimatedMoney value={analytics.kpis.totalCollected} format={numFmt} />
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  সব অ্যাকাউন্টে জমা
+                </div>
+              </div>
+
+              <div className="hidden lg:flex items-center justify-center text-slate-400 dark:text-slate-500 shrink-0 px-0.5">
+                <ArrowRight size={15} />
+              </div>
+
+              {/* Step 5: বাকি */}
+              <div className="fin-glass-card fin-card-hover rounded-xl p-3 col-span-2 sm:col-span-1 lg:flex-1 min-w-0">
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  ৫. বাকি
+                </div>
+                <div className="mt-1 text-lg sm:text-[19px] font-bold text-amber-700 dark:text-[#E2C255] leading-tight truncate">
+                  <AnimatedMoney value={totalDueNet} format={numFmt} />
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                  গ্রাহক: {fmt(analytics.kpis.dueCreatedNet)} · কুরিয়ার: {fmt(analytics.kpis.courierDueNet)}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Two-Column Analytics Split: Left Account Bars, Right Daily Sales vs Collection Chart */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch fin-enter fin-enter-d2">
+          {/* Left: অ্যাকাউন্ট অনুযায়ী আদায় */}
+          <div className="fin-glass-card rounded-2xl p-4 lg:col-span-5 flex flex-col">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <Wallet size={15} className="text-[#D4AF37] shrink-0" />
+                <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">
+                  অ্যাকাউন্ট অনুযায়ী আদায়
+                </h2>
+              </div>
+              <span className="text-[11px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+                মোট {fmt(analytics.kpis.totalCollected)}
+              </span>
+            </div>
+
+            {sortedAccounts.length === 0 ? (
+              <div className="flex-1 flex items-center justify-center py-8 text-xs text-slate-500">
+                কোনো অ্যাকাউন্ট পাওয়া যায়নি।
+              </div>
+            ) : (
+              <div className="space-y-2.5 flex-1">
+                {sortedAccounts.map((acc) => {
+                  const val = analytics.kpis.collectedByAccount[acc.id] || 0;
+                  const barPct =
+                    maxAccountCollected > 0 ? Math.min(100, (val / maxAccountCollected) * 100) : 0;
+                  const sharePct =
+                    analytics.kpis.totalCollected > 0
+                      ? Math.round((val / analytics.kpis.totalCollected) * 100)
+                      : 0;
+                  return (
+                    <div key={acc.id} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-[13px]">
+                        <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                          {acc.name}
+                        </span>
+                        <span className="tabular-nums shrink-0 text-right">
+                          <span className="font-bold text-slate-900 dark:text-white">
+                            {fmt(val)}
+                          </span>
+                          {val > 0 && (
+                            <span className="ml-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                              ({formatDigits(sharePct, numFmt)}%)
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-200/75 dark:bg-slate-800/80 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-linear-to-r from-[#B89628] via-[#D4AF37] to-emerald-500 fin-bar-fill"
+                          style={{ width: `${val > 0 ? Math.max(4, barPct) : 0}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Right: দৈনিক বিক্রি বনাম আদায় Area + Bar Chart */}
+          <div className="fin-glass-card rounded-2xl p-4 lg:col-span-7 flex flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <BarChart3 size={15} className="text-[#D4AF37] shrink-0" />
+                <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">
+                  দৈনিক বিক্রি বনাম আদায়
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 text-[12px] font-medium text-slate-600 dark:text-slate-300">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-slate-800 dark:bg-[#D4AF37]" /> বিক্রি
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500" /> আদায়
+                </span>
+              </div>
+            </div>
+
+            {!chartSeries.hasActivity ? (
+              <div className="flex-1 min-h-[168px] flex flex-col items-center justify-center text-center rounded-xl bg-slate-50/70 dark:bg-slate-950/40 border border-dashed border-slate-200 dark:border-slate-800 px-4 py-6">
+                <BarChart3 size={24} className="text-slate-400 mb-1.5" />
+                <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
+                  এই সময়ে কোনো বিক্রি বা আদায় নেই
+                </p>
+                <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  অন্য তারিখ বা ব্র্যান্ড বেছে নিয়ে দেখুন।
+                </p>
+              </div>
+            ) : (
+              <div className="flex-1 flex flex-col justify-between gap-2">
+                {/* Active day summary strip */}
+                {activeChartPoint && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100/70 dark:bg-slate-900/60 text-[11px] tabular-nums">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200 font-mono">
+                      {formatFinDateLabel(activeChartPoint.date, numFmt)}
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="text-slate-700 dark:text-slate-200">
+                        বিক্রি: <strong>{fmt(activeChartPoint.salesRevenue)}</strong>
+                      </span>
+                      <span className="text-emerald-700 dark:text-emerald-400">
+                        আদায়: <strong>{fmt(activeChartPoint.collected)}</strong>
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Layered SVG area silhouette behind interactive daily bars */}
+                <div className="relative h-40">
+                  <svg
+                    viewBox="0 0 560 132"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                    className="absolute inset-0 w-full h-[calc(100%-22px)] pointer-events-none"
+                  >
+                    <defs>
+                      <linearGradient id="finSalesAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#D4AF37" stopOpacity="0.22" />
+                        <stop offset="100%" stopColor="#D4AF37" stopOpacity="0.01" />
+                      </linearGradient>
+                    </defs>
+                    {svgAreaPoints.salesArea && (
+                      <path d={svgAreaPoints.salesArea} fill="url(#finSalesAreaGrad)" />
+                    )}
+                    {svgAreaPoints.salesPath && (
+                      <path
+                        d={svgAreaPoints.salesPath}
+                        fill="none"
+                        stroke="#D4AF37"
+                        strokeOpacity="0.55"
+                        strokeWidth="1.5"
+                      />
+                    )}
+                    {svgAreaPoints.collPath && (
+                      <path
+                        d={svgAreaPoints.collPath}
+                        fill="none"
+                        stroke="#10b981"
+                        strokeOpacity="0.55"
+                        strokeWidth="1.5"
+                        strokeDasharray="3 3"
+                      />
+                    )}
+                  </svg>
+
+                  <div className="relative z-10 h-full flex items-end gap-1.5 overflow-x-auto">
+                    {chartSeries.slice.map((pt, idx) => {
+                      const salesPct =
+                        pt.salesRevenue > 0
+                          ? Math.max(7, Math.round((pt.salesRevenue / chartSeries.maxVal) * 100))
+                          : 0;
+                      const collPct =
+                        pt.collected > 0
+                          ? Math.max(7, Math.round((pt.collected / chartSeries.maxVal) * 100))
+                          : 0;
+                      const isActiveDay =
+                        hoveredDayIdx !== null
+                          ? hoveredDayIdx === idx
+                          : idx === chartSeries.slice.length - 1;
+                      return (
+                        <button
+                          key={pt.date}
+                          type="button"
+                          onMouseEnter={() => setHoveredDayIdx(idx)}
+                          onFocus={() => setHoveredDayIdx(idx)}
+                          onClick={() => setHoveredDayIdx(idx)}
+                          title={`${formatFinDateLabel(pt.date, numFmt)} · বিক্রি: ${fmt(
+                            pt.salesRevenue
+                          )} · আদায়: ${fmt(pt.collected)}`}
+                          className={`flex-1 min-w-[26px] h-full flex flex-col items-center justify-end gap-1 rounded-lg px-0.5 transition-colors cursor-pointer ${
+                            isActiveDay ? 'bg-amber-500/8 dark:bg-[#D4AF37]/10' : ''
+                          }`}
+                        >
+                          <div className="flex-1 w-full flex items-end justify-center gap-1 pt-2">
+                            <div
+                              style={{ height: `${salesPct}%` }}
+                              className="w-2.5 rounded-t bg-slate-800/85 dark:bg-[#D4AF37]/90 fin-bar-fill"
+                            />
+                            <div
+                              style={{ height: `${collPct}%` }}
+                              className="w-2.5 rounded-t bg-emerald-500/90 fin-bar-fill"
+                            />
+                          </div>
+                          <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 shrink-0 pb-0.5">
+                            {formatDigits(pt.date.slice(5), numFmt)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Recognized Orders Card Feed (COGS > Revenue => Crimson Border Highlight) */}
+        <section className="space-y-3 fin-enter fin-enter-d3">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+            <div className="flex items-center gap-2">
+              <ShoppingBag size={16} className="text-[#D4AF37] shrink-0" />
+              <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">
+                স্বীকৃত অর্ডার কার্ড-ফিড ({formatCountDisplay(analytics.orderRows.length, numFmt)})
+              </h2>
+            </div>
+            <span className="text-[12px] text-slate-500 dark:text-slate-400">
+              খরচ (COGS) আয়ের চেয়ে বেশি হলে কার্ডে লাল ধার দেখাবে
+            </span>
+          </div>
+
+          {ledgerLoading ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div key={idx} className="fin-glass-card rounded-2xl p-3.5 h-32 fin-skeleton" />
+              ))}
+            </div>
+          ) : pagedOrderRows.length === 0 ? (
+            <div className="fin-glass-card rounded-2xl p-8 flex flex-col items-center justify-center text-center">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/12 border border-[#D4AF37]/30 flex items-center justify-center text-[#D4AF37] mb-3">
+                <ShoppingBag size={22} />
+              </div>
+              <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white">
+                এই সময়ে কোনো স্বীকৃত অর্ডার নেই
+              </h3>
+              <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
+                নির্বাচিত তারিখ বা ব্র্যান্ড ফিল্টারে কোনো বিক্রয় এন্ট্রি পাওয়া যায়নি। ফিল্টার রিসেট করে পুরো মাসের অর্ডার দেখতে পারেন।
+              </p>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={handleResetFilters}
+                className="mt-3.5 fin-btn-motion"
+              >
+                এই মাসের সব ব্র্যান্ড দেখুন
+              </Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
               {pagedOrderRows.map((row) => {
                 const bMeta = formatBrandBadgeMeta(row.sellingBrand, subBrands, companySettings);
                 return (
-                  <div
+                  <article
                     key={row.ledgerId}
                     onClick={() => onOpenOrder?.(row.orderId)}
-                    className={`p-3 space-y-1.5 ${
-                      row.isBelowCost ? 'bg-rose-50/75 dark:bg-rose-950/30' : ''
-                    } ${onOpenOrder ? 'cursor-pointer active:bg-slate-100/70 dark:active:bg-slate-800/50' : ''}`}
+                    title={
+                      row.isBelowCost
+                        ? 'লোকসানি মার্জিন: বিক্রয় আয় COGS-এর চেয়ে কম'
+                        : 'অর্ডার বিস্তারিত দেখতে ক্লিক করুন'
+                    }
+                    className={`fin-glass-card fin-card-hover rounded-2xl p-3.5 space-y-2.5 ${
+                      onOpenOrder ? 'cursor-pointer' : ''
+                    } ${
+                      row.isBelowCost
+                        ? '!border-rose-400/90 dark:!border-rose-600/80 ring-1 ring-rose-400/35 !bg-rose-50/75 dark:!bg-rose-950/30'
+                        : ''
+                    }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-mono text-[12px] font-bold text-slate-900 dark:text-white truncate">
-                          {row.invoiceLabel}
-                        </span>
-                        <span
-                          style={bMeta.badgeStyle}
-                          className="inline-flex px-1.5 py-0.5 rounded border text-[10px] font-bold shrink-0"
-                        >
-                          {bMeta.shortLabel}
-                        </span>
+                    {/* Header row: Invoice + unboxed brand/date metadata */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono text-[13px] font-bold text-slate-900 dark:text-white inline-flex items-center gap-1">
+                            <span>{row.invoiceLabel}</span>
+                            {onOpenOrder && <ExternalLink size={11} className="opacity-60" />}
+                          </span>
+                          <span className="text-slate-400 text-[11px]" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                            {bMeta.shortLabel}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                          {row.customerName}
+                        </div>
                       </div>
-                      <Badge variant={row.status === 'Delivered' ? 'success' : 'info'} size="xs">
-                        {ORDER_STATUS_BN[row.status] || row.status}
-                      </Badge>
+
+                      <div className="text-right shrink-0 space-y-0.5">
+                        <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                          {formatFinDateLabel(row.date, numFmt)}
+                        </div>
+                        <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                          {ORDER_STATUS_BN[row.status] || row.status}
+                        </div>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between text-[12px] text-slate-600 dark:text-slate-300">
-                      <span className="truncate font-medium">{row.customerName}</span>
-                      <span className="font-mono text-[11px] shrink-0 ml-2">
-                        {formatFinDateLabel(row.date, numFmt)}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2 pt-1 text-[12px] tabular-nums">
+
+                    {row.isBelowCost && (
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                        <AlertTriangle size={12} className="shrink-0" />
+                        <span>খরচ (COGS) আয়ের চেয়ে বেশি</span>
+                      </div>
+                    )}
+
+                    {/* Compact 4-column metric bar */}
+                    <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-800/80 text-[12px] tabular-nums">
                       <div>
-                        <span className="text-[10px] text-slate-500 block">আয়</span>
+                        <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                          আয়
+                        </span>
                         <span className="font-semibold text-slate-900 dark:text-white">
                           {fmt(row.revenue)}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-500 block">লাভ</span>
+                        <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                          COGS
+                        </span>
+                        <span className="font-medium text-slate-600 dark:text-slate-300">
+                          {fmt(row.cogs)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                          মোট লাভ
+                        </span>
                         <span
-                          className={`font-semibold ${
+                          className={`font-bold ${
                             row.isBelowCost
                               ? 'text-rose-600 dark:text-rose-400'
                               : 'text-emerald-700 dark:text-emerald-400'
@@ -792,62 +955,69 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
                         </span>
                       </div>
                       <div className="text-right">
-                        <span className="text-[10px] text-slate-500 block">বাকি</span>
-                        <span className="font-semibold text-slate-700 dark:text-slate-200">
-                          {fmt(row.due)}
+                        <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                          {row.due > 0 ? 'বাকি' : 'পরিশোধিত'}
+                        </span>
+                        <span
+                          className={`font-semibold ${
+                            row.due > 0
+                              ? 'text-amber-700 dark:text-[#E2C255]'
+                              : 'text-emerald-700 dark:text-emerald-400'
+                          }`}
+                        >
+                          {row.due > 0 ? fmt(row.due) : fmt(row.paid)}
                         </span>
                       </div>
                     </div>
-                  </div>
+                  </article>
                 );
               })}
             </div>
-          </>
-        )}
+          )}
 
-        {(analytics.orderRows.length > PAGE_SIZE || ledgerHasMore) && (
-          <div className="px-3.5 py-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
-            <span className="tabular-nums">
-              পৃষ্ঠা {formatCountDisplay(ordersPage + 1, numFmt)} /{' '}
-              {formatCountDisplay(ordersTotalPages, numFmt)}
-              {ledgerHasMore ? ' · আরো তথ্য আছে' : ''}
-            </span>
-            <div className="flex items-center gap-1.5">
-              {ledgerHasMore && (
+          {(analytics.orderRows.length > PAGE_SIZE || ledgerHasMore) && (
+            <div className="fin-glass-card rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+              <span className="tabular-nums">
+                পৃষ্ঠা {formatCountDisplay(ordersPage + 1, numFmt)} /{' '}
+                {formatCountDisplay(ordersTotalPages, numFmt)}
+                {ledgerHasMore ? ' · আরো তথ্য আছে' : ''}
+              </span>
+              <div className="flex items-center gap-1.5">
+                {ledgerHasMore && (
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    isLoading={loadingMoreOrders}
+                    onClick={() => void handleLoadMoreSales()}
+                    className="fin-btn-motion"
+                  >
+                    আরো লোড (+{formatCountDisplay(PAGE_SIZE, numFmt)})
+                  </Button>
+                )}
                 <Button
-                  variant="secondary"
+                  variant="outline"
                   size="xs"
-                  isLoading={loadingMoreOrders}
-                  onClick={() => void handleLoadMoreSales()}
+                  disabled={ordersPage <= 0}
+                  onClick={() => setOrdersPage((p) => Math.max(0, p - 1))}
+                  leftIcon={<ChevronLeft size={12} />}
                   className="fin-btn-motion"
                 >
-                  আরো লোড (+{formatCountDisplay(PAGE_SIZE, numFmt)})
+                  আগের
                 </Button>
-              )}
-              <Button
-                variant="outline"
-                size="xs"
-                disabled={ordersPage <= 0}
-                onClick={() => setOrdersPage((p) => Math.max(0, p - 1))}
-                leftIcon={<ChevronLeft size={12} />}
-                className="fin-btn-motion"
-              >
-                আগের
-              </Button>
-              <Button
-                variant="outline"
-                size="xs"
-                disabled={ordersPage + 1 >= ordersTotalPages}
-                onClick={() => setOrdersPage((p) => Math.min(ordersTotalPages - 1, p + 1))}
-                rightIcon={<ChevronRight size={12} />}
-                className="fin-btn-motion"
-              >
-                পরের
-              </Button>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  disabled={ordersPage + 1 >= ordersTotalPages}
+                  onClick={() => setOrdersPage((p) => Math.min(ordersTotalPages - 1, p + 1))}
+                  rightIcon={<ChevronRight size={12} />}
+                  className="fin-btn-motion"
+                >
+                  পরের
+                </Button>
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </section>
       </div>
     </FinanceShell>
   );
