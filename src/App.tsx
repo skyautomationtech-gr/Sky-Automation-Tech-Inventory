@@ -2038,7 +2038,11 @@ function AppContent() {
               className={
                 currentTab === 'settings' && isUserSuperAdmin
                   ? 'flex-1 flex flex-col min-h-0 overflow-hidden bg-slate-50 dark:bg-slate-950 w-full max-w-full min-w-0'
-                  : 'flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6 lg:p-8 bg-slate-50 dark:bg-slate-950 w-full max-w-full min-w-0'
+                  : (currentTab === 'finance' || isFinanceTabId(currentTab)) &&
+                      isUserSuperAdmin &&
+                      hasPermission(user, rolePermissions, 'finView')
+                    ? 'flex-1 overflow-y-auto overflow-x-hidden p-0 fin-page-bg w-full max-w-full min-w-0'
+                    : 'flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6 lg:p-8 bg-slate-50 dark:bg-slate-950 w-full max-w-full min-w-0'
               }
             >
               <Suspense fallback={<RouteSkeleton />}>

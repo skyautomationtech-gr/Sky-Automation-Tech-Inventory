@@ -114,9 +114,9 @@ export const FinanceShell: React.FC<FinanceShellProps> = ({
   const isOverflowActive = MOBILE_OVERFLOW_IDS.includes(activeTab);
 
   return (
-    <div className="fin-canvas-mesh border border-slate-200/70 dark:border-slate-800/80 overflow-x-clip">
-      <div className="fin-ledger-motif p-3 sm:p-5 pb-28 md:pb-6 space-y-4 sm:space-y-5">
-        {/* Top Minimal Bar + Desktop Centered Floating Glass Capsule */}
+    <div className="fin-canvas-mesh w-full min-h-full">
+      <div className="max-w-[1440px] mx-auto p-3 sm:p-5 md:p-6 lg:p-8 pb-28 md:pb-8 space-y-4 sm:space-y-5">
+        {/* Single Header Navigator (Desktop capsule inside header; Mobile bottom dock only) */}
         <header className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 shrink-0">
             <div className="w-8 h-8 rounded-xl bg-slate-950 text-[#D4AF37] border border-[#D4AF37]/45 flex items-center justify-center shadow-xs">
@@ -127,7 +127,7 @@ export const FinanceShell: React.FC<FinanceShellProps> = ({
             </h1>
           </div>
 
-          {/* Centered Floating Glass Capsule Navigator (Desktop) */}
+          {/* Single Centered Glass Capsule Navigator (Desktop >= 768px) */}
           <nav
             aria-label="অর্থ ও ট্রেজারি নেভিগেশন"
             className="hidden md:flex justify-center flex-1 min-w-0"
@@ -257,10 +257,10 @@ export const FinanceShell: React.FC<FinanceShellProps> = ({
         </>
       )}
 
-      {/* Mobile Bottom Floating Glass Dock (5 primary + "আরও") */}
+      {/* Mobile Bottom Floating Glass Dock (< 768px only) */}
       <nav
         aria-label="মোবাইল অর্থ নেভিগেশন"
-        className="md:hidden fixed bottom-2.5 inset-x-2.5 z-40 fin-nav-capsule rounded-2xl px-1.5 py-1 flex items-center justify-around"
+        className="flex md:hidden fixed bottom-2.5 inset-x-2.5 z-40 fin-nav-capsule rounded-2xl px-1.5 py-1 items-center justify-around"
       >
         {MOBILE_PRIMARY_IDS.map((id) => {
           const tab = tabById(id);

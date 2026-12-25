@@ -642,8 +642,8 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     const isNeg = roundMoney2(cityBank.currentBalance) < 0;
     return (
       <div
-        className={`fin-vault-card fin-card-hover fin-enter rounded-3xl p-5 flex flex-col justify-between gap-5 text-white relative overflow-hidden ${
-          isCarousel ? 'min-w-[88%] snap-center shrink-0' : 'h-full'
+        className={`fin-vault-card fin-card-hover fin-enter rounded-2xl p-3.5 sm:px-4 sm:py-3.5 flex flex-col justify-between gap-2 text-white relative overflow-hidden ${
+          isCarousel ? 'min-w-[88%] snap-center shrink-0' : 'md:col-span-2'
         } ${!cityBank.active ? 'opacity-65' : ''}`}
       >
         {/* Subtle top brass accent hairline */}
@@ -652,88 +652,86 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
           className="pointer-events-none absolute top-0 inset-x-0 h-[1px] bg-linear-to-r from-transparent via-[#E2C255]/70 to-transparent"
         />
 
-        {/* Bank Card Header */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/45 text-[#E2C255] flex items-center justify-center shrink-0">
-              <Landmark size={18} />
+        {/* Top: Name + প্রধান ব্যাংক tag */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#E2C255] flex items-center justify-center shrink-0">
+              <Landmark size={14} />
             </div>
-            <div className="min-w-0">
-              <h3 className="text-[18px] font-bold tracking-tight text-white truncate">
-                {cityBank.name}
-              </h3>
-              <div className="text-[11px] uppercase tracking-wider text-slate-300/80">
-                প্রধান ব্যাংক
-                {isNeg ? ' · ঋণাত্মক' : ''}
-                {!cityBank.active ? ' · নিষ্ক্রিয়' : ''}
-              </div>
-            </div>
+            <h3 className="text-[15px] sm:text-[16px] font-bold tracking-tight text-white truncate">
+              {cityBank.name}
+            </h3>
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-[#D4AF37]/15 text-[#E2C255] border border-[#D4AF37]/30 whitespace-nowrap shrink-0">
+              প্রধান ব্যাংক
+            </span>
           </div>
 
-          {/* Minimalist metallic card chip motif */}
-          <div
-            aria-hidden="true"
-            className="w-8 h-6 rounded-md border border-[#E2C255]/45 bg-linear-to-br from-[#E2C255]/25 to-transparent shrink-0"
-          />
+          {(isNeg || !cityBank.active) && (
+            <span className="text-[10.5px] font-semibold text-rose-300 whitespace-nowrap shrink-0">
+              {isNeg ? 'ঋণাত্মক' : 'নিষ্ক্রিয়'}
+            </span>
+          )}
         </div>
 
-        {/* Main Vault Balance */}
-        <div className="space-y-2.5">
-          <div>
-            <div className="text-[11px] uppercase tracking-wider text-slate-400">
-              বর্তমান ব্যালেন্স
-            </div>
-            <div
-              className={`mt-1 text-[26px] sm:text-[28px] leading-tight font-bold font-mono tabular-nums ${
-                isNeg ? 'text-rose-300' : 'text-white'
-              }`}
-            >
-              <AnimatedMoney value={cityBank.currentBalance} format={settings.numberFormat} />
-            </div>
+        {/* Middle: বর্তমান ব্যালেন্স (24-26px compact) */}
+        <div className="space-y-0.5">
+          <div className="text-[11px] font-medium text-slate-400">
+            বর্তমান ব্যালেন্স
           </div>
+          <div
+            className={`text-[24px] sm:text-[26px] leading-tight font-bold font-mono tabular-nums ${
+              isNeg ? 'text-rose-300' : 'text-white'
+            }`}
+          >
+            <AnimatedMoney value={cityBank.currentBalance} format={settings.numberFormat} />
+          </div>
+        </div>
 
-          <div className="pt-2.5 border-t border-white/10 space-y-1 text-[12px] tabular-nums">
-            <div className="flex items-center justify-between text-slate-300">
-              <span>নিজের টাকা</span>
-              <span className="font-semibold text-emerald-300">
+        {/* Bottom: Metrics in 1 compact row/2-col + small Transfer & Rename buttons */}
+        <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-0.5 text-[11px] sm:text-[11.5px] tabular-nums">
+            <span className="text-slate-300">
+              নিজের টাকা{' '}
+              <strong className="font-semibold text-emerald-300">
                 {fmt(summary.cityBankOwnMoney)}
-              </span>
-            </div>
-            <div
-              className="flex items-center justify-between text-slate-300"
+              </strong>
+            </span>
+            <span
+              className="text-slate-300"
               title="প্রি-অর্ডার গ্রাহকের অগ্রিম (COA 2100)"
             >
-              <span>গ্রাহকের অগ্রিম</span>
-              <span className="font-semibold text-[#E2C255]">
+              গ্রাহকের অগ্রিম{' '}
+              <strong className="font-semibold text-[#E2C255]">
                 {fmt(summary.customerAdvanceHeld)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-slate-400">
-              <span>অপেক্ষায়</span>
-              <span className="font-medium text-slate-200">{fmt(0)}</span>
-            </div>
+              </strong>
+            </span>
+            <span className="text-slate-400">
+              অপেক্ষায়{' '}
+              <strong className="font-medium text-slate-200">{fmt(0)}</strong>
+            </span>
           </div>
-        </div>
 
-        {/* Vault Card Actions */}
-        <div className="pt-2 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={!cityBank.active || activeAccounts.length < 2}
-            onClick={() => openTransferModal(cityBank.id)}
-            className="fin-btn-motion inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold bg-[#D4AF37] text-slate-950 disabled:opacity-40 cursor-pointer whitespace-nowrap"
-          >
-            <ArrowLeftRight size={13} />
-            <span>ট্রান্সফার</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openEditModal(cityBank)}
-            className="fin-btn-motion inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold bg-white/10 hover:bg-white/16 text-slate-100 border border-white/15 cursor-pointer whitespace-nowrap"
-          >
-            <Pencil size={12} />
-            <span>রিনেম</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-fin-compact="true"
+              disabled={!cityBank.active || activeAccounts.length < 2}
+              onClick={() => openTransferModal(cityBank.id)}
+              className="fin-btn-motion inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-semibold bg-[#D4AF37] text-slate-950 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+            >
+              <ArrowLeftRight size={12} />
+              <span>ট্রান্সফার</span>
+            </button>
+            <button
+              type="button"
+              data-fin-compact="true"
+              onClick={() => openEditModal(cityBank)}
+              className="fin-btn-motion inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-semibold bg-white/10 hover:bg-white/16 text-slate-100 border border-white/15 cursor-pointer whitespace-nowrap"
+            >
+              <Pencil size={11} />
+              <span>রিনেম</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -931,13 +929,11 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
           </div>
 
           {loading && accounts.length === 0 ? (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-5 h-60 rounded-3xl fin-skeleton" />
-              <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {[1, 2, 3, 4].map((i) => (
-                  <div key={i} className="h-36 rounded-2xl fin-skeleton" />
-                ))}
-              </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+              <div className="md:col-span-2 h-40 rounded-2xl fin-skeleton" />
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="h-40 rounded-2xl fin-skeleton" />
+              ))}
             </div>
           ) : visibleAccounts.length === 0 ? (
             <div className="fin-glass-card rounded-3xl p-6">
@@ -962,21 +958,10 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                 )}
               </div>
 
-              {/* Desktop Asymmetric Bento Grid */}
-              <div className="hidden md:grid md:grid-cols-12 gap-4 items-stretch">
-                {cityBank && (
-                  <div className="md:col-span-5 lg:col-span-5">
-                    {renderCityBankVaultCard(false)}
-                  </div>
-                )}
-
-                <div
-                  className={`${
-                    cityBank ? 'md:col-span-7 lg:col-span-7' : 'md:col-span-12'
-                  } grid grid-cols-1 sm:grid-cols-2 gap-3.5 content-start`}
-                >
-                  {otherAccounts.map((acc, idx) => renderWalletCard(acc, idx, false))}
-                </div>
+              {/* Desktop Compact Unified Bento Grid */}
+              <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 items-start">
+                {renderCityBankVaultCard(false)}
+                {otherAccounts.map((acc, idx) => renderWalletCard(acc, idx, false))}
               </div>
             </>
           )}

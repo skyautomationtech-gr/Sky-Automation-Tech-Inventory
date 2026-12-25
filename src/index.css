@@ -621,42 +621,46 @@ textarea.cs-input {
    FINANCE DESIGN SYSTEM, MESH & MOTION (Part A/4)
    Compositor-only transform/opacity, reduced-motion safe
    ========================================== */
-.fin-canvas-mesh {
-  position: relative;
-  border-radius: 1.5rem;
+.fin-page-bg {
   background-color: #f8f6f1;
   background-image:
-    radial-gradient(900px 420px at 8% -4%, rgba(212, 175, 55, 0.14) 0%, transparent 62%),
-    radial-gradient(760px 380px at 94% 6%, rgba(180, 142, 62, 0.09) 0%, transparent 60%),
-    radial-gradient(640px 320px at 50% 100%, rgba(15, 23, 42, 0.03) 0%, transparent 65%);
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 31px,
+      rgba(148, 163, 184, 0.085) 31px,
+      rgba(148, 163, 184, 0.085) 32px
+    ),
+    radial-gradient(960px 460px at 8% -4%, rgba(212, 175, 55, 0.14) 0%, transparent 62%),
+    radial-gradient(780px 400px at 94% 6%, rgba(180, 142, 62, 0.09) 0%, transparent 60%),
+    radial-gradient(680px 340px at 50% 100%, rgba(15, 23, 42, 0.03) 0%, transparent 65%);
+  background-attachment: fixed;
 }
 
-.dark .fin-canvas-mesh {
+.dark .fin-page-bg {
   background-color: #070b14;
   background-image:
-    radial-gradient(900px 440px at 10% -6%, rgba(212, 175, 55, 0.11) 0%, transparent 60%),
-    radial-gradient(780px 400px at 92% 4%, rgba(30, 58, 138, 0.16) 0%, transparent 62%),
-    radial-gradient(700px 360px at 45% 100%, rgba(15, 23, 42, 0.4) 0%, transparent 70%);
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 31px,
+      rgba(148, 163, 184, 0.045) 31px,
+      rgba(148, 163, 184, 0.045) 32px
+    ),
+    radial-gradient(960px 460px at 10% -6%, rgba(212, 175, 55, 0.11) 0%, transparent 60%),
+    radial-gradient(800px 420px at 92% 4%, rgba(30, 58, 138, 0.16) 0%, transparent 62%),
+    radial-gradient(720px 360px at 45% 100%, rgba(15, 23, 42, 0.4) 0%, transparent 70%);
+  background-attachment: fixed;
+}
+
+.fin-canvas-mesh {
+  position: relative;
+  background: transparent;
+  border-radius: 0;
 }
 
 .fin-ledger-motif {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0px,
-    transparent 31px,
-    rgba(148, 163, 184, 0.08) 31px,
-    rgba(148, 163, 184, 0.08) 32px
-  );
-}
-
-.dark .fin-ledger-motif {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0px,
-    transparent 31px,
-    rgba(148, 163, 184, 0.045) 31px,
-    rgba(148, 163, 184, 0.045) 32px
-  );
+  background: transparent;
 }
 
 .fin-glass-card {
