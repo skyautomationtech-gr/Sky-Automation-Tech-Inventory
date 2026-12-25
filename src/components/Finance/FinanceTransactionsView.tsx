@@ -11,6 +11,8 @@ import {
   AlertCircle,
   CheckCircle2,
   FileImage,
+  FileSpreadsheet,
+  FileText,
   X,
 } from 'lucide-react';
 import type {
@@ -35,14 +37,20 @@ import {
 import { resolveCashAccountIdForCoa } from '../../finance/chartOfAccounts';
 import { formatBDTAmount, formatFinDateLabel } from '../../finance/format';
 import {
+  exportFinanceTableToExcel,
+  exportFinanceTableToPdf,
+} from '../../finance/salesAnalytics';
+import {
   getDhakaDayRange,
+  getDhakaIsoDate,
   getDhakaMonthRange,
   getDhakaWeekRange,
 } from '../../utils/dhakaDate';
-import { Badge, Button, Card, EmptyState, Modal, useToast } from '../../design-system';
+import { Button, EmptyState, Modal, useToast } from '../../design-system';
 import { FinanceHeaderBar, FinanceTabId } from './FinanceHeaderBar';
 import { FinReceiptModal } from './FinReceiptModal';
 import { FinSummaryStrip } from './FinSummaryStrip';
+import { FIN_TYPE_LABELS_BN, formatCountDisplay } from './finUiKit';
 
 interface FinanceTransactionsViewProps {
   user: UserProfile;
@@ -52,20 +60,47 @@ interface FinanceTransactionsViewProps {
 const PAGE_SIZE = 30;
 
 const ENTRY_TYPE_OPTIONS: Array<{ value: FinLedgerEntryType | 'all'; label: string }> = [
-  { value: 'all', label: 'All Types' },
-  { value: 'opening', label: 'Opening' },
-  { value: 'capital', label: 'Capital' },
-  { value: 'income', label: 'Income' },
-  { value: 'expense', label: 'Expense' },
-  { value: 'loss', label: 'Loss' },
-  { value: 'transfer', label: 'Transfer' },
-  { value: 'reversal', label: 'Reversal' },
-  { value: 'sale', label: 'Sale' },
-  { value: 'advance', label: 'Advance' },
-  { value: 'courier_settlement', label: 'Courier Settlement' },
-  { value: 'supplier_payment', label: 'Supplier Payment' },
-  { value: 'adjustment', label: 'Adjustment' },
+  { value: 'all', label: 'সব ধরন' },
+  { value: 'opening', label: FIN_TYPE_LABELS_BN.opening },
+  { value: 'capital', label: FIN_TYPE_LABELS_BN.capital },
+  { value: 'income', label: FIN_TYPE_LABELS_BN.income },
+  { value: 'expense', label: FIN_TYPE_LABELS_BN.expense },
+  { value: 'loss', label: FIN_TYPE_LABELS_BN.loss },
+  { value: 'transfer', label: FIN_TYPE_LABELS_BN.transfer },
+  { value: 'reversal', label: FIN_TYPE_LABELS_BN.reversal },
+  { value: 'sale', label: FIN_TYPE_LABELS_BN.sale },
+  { value: 'advance', label: FIN_TYPE_LABELS_BN.advance },
+  { value: 'courier_settlement', label: FIN_TYPE_LABELS_BN.courier_settlement },
+  { value: 'supplier_payment', label: FIN_TYPE_LABELS_BN.supplier_payment },
+  { value: 'adjustment', label: FIN_TYPE_LABELS_BN.adjustment },
 ];
+
+const DATE_PRESET_LABELS: Array<{
+  id: 'all' | 'today' | 'week' | 'month' | 'custom';
+  label: string;
+}> = [
+  { id: 'all', label: 'সব' },
+  { id: 'today', label: 'আজ' },
+  { id: 'week', label: 'এই সপ্তাহ' },
+  { id: 'month', label: 'এই মাস' },
+  { id: 'custom', label: 'কাস্টম' },
+];
+
+function getTypeChipClass(type: FinLedgerEntryType): string {
+  if (type === 'capital' || type === 'income' || type === 'sale' || type === 'courier_settlement') {
+    return 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300';
+  }
+  if (type === 'loss' || type === 'reversal') {
+    return 'bg-rose-500/12 text-rose-800 dark:text-rose-300';
+  }
+  if (type === 'expense' || type === 'supplier_payment') {
+    return 'bg-amber-500/14 text-amber-800 dark:text-amber-300';
+  }
+  if (type === 'transfer' || type === 'advance') {
+    return 'bg-sky-500/12 text-sky-800 dark:text-sky-300';
+  }
+  return 'bg-[#D4AF37]/15 text-amber-900 dark:text-[#E2C255]';
+}
 
 export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = ({
   user,
@@ -82,6 +117,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [exportingFormat, setExportingFormat] = useState<'excel' | 'pdf' | null>(null);
 
   // Filters (default: This Month in Asia/Dhaka to avoid full-history reads on open)
   const [datePreset, setDatePreset] = useState<'today' | 'week' | 'month' | 'all' | 'custom'>('month');
@@ -159,7 +195,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
         });
         setSummary(agg);
       } catch (err: any) {
-        let msg = err?.message || 'Failed to load ledger transactions.';
+        let msg = err?.message || 'লেনদেন লোড করা যায়নি।';
         try {
           const parsed = JSON.parse(msg);
           if (parsed?.error) msg = parsed.error;
@@ -280,13 +316,93 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
     setSearchText('');
   };
 
+  const buildFilterSummaryText = useCallback(() => {
+    const parts: string[] = [];
+    if (startDate || endDate) parts.push(`তারিখ: ${startDate || 'শুরু'} থেকে ${endDate || 'আজ'}`);
+    else parts.push('সময়: সব');
+    if (typeFilter !== 'all') parts.push(`ধরন: ${FIN_TYPE_LABELS_BN[typeFilter]}`);
+    if (accountFilter !== 'all') parts.push(`অ্যাকাউন্ট: ${accountNameMap.get(accountFilter) || accountFilter}`);
+    if (categoryFilter !== 'all') parts.push(`ক্যাটাগরি: ${categoryFilter}`);
+    if (searchText.trim()) parts.push(`খোঁজ: "${searchText.trim()}"`);
+    return parts.join(' | ');
+  }, [accountFilter, accountNameMap, categoryFilter, endDate, searchText, startDate, typeFilter]);
+
+  const handleExport = async (format: 'excel' | 'pdf') => {
+    if (visibleEntries.length === 0) {
+      showToast('এক্সপোর্ট করার মতো কোনো লেনদেন নেই।', 'warning');
+      return;
+    }
+    setExportingFormat(format);
+    try {
+      const columns = [
+        { key: 'date', header: 'তারিখ', width: 14 },
+        { key: 'type', header: 'ধরন', width: 16 },
+        { key: 'description', header: 'বিবরণ', width: 34 },
+        { key: 'account', header: 'অ্যাকাউন্ট', width: 20 },
+        { key: 'amount', header: 'পরিমাণ (৳)', width: 14, numeric: true },
+        { key: 'status', header: 'অবস্থা', width: 14 },
+      ];
+      const rows = visibleEntries.map((entry) => {
+        const isReversed = reversedIds.has(entry.id) || Boolean(entry.reversedByEntryId);
+        const accLabel =
+          entry.accountIds.length > 0
+            ? entry.accountIds.map((id) => accountNameMap.get(id) || id).join(', ')
+            : 'নন-ক্যাশ';
+        const statusFlags: string[] = [];
+        if (isReversed) statusFlags.push('রিভার্সড');
+        if (entry.isHistorical) statusFlags.push('Historical');
+        if (entry.historicalDateApprox) statusFlags.push('তারিখ আনুমানিক');
+        return {
+          date: entry.date,
+          type: FIN_TYPE_LABELS_BN[entry.type] || entry.type,
+          description: entry.description,
+          account: accLabel,
+          amount: entry.totalDebit,
+          status: statusFlags.join(', ') || 'সক্রিয়',
+        };
+      });
+      const dateTag = getDhakaIsoDate();
+      const filterSummary = buildFilterSummaryText();
+
+      if (format === 'excel') {
+        await exportFinanceTableToExcel({
+          title: 'SAT লেনদেন তালিকা',
+          filename: `sat-transactions-${dateTag}.xlsx`,
+          filterSummary,
+          columns,
+          rows,
+        });
+        showToast('Excel ফাইল ডাউনলোড হয়েছে।', 'success');
+      } else {
+        await exportFinanceTableToPdf({
+          title: 'SAT লেনদেন তালিকা',
+          filename: `sat-transactions-${dateTag}.pdf`,
+          filterSummary,
+          columns,
+          rows,
+          kpis: [
+            { label: 'মোট আয়', value: fmt(summary?.totalIncome ?? 0) },
+            { label: 'মোট ব্যয়', value: fmt(summary?.totalExpense ?? 0) },
+            { label: 'মোট লস', value: fmt(summary?.totalLoss ?? 0) },
+            { label: 'দেখানো এন্ট্রি', value: formatCountDisplay(visibleEntries.length, settings.numberFormat) },
+          ],
+          numberFormat: settings.numberFormat,
+        });
+        showToast('PDF ফাইল ডাউনলোড হয়েছে।', 'success');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'এক্সপোর্ট করা যায়নি।', 'error');
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
   const reversePredictedNegativeAccounts = useMemo(() => {
     if (!reverseTarget) return [] as Array<{ id: string; name: string; after: number }>;
     const deltas = new Map<string, number>();
     for (const l of reverseTarget.lines || []) {
       const accId = resolveCashAccountIdForCoa(l.coaCode, l.cashAccountId);
       if (!accId || accId === 'cash_in_hand') continue;
-      // Original line delta was (debit - credit), so reversal delta is (credit - debit)
       const delta = Number(l.credit || 0) - Number(l.debit || 0);
       deltas.set(accId, (deltas.get(accId) || 0) + delta);
     }
@@ -315,17 +431,17 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
     e.preventDefault();
     if (!reverseTarget) return;
     if (reverseReason.trim().length < 3) {
-      setReverseError('Please provide a clear reason (at least 3 characters).');
+      setReverseError('কমপক্ষে ৩ অক্ষরের একটি স্পষ্ট কারণ লিখুন।');
       return;
     }
     if (reversePredictedNegativeAccounts.length > 0 && !reverseAllowOverdraft) {
       setReverseError(
-        `Reversing this entry makes ${reversePredictedNegativeAccounts.map((a) => `${a.name} (${fmt(a.after)})`).join(', ')} negative. Enable the Super Admin override below with a reason if intentional.`
+        `রিভার্স করলে ${reversePredictedNegativeAccounts.map((a) => `${a.name} (${fmt(a.after)})`).join(', ')} ঋণাত্মক হবে। প্রয়োজন হলে নিচের ওভাররাইড চালু করুন।`
       );
       return;
     }
     if (reverseAllowOverdraft && !reverseOverdraftReason.trim()) {
-      setReverseError('Please enter a mandatory Super Admin override reason.');
+      setReverseError('ওভারড্রাফ্ট ওভাররাইডের কারণ লিখতে হবে।');
       return;
     }
     setReversing(true);
@@ -342,12 +458,12 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
         user
       );
       setReverseTarget(null);
-      setToastMsg('Reversal entry appended to ledger and account balances updated.');
-      showToast('Reversal entry appended to ledger and account balances updated.', 'success');
+      setToastMsg('রিভার্সাল এন্ট্রি লেডজারে যুক্ত হয়েছে ও ব্যালেন্স আপডেট হয়েছে।');
+      showToast('রিভার্সাল এন্ট্রি লেডজারে যুক্ত হয়েছে।', 'success');
       setCursorStack([null]);
       await loadPage(0, null, true);
     } catch (err: any) {
-      let msg = err?.message || 'Could not reverse ledger entry.';
+      let msg = err?.message || 'রিভার্স করা যায়নি।';
       try {
         const parsed = JSON.parse(msg);
         if (parsed?.error) msg = parsed.error;
@@ -359,14 +475,6 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
     } finally {
       setReversing(false);
     }
-  };
-
-  const getTypeBadgeVariant = (type: FinLedgerEntryType) => {
-    if (type === 'capital' || type === 'income' || type === 'sale' || type === 'courier_settlement') return 'success';
-    if (type === 'loss' || type === 'reversal') return 'danger';
-    if (type === 'expense' || type === 'supplier_payment') return 'warning';
-    if (type === 'transfer' || type === 'advance') return 'info';
-    return 'gold';
   };
 
   const allCategoryFilterOptions = useMemo(() => {
@@ -401,20 +509,19 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
       />
 
       {toastMsg && (
-        <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+        <div className="fin-enter flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[13px] font-medium text-emerald-800 dark:text-emerald-300">
           <CheckCircle2 size={14} className="shrink-0" />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
+        <div className="fin-enter flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[13px] font-medium text-rose-800 dark:text-rose-300">
           <AlertCircle size={14} className="shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* Shared Summary Strip (matches Income & Expense aggregations) */}
       <FinSummaryStrip
         summary={summary}
         loading={summaryLoading}
@@ -424,176 +531,196 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
         showTransferTotal
       />
 
-      {/* Filter Toolbar */}
-      <Card padding="sm">
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-slate-950/80 p-1 rounded-xl border border-slate-200/80 dark:border-slate-800">
-              {(
-                [
-                  { id: 'all', label: 'All Time' },
-                  { id: 'today', label: 'Today' },
-                  { id: 'week', label: 'This Week (Sat)' },
-                  { id: 'month', label: 'This Month' },
-                  { id: 'custom', label: 'Custom' },
-                ] as const
-              ).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => applyDatePreset(p.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
-                    datePreset === p.id
-                      ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-
-            {hasActiveFilters && (
-              <Button variant="ghost" size="xs" onClick={clearFilters} leftIcon={<X size={12} />}>
-                Clear
-              </Button>
-            )}
+      {/* Filter & Export Toolbar */}
+      <div className="fin-glass-card fin-enter rounded-xl p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1 bg-slate-100/80 dark:bg-slate-950/70 p-1 rounded-lg border border-slate-200/70 dark:border-slate-800 overflow-x-auto max-w-full">
+            {DATE_PRESET_LABELS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => applyDatePreset(p.id)}
+                className={`fin-btn-motion px-2.5 py-1 rounded-md text-[12px] font-medium whitespace-nowrap cursor-pointer ${
+                  datePreset === p.id
+                    ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                From Date
-              </label>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => {
-                  setDatePreset('custom');
-                  setStartDate(e.target.value);
-                }}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                To Date
-              </label>
-              <input
-                type="date"
-                value={endDate}
-                onChange={(e) => {
-                  setDatePreset('custom');
-                  setEndDate(e.target.value);
-                }}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Account
-              </label>
-              <select
-                value={accountFilter}
-                onChange={(e) => setAccountFilter(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+          <div className="flex flex-wrap items-center gap-1.5">
+            {hasActiveFilters && (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="fin-btn-motion whitespace-nowrap"
+                onClick={clearFilters}
+                leftIcon={<X size={12} />}
               >
-                <option value="all">All Accounts</option>
-                {accounts
-                  .filter((acc) => acc.id !== 'cash_in_hand' || Math.abs(acc.currentBalance || 0) > 0.001)
-                  .map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.name}
-                      {acc.currentBalance < 0 ? ' (Negative)' : ''}
-                    </option>
-                  ))}
-              </select>
-            </div>
+                ফিল্টার মুছুন
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="xs"
+              className="fin-btn-motion whitespace-nowrap"
+              disabled={visibleEntries.length === 0 || exportingFormat !== null}
+              isLoading={exportingFormat === 'excel'}
+              onClick={() => void handleExport('excel')}
+              leftIcon={<FileSpreadsheet size={12} />}
+            >
+              Excel
+            </Button>
+            <Button
+              variant="secondary"
+              size="xs"
+              className="fin-btn-motion whitespace-nowrap"
+              disabled={visibleEntries.length === 0 || exportingFormat !== null}
+              isLoading={exportingFormat === 'pdf'}
+              onClick={() => void handleExport('pdf')}
+              leftIcon={<FileText size={12} />}
+            >
+              PDF
+            </Button>
+          </div>
+        </div>
 
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Entry Type
-              </label>
-              <select
-                value={typeFilter}
-                onChange={(e) => setTypeFilter(e.target.value as FinLedgerEntryType | 'all')}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
-              >
-                {ENTRY_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+              শুরু তারিখ
+            </label>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => {
+                setDatePreset('custom');
+                setStartDate(e.target.value);
+              }}
+              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[12px] font-mono text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+              শেষ তারিখ
+            </label>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => {
+                setDatePreset('custom');
+                setEndDate(e.target.value);
+              }}
+              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[12px] font-mono text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+              অ্যাকাউন্ট
+            </label>
+            <select
+              value={accountFilter}
+              onChange={(e) => setAccountFilter(e.target.value)}
+              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
+            >
+              <option value="all">সব অ্যাকাউন্ট</option>
+              {accounts
+                .filter((acc) => acc.id !== 'cash_in_hand' || Math.abs(acc.currentBalance || 0) > 0.001)
+                .map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name}
+                    {acc.currentBalance < 0 ? ' (ঋণাত্মক)' : ''}
                   </option>
                 ))}
-              </select>
-            </div>
+            </select>
+          </div>
 
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Category
-              </label>
-              <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
-              >
-                <option value="all">All Categories</option>
-                {allCategoryFilterOptions.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+              ধরন
+            </label>
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value as FinLedgerEntryType | 'all')}
+              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
+            >
+              {ENTRY_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
 
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Search
-              </label>
-              <div className="relative">
-                <Search
-                  size={13}
-                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
-                />
-                <input
-                  type="text"
-                  value={searchText}
-                  onChange={(e) => setSearchText(e.target.value)}
-                  placeholder="Search description, COA, PO..."
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-                />
-              </div>
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+              ক্যাটাগরি
+            </label>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
+            >
+              <option value="all">সব ক্যাটাগরি</option>
+              {allCategoryFilterOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+              খুঁজুন
+            </label>
+            <div className="relative">
+              <Search
+                size={13}
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                type="text"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="বিবরণ, গ্রাহক, PO..."
+                className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 pl-8 pr-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+              />
             </div>
           </div>
         </div>
-      </Card>
+      </div>
 
       {/* Ledger Table & Mobile List */}
-      <Card padding="none">
+      <div className="fin-glass-card fin-enter rounded-2xl overflow-hidden">
         {loading ? (
-          <div className="p-6 space-y-2.5">
-            {[1, 2, 3, 4].map((i) => (
+          <div className="p-4 space-y-2">
+            {[1, 2, 3, 4, 5].map((i) => (
               <div
                 key={i}
-                className="h-12 rounded-xl bg-slate-100 dark:bg-slate-800/60 animate-pulse"
+                className="h-11 rounded-lg bg-slate-200/70 dark:bg-slate-800/60 animate-pulse"
               />
             ))}
           </div>
         ) : visibleEntries.length === 0 ? (
-          <div className="p-6">
+          <div className="p-8">
             <EmptyState
               icon={<BookOpen size={24} />}
-              title="No Ledger Entries Found"
+              title="কোনো লেনদেন পাওয়া যায়নি"
               description={
                 hasActiveFilters
-                  ? 'No entries matched the active filters.'
-                  : 'No ledger entries have been posted yet.'
+                  ? 'এই ফিল্টারে কোনো লেনদেন নেই। তারিখ বা শর্ত পরিবর্তন করে আবার দেখুন।'
+                  : 'এখনো কোনো লেনদেন লেডজারে যুক্ত হয়নি।'
               }
               action={
                 hasActiveFilters ? (
                   <Button variant="secondary" size="sm" onClick={clearFilters}>
-                    Reset Filters
+                    সব ফিল্টার মুছুন
                   </Button>
                 ) : undefined
               }
@@ -601,173 +728,138 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
           </div>
         ) : (
           <>
-            {/* Desktop Table */}
+            {/* Compact Desktop Table */}
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                    <th className="py-2.5 px-3.5">Date</th>
-                    <th className="py-2.5 px-3">Type &amp; Flags</th>
-                    <th className="py-2.5 px-3">Description &amp; Reference</th>
-                    <th className="py-2.5 px-3">Cash / Bank Account</th>
-                    <th className="py-2.5 px-3 text-right">Amount (Dr = Cr)</th>
-                    <th className="py-2.5 px-3.5 text-right">Actions</th>
+                  <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/50 text-[12px] font-semibold text-slate-600 dark:text-slate-400">
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">তারিখ</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">ধরন</th>
+                    <th className="py-2.5 px-3">বিবরণ</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">অ্যাকাউন্ট</th>
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap">পরিমাণ</th>
+                    <th className="py-2.5 px-3.5 text-right whitespace-nowrap">কাজ</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800/70 text-[13px]">
                   {visibleEntries.map((entry) => {
                     const isExpanded = expandedId === entry.id;
                     const isReversed = reversedIds.has(entry.id) || Boolean(entry.reversedByEntryId);
                     const isReversal = entry.type === 'reversal' || Boolean(entry.reversesEntryId);
+                    const accText =
+                      entry.accountIds.length > 0
+                        ? entry.accountIds.map((id) => accountNameMap.get(id) || id).join(', ')
+                        : 'নন-ক্যাশ';
+                    const metaFlags: string[] = [];
+                    if (entry.isHistorical) metaFlags.push('Historical');
+                    if (entry.isOpening) metaFlags.push('প্রারম্ভিক');
+                    if (entry.historicalDateApprox) metaFlags.push('তারিখ আনুমানিক');
+                    if (isReversed) metaFlags.push('রিভার্সড');
+
                     return (
                       <React.Fragment key={entry.id}>
                         <tr
-                          className={`hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors ${
-                            isReversed ? 'opacity-70' : ''
+                          className={`hover:bg-slate-100/60 dark:hover:bg-slate-800/35 transition-colors ${
+                            isReversed ? 'opacity-65' : ''
                           }`}
                         >
-                          <td className="py-2.5 px-3.5 font-mono whitespace-nowrap text-slate-700 dark:text-slate-300">
+                          <td className="py-2.5 px-3.5 font-mono text-[12px] whitespace-nowrap text-slate-600 dark:text-slate-300 tabular-nums">
                             {formatFinDateLabel(entry.date, settings.numberFormat)}
                           </td>
-                          <td className="py-2.5 px-3">
-                            <div className="flex flex-wrap items-center gap-1">
-                              <Badge variant={getTypeBadgeVariant(entry.type)} size="xs">
-                                {entry.type.replace(/_/g, ' ')}
-                              </Badge>
-                              {entry.isHistorical && (
-                                <Badge variant="info" size="xs">
-                                  Historical
-                                </Badge>
-                              )}
-                              {entry.isOpening && (
-                                <Badge variant="gold" size="xs">
-                                  Opening
-                                </Badge>
-                              )}
-                              {entry.isPreOpening && !entry.isHistorical && (
-                                <Badge variant="neutral" size="xs">
-                                  Pre-Opening (Before 2026-12-01)
-                                </Badge>
-                              )}
-                              {entry.historicalDateApprox && (
-                                <Badge variant="warning" size="xs">
-                                  তারিখ আনুমানিক
-                                </Badge>
-                              )}
-                              {isReversed && (
-                                <Badge variant="danger" size="xs">
-                                  Reversed
-                                </Badge>
-                              )}
-                            </div>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-medium ${getTypeChipClass(entry.type)}`}
+                            >
+                              {FIN_TYPE_LABELS_BN[entry.type] || entry.type}
+                            </span>
                           </td>
                           <td className="py-2.5 px-3 max-w-md">
-                            <div className="font-medium text-slate-900 dark:text-slate-100">
+                            <div className="font-medium text-slate-900 dark:text-slate-100 truncate">
                               {entry.description}
                             </div>
-                            {entry.source?.preOrderNumber && (
-                              <div className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5">
-                                Linked Pre-Order: {entry.source.preOrderNumber}
-                                {entry.source.customerName ? ` (${entry.source.customerName})` : ''}
-                              </div>
-                            )}
-                            {entry.reversalReason && (
-                              <div className="text-[11px] text-rose-700 dark:text-rose-300 mt-0.5">
-                                Reason: {entry.reversalReason}
+                            {(metaFlags.length > 0 || entry.source?.preOrderNumber || entry.reversalReason) && (
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                {metaFlags.join(' · ')}
+                                {entry.source?.preOrderNumber
+                                  ? `${metaFlags.length > 0 ? ' · ' : ''}${entry.source.preOrderNumber}`
+                                  : ''}
+                                {entry.reversalReason
+                                  ? `${metaFlags.length > 0 || entry.source?.preOrderNumber ? ' · ' : ''}কারণ: ${entry.reversalReason}`
+                                  : ''}
                               </div>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
-                            {entry.accountIds.length > 0 ? (
-                              <div className="flex flex-wrap gap-1">
-                                {entry.accountIds.map((id) => (
-                                  <Badge key={id} variant="neutral" size="xs">
-                                    {accountNameMap.get(id) || id}
-                                  </Badge>
-                                ))}
-                              </div>
-                            ) : (
-                              <span className="text-[11px] text-slate-400 italic">
-                                Non-cash / Equity
-                              </span>
-                            )}
+                          <td className="py-2.5 px-3 text-[12px] text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                            {accText}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums whitespace-nowrap text-slate-900 dark:text-white">
+                          <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap text-slate-900 dark:text-white">
                             {fmt(entry.totalDebit)}
                           </td>
                           <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1">
+                            <div className="inline-flex items-center gap-0.5">
                               {(entry.receiptUrl || entry.receiptAttached) && (
-                                <Button
-                                  variant="ghost"
-                                  size="xs"
+                                <button
+                                  type="button"
                                   onClick={() => setReceiptTarget(entry)}
-                                  leftIcon={<FileImage size={12} />}
+                                  title="রসিদ দেখুন"
+                                  className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                                 >
-                                  Receipt
-                                </Button>
+                                  <FileImage size={12} />
+                                  <span>রসিদ</span>
+                                </button>
                               )}
-                              <Button
-                                variant="ghost"
-                                size="xs"
+                              <button
+                                type="button"
                                 onClick={() => setExpandedId(isExpanded ? null : entry.id)}
-                                leftIcon={
-                                  isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />
-                                }
+                                className="fin-btn-motion inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                               >
-                                Dr/Cr
-                              </Button>
+                                {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                                <span>Dr/Cr</span>
+                              </button>
                               {!isReversed && !isReversal && (
-                                <Button
-                                  variant="ghost"
-                                  size="xs"
+                                <button
+                                  type="button"
                                   onClick={() => openReverseModal(entry)}
-                                  leftIcon={<RotateCcw size={12} />}
+                                  className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 cursor-pointer"
                                 >
-                                  Reverse
-                                </Button>
+                                  <RotateCcw size={12} />
+                                  <span>Reverse</span>
+                                </button>
                               )}
                             </div>
                           </td>
                         </tr>
                         {isExpanded && (
-                          <tr className="bg-slate-50/90 dark:bg-slate-950/60">
+                          <tr className="bg-slate-50/85 dark:bg-slate-950/60">
                             <td colSpan={6} className="px-4 py-3">
-                              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2">
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                              <div className="space-y-2 text-[12px]">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-500 dark:text-slate-400">
                                   <span>
-                                    Voucher ID: <code className="font-mono">{entry.id}</code> • Created by{' '}
-                                    <strong className="text-slate-700 dark:text-slate-200">
-                                      {entry.createdByName}
-                                    </strong>
+                                    আইডি: <code className="font-mono text-[11px]">{entry.id}</code> · {entry.createdByName}
                                   </span>
-                                  <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
-                                    Balanced: Dr {fmt(entry.totalDebit)} = Cr {fmt(entry.totalCredit)}
+                                  <span className="font-mono font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
+                                    Dr {fmt(entry.totalDebit)} = Cr {fmt(entry.totalCredit)}
                                   </span>
                                 </div>
                                 <div className="overflow-x-auto">
-                                  <table className="w-full text-[11px] border-collapse">
+                                  <table className="w-full text-[12px] border-collapse">
                                     <thead>
-                                      <tr className="border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                                        <th className="py-1 px-2">COA</th>
-                                        <th className="py-1 px-2">Account</th>
-                                        <th className="py-1 px-2">Category</th>
-                                        <th className="py-1 px-2">Memo</th>
-                                        <th className="py-1 px-2 text-right">Debit</th>
-                                        <th className="py-1 px-2 text-right">Credit</th>
+                                      <tr className="border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                                        <th className="py-1 px-2 font-medium">COA</th>
+                                        <th className="py-1 px-2 font-medium">হিসাব</th>
+                                        <th className="py-1 px-2 font-medium">মেমো</th>
+                                        <th className="py-1 px-2 text-right font-medium">ডেবিট</th>
+                                        <th className="py-1 px-2 text-right font-medium">ক্রেডিট</th>
                                       </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                                    <tbody className="divide-y divide-slate-200/50 dark:divide-slate-800/60">
                                       {entry.lines.map((line, idx) => (
                                         <tr key={`${entry.id}_l_${idx}`}>
-                                          <td className="py-1.5 px-2 font-mono text-slate-500 dark:text-slate-400">
+                                          <td className="py-1.5 px-2 font-mono text-[11px] text-slate-500">
                                             {line.coaCode}
                                           </td>
-                                          <td className="py-1.5 px-2 font-semibold text-slate-800 dark:text-slate-200">
+                                          <td className="py-1.5 px-2 font-medium text-slate-800 dark:text-slate-200">
                                             {line.coaName}
-                                          </td>
-                                          <td className="py-1.5 px-2 uppercase text-[10px] text-slate-500">
-                                            {line.category}
                                           </td>
                                           <td className="py-1.5 px-2 text-slate-500 dark:text-slate-400">
                                             {line.memo || '—'}
@@ -794,88 +886,85 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
               </table>
             </div>
 
-            {/* Mobile Card List */}
-            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+            {/* Mobile Responsive Card List */}
+            <div className="md:hidden divide-y divide-slate-200/60 dark:divide-slate-800">
               {visibleEntries.map((entry) => {
                 const isExpanded = expandedId === entry.id;
                 const isReversed = reversedIds.has(entry.id) || Boolean(entry.reversedByEntryId);
                 const isReversal = entry.type === 'reversal' || Boolean(entry.reversesEntryId);
+                const accText =
+                  entry.accountIds.length > 0
+                    ? entry.accountIds.map((id) => accountNameMap.get(id) || id).join(', ')
+                    : 'নন-ক্যাশ';
                 return (
-                  <div key={entry.id} className="p-3.5 space-y-2">
+                  <div key={entry.id} className={`p-3.5 space-y-2 ${isReversed ? 'opacity-65' : ''}`}>
                     <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-1">
-                        <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                          {formatFinDateLabel(entry.date, settings.numberFormat)}
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="font-mono tabular-nums">
+                            {formatFinDateLabel(entry.date, settings.numberFormat)}
+                          </span>
+                          <span>·</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${getTypeChipClass(entry.type)}`}>
+                            {FIN_TYPE_LABELS_BN[entry.type] || entry.type}
+                          </span>
                         </div>
-                        <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                        <div className="text-[13px] font-medium text-slate-900 dark:text-white">
                           {entry.description}
                         </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {accText}
+                          {entry.isHistorical ? ' · Historical' : ''}
+                          {entry.historicalDateApprox ? ' · তারিখ আনুমানিক' : ''}
+                          {isReversed ? ' · রিভার্সড' : ''}
+                        </div>
                       </div>
-                      <div className="text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
+                      <div className="text-[14px] font-mono font-semibold tabular-nums text-slate-900 dark:text-white shrink-0">
                         {fmt(entry.totalDebit)}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-1">
-                      <Badge variant={getTypeBadgeVariant(entry.type)} size="xs">
-                        {entry.type.replace(/_/g, ' ')}
-                      </Badge>
-                      {entry.isHistorical && (
-                        <Badge variant="info" size="xs">Historical</Badge>
-                      )}
-                      {entry.isOpening && (
-                        <Badge variant="gold" size="xs">Opening</Badge>
-                      )}
-                      {entry.isPreOpening && !entry.isHistorical && (
-                        <Badge variant="neutral" size="xs">Pre-Opening (Before 2026-12-01)</Badge>
-                      )}
-                      {entry.historicalDateApprox && (
-                        <Badge variant="warning" size="xs">তারিখ আনুমানিক</Badge>
-                      )}
-                      {isReversed && <Badge variant="danger" size="xs">Reversed</Badge>}
-                    </div>
-
-                    <div className="flex items-center justify-between pt-1">
+                    <div className="flex items-center justify-between pt-0.5">
                       <div className="flex items-center gap-1">
-                        <Button
-                          variant="ghost"
-                          size="xs"
+                        <button
+                          type="button"
                           onClick={() => setExpandedId(isExpanded ? null : entry.id)}
-                          leftIcon={isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                          className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                         >
-                          {isExpanded ? 'Hide Dr/Cr' : 'Inspect Dr/Cr'}
-                        </Button>
+                          {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                          <span>{isExpanded ? 'Dr/Cr লুকান' : 'Dr/Cr দেখুন'}</span>
+                        </button>
                         {(entry.receiptUrl || entry.receiptAttached) && (
-                          <Button
-                            variant="ghost"
-                            size="xs"
+                          <button
+                            type="button"
                             onClick={() => setReceiptTarget(entry)}
-                            leftIcon={<FileImage size={12} />}
+                            className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                           >
-                            Receipt
-                          </Button>
+                            <FileImage size={12} />
+                            <span>রসিদ</span>
+                          </button>
                         )}
                       </div>
                       {!isReversed && !isReversal && (
-                        <Button
-                          variant="ghost"
-                          size="xs"
+                        <button
+                          type="button"
                           onClick={() => openReverseModal(entry)}
-                          leftIcon={<RotateCcw size={12} />}
+                          className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 cursor-pointer"
                         >
-                          Reverse
-                        </Button>
+                          <RotateCcw size={12} />
+                          <span>Reverse</span>
+                        </button>
                       )}
                     </div>
 
                     {isExpanded && (
-                      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5 space-y-1.5">
+                      <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/70 p-2.5 space-y-1.5">
                         {entry.lines.map((line, idx) => (
-                          <div key={`${entry.id}_ml_${idx}`} className="flex items-center justify-between text-[11px]">
-                            <span className="text-slate-700 dark:text-slate-300">
+                          <div key={`${entry.id}_ml_${idx}`} className="flex items-center justify-between text-[11px] gap-2">
+                            <span className="text-slate-700 dark:text-slate-300 truncate">
                               {line.coaCode} · {line.coaName}
                             </span>
-                            <span className="font-mono tabular-nums font-semibold">
+                            <span className="font-mono tabular-nums font-medium shrink-0">
                               {line.debit > 0 ? `Dr ${fmt(line.debit)}` : `Cr ${fmt(line.credit)}`}
                             </span>
                           </div>
@@ -890,87 +979,89 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
         )}
 
         {/* Cursor Pagination Footer */}
-        <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/60 dark:bg-slate-950/30 text-xs">
-          <span className="text-slate-500 dark:text-slate-400">
-            Page {pageIndex + 1} • Showing {visibleEntries.length} of {entries.length} loaded (max {PAGE_SIZE}/page)
+        <div className="px-4 py-2.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50 dark:bg-slate-950/30 text-[12px]">
+          <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+            পৃষ্ঠা {formatCountDisplay(pageIndex + 1, settings.numberFormat)} · দেখানো হচ্ছে {formatCountDisplay(visibleEntries.length, settings.numberFormat)}টি
           </span>
           <div className="flex items-center gap-1.5">
             <Button
               variant="secondary"
               size="xs"
+              className="fin-btn-motion whitespace-nowrap"
               disabled={pageIndex === 0 || loading}
               onClick={handlePrevPage}
               leftIcon={<ChevronLeft size={13} />}
             >
-              Previous
+              আগের পাতা
             </Button>
             <Button
               variant="secondary"
               size="xs"
+              className="fin-btn-motion whitespace-nowrap"
               disabled={!hasMore || loading}
               onClick={handleNextPage}
               rightIcon={<ChevronRight size={13} />}
             >
-              Next
+              পরের পাতা
             </Button>
           </div>
         </div>
-      </Card>
+      </div>
 
       {/* Reverse Entry Modal */}
       <Modal
         isOpen={Boolean(reverseTarget)}
         onClose={() => !reversing && setReverseTarget(null)}
-        title="Reverse Ledger Entry"
-        subtitle="Ledger rows are append-only and never deleted. Reversal posts an opposite double-entry voucher and restores any cash/bank account movement."
+        title="লেনদেন রিভার্স করুন"
+        subtitle="লেডজার এন্ট্রি কখনো মুছে ফেলা হয় না। বিপরীত এন্ট্রি যুক্ত করে ব্যালেন্স ফিরিয়ে আনা হয়।"
         size="sm"
       >
         <form onSubmit={handleConfirmReverse} className="space-y-3">
           {reverseError && (
-            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
+            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[12px] font-medium text-rose-800 dark:text-rose-300">
               {reverseError}
             </div>
           )}
 
           {reverseTarget && (
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1 text-xs">
-              <div className="font-bold text-slate-900 dark:text-white">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1 text-[13px]">
+              <div className="font-semibold text-slate-900 dark:text-white">
                 {reverseTarget.description}
               </div>
-              <div className="text-slate-500 dark:text-slate-400 font-mono">
-                {reverseTarget.date} • {fmt(reverseTarget.totalDebit)}
+              <div className="text-[12px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                {reverseTarget.date} · {fmt(reverseTarget.totalDebit)}
               </div>
             </div>
           )}
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              Mandatory Reversal Reason *
+            <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+              রিভার্সের কারণ *
             </label>
             <textarea
               required
               rows={3}
               value={reverseReason}
               onChange={(e) => setReverseReason(e.target.value)}
-              placeholder="Explain why this entry is being reversed..."
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
+              placeholder="কেন রিভার্স করছেন তা সংক্ষেপে লিখুন..."
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[13px] text-slate-900 dark:text-slate-100"
             />
           </div>
 
           {reversePredictedNegativeAccounts.length > 0 && (
-            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-xs">
-              <div className="font-bold text-rose-800 dark:text-rose-300">
-                Negative Balance Warning:{' '}
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-[12px]">
+              <div className="font-semibold text-rose-800 dark:text-rose-300">
+                সতর্কতা:{' '}
                 {reversePredictedNegativeAccounts.map((a) => `${a.name} → ${fmt(a.after)}`).join(', ')}
               </div>
-              <label className="inline-flex items-center gap-2 font-semibold text-rose-900 dark:text-rose-200 cursor-pointer">
+              <label className="inline-flex items-center gap-2 font-medium text-rose-900 dark:text-rose-200 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={reverseAllowOverdraft}
                   onChange={(e) => setReverseAllowOverdraft(e.target.checked)}
                   className="rounded border-rose-400"
                 />
-                <span>Super Admin Override: Allow negative balance</span>
+                <span>Super Admin ওভারড্রাফ্ট ওভাররাইড</span>
               </label>
               {reverseAllowOverdraft && (
                 <input
@@ -978,8 +1069,8 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                   required
                   value={reverseOverdraftReason}
                   onChange={(e) => setReverseOverdraftReason(e.target.value)}
-                  placeholder="Mandatory overdraft override reason (audited)..."
-                  className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                  placeholder="কারণ লিখুন (বাধ্যতামূলক)..."
+                  className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[12px]"
                 />
               )}
             </div>
@@ -987,16 +1078,15 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
 
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
             <Button type="button" variant="ghost" size="sm" onClick={() => setReverseTarget(null)}>
-              Cancel
+              বাতিল
             </Button>
             <Button type="submit" variant="danger" size="sm" isLoading={reversing} leftIcon={<RotateCcw size={13} />}>
-              Append Reversal Entry
+              রিভার্স নিশ্চিত করুন
             </Button>
           </div>
         </form>
       </Modal>
 
-      {/* Lazy Receipt Viewer Modal */}
       <FinReceiptModal entry={receiptTarget} onClose={() => setReceiptTarget(null)} />
     </div>
   );

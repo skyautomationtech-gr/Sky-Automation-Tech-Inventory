@@ -1250,7 +1250,7 @@ export async function exportFinanceTableToPdf(params: {
       pageEl.style.boxSizing = 'border-box';
       pageEl.style.backgroundColor = '#ffffff';
       pageEl.style.color = '#0f172a';
-      pageEl.style.fontFamily = 'Arial, Helvetica, sans-serif';
+      pageEl.style.fontFamily = "'Hind Siliguri', Arial, Helvetica, sans-serif";
       pageEl.style.display = 'flex';
       pageEl.style.flexDirection = 'column';
       pageEl.style.justifyContent = 'space-between';

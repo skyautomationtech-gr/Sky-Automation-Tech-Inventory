@@ -31,28 +31,20 @@ import {
 } from '../../finance/finDb';
 import { formatBDTAmount, roundMoney2 } from '../../finance/format';
 import { getDhakaIsoDate } from '../../utils/dhakaDate';
-import { Badge, Button, Card, EmptyState, Modal, useToast } from '../../design-system';
+import { Button, EmptyState, Modal, useToast } from '../../design-system';
 import { FinanceHeaderBar, FinanceTabId } from './FinanceHeaderBar';
 import { NumberInput } from './NumberInput';
+import {
+  AnimatedMoney,
+  FIN_ACCOUNT_ROLE_BN,
+  FIN_ACCOUNT_TYPE_BN,
+  formatCountDisplay,
+} from './finUiKit';
 
 interface FinanceAccountsViewProps {
   user: UserProfile;
   onNavigate: (tab: FinanceTabId) => void;
 }
-
-const ACCOUNT_TYPE_LABELS: Record<FinAccountType, string> = {
-  bank: 'Bank',
-  cash: 'Cash',
-  mfs: 'MFS / Wallet',
-};
-
-const ACCOUNT_ROLE_LABELS: Record<FinAccountRole, string> = {
-  main_bank: 'Main Settlement Bank',
-  cash: 'Cash Drawer',
-  collection_wallet: 'Collection Wallet',
-  reserve: 'Reserve',
-  other: 'Other',
-};
 
 export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
   user,
@@ -121,7 +113,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         setAccounts(loadedAccounts);
         setSummaryGlobal(loadedSummaryGlobal);
       } catch (err: any) {
-        const msg = err?.message || 'Failed to load Finance accounts.';
+        const msg = err?.message || 'অ্যাকাউন্ট তালিকা লোড করা যায়নি।';
         setErrorMsg(msg);
         showToast(msg, 'error');
       } finally {
@@ -189,7 +181,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     const totalPendingToBank = roundMoney2(
       pendingSweepWallets.reduce((sum, a) => sum + roundMoney2(a.currentBalance), 0)
     );
-    // Customer advance held dynamically sourced from atomic `fin_summary/global` (COA 2100 balance)
+    // Customer advance held sourced from existing atomic fin_summary/global (zero extra reads)
     const customerAdvanceHeld = settings.openingConfirmed
       ? roundMoney2(Math.max(0, summaryGlobal?.coa2100Balance ?? 0))
       : 0;
@@ -228,22 +220,22 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     const totalDeducted = roundMoney2(amt + fee);
 
     if (!(amt > 0)) {
-      setSweepError('Sweep amount must be greater than zero.');
+      setSweepError('পাঠানোর পরিমাণ শূন্যের বেশি হতে হবে।');
       return;
     }
     if (fee < 0) {
-      setSweepError('Fee cannot be negative.');
+      setSweepError('চার্জ ঋণাত্মক হতে পারবে না।');
       return;
     }
     if (totalDeducted > available) {
       if (!sweepAllowOverdraft) {
         setSweepError(
-          `Overdraft blocked: ${sweepTarget.name} has ${fmt(available)}, which is less than ${fmt(totalDeducted)} (sweep + fee). Enable Super Admin override if intentional.`
+          `পর্যাপ্ত ব্যালেন্স নেই: ${sweepTarget.name}-এ আছে ${fmt(available)}, প্রয়োজন ${fmt(totalDeducted)} (টাকা + চার্জ)।`
         );
         return;
       }
       if (!sweepOverdraftReason.trim()) {
-        setSweepError('Please enter a mandatory Super Admin overdraft override reason.');
+        setSweepError('ওভারড্রাফ্ট ওভাররাইডের কারণ লিখতে হবে।');
         return;
       }
     }
@@ -266,12 +258,12 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         user
       );
       setSweepTarget(null);
-      const msg = `Moved ${fmt(amt)} from ${sweepTarget.name} to ${cityBank?.name || 'City Bank'}${fee > 0 ? ` (+ ${fmt(fee)} fee)` : ''}.`;
+      const msg = `${sweepTarget.name} থেকে ${cityBank?.name || 'City Bank'}-এ ${fmt(amt)} পাঠানো হয়েছে${fee > 0 ? ` (চার্জ ${fmt(fee)})` : ''}।`;
       setToastMsg(msg);
       showToast(msg, 'success');
       await loadData(true);
     } catch (err: any) {
-      const msg = err?.message || 'Sweep failed.';
+      const msg = err?.message || 'City Bank-এ পাঠানো যায়নি।';
       setSweepError(msg);
       showToast(msg, 'error');
     } finally {
@@ -281,7 +273,10 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
 
   const openTransferModal = (defaultFromId?: string) => {
     const firstActive = activeAccounts[0]?.id || '';
-    const resolvedFrom = defaultFromId || (activeAccounts.find((a) => a.id !== 'city_bank')?.id || firstActive);
+    const resolvedFrom =
+      defaultFromId ||
+      activeAccounts.find((a) => a.id !== 'city_bank')?.id ||
+      firstActive;
     const resolvedTo =
       resolvedFrom === 'city_bank'
         ? activeAccounts.find((a) => a.id !== 'city_bank')?.id || ''
@@ -319,25 +314,25 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     setTransferError(null);
     const amt = roundMoney2(transferAmount ?? 0);
     if (!fromId || !toId) {
-      setTransferError('Select both source and destination accounts.');
+      setTransferError('প্রেরক ও প্রাপক উভয় অ্যাকাউন্ট নির্বাচন করুন।');
       return;
     }
     if (fromId === toId) {
-      setTransferError('Source and destination accounts cannot be the same.');
+      setTransferError('একই অ্যাকাউন্টে ট্রান্সফার করা যাবে না।');
       return;
     }
     if (!(amt > 0)) {
-      setTransferError('Enter a transfer amount greater than zero.');
+      setTransferError('ট্রান্সফারের পরিমাণ শূন্যের বেশি দিন।');
       return;
     }
     if (transferWillOverdraft && !transferAllowOverdraft) {
       setTransferError(
-        `Insufficient balance in ${transferFromAccount?.name} (becomes ${fmt(transferPredictedAfter || 0)}). Enable Super Admin override below if intentional.`
+        `${transferFromAccount?.name}-এ পর্যাপ্ত ব্যালেন্স নেই (পরে হবে ${fmt(transferPredictedAfter || 0)})।`
       );
       return;
     }
     if (transferAllowOverdraft && !transferOverdraftReason.trim()) {
-      setTransferError('Mandatory Super Admin overdraft override reason is required.');
+      setTransferError('ওভারড্রাফ্ট ওভাররাইডের কারণ লিখুন।');
       return;
     }
 
@@ -358,17 +353,17 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         user
       );
       setTransferOpen(false);
-      const msg = `Transfer of ${fmt(amt)} posted to ledger.`;
+      const msg = `${fmt(amt)} ট্রান্সফার লেডজারে যুক্ত হয়েছে।`;
       setToastMsg(msg);
       showToast(msg, 'success');
       await loadData(true);
     } catch (err: any) {
-      let msg = err?.message || 'Transfer failed.';
+      let msg = err?.message || 'ট্রান্সফার ব্যর্থ হয়েছে।';
       try {
         const parsed = JSON.parse(msg);
         if (parsed?.error) msg = parsed.error;
       } catch {
-        // plain error string
+        // plain string
       }
       setTransferError(msg);
       showToast(msg, 'error');
@@ -381,7 +376,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     e.preventDefault();
     setAddError(null);
     if (!newAccName.trim()) {
-      setAddError('Account name is required.');
+      setAddError('অ্যাকাউন্টের নাম লিখুন।');
       return;
     }
     setAddSubmitting(true);
@@ -400,12 +395,12 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       setNewAccName('');
       setNewAccNote('');
       setNewAccOpeningBal(0);
-      const msg = `Account "${created.name}" created.`;
+      const msg = `"${created.name}" অ্যাকাউন্ট তৈরি হয়েছে।`;
       setToastMsg(msg);
       showToast(msg, 'success');
       await loadData(true);
     } catch (err: any) {
-      const msg = err?.message || 'Failed to create account.';
+      const msg = err?.message || 'অ্যাকাউন্ট তৈরি করা যায়নি।';
       setAddError(msg);
       showToast(msg, 'error');
     } finally {
@@ -425,7 +420,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     if (!editTarget) return;
     setEditError(null);
     if (!editName.trim()) {
-      setEditError('Account name cannot be empty.');
+      setEditError('অ্যাকাউন্টের নাম খালি রাখা যাবে না।');
       return;
     }
     setEditSubmitting(true);
@@ -436,12 +431,12 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         user
       );
       setEditTarget(null);
-      const msg = `Updated "${editName.trim()}".`;
+      const msg = `"${editName.trim()}" আপডেট হয়েছে।`;
       setToastMsg(msg);
       showToast(msg, 'success');
       await loadData(true);
     } catch (err: any) {
-      const msg = err?.message || 'Failed to update account.';
+      const msg = err?.message || 'আপডেট করা যায়নি।';
       setEditError(msg);
       showToast(msg, 'error');
     } finally {
@@ -453,21 +448,21 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     setErrorMsg(null);
     try {
       await updateFinAccount(acc.id, { active: !acc.active }, user);
-      const msg = `${acc.name} ${acc.active ? 'deactivated' : 'reactivated'}.`;
+      const msg = `${acc.name} ${acc.active ? 'নিষ্ক্রিয়' : 'সক্রিয়'} করা হয়েছে।`;
       setToastMsg(msg);
       showToast(msg, 'success');
       await loadData(true);
     } catch (err: any) {
-      const msg = err?.message || 'Could not update account status.';
+      const msg = err?.message || 'স্ট্যাটাস পরিবর্তন করা যায়নি।';
       setErrorMsg(msg);
       showToast(msg, 'error');
     }
   };
 
   const renderAccountIcon = (type: FinAccountType) => {
-    if (type === 'bank') return <Landmark size={16} />;
-    if (type === 'cash') return <Wallet size={16} />;
-    return <Smartphone size={16} />;
+    if (type === 'bank') return <Landmark size={15} />;
+    if (type === 'cash') return <Wallet size={15} />;
+    return <Smartphone size={15} />;
   };
 
   return (
@@ -482,92 +477,103 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       />
 
       {toastMsg && (
-        <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+        <div className="fin-enter flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[13px] font-medium text-emerald-800 dark:text-emerald-300">
           <CheckCircle2 size={14} className="shrink-0" />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
+        <div className="fin-enter flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[13px] font-medium text-rose-800 dark:text-rose-300">
           <AlertCircle size={14} className="shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* Top KPI Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <Card padding="sm">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Total Company Cash
+      {/* Top 4 Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="fin-glass-card fin-enter rounded-xl px-3.5 py-3">
+          <div className="text-[12px] font-medium text-slate-600 dark:text-slate-400">
+            মোট কোম্পানির টাকা
           </div>
-          <div className="mt-1 text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-            {fmt(summary.totalCashAll)}
+          {loading && accounts.length === 0 ? (
+            <div className="mt-1.5 h-6 w-24 rounded-md bg-slate-200/80 dark:bg-slate-800 animate-pulse" />
+          ) : (
+            <div className="mt-0.5 text-[20px] sm:text-[22px] leading-tight font-semibold font-mono text-slate-900 dark:text-slate-100">
+              <AnimatedMoney value={summary.totalCashAll} format={settings.numberFormat} />
+            </div>
+          )}
+          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            {formatCountDisplay(activeAccounts.length, settings.numberFormat)}টি সক্রিয় অ্যাকাউন্ট
           </div>
-          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            Across {activeAccounts.length} active account{activeAccounts.length === 1 ? '' : 's'}
-          </div>
-        </Card>
+        </div>
 
-        <Card padding="sm">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Own Cash (Net of Advances)
+        <div className="fin-glass-card fin-enter-d1 rounded-xl px-3.5 py-3">
+          <div className="text-[12px] font-medium text-slate-600 dark:text-slate-400">
+            নিজের টাকা
           </div>
-          <div className="mt-1 text-xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-            {fmt(summary.totalOwnMoney)}
+          {loading && accounts.length === 0 ? (
+            <div className="mt-1.5 h-6 w-24 rounded-md bg-slate-200/80 dark:bg-slate-800 animate-pulse" />
+          ) : (
+            <div className="mt-0.5 text-[20px] sm:text-[22px] leading-tight font-semibold font-mono text-emerald-700 dark:text-emerald-400">
+              <AnimatedMoney value={summary.totalOwnMoney} format={settings.numberFormat} />
+            </div>
+          )}
+          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            অগ্রিম বাদে নিট
           </div>
-          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            {settings.openingConfirmed && !summaryGlobal
-              ? 'Unsplit until Summary Rebuild runs'
-              : 'Company owned liquidity'}
-          </div>
-        </Card>
+        </div>
 
-        <Card padding="sm">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Customer Advances Held
+        <div className="fin-glass-card fin-enter-d2 rounded-xl px-3.5 py-3">
+          <div
+            className="text-[12px] font-medium text-slate-600 dark:text-slate-400"
+            title="প্রি-অর্ডার গ্রাহকের অগ্রিম (COA 2100)"
+          >
+            গ্রাহকের অগ্রিম
           </div>
-          <div className="mt-1 text-xl font-bold font-mono tabular-nums text-amber-700 dark:text-amber-300">
-            {fmt(summary.customerAdvanceHeld)}
+          {loading && accounts.length === 0 ? (
+            <div className="mt-1.5 h-6 w-24 rounded-md bg-slate-200/80 dark:bg-slate-800 animate-pulse" />
+          ) : (
+            <div className="mt-0.5 text-[20px] sm:text-[22px] leading-tight font-semibold font-mono text-amber-700 dark:text-amber-300">
+              <AnimatedMoney value={summary.customerAdvanceHeld} format={settings.numberFormat} />
+            </div>
+          )}
+          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            প্রি-অর্ডার জমা
           </div>
-          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            {settings.openingConfirmed && !summaryGlobal ? (
-              <span className="text-amber-700 dark:text-amber-300 font-semibold">
-                Summary missing — rebuild needed
-              </span>
-            ) : (
-              'Pre-Order advance liability'
-            )}
-          </div>
-        </Card>
+        </div>
 
-        <Card padding="sm">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Wallets Pending to Bank
+        <div className="fin-glass-card fin-enter-d3 rounded-xl px-3.5 py-3">
+          <div className="text-[12px] font-medium text-slate-600 dark:text-slate-400">
+            ব্যাংকে যাওয়ার অপেক্ষায় থাকা ওয়ালেট
           </div>
-          <div className="mt-1 text-xl font-bold font-mono tabular-nums text-blue-700 dark:text-blue-400">
-            {fmt(summary.totalPendingToBank)}
+          {loading && accounts.length === 0 ? (
+            <div className="mt-1.5 h-6 w-24 rounded-md bg-slate-200/80 dark:bg-slate-800 animate-pulse" />
+          ) : (
+            <div className="mt-0.5 text-[20px] sm:text-[22px] leading-tight font-semibold font-mono text-sky-700 dark:text-sky-400">
+              <AnimatedMoney value={summary.totalPendingToBank} format={settings.numberFormat} />
+            </div>
+          )}
+          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            {formatCountDisplay(pendingSweepWallets.length, settings.numberFormat)}টি ওয়ালেটে
           </div>
-          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            MFS wallets awaiting bank sweep
-          </div>
-        </Card>
+        </div>
       </div>
 
       {/* Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-            Treasury Accounts
+        <div className="flex items-center gap-3">
+          <h2 className="text-[16px] font-semibold text-slate-900 dark:text-white tracking-tight">
+            অ্যাকাউন্টসমূহ
           </h2>
-          <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 cursor-pointer ml-2">
+          <label className="inline-flex items-center gap-1.5 text-[12px] text-slate-600 dark:text-slate-400 cursor-pointer">
             <input
               type="checkbox"
               checked={showInactive}
               onChange={(e) => setShowInactive(e.target.checked)}
-              className="rounded border-slate-300 text-[#D4AF37]"
+              className="rounded border-slate-300 dark:border-slate-700 text-[#D4AF37]"
             />
-            <span>Show inactive</span>
+            <span>নিষ্ক্রিয় দেখান</span>
           </label>
         </div>
 
@@ -575,275 +581,241 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
           <Button
             variant="secondary"
             size="sm"
+            className="fin-btn-motion whitespace-nowrap"
             disabled={activeAccounts.length < 2}
             onClick={() => openTransferModal()}
             leftIcon={<ArrowLeftRight size={14} />}
           >
-            Transfer Between Accounts
+            ট্রান্সফার
           </Button>
           <Button
             variant="primary"
             size="sm"
+            className="fin-btn-motion whitespace-nowrap"
             onClick={() => {
               setAddError(null);
               setAddOpen(true);
             }}
             leftIcon={<Plus size={14} />}
           >
-            Add Account
+            অ্যাকাউন্ট যোগ করুন
           </Button>
         </div>
       </div>
 
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {[1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="h-32 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 animate-pulse"
-            />
-          ))}
+      {loading && accounts.length === 0 ? (
+        <div className="space-y-3">
+          <div className="h-28 rounded-2xl fin-glass-card animate-pulse" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-28 rounded-xl fin-glass-card animate-pulse" />
+            ))}
+          </div>
         </div>
       ) : visibleAccounts.length === 0 ? (
-        <Card>
+        <div className="fin-glass-card rounded-2xl p-6">
           <EmptyState
             icon={<Landmark size={24} />}
-            title="No Treasury Accounts Yet"
-            description="No treasury accounts found. Use the Add Account button to create a bank or MFS wallet account."
+            title="কোনো অ্যাকাউন্ট পাওয়া যায়নি"
+            description="নতুন ব্যাংক বা MFS ওয়ালেট যোগ করতে উপরের 'অ্যাকাউন্ট যোগ করুন' বোতাম চাপুন।"
           />
-        </Card>
+        </div>
       ) : (
-        <div className="space-y-4">
-          {/* Primary Main Bank Card: City Bank */}
+        <div className="space-y-3.5">
+          {/* City Bank Main Card */}
           {cityBank && (
-            <Card
-              variant="flat"
-              padding="md"
-              className="border-[#D4AF37]/50 dark:border-[#D4AF37]/40 bg-linear-to-r from-[#D4AF37]/8 via-white to-white dark:from-[#D4AF37]/10 dark:via-slate-900 dark:to-slate-900"
-            >
+            <div className="fin-glass-hero fin-enter rounded-2xl p-4 sm:p-5">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="w-9 h-9 rounded-xl bg-slate-950 text-[#D4AF37] border border-[#D4AF37]/40 flex items-center justify-center">
+                <div className="space-y-2.5 min-w-0">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-slate-950 text-[#D4AF37] border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
                       <Landmark size={18} />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <h3 className="text-[17px] sm:text-[18px] font-semibold text-slate-900 dark:text-white tracking-tight">
                           {cityBank.name}
                         </h3>
-                        <Badge variant="gold" size="xs">Main Settlement Bank</Badge>
+                        <span className="text-[12px] text-slate-500 dark:text-slate-400">
+                          প্রধান ব্যাংক
+                        </span>
                         {cityBank.currentBalance < 0 && (
-                          <Badge variant="danger" size="xs">Negative / Overdraft</Badge>
+                          <span className="text-[12px] font-semibold text-rose-600 dark:text-rose-400">
+                            · ঋণাত্মক
+                          </span>
                         )}
-                        {!cityBank.active && <Badge variant="neutral" size="xs">Inactive</Badge>}
+                        {!cityBank.active && (
+                          <span className="text-[12px] text-slate-500">· নিষ্ক্রিয়</span>
+                        )}
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {cityBank.note || 'Primary SAT settlement account'} • Opening {fmt(cityBank.openingBalance)}
+                      <p className="text-[12px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        প্রারম্ভিক ব্যালেন্স {fmt(cityBank.openingBalance)}
                       </p>
                     </div>
                   </div>
 
-                  {/* City Bank Split Breakdown: Own Money vs Customer Advances */}
-                  <div className="flex flex-wrap items-center gap-4 pt-1">
-                    <div className="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80">
-                      <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
-                        Own Money:{' '}
-                      </span>
-                      <span className="text-xs font-mono font-bold tabular-nums text-emerald-900 dark:text-emerald-200">
+                  {/* Clean inline split without card-inside-card clutter */}
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13px] pt-0.5">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-slate-500 dark:text-slate-400">নিজের টাকা:</span>
+                      <span className="font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
                         {fmt(summary.cityBankOwnMoney)}
                       </span>
                     </div>
-                    <div className="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80">
-                      <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                        Customer Advances:{' '}
-                      </span>
-                      <span className="text-xs font-mono font-bold tabular-nums text-amber-900 dark:text-amber-200">
+                    <span className="hidden sm:inline text-slate-300 dark:text-slate-700">·</span>
+                    <div
+                      className="flex items-baseline gap-1.5"
+                      title="প্রি-অর্ডার গ্রাহকের অগ্রিম (COA 2100)"
+                    >
+                      <span className="text-slate-500 dark:text-slate-400">গ্রাহকের অগ্রিম:</span>
+                      <span className="font-mono font-semibold tabular-nums text-amber-700 dark:text-amber-300">
                         {fmt(summary.customerAdvanceHeld)}
                       </span>
-                      {settings.openingConfirmed && !summaryGlobal && (
-                        <span className="ml-1.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                          (Rebuild needed)
-                        </span>
-                      )}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:items-end justify-between gap-2">
-                  <div className="sm:text-right">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Total Bank Balance
+                <div className="flex flex-col sm:flex-row md:flex-col md:items-end justify-between gap-2.5 shrink-0">
+                  <div className="md:text-right">
+                    <div className="text-[12px] text-slate-500 dark:text-slate-400">
+                      মোট ব্যালেন্স
                     </div>
                     <div
-                      className={`text-2xl font-bold font-mono tabular-nums ${
+                      className={`text-[22px] sm:text-[24px] leading-tight font-semibold font-mono ${
                         cityBank.currentBalance < 0
                           ? 'text-rose-600 dark:text-rose-400'
                           : 'text-slate-900 dark:text-white'
                       }`}
                     >
-                      {fmt(cityBank.currentBalance)}
+                      <AnimatedMoney value={cityBank.currentBalance} format={settings.numberFormat} />
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex items-center gap-1.5">
                     <Button
                       variant="secondary"
                       size="xs"
+                      className="fin-btn-motion whitespace-nowrap"
                       disabled={!cityBank.active || activeAccounts.length < 2}
                       onClick={() => openTransferModal(cityBank.id)}
                       leftIcon={<ArrowLeftRight size={12} />}
                     >
-                      Transfer
+                      ট্রান্সফার
                     </Button>
                     <Button
                       variant="ghost"
                       size="xs"
+                      className="fin-btn-motion whitespace-nowrap"
                       onClick={() => openEditModal(cityBank)}
                       leftIcon={<Pencil size={12} />}
                     >
-                      Rename
+                      রিনেম
                     </Button>
                   </div>
                 </div>
               </div>
-            </Card>
+            </div>
           )}
 
-          {/* Collection Wallet & Bank Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {/* Compact Wallet Cards Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {otherAccounts.map((acc) => {
               const isLegacyCash = acc.id === 'cash_in_hand';
               const isNeg = roundMoney2(acc.currentBalance) < 0;
-              const pendingToBank =
-                acc.role === 'collection_wallet'
-                  ? Math.max(0, roundMoney2(acc.currentBalance))
-                  : 0;
               return (
-                <Card
+                <div
                   key={acc.id}
-                  padding="sm"
-                  className={`${!acc.active ? 'opacity-65' : ''} ${
+                  className={`fin-glass-card fin-card-hover fin-enter rounded-xl p-3.5 flex flex-col justify-between gap-3 ${
+                    !acc.active ? 'opacity-60' : ''
+                  } ${
                     isNeg || isLegacyCash
-                      ? 'border-rose-300 dark:border-rose-800/80 bg-rose-50/40 dark:bg-rose-950/20'
+                      ? 'border-rose-300/80 dark:border-rose-800/80'
                       : ''
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-[#E2C255] flex items-center justify-center shrink-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-[#E2C255] flex items-center justify-center shrink-0">
                         {renderAccountIcon(acc.type)}
                       </div>
                       <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                        <h3 className="text-[14px] font-semibold text-slate-900 dark:text-white truncate">
                           {acc.name}
                         </h3>
-                        <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                          <span>{ACCOUNT_TYPE_LABELS[acc.type]}</span>
-                          <span>•</span>
-                          <span>{ACCOUNT_ROLE_LABELS[acc.role]}</span>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {FIN_ACCOUNT_TYPE_BN[acc.type]}
+                          {!acc.active ? ' · নিষ্ক্রিয়' : ''}
+                          {isNeg ? ' · ঋণাত্মক' : ''}
                         </div>
                       </div>
                     </div>
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <Badge variant={acc.active ? 'success' : 'neutral'} size="xs">
-                        {acc.active ? 'Active' : 'Inactive'}
-                      </Badge>
-                      {isNeg && (
-                        <Badge variant="danger" size="xs">
-                          Negative
-                        </Badge>
-                      )}
-                      {isLegacyCash && (
-                        <Badge variant="warning" size="xs">
-                          Legacy Cash
-                        </Badge>
-                      )}
+
+                    <div
+                      className={`text-[17px] leading-tight font-semibold font-mono text-right shrink-0 ${
+                        isNeg
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      <AnimatedMoney value={acc.currentBalance} format={settings.numberFormat} />
                     </div>
                   </div>
 
                   {isLegacyCash && (
-                    <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-rose-100/80 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-[11px] font-semibold text-rose-800 dark:text-rose-200">
-                      Legacy non-zero balance. Reverse &amp; deactivate to ৳0.00 before using.
+                    <div className="px-2.5 py-1.5 rounded-lg bg-rose-50/90 dark:bg-rose-950/40 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                      পুরোনো ক্যাশ ব্যালেন্স। রিভার্স করে ০ করে নিষ্ক্রিয় করুন।
                     </div>
                   )}
 
-                  <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-end justify-between gap-2">
-                    <div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Current Balance
-                      </div>
-                      <div
-                        className={`text-lg font-bold font-mono tabular-nums ${
-                          isNeg
-                            ? 'text-rose-600 dark:text-rose-400'
-                            : 'text-slate-900 dark:text-white'
-                        }`}
-                      >
-                        {fmt(acc.currentBalance)}
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Pending to Bank
-                      </div>
-                      <div className="text-xs font-mono font-semibold tabular-nums text-blue-700 dark:text-blue-400">
-                        {fmt(pendingToBank)}
-                      </div>
-                    </div>
-                  </div>
-
-                  {acc.note && (
-                    <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {acc.note}
-                    </p>
-                  )}
-
-                  <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-1.5">
-                    <div className="flex flex-wrap items-center gap-1">
+                  <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {cityBank && cityBank.active && !isLegacyCash && (
                         <Button
                           variant="primary"
                           size="xs"
+                          className="fin-btn-motion whitespace-nowrap"
                           disabled={!acc.active || roundMoney2(acc.currentBalance) <= 0}
                           onClick={() => openSweepModal(acc)}
                           leftIcon={<ArrowUpRight size={12} />}
                         >
-                          Sweep to City Bank
+                          City Bank-এ পাঠান
                         </Button>
                       )}
                       {!isLegacyCash && (
                         <Button
                           variant="secondary"
                           size="xs"
+                          className="fin-btn-motion whitespace-nowrap"
                           disabled={!acc.active || activeAccounts.length < 2}
                           onClick={() => openTransferModal(acc.id)}
                           leftIcon={<ArrowLeftRight size={12} />}
                         >
-                          Transfer
+                          ট্রান্সফার
                         </Button>
                       )}
                     </div>
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="xs"
+
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
                         onClick={() => openEditModal(acc)}
-                        leftIcon={<Pencil size={12} />}
+                        title="রিনেম / এডিট"
+                        aria-label={`${acc.name} রিনেম করুন`}
+                        className="fin-btn-motion p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
                       >
-                        Rename
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="xs"
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void handleToggleActive(acc)}
-                        title={acc.active ? 'Deactivate account' : 'Reactivate account'}
-                        leftIcon={<Power size={12} />}
+                        title={acc.active ? 'নিষ্ক্রিয় করুন' : 'সক্রিয় করুন'}
+                        aria-label={acc.active ? `${acc.name} নিষ্ক্রিয় করুন` : `${acc.name} সক্রিয় করুন`}
+                        className="fin-btn-motion p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
                       >
-                        {acc.active ? 'Disable' : 'Enable'}
-                      </Button>
+                        <Power size={13} />
+                      </button>
                     </div>
                   </div>
-                </Card>
+                </div>
               );
             })}
           </div>
@@ -854,13 +826,13 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       <Modal
         isOpen={transferOpen}
         onClose={() => !transferSubmitting && setTransferOpen(false)}
-        title="Transfer Between Accounts"
-        subtitle="Posts an immutable double-entry ledger transfer and updates both balances atomically."
+        title="অ্যাকাউন্টে ট্রান্সফার"
+        subtitle="দুই অ্যাকাউন্টের ব্যালেন্স একসাথে ও নিরাপদে আপডেট হবে।"
         size="md"
       >
         <form onSubmit={handleSubmitTransfer} className="space-y-3">
           {transferError && (
-            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300 flex items-center gap-2">
+            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[12px] font-medium text-rose-800 dark:text-rose-300 flex items-center gap-2">
               <AlertCircle size={14} className="shrink-0" />
               <span>{transferError}</span>
             </div>
@@ -868,34 +840,34 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                From Account
+              <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                কোন অ্যাকাউন্ট থেকে
               </label>
               <select
                 value={fromId}
                 onChange={(e) => setFromId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs font-medium text-slate-900 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[13px] text-slate-900 dark:text-slate-100"
               >
                 {activeAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
-                    {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' — NEGATIVE' : ''}
+                    {acc.name} ({fmt(acc.currentBalance)})
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                To Account
+              <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                কোন অ্যাকাউন্টে
               </label>
               <select
                 value={toId}
                 onChange={(e) => setToId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs font-medium text-slate-900 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[13px] text-slate-900 dark:text-slate-100"
               >
                 {activeAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
-                    {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' — NEGATIVE' : ''}
+                    {acc.name} ({fmt(acc.currentBalance)})
                   </option>
                 ))}
               </select>
@@ -904,66 +876,65 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Amount (Bangla or English digits)
+              <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                পরিমাণ
               </label>
               <NumberInput
                 value={transferAmount}
                 onChange={setTransferAmount}
                 format={settings.numberFormat}
                 min={0}
-                ariaLabel="Transfer amount"
+                ariaLabel="ট্রান্সফারের পরিমাণ"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Date (Asia/Dhaka)
+              <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                তারিখ
               </label>
               <input
                 type="date"
                 value={transferDate}
                 onChange={(e) => setTransferDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] font-mono text-slate-900 dark:text-slate-100"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              Note / Settlement Reference
+            <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+              নোট / রেফারেন্স
             </label>
             <input
               type="text"
               value={transferNote}
               onChange={(e) => setTransferNote(e.target.value)}
-              placeholder="e.g. bKash daily bank settlement"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              placeholder="যেমন: দৈনিক bKash সেটেলমেন্ট"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
             />
           </div>
 
           {transferWillOverdraft && (
-            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-xs">
-              <div className="font-bold text-rose-800 dark:text-rose-300">
-                Overdraft Warning: {transferFromAccount?.name} will become{' '}
-                {fmt(transferPredictedAfter || 0)}.
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-[12px]">
+              <div className="font-semibold text-rose-800 dark:text-rose-300">
+                সতর্কতা: {transferFromAccount?.name}-এর ব্যালেন্স {fmt(transferPredictedAfter || 0)} হয়ে যাবে।
               </div>
-              <label className="inline-flex items-center gap-2 font-semibold text-rose-900 dark:text-rose-200 cursor-pointer">
+              <label className="inline-flex items-center gap-2 font-medium text-rose-900 dark:text-rose-200 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={transferAllowOverdraft}
                   onChange={(e) => setTransferAllowOverdraft(e.target.checked)}
                   className="rounded border-rose-400"
                 />
-                <span>Super Admin Overdraft Override (logs audit entry)</span>
+                <span>Super Admin ওভারড্রাফ্ট ওভাররাইড</span>
               </label>
               {transferAllowOverdraft && (
                 <input
                   type="text"
                   value={transferOverdraftReason}
                   onChange={(e) => setTransferOverdraftReason(e.target.value)}
-                  placeholder="Mandatory reason for negative balance override..."
-                  className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                  placeholder="কারণ লিখুন (বাধ্যতামূলক)..."
+                  className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[12px] text-slate-900 dark:text-slate-100"
                 />
               )}
             </div>
@@ -977,7 +948,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               disabled={transferSubmitting}
               onClick={() => setTransferOpen(false)}
             >
-              Cancel
+              বাতিল
             </Button>
             <Button
               type="submit"
@@ -986,7 +957,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               isLoading={transferSubmitting}
               leftIcon={<ArrowLeftRight size={14} />}
             >
-              Post Transfer
+              ট্রান্সফার নিশ্চিত করুন
             </Button>
           </div>
         </form>
@@ -996,68 +967,68 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       <Modal
         isOpen={addOpen}
         onClose={() => !addSubmitting && setAddOpen(false)}
-        title="Add Treasury Account"
-        subtitle="Create an additional bank, cash, or MFS wallet owned by Sky Automation Tech."
+        title="নতুন অ্যাকাউন্ট যোগ করুন"
+        subtitle="SAT-এর জন্য নতুন ব্যাংক, ক্যাশ বা MFS ওয়ালেট তৈরি করুন।"
         size="sm"
       >
         <form onSubmit={handleCreateAccount} className="space-y-3">
           {addError && (
-            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
+            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[12px] font-medium text-rose-800 dark:text-rose-300">
               {addError}
             </div>
           )}
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              Account Name *
+            <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+              অ্যাকাউন্টের নাম *
             </label>
             <input
               type="text"
               required
               value={newAccName}
               onChange={(e) => setNewAccName(e.target.value)}
-              placeholder="e.g. BRAC Bank or Upay"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              placeholder="যেমন: BRAC Bank বা Upay"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Account Type
+              <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                ধরন
               </label>
               <select
                 value={newAccType}
                 onChange={(e) => setNewAccType(e.target.value as FinAccountType)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
               >
-                <option value="bank">Bank</option>
-                <option value="cash">Cash</option>
-                <option value="mfs">MFS / Wallet</option>
+                <option value="bank">{FIN_ACCOUNT_TYPE_BN.bank}</option>
+                <option value="cash">{FIN_ACCOUNT_TYPE_BN.cash}</option>
+                <option value="mfs">{FIN_ACCOUNT_TYPE_BN.mfs}</option>
               </select>
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Role
+              <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                ভূমিকা
               </label>
               <select
                 value={newAccRole}
                 onChange={(e) => setNewAccRole(e.target.value as FinAccountRole)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
               >
-                <option value="collection_wallet">Collection Wallet</option>
-                <option value="main_bank">Main Bank</option>
-                <option value="cash">Cash Drawer</option>
-                <option value="reserve">Reserve</option>
-                <option value="other">Other</option>
+                <option value="collection_wallet">{FIN_ACCOUNT_ROLE_BN.collection_wallet}</option>
+                <option value="main_bank">{FIN_ACCOUNT_ROLE_BN.main_bank}</option>
+                <option value="cash">{FIN_ACCOUNT_ROLE_BN.cash}</option>
+                <option value="reserve">{FIN_ACCOUNT_ROLE_BN.reserve}</option>
+                <option value="other">{FIN_ACCOUNT_ROLE_BN.other}</option>
               </select>
             </div>
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              Initial Balance (Optional)
+            <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+              প্রারম্ভিক ব্যালেন্স (ঐচ্ছিক)
             </label>
             <NumberInput
               value={newAccOpeningBal}
@@ -1068,24 +1039,24 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              Note
+            <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+              নোট
             </label>
             <input
               type="text"
               value={newAccNote}
               onChange={(e) => setNewAccNote(e.target.value)}
-              placeholder="Optional description"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              placeholder="ঐচ্ছিক বিবরণ"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
             />
           </div>
 
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
             <Button type="button" variant="ghost" size="sm" onClick={() => setAddOpen(false)}>
-              Cancel
+              বাতিল
             </Button>
             <Button type="submit" variant="primary" size="sm" isLoading={addSubmitting}>
-              Create Account
+              তৈরি করুন
             </Button>
           </div>
         </form>
@@ -1095,48 +1066,48 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       <Modal
         isOpen={Boolean(editTarget)}
         onClose={() => !editSubmitting && setEditTarget(null)}
-        title={`Rename / Edit ${editTarget?.name || 'Account'}`}
-        subtitle="Accounts cannot be deleted to preserve ledger history."
+        title={`${editTarget?.name || 'অ্যাকাউন্ট'} রিনেম / এডিট`}
+        subtitle="লেডজার ইতিহাস অক্ষত রাখতে অ্যাকাউন্ট মুছে ফেলা যায় না।"
         size="sm"
       >
         <form onSubmit={handleSaveEdit} className="space-y-3">
           {editError && (
-            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
+            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[12px] font-medium text-rose-800 dark:text-rose-300">
               {editError}
             </div>
           )}
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              Display Name *
+            <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+              প্রদর্শিত নাম *
             </label>
             <input
               type="text"
               required
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              Note
+            <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+              নোট
             </label>
             <input
               type="text"
               value={editNote}
               onChange={(e) => setEditNote(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
             />
           </div>
 
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
             <Button type="button" variant="ghost" size="sm" onClick={() => setEditTarget(null)}>
-              Cancel
+              বাতিল
             </Button>
             <Button type="submit" variant="primary" size="sm" isLoading={editSubmitting}>
-              Save Changes
+              সংরক্ষণ করুন
             </Button>
           </div>
         </form>
@@ -1146,14 +1117,14 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       <Modal
         isOpen={Boolean(sweepTarget)}
         onClose={() => !sweepSubmitting && setSweepTarget(null)}
-        title={`Sweep ${sweepTarget?.name || 'Wallet'} to ${cityBank?.name || 'City Bank'}`}
-        subtitle="Moves money into City Bank cleanly without inflating Income or Expense. Any transfer fee posts separately as Expense (COA 5150)."
+        title={`${sweepTarget?.name || 'ওয়ালেট'} থেকে ${cityBank?.name || 'City Bank'}-এ পাঠান`}
+        subtitle="আয় বা ব্যয় না বাড়িয়েই টাকা ব্যাংকে যাবে। কোনো চার্জ থাকলে আলাদা ব্যয় হিসেবে যুক্ত হবে।"
         size="md"
       >
         {sweepTarget && (
           <form onSubmit={handleConfirmSweep} className="space-y-3">
             {sweepError && (
-              <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300 flex items-center gap-2">
+              <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[12px] font-medium text-rose-800 dark:text-rose-300 flex items-center gap-2">
                 <AlertCircle size={14} className="shrink-0" />
                 <span>{sweepError}</span>
               </div>
@@ -1173,75 +1144,80 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                        Amount to Move to City Bank *
+                      <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                        পাঠানোর পরিমাণ *
                       </label>
                       <NumberInput
                         value={sweepAmount}
                         onChange={setSweepAmount}
                         format={settings.numberFormat}
                         min={0}
-                        ariaLabel="Sweep amount"
+                        ariaLabel="পাঠানোর পরিমাণ"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                        MFS Transfer Charge / Fee (Optional)
+                      <label
+                        className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1"
+                        title="MFS ট্রান্সফার চার্জ (COA 5150)"
+                      >
+                        ট্রান্সফার চার্জ (ঐচ্ছিক)
                       </label>
                       <NumberInput
                         value={sweepFee}
                         onChange={setSweepFee}
                         format={settings.numberFormat}
                         min={0}
-                        ariaLabel="MFS transfer fee"
+                        ariaLabel="MFS ট্রান্সফার চার্জ"
                       />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                        Date (Asia/Dhaka)
+                      <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                        তারিখ
                       </label>
                       <input
                         type="date"
                         value={sweepDate}
                         onChange={(e) => setSweepDate(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] font-mono text-slate-900 dark:text-slate-100"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                        Note / Reference
+                      <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                        নোট / রেফারেন্স
                       </label>
                       <input
                         type="text"
                         value={sweepNote}
                         onChange={(e) => setSweepNote(e.target.value)}
-                        placeholder="e.g. Daily bKash settlement"
-                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                        placeholder="যেমন: দৈনিক bKash সেটেলমেন্ট"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
                       />
                     </div>
                   </div>
 
-                  {/* Exact Before/After Balance Preview */}
+                  {/* Before / After Preview */}
                   <div
-                    className={`rounded-xl border p-3 space-y-2 text-xs ${
+                    className={`rounded-xl border p-3 space-y-1.5 text-[13px] ${
                       isOverdraft
                         ? 'border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30'
                         : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950'
                     }`}
                   >
-                    <div className="font-bold text-slate-800 dark:text-slate-100">
-                      Exact Before &amp; After Preview
+                    <div className="font-semibold text-slate-800 dark:text-slate-100 text-[12px]">
+                      আগে ও পরের ব্যালেন্স
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-slate-600 dark:text-slate-300">{sweepTarget.name}</span>
                       <span
-                        className={`font-mono font-bold tabular-nums ${
-                          isOverdraft ? 'text-rose-700 dark:text-rose-300' : 'text-slate-900 dark:text-white'
+                        className={`font-mono font-semibold tabular-nums ${
+                          isOverdraft
+                            ? 'text-rose-700 dark:text-rose-300'
+                            : 'text-slate-900 dark:text-white'
                         }`}
                       >
                         {fmt(currSrc)} → {fmt(nextSrc)}
@@ -1251,36 +1227,36 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                       <span className="text-slate-600 dark:text-slate-300">
                         {cityBank?.name || 'City Bank'}
                       </span>
-                      <span className="font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                      <span className="font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
                         {fmt(currBank)} → {fmt(nextBank)}
                       </span>
                     </div>
                     {fee > 0 && (
                       <div className="text-[11px] text-amber-800 dark:text-amber-300 pt-1 border-t border-slate-200/70 dark:border-slate-800">
-                        Fee {fmt(fee)} posts atomically as Expense &ldquo;MFS transfer charge&rdquo; from {sweepTarget.name}.
+                        চার্জ {fmt(fee)} আলাদা ব্যয় হিসেবে {sweepTarget.name} থেকে কাটা হবে।
                       </div>
                     )}
                     {isOverdraft && (
                       <div className="space-y-2 pt-1.5 border-t border-rose-200 dark:border-rose-800">
-                        <div className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
-                          Overdraft Alert: {sweepTarget.name} only has {fmt(currSrc)} available (needed {fmt(totalDeduct)}).
+                        <div className="text-[12px] font-medium text-rose-700 dark:text-rose-300">
+                          {sweepTarget.name}-এ আছে {fmt(currSrc)}, প্রয়োজন {fmt(totalDeduct)}।
                         </div>
-                        <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-rose-900 dark:text-rose-200 cursor-pointer">
+                        <label className="inline-flex items-center gap-2 text-[12px] font-medium text-rose-900 dark:text-rose-200 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={sweepAllowOverdraft}
                             onChange={(e) => setSweepAllowOverdraft(e.target.checked)}
                             className="rounded border-rose-400"
                           />
-                          <span>Super Admin Overdraft Override (logs audit entry)</span>
+                          <span>Super Admin ওভারড্রাফ্ট ওভাররাইড</span>
                         </label>
                         {sweepAllowOverdraft && (
                           <input
                             type="text"
                             value={sweepOverdraftReason}
                             onChange={(e) => setSweepOverdraftReason(e.target.value)}
-                            placeholder="Mandatory reason for negative balance override..."
-                            className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                            placeholder="কারণ লিখুন (বাধ্যতামূলক)..."
+                            className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[12px] text-slate-900 dark:text-slate-100"
                           />
                         )}
                       </div>
@@ -1295,7 +1271,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                       disabled={sweepSubmitting}
                       onClick={() => setSweepTarget(null)}
                     >
-                      Cancel
+                      বাতিল
                     </Button>
                     <Button
                       type="submit"
@@ -1305,7 +1281,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                       isLoading={sweepSubmitting}
                       leftIcon={<ArrowUpRight size={14} />}
                     >
-                      Confirm Sweep
+                      নিশ্চিত করুন
                     </Button>
                   </div>
                 </>
