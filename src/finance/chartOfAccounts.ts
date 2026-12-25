@@ -606,6 +606,46 @@ export function buildManualIncomeExpenseLossLines(params: {
   return lines;
 }
 
+/**
+ * Pure builder for Historical Expense entries (affectsBalance: false).
+ * Posts Dr Expense (category COA code, default 5900) / Cr Opening Adjustment (3900).
+ * Intentionally carries NO cashAccountId so account balances, cash totals, and bank totals are untouched.
+ */
+export function buildHistoricalExpenseLines(params: {
+  amount: number;
+  categoryName: string;
+  coaCode?: string;
+  memo?: string;
+}): FinLedgerLine[] {
+  const safeAmount = roundMoney2(params.amount);
+  if (!(safeAmount > 0)) {
+    throw new Error('Historical expense amount must be greater than zero.');
+  }
+
+  const resolvedCode = params.coaCode || COA_CODES.EXPENSE_GENERAL;
+  const meta = COA_ACCOUNTS[resolvedCode];
+  const lines: FinLedgerLine[] = [
+    {
+      coaCode: resolvedCode,
+      coaName: params.categoryName || meta?.name || 'Expense',
+      category: 'expense',
+      debit: safeAmount,
+      credit: 0,
+      memo: params.memo,
+    },
+    {
+      coaCode: COA_CODES.OPENING_ADJUSTMENT,
+      coaName: 'Opening Adjustment',
+      category: 'equity',
+      debit: 0,
+      credit: safeAmount,
+      memo: params.memo || 'Historical expense offset (affectsBalance: false)',
+    },
+  ];
+  assertBalancedLines(lines);
+  return lines;
+}
+
 export function buildSweepAndFeeLines(params: {
   sourceAccount: Pick<FinAccount, 'id' | 'name'>;
   cityBankAccount: Pick<FinAccount, 'id' | 'name'>;

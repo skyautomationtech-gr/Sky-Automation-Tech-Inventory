@@ -111,6 +111,145 @@ export function createDefaultOpeningPayload(): FinOpeningWizardPayload {
   };
 }
 
+export const OPENING_SETUP_DATE = '2026-12-25';
+export const OPENING_SETUP_CITY_BANK_BALANCE = 4091.77;
+export const HISTORICAL_EXPENSE_DEFAULT_DATE = '2026-03-31';
+export const HISTORICAL_EXPENSE_DEFAULT_OWNER = 'SAT';
+export const HISTORICAL_EXPENSE_APPROX_NOTE = 'তারিখ আনুমানিক';
+
+export interface HistoricalExpensePreset {
+  idempotencyKey: string;
+  title: string;
+  amount: number;
+  date: string;
+  categoryName: string;
+  coaCode: string;
+  owner: string;
+  note: string;
+}
+
+/**
+ * Super Admin Opening Setup preset (City Bank = 4091.77 on 2026-12-25, all other accounts 0).
+ * Keeps createDefaultOpeningPayload() intact for existing Opening Wizard defaults & tests.
+ */
+export function createOpeningSetupPresetPayload(): FinOpeningWizardPayload {
+  return {
+    openingDate: OPENING_SETUP_DATE,
+    investmentAmount: 0,
+    cityBankBalance: OPENING_SETUP_CITY_BANK_BALANCE,
+    customerAdvanceAmount: 0,
+    cashInHandBalance: 0,
+    bkashBalance: 0,
+    nagadBalance: 0,
+    rocketBalance: 0,
+    redotpayBalance: 0,
+    expenses: [],
+    losses: [],
+    sakibulAmount: null,
+    customerDueOpening: 0,
+    supplierPayableOpening: 0,
+    courierReceivableOpening: 0,
+    customItems: [],
+  };
+}
+
+/**
+ * 9 Historical (pre-opening, affectsBalance:false) expense rows dated 2026-03-31, owner SAT.
+ * Exact total = 9839.
+ */
+export const HISTORICAL_EXPENSE_PRESETS: readonly HistoricalExpensePreset[] = [
+  {
+    idempotencyKey: 'hist_2026_03_redotpay',
+    title: 'Redot pay',
+    amount: 1581,
+    date: HISTORICAL_EXPENSE_DEFAULT_DATE,
+    categoryName: 'Payment/Card',
+    coaCode: '5100',
+    owner: HISTORICAL_EXPENSE_DEFAULT_OWNER,
+    note: HISTORICAL_EXPENSE_APPROX_NOTE,
+  },
+  {
+    idempotencyKey: 'hist_2026_03_road_bill',
+    title: 'Road bill',
+    amount: 1585,
+    date: HISTORICAL_EXPENSE_DEFAULT_DATE,
+    categoryName: 'Transport',
+    coaCode: '5200',
+    owner: HISTORICAL_EXPENSE_DEFAULT_OWNER,
+    note: HISTORICAL_EXPENSE_APPROX_NOTE,
+  },
+  {
+    idempotencyKey: 'hist_2026_03_poly',
+    title: 'পলি',
+    amount: 1000,
+    date: HISTORICAL_EXPENSE_DEFAULT_DATE,
+    categoryName: 'Packaging',
+    coaCode: '5300',
+    owner: HISTORICAL_EXPENSE_DEFAULT_OWNER,
+    note: HISTORICAL_EXPENSE_APPROX_NOTE,
+  },
+  {
+    idempotencyKey: 'hist_2026_03_mat',
+    title: 'ম্যাট',
+    amount: 500,
+    date: HISTORICAL_EXPENSE_DEFAULT_DATE,
+    categoryName: 'Packaging',
+    coaCode: '5300',
+    owner: HISTORICAL_EXPENSE_DEFAULT_OWNER,
+    note: HISTORICAL_EXPENSE_APPROX_NOTE,
+  },
+  {
+    idempotencyKey: 'hist_2026_03_a4_paper',
+    title: 'A4 paper',
+    amount: 400,
+    date: HISTORICAL_EXPENSE_DEFAULT_DATE,
+    categoryName: 'Office supplies',
+    coaCode: '5400',
+    owner: HISTORICAL_EXPENSE_DEFAULT_OWNER,
+    note: HISTORICAL_EXPENSE_APPROX_NOTE,
+  },
+  {
+    idempotencyKey: 'hist_2026_03_fb_boost',
+    title: 'FB boost',
+    amount: 390,
+    date: HISTORICAL_EXPENSE_DEFAULT_DATE,
+    categoryName: 'Marketing',
+    coaCode: '5500',
+    owner: HISTORICAL_EXPENSE_DEFAULT_OWNER,
+    note: HISTORICAL_EXPENSE_APPROX_NOTE,
+  },
+  {
+    idempotencyKey: 'hist_2026_03_watch_box',
+    title: 'বস্ত্র (ঘড়ি বস্ত্র)',
+    amount: 360,
+    date: HISTORICAL_EXPENSE_DEFAULT_DATE,
+    categoryName: 'Packaging',
+    coaCode: '5300',
+    owner: HISTORICAL_EXPENSE_DEFAULT_OWNER,
+    note: HISTORICAL_EXPENSE_APPROX_NOTE,
+  },
+  {
+    idempotencyKey: 'hist_2026_03_prev_poly',
+    title: 'আগের পলি',
+    amount: 1670,
+    date: HISTORICAL_EXPENSE_DEFAULT_DATE,
+    categoryName: 'Packaging',
+    coaCode: '5300',
+    owner: HISTORICAL_EXPENSE_DEFAULT_OWNER,
+    note: HISTORICAL_EXPENSE_APPROX_NOTE,
+  },
+  {
+    idempotencyKey: 'hist_2026_03_loss',
+    title: 'লস (Loss)',
+    amount: 2353,
+    date: HISTORICAL_EXPENSE_DEFAULT_DATE,
+    categoryName: 'Other',
+    coaCode: '5900',
+    owner: HISTORICAL_EXPENSE_DEFAULT_OWNER,
+    note: HISTORICAL_EXPENSE_APPROX_NOTE,
+  },
+];
+
 export function buildSeededAccounts(
   payload: FinOpeningWizardPayload,
   now: number,
@@ -467,7 +606,7 @@ export function buildOpeningLedgerEntries(params: {
         debit: cityBankTotal,
         credit: 0,
         cashAccountId: 'city_bank',
-        memo: 'Opening balance as of 2026-12-01',
+        memo: `Opening balance as of ${date}`,
       },
     ];
     if (advancePortion > 0) {

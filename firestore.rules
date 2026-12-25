@@ -1171,7 +1171,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'date', 'type', 'amount', 'category', 'description', 'note', 'lines', 'totalDebit', 'totalCredit',
-          'accountIds', 'isPreOpening', 'isOpening', 'sellingBrand', 'reversesEntryId', 'reversesEntryType',
+          'accountIds', 'isPreOpening', 'isOpening', 'isHistorical', 'historicalDateApprox', 'affectsBalance',
+          'sellingBrand', 'reversesEntryId', 'reversesEntryType',
           'reversesEntryDate', 'reversedByEntryId', 'reversalReason', 'pairedEntryId', 'batchId',
           'receiptUrl', 'receiptAttached', 'source', 'createdAt', 'createdBy', 'createdByName'
         ]) &&
@@ -1192,6 +1193,9 @@ service cloud.firestore {
         data.accountIds is list && data.accountIds.size() <= 15 &&
         data.isPreOpening is bool &&
         data.isOpening is bool &&
+        (!('isHistorical' in data) || data.isHistorical is bool) &&
+        (!('historicalDateApprox' in data) || data.historicalDateApprox is bool) &&
+        (!('affectsBalance' in data) || data.affectsBalance is bool) &&
         data.source is map &&
         (!('reversesEntryId' in data) || (data.reversesEntryId is string && data.reversesEntryId.size() <= 128)) &&
         (!('reversesEntryType' in data) || data.reversesEntryType in [
@@ -1390,6 +1394,7 @@ service cloud.firestore {
             request.resource.data.createdBy == request.auth.uid &&
             request.resource.data.isPreOpening == false &&
             request.resource.data.isOpening == false &&
+            (!('isHistorical' in request.resource.data) || request.resource.data.isHistorical == false) &&
             request.resource.data.type in ['sale', 'advance', 'reversal', 'adjustment', 'supplier_payment'] &&
             request.resource.data.source.type in ['order', 'pre_order_payment', 'supplier_payment']
           )

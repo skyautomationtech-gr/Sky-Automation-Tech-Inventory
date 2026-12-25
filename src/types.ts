@@ -2404,6 +2404,9 @@ export interface FinLedgerEntry {
   accountIds: string[];
   isPreOpening: boolean;
   isOpening: boolean;
+  isHistorical?: boolean;
+  historicalDateApprox?: boolean;
+  affectsBalance?: boolean;
   sellingBrand?: string;
   reversesEntryId?: string;
   reversesEntryType?: FinLedgerEntryType;

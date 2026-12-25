@@ -1395,6 +1395,7 @@ function AppContent() {
     'fin_courier',
     'fin_customer_due',
     'fin_opening',
+    'fin_opening_setup',
     'fin_settings',
   ]);
   const isUserSuperAdmin = user?.role === 'superadmin' || (user?.role as string) === 'super_admin';

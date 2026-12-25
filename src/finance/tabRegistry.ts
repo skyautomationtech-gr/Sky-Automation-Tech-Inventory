@@ -7,6 +7,7 @@ import {
   Truck,
   UserCheck,
   ClipboardCheck,
+  ShieldCheck,
   Settings2,
 } from 'lucide-react';
 import type { CompanySettings, Product, SubBrand, UserProfile } from '../types';
@@ -20,6 +21,7 @@ export type FinanceTabId =
   | 'fin_courier'
   | 'fin_customer_due'
   | 'fin_opening'
+  | 'fin_opening_setup'
   | 'fin_settings';
 
 export interface FinanceTabCommonProps {
@@ -82,6 +84,12 @@ const FinanceOpeningWizard = lazyWithRetry<ComponentType<FinanceTabCommonProps>>
   () => import('../components/Finance/FinanceOpeningWizard'),
   'src/components/Finance/FinanceOpeningWizard.tsx',
   { label: 'Finance Opening Balances' }
+);
+
+const FinanceOpeningSetupView = lazyWithRetry<ComponentType<FinanceTabCommonProps>>(
+  () => import('../components/Finance/FinanceOpeningSetupView'),
+  'src/components/Finance/FinanceOpeningSetupView.tsx',
+  { label: 'Finance Opening Setup' }
 );
 
 const FinanceSettingsView = lazyWithRetry<ComponentType<FinanceTabCommonProps>>(
@@ -173,6 +181,16 @@ const RAW_FINANCE_TABS: FinanceTabDefinition[] = [
     icon: ClipboardCheck,
     keywords: 'opening balances wizard capital pre-opening reconciliation',
     component: FinanceOpeningWizard,
+  },
+  {
+    id: 'fin_opening_setup',
+    slug: 'opening-setup',
+    label: 'Opening Setup',
+    route: '/finance/opening-setup',
+    order: 85,
+    icon: ShieldCheck,
+    keywords: 'opening setup preset city bank 4091.77 historical expenses 2026-03-31 sat',
+    component: FinanceOpeningSetupView,
   },
   {
     id: 'fin_settings',

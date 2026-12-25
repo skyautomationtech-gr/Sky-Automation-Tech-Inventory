@@ -638,14 +638,24 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                               <Badge variant={getTypeBadgeVariant(entry.type)} size="xs">
                                 {entry.type.replace(/_/g, ' ')}
                               </Badge>
+                              {entry.isHistorical && (
+                                <Badge variant="info" size="xs">
+                                  Historical
+                                </Badge>
+                              )}
                               {entry.isOpening && (
                                 <Badge variant="gold" size="xs">
                                   Opening
                                 </Badge>
                               )}
-                              {entry.isPreOpening && (
+                              {entry.isPreOpening && !entry.isHistorical && (
                                 <Badge variant="neutral" size="xs">
                                   Pre-Opening (Before 2026-12-01)
+                                </Badge>
+                              )}
+                              {entry.historicalDateApprox && (
+                                <Badge variant="warning" size="xs">
+                                  তারিখ আনুমানিক
                                 </Badge>
                               )}
                               {isReversed && (
@@ -814,11 +824,17 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                       <Badge variant={getTypeBadgeVariant(entry.type)} size="xs">
                         {entry.type.replace(/_/g, ' ')}
                       </Badge>
+                      {entry.isHistorical && (
+                        <Badge variant="info" size="xs">Historical</Badge>
+                      )}
                       {entry.isOpening && (
                         <Badge variant="gold" size="xs">Opening</Badge>
                       )}
-                      {entry.isPreOpening && (
+                      {entry.isPreOpening && !entry.isHistorical && (
                         <Badge variant="neutral" size="xs">Pre-Opening (Before 2026-12-01)</Badge>
+                      )}
+                      {entry.historicalDateApprox && (
+                        <Badge variant="warning" size="xs">তারিখ আনুমানিক</Badge>
                       )}
                       {isReversed && <Badge variant="danger" size="xs">Reversed</Badge>}
                     </div>

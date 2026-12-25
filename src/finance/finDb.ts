@@ -17,7 +17,13 @@ import {
 } from '../firebase/meteredFirestore';
 import type { QueryConstraint } from 'firebase/firestore';
 import { db } from '../firebase/config';
-import { handleFirestoreError, localStore, OperationType, sanitizeData } from '../firebase/sessionProfile';
+import {
+  handleFirestoreError,
+  isPermanentSuperAdminEmail,
+  localStore,
+  OperationType,
+  sanitizeData,
+} from '../firebase/sessionProfile';
 import { getDhakaIsoDate } from '../utils/dhakaDate';
 import type {
   FinAccount,
@@ -48,6 +54,7 @@ import type {
 import {
   NON_CASH_LOSS_ACCOUNT_ID,
   assertBalancedLines,
+  buildHistoricalExpenseLines,
   buildManualIncomeExpenseLossLines,
   buildReceivableAdjustmentLines,
   buildReceivableReceiptLines,
@@ -3085,4 +3092,357 @@ export async function rebuildFinSummariesFromLedgerBounded(params: {
     globalSummary: shouldWriteGlobal ? state.global : null,
   };
 }
+
+// ==========================================
+// HISTORICAL (affectsBalance: false) ENTRIES — SUPER ADMIN ONLY
+// ==========================================
+
+export interface HistoricalExpenseInput {
+  idempotencyKey: string;
+  title: string;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  categoryName: string;
+  coaCode?: string;
+  owner?: string;
+  note?: string;
+}
+
+export interface HistoricalExpenseBatchResult {
+  batchId: string;
+  postedEntries: FinLedgerEntry[];
+  skippedIds: string[];
+  totalPostedAmount: number;
+}
+
+export interface OpeningSetupPresetGuardResult {
+  canConfirm: boolean;
+  reasons: string[];
+  cityBankCount: number;
+  cityBankBalance: number | null;
+}
+
+export function isFinSuperAdminUser(
+  user: Partial<Pick<UserProfile, 'role' | 'email'>> | null | undefined
+): boolean {
+  if (!user) return false;
+  const role = String(user.role || '').trim().toLowerCase();
+  return role === 'superadmin' || role === 'super_admin' || isPermanentSuperAdminEmail(user.email);
+}
+
+export function assertFinSuperAdminUser(
+  user: Partial<Pick<UserProfile, 'role' | 'email'>> | null | undefined
+): void {
+  if (!isFinSuperAdminUser(user)) {
+    throw new Error('শুধুমাত্র Super Admin এই Historical / Opening Setup কাজটি করতে পারবেন।');
+  }
+}
+
+export function toHistoricalLedgerId(idempotencyKey: string): string {
+  const norm = normalizeIdFragment(idempotencyKey);
+  if (!norm) {
+    throw new Error('Historical expense idempotencyKey is required.');
+  }
+  return norm.startsWith('hist_') ? norm : `hist_${norm}`;
+}
+
+/**
+ * Pure builder for a Historical Expense ledger entry (affectsBalance: false).
+ * - Dr Expense (category COA code, default 5900) / Cr Opening Adjustment (3900)
+ * - accountIds: [] (zero effect on fin_accounts, cash totals, or bank totals)
+ * - Flags: isHistorical: true, isPreOpening: true, isOpening: false, historicalDateApprox: true, affectsBalance: false
+ */
+export function buildHistoricalExpenseLedgerEntry(params: {
+  input: HistoricalExpenseInput;
+  user: Pick<UserProfile, 'id' | 'email' | 'name'>;
+  batchId?: string;
+  createdAt?: number;
+}): FinLedgerEntry {
+  const { input, user } = params;
+  const cleanTitle = String(input.title || '').trim();
+  if (!cleanTitle) {
+    throw new Error('Historical expense description is required.');
+  }
+  const safeAmount = roundMoney2(Number(input.amount));
+  if (!(safeAmount > 0)) {
+    throw new Error(`Historical expense "${cleanTitle}": amount must be greater than zero.`);
+  }
+  const cleanDate = String(input.date || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    throw new Error(`Historical expense "${cleanTitle}": date must be YYYY-MM-DD.`);
+  }
+  const cleanCat = String(input.categoryName || 'Other').trim() || 'Other';
+  const cleanOwner = String(input.owner || 'SAT').trim() || 'SAT';
+  const baseNote = String(input.note || 'তারিখ আনুমানিক').trim();
+  const mergedNote = [
+    baseNote.includes('তারিখ আনুমানিক') ? baseNote : `${baseNote} · তারিখ আনুমানিক`,
+    `Owner: ${cleanOwner}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+    .slice(0, 300);
+
+  const ledgerId = toHistoricalLedgerId(input.idempotencyKey);
+  const lines = buildHistoricalExpenseLines({
+    amount: safeAmount,
+    categoryName: cleanCat,
+    coaCode: input.coaCode,
+    memo: `${cleanTitle} (${mergedNote})`,
+  });
+  const totals = assertBalancedLines(lines);
+  const createdAt = params.createdAt ?? Date.now();
+
+  return {
+    id: ledgerId,
+    date: cleanDate,
+    type: 'expense',
+    amount: totals.totalDebit,
+    category: cleanCat.slice(0, 120),
+    description: cleanTitle.slice(0, 400),
+    note: mergedNote,
+    lines,
+    totalDebit: totals.totalDebit,
+    totalCredit: totals.totalCredit,
+    accountIds: [],
+    isPreOpening: true,
+    isOpening: false,
+    isHistorical: true,
+    historicalDateApprox: true,
+    affectsBalance: false,
+    sellingBrand: cleanOwner.slice(0, 40),
+    ...(params.batchId ? { batchId: params.batchId } : {}),
+    source: {
+      type: 'manual_expense',
+      id: ledgerId,
+      note: 'Historical expense — affectsBalance:false',
+    },
+    createdAt,
+    createdBy: user.id,
+    createdByName: user.name || user.email || 'Super Admin',
+  };
+}
+
+/**
+ * Pure safety guard for the Super Admin Opening Setup preset (City Bank = 4091.77, 2026-12-25).
+ * Blocks posting if non-Super Admin, already confirmed, City Bank duplicated/missing (when accounts exist),
+ * or City Bank balance !== 0.
+ */
+export function evaluateOpeningSetupPresetGuard(params: {
+  settings: Pick<FinSettings, 'openingConfirmed'>;
+  accounts: Array<Pick<FinAccount, 'id' | 'name' | 'currentBalance'>>;
+  user: Partial<Pick<UserProfile, 'role' | 'email'>> | null | undefined;
+}): OpeningSetupPresetGuardResult {
+  const { settings, accounts, user } = params;
+  const reasons: string[] = [];
+
+  if (!isFinSuperAdminUser(user)) {
+    reasons.push('শুধুমাত্র Super Admin এই অপারেশনটি করতে পারবেন।');
+  }
+  if (settings.openingConfirmed) {
+    reasons.push('Opening Balance আগেই confirm ও lock করা আছে। নতুন করে বসানো যাবে না।');
+  }
+
+  const cityBankMatches = (accounts || []).filter((acc) => {
+    const idNorm = String(acc.id || '').trim().toLowerCase();
+    const nameNorm = String(acc.name || '').trim().toLowerCase();
+    return idNorm === 'city_bank' || nameNorm === 'city bank';
+  });
+
+  if (accounts.length > 0 && cityBankMatches.length === 0) {
+    reasons.push('বিদ্যমান অ্যাকাউন্ট তালিকায় "City Bank" পাওয়া যায়নি।');
+  } else if (cityBankMatches.length > 1) {
+    reasons.push(`একাধিক "City Bank" অ্যাকাউন্ট পাওয়া গেছে (${cityBankMatches.length}টি)। আগে ডুপ্লিকেট ঠিক করুন।`);
+  } else if (cityBankMatches.length === 1) {
+    const bal = roundMoney2(Number(cityBankMatches[0].currentBalance || 0));
+    if (bal !== 0) {
+      reasons.push(`"City Bank"-এর বর্তমান ব্যালেন্স ৳${bal.toFixed(2)} (০ নয়)। তাই Opening Balance বসানো নিষ্ক্রিয়।`);
+    }
+  }
+
+  const cityBankBalance =
+    cityBankMatches.length === 1 ? roundMoney2(Number(cityBankMatches[0].currentBalance || 0)) : null;
+
+  return {
+    canConfirm: reasons.length === 0,
+    reasons,
+    cityBankCount: cityBankMatches.length,
+    cityBankBalance,
+  };
+}
+
+/**
+ * Bounded point-lookup of deterministic historical ledger IDs (never lists fin_ledger).
+ */
+export async function checkExistingHistoricalLedgerIds(
+  idempotencyKeys: string[]
+): Promise<string[]> {
+  const uniqueIds = Array.from(
+    new Set(
+      (idempotencyKeys || [])
+        .map((k) => {
+          try {
+            return toHistoricalLedgerId(k);
+          } catch {
+            return '';
+          }
+        })
+        .filter(Boolean)
+    )
+  ).slice(0, 30);
+
+  if (uniqueIds.length === 0) return [];
+  const snap = await getDocs(
+    query(
+      collection(db, FIN_COLLECTIONS.LEDGER),
+      where(documentId(), 'in', uniqueIds),
+      limit(30)
+    )
+  );
+  return snap.docs.map((d) => d.id);
+}
+
+/**
+ * Super Admin-only idempotent batch writer for Historical Expense entries (affectsBalance: false).
+ * - Never reads or writes fin_accounts.
+ * - Uses deterministic ledger IDs so double-clicks / reruns skip existing entries cleanly.
+ * - Writes fin_ledger, updates fin_summary (daily + global), and records fin_audit.
+ */
+export async function postHistoricalExpensesBatch(
+  params: {
+    rows: HistoricalExpenseInput[];
+  },
+  user: Pick<UserProfile, 'id' | 'email' | 'name' | 'role'>
+): Promise<HistoricalExpenseBatchResult> {
+  assertFinSuperAdminUser(user);
+
+  const rawRows = params.rows || [];
+  if (!Array.isArray(rawRows) || rawRows.length === 0) {
+    throw new Error('কমপক্ষে একটি Historical খরচ নির্বাচন করুন।');
+  }
+  if (rawRows.length > 25) {
+    throw new Error('একবারে সর্বোচ্চ ২৫টি Historical খরচ বসানো যাবে।');
+  }
+
+  const now = Date.now();
+  const batchId = `hist_batch_${now}_${buildRandomSuffix()}`;
+
+  // Validate & intra-batch deduplicate by deterministic ledgerId
+  const seenKeys = new Set<string>();
+  const uniqueCandidates: Array<{ ledgerId: string; input: HistoricalExpenseInput }> = [];
+  const skippedIds: string[] = [];
+
+  for (const row of rawRows) {
+    const ledgerId = toHistoricalLedgerId(row.idempotencyKey);
+    if (seenKeys.has(ledgerId)) {
+      skippedIds.push(ledgerId);
+      continue;
+    }
+    seenKeys.add(ledgerId);
+    // Validate early before opening transaction
+    buildHistoricalExpenseLedgerEntry({
+      input: row,
+      user,
+      batchId,
+      createdAt: now,
+    });
+    uniqueCandidates.push({ ledgerId, input: row });
+  }
+
+  const path = FIN_COLLECTIONS.LEDGER;
+
+  try {
+    const result = await runTransaction(db, async (tx) => {
+      const uniqueDates = Array.from(
+        new Set(uniqueCandidates.map((c) => c.input.date).filter(Boolean))
+      );
+
+      // Reads: ONLY deterministic fin_ledger refs + fin_summary refs. Zero fin_accounts reads/writes!
+      const [existingSnaps, summaryState] = await Promise.all([
+        Promise.all(
+          uniqueCandidates.map((c) => tx.get(doc(db, FIN_COLLECTIONS.LEDGER, c.ledgerId)))
+        ),
+        readFinSummaryRefsInTransaction(tx, uniqueDates, now),
+      ]);
+
+      const postedEntries: FinLedgerEntry[] = [];
+      const txSkippedIds: string[] = [...skippedIds];
+      let totalPostedAmount = 0;
+
+      uniqueCandidates.forEach((candidate, idx) => {
+        if (existingSnaps[idx]?.exists()) {
+          txSkippedIds.push(candidate.ledgerId);
+          return;
+        }
+        const entry = buildHistoricalExpenseLedgerEntry({
+          input: candidate.input,
+          user,
+          batchId,
+          createdAt: now + idx,
+        });
+        postedEntries.push(entry);
+        totalPostedAmount = roundMoney2(totalPostedAmount + entry.amount);
+        applyLedgerEntryToSummaryState({ state: summaryState, entry, now });
+        tx.set(doc(db, FIN_COLLECTIONS.LEDGER, entry.id), sanitizeData(entry));
+      });
+
+      if (postedEntries.length > 0) {
+        const audit = buildAuditEntry({
+          id: `audit_${batchId}`,
+          action: rawRows.length > 1 ? 'BATCH_LEDGER_POSTED' : 'LEDGER_POSTED',
+          targetCollection: FIN_COLLECTIONS.LEDGER,
+          targetId: postedEntries.length === 1 ? postedEntries[0].id : batchId,
+          summary: `Posted ${postedEntries.length} historical expense(s) totaling ৳${totalPostedAmount.toFixed(2)} (affectsBalance: false${txSkippedIds.length > 0 ? `, skipped ${txSkippedIds.length} duplicate(s)` : ''})`,
+          details: {
+            batchId,
+            isHistorical: true,
+            isPreOpening: true,
+            isOpening: false,
+            historicalDateApprox: true,
+            affectsBalance: false,
+            postedCount: postedEntries.length,
+            skippedCount: txSkippedIds.length,
+            skippedIds: txSkippedIds,
+            postedIds: postedEntries.map((e) => e.id),
+            totalPostedAmount,
+          },
+          user,
+          createdAt: now,
+        });
+        tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
+        writeFinSummaryStateInTransaction(tx, summaryState);
+      }
+
+      return {
+        batchId,
+        postedEntries,
+        skippedIds: txSkippedIds,
+        totalPostedAmount,
+      };
+    });
+
+    if (result.postedEntries.length > 0) {
+      invalidateFinCache(['aggregations', 'summaryGlobal', 'summaryDaily', 'ledgerPages']);
+    }
+    return result;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+/**
+ * Super Admin-only idempotent single Historical Expense entry helper (affectsBalance: false).
+ */
+export async function postHistoricalExpenseTransaction(
+  input: HistoricalExpenseInput,
+  user: Pick<UserProfile, 'id' | 'email' | 'name' | 'role'>
+): Promise<{ entry: FinLedgerEntry | null; skipped: boolean; ledgerId: string }> {
+  const ledgerId = toHistoricalLedgerId(input.idempotencyKey);
+  const res = await postHistoricalExpensesBatch({ rows: [input] }, user);
+  return {
+    entry: res.postedEntries[0] || null,
+    skipped: res.postedEntries.length === 0,
+    ledgerId,
+  };
+}
+
 

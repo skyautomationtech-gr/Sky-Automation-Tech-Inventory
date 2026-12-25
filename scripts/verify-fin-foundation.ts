@@ -124,9 +124,10 @@ function run() {
       'fin_courier',
       'fin_customer_due',
       'fin_opening',
+      'fin_opening_setup',
       'fin_settings',
     ],
-    'Finance sidebar items must match the exact Prompt 3B order'
+    'Finance sidebar items must match the exact order including Opening Setup'
   );
   assert.equal(findActiveNavigationMatch(superAdminSidebar, 'fin_income_expense')?.group.id, 'finance');
   assert.equal(findActiveNavigationMatch(superAdminSidebar, 'fin_courier')?.group.id, 'finance');
@@ -148,6 +149,7 @@ function run() {
       'fin_courier',
       'fin_customer_due',
       'fin_opening',
+      'fin_opening_setup',
       'fin_settings',
     ]
   );

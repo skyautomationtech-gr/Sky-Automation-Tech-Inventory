@@ -1385,14 +1385,24 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                                   {entry.category}
                                 </span>
                               )}
+                              {entry.isHistorical && (
+                                <Badge variant="info" size="xs">
+                                  Historical
+                                </Badge>
+                              )}
                               {entry.isOpening && (
                                 <Badge variant="gold" size="xs">
                                   Opening
                                 </Badge>
                               )}
-                              {entry.isPreOpening && (
+                              {entry.isPreOpening && !entry.isHistorical && (
                                 <Badge variant="neutral" size="xs">
                                   Pre-Opening
+                                </Badge>
+                              )}
+                              {entry.historicalDateApprox && (
+                                <Badge variant="warning" size="xs">
+                                  তারিখ আনুমানিক
                                 </Badge>
                               )}
                               {isReversed && (
@@ -1564,9 +1574,19 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                           {entry.category}
                         </Badge>
                       )}
-                      {entry.isPreOpening && (
+                      {entry.isHistorical && (
+                        <Badge variant="info" size="xs">
+                          Historical
+                        </Badge>
+                      )}
+                      {entry.isPreOpening && !entry.isHistorical && (
                         <Badge variant="neutral" size="xs">
                           Pre-Opening
+                        </Badge>
+                      )}
+                      {entry.historicalDateApprox && (
+                        <Badge variant="warning" size="xs">
+                          তারিখ আনুমানিক
                         </Badge>
                       )}
                       {isReversed && (
