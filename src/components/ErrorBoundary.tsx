@@ -1,5 +1,9 @@
 import React, { ReactNode } from 'react';
-import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
+import { AlertTriangle, RefreshCw, Home, RotateCcw } from 'lucide-react';
+import {
+  clearAssetCacheAndHardReload,
+  isChunkOrStaleExportError,
+} from '../utils/lazyWithRetry';
 
 interface Props {
   children: ReactNode;
@@ -29,14 +33,24 @@ export class ErrorBoundary extends (React.Component as any) {
   }
 
   handleReset = () => {
+    const err = this.state.error;
+    if (isChunkOrStaleExportError(err)) {
+      void clearAssetCacheAndHardReload();
+      return;
+    }
     this.setState({ hasError: false, error: null });
     if (this.props.onReset) {
       this.props.onReset();
     }
   };
 
+  handleHardRefresh = () => {
+    void clearAssetCacheAndHardReload();
+  };
+
   render() {
     if (this.state.hasError) {
+      const isStaleChunk = isChunkOrStaleExportError(this.state.error);
       if (this.props.compact) {
         return (
           <div className="p-3 m-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 space-y-2 text-left">
@@ -65,11 +79,11 @@ export class ErrorBoundary extends (React.Component as any) {
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 dark:bg-amber-400 dark:text-slate-950 text-white text-xs font-semibold rounded-lg cursor-pointer"
               >
                 <RefreshCw size={12} />
-                Retry
+                {isStaleChunk ? 'Refresh App' : 'Retry'}
               </button>
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={this.handleHardRefresh}
                 className="flex items-center gap-1 px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg cursor-pointer"
               >
                 Reload
@@ -88,7 +102,9 @@ export class ErrorBoundary extends (React.Component as any) {
             {this.props.fallbackTitle || 'Something went wrong in this section'}
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mb-4">
-            An unexpected error occurred while loading this view. You can reload the section or navigate back safely.
+            {isStaleChunk
+              ? 'An updated version of the app was deployed or a cached page chunk is outdated. Clear Cache & Reload to load the latest files.'
+              : 'An unexpected error occurred while loading this view. You can reload the section or navigate back safely.'}
           </p>
           {this.props.modulePath && (
             <p className="text-xs font-mono bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 mb-3 max-w-lg break-all">
@@ -100,18 +116,18 @@ export class ErrorBoundary extends (React.Component as any) {
               {this.state.error.message}
             </p>
           )}
-          <div className="flex gap-3">
+          <div className="flex flex-wrap justify-center gap-3">
             <button
               type="button"
               onClick={this.handleReset}
               className="flex items-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-slate-950 text-white text-sm font-semibold rounded-xl shadow-xs transition-colors cursor-pointer"
             >
-              <RefreshCw size={16} />
-              Retry
+              {isStaleChunk ? <RotateCcw size={16} /> : <RefreshCw size={16} />}
+              {isStaleChunk ? 'Clear Cache & Reload' : 'Retry'}
             </button>
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={this.handleHardRefresh}
               className="flex items-center gap-2 px-5 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold rounded-xl transition-colors cursor-pointer"
             >
               <Home size={16} />

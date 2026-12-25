@@ -57,7 +57,7 @@ export default defineConfig(() => {
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/__/],
+          navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/__/, /^\/assets\//],
           maximumFileSizeToCacheInBytes: 2 * 1024 * 1024, // 2 MB app-shell cap
           // Precache ONLY the app shell (index.html, entry CSS/JS); includeAssets & manifest are added automatically by VitePWA
           globPatterns: [
@@ -82,15 +82,16 @@ export default defineConfig(() => {
             {
               urlPattern: ({ sameOrigin, url }) =>
                 sameOrigin && /^\/assets\/.*\.(?:js|css)$/i.test(url.pathname),
-              handler: 'StaleWhileRevalidate',
+              handler: 'NetworkFirst',
               options: {
                 cacheName: 'sat-erp-shell-v2-assets',
+                networkTimeoutSeconds: 4,
                 expiration: {
                   maxEntries: 80,
                   maxAgeSeconds: 60 * 60 * 24 * 14,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
               },
             },
@@ -112,7 +113,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: process.env.DISABLE_HMR !== 'true',
+          enabled: false,
           type: 'module',
         },
       }),

@@ -3186,10 +3186,10 @@ export default function CompanySettingsView({
         </div>
       </div>
 
-      {/* Stationary Bottom Action Bar (fixed in place, independent of page scroll) */}
-      {isSuperAdmin && (
+      {/* Stationary Bottom Action Bar (fixed in place, shown only when there are unsaved changes or save success pulse) */}
+      {isSuperAdmin && (dirtyCount > 0 || saveSuccessPulse) && (
         <div
-          className="shrink-0 z-20 px-4 md:px-6 lg:px-8 py-2.5 border-t backdrop-blur-md"
+          className="shrink-0 z-20 px-4 md:px-6 lg:px-8 py-2.5 border-t backdrop-blur-md cs-sticky-enter"
           style={{
             borderColor: 'var(--color-border-subtle)',
             backgroundColor: 'var(--glass-bg)',
