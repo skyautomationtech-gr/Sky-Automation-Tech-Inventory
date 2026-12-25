@@ -554,43 +554,6 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         </Card>
       </div>
 
-      {/* Waiting to be moved to City Bank Banner (Zero Extra Reads) */}
-      {!loading && cityBank && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/85 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="space-y-0.5">
-            <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <ArrowUpRight size={14} className="text-[#D4AF37]" />
-              <span>
-                Waiting to be moved to City Bank:{' '}
-                <span className="font-mono tabular-nums text-blue-700 dark:text-blue-400">
-                  {fmt(summary.totalPendingToBank)}
-                </span>
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              {pendingSweepWallets.length > 0
-                ? 'Click any MFS wallet below to sweep funds into City Bank cleanly without creating income or expense.'
-                : 'All MFS collection wallets currently stand at ৳0.00 pending sweep.'}
-            </p>
-          </div>
-          {pendingSweepWallets.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {pendingSweepWallets.map((w) => (
-                <button
-                  key={w.id}
-                  type="button"
-                  onClick={() => openSweepModal(w)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-200 dark:border-blue-800/80 bg-blue-50/70 dark:bg-blue-950/35 text-xs font-semibold text-blue-800 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors cursor-pointer"
-                >
-                  <span>{w.name}</span>
-                  <span className="font-mono tabular-nums">{fmt(w.currentBalance)}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">

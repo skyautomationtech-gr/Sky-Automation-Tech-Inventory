@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Landmark,
   RefreshCw,
-  ShieldCheck,
 } from 'lucide-react';
 import type { FinNumberDisplayFormat, FinSettings } from '../../types';
 import {
@@ -26,7 +25,6 @@ export const FinanceHeaderBar: React.FC<FinanceHeaderBarProps> = ({
   onNavigate,
   loading = false,
   onRefresh,
-  numberFormat,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const tabButtonRefs = useRef<Partial<Record<FinanceTabId, HTMLButtonElement | null>>>({});
@@ -86,20 +84,11 @@ export const FinanceHeaderBar: React.FC<FinanceHeaderBarProps> = ({
             <Landmark size={15} />
           </div>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight">
-                SAT Finance &amp; Treasury
-              </h1>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-[#E2C255]">
-                <ShieldCheck size={12} />
-                <span>Super Admin Only</span>
-              </span>
-            </div>
+            <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight">
+              SAT Finance &amp; Treasury
+            </h1>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              Sky Automation Tech (SAT) · Asia/Dhaka Ledger ·{' '}
-              <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                {numberFormat === 'bn' ? '১২৩.৫০ BN' : '123.50 EN'}
-              </span>
+              Sky Automation Tech (SAT) · Asia/Dhaka Ledger
             </p>
           </div>
         </div>

@@ -7,8 +7,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Sliders,
-  ShieldAlert,
-  RotateCcw,
 } from 'lucide-react';
 import type {
   FinAccount,
@@ -28,11 +26,6 @@ import {
   upsertFinCourier,
 } from '../../finance/finDb';
 import { formatBDTAmount } from '../../finance/format';
-import {
-  FINANCE_MAX_READS_PER_MIN,
-  getScreenReadsLastMinute,
-  resetFinanceQuotaCap,
-} from '../../firebase/meteredFirestore';
 import { Badge, Button, Card, EmptyState, Modal, useToast } from '../../design-system';
 import { FinanceHeaderBar, FinanceTabId } from './FinanceHeaderBar';
 
@@ -80,14 +73,6 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
   const [savingSettings, setSavingSettings] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [readsPerMin, setReadsPerMin] = useState(() => getScreenReadsLastMinute('Finance'));
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setReadsPerMin(getScreenReadsLastMinute('Finance'));
-    }, 1500);
-    return () => window.clearInterval(id);
-  }, []);
 
   // Add/Edit Courier Modal
   const [courierModalOpen, setCourierModalOpen] = useState(false);
@@ -739,47 +724,6 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
             </table>
           </div>
         )}
-      </Card>
-
-      {/* Finance Read Cap (500/min Protection) */}
-      <Card
-        header={
-          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-            <div className="flex items-center gap-2">
-              <ShieldAlert size={15} className="text-[#D4AF37]" />
-              <div>
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100">
-                  Finance Per-Minute Read Cap
-                </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Manual scanners (Balance Integrity, Summary Rebuild, Backfill) only run when explicitly clicked and confirmed.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Badge variant={readsPerMin >= FINANCE_MAX_READS_PER_MIN ? 'danger' : 'neutral'} size="xs">
-                Finance Reads: {readsPerMin}/{FINANCE_MAX_READS_PER_MIN} per min
-              </Badge>
-              <Button
-                variant="outline"
-                size="xs"
-                onClick={() => {
-                  resetFinanceQuotaCap();
-                  setReadsPerMin(getScreenReadsLastMinute('Finance'));
-                  showToast('Finance per-minute read cap counter reset.', 'success');
-                }}
-                leftIcon={<RotateCcw size={11} />}
-              >
-                Reset Counter
-              </Button>
-            </div>
-          </div>
-        }
-        padding="md"
-      >
-        <p className="text-xs text-slate-600 dark:text-slate-300">
-          Zero background listeners run in Finance. Automatic daily read protection caps Finance to {FINANCE_MAX_READS_PER_MIN} reads/minute so runaway scans cannot exhaust quota.
-        </p>
       </Card>
 
       {/* Add / Edit Courier Modal */}
