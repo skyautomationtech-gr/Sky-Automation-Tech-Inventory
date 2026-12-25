@@ -30,7 +30,6 @@ import type {
   FinAccountType,
   FinAuditAction,
   FinAuditEntry,
-  FinBalanceIntegrityReport,
   FinCategory,
   FinCategoryGroup,
   FinCategoryTotalBreakdown,
@@ -43,8 +42,6 @@ import type {
   FinLedgerSummaryAggregations,
   FinNumberDisplayFormat,
   FinReceiptAttachment,
-  FinReceivableEntry,
-  FinReceivableType,
   FinSettings,
   UserProfile,
 } from '../types';
@@ -53,8 +50,6 @@ import {
   assertBalancedLines,
   buildHistoricalExpenseLines,
   buildManualIncomeExpenseLossLines,
-  buildReceivableAdjustmentLines,
-  buildReceivableReceiptLines,
   buildReversalLines,
   buildSweepAndFeeLines,
   buildTransferLedgerLines,
@@ -71,14 +66,10 @@ import { FINANCE_OPENING_DATE } from './openingDefaults';
 import {
   applyLedgerEntryToSummaryState,
   buildEmptyGlobalSummary,
-  computeBalanceIntegrityReportFromEntries,
-  createSummaryMutableState,
   enumerateDateRangeIso,
-  fetchBoundedLedgerForIntegrityOrRebuild,
   FIN_SUMMARY_COLLECTION,
   FIN_SUMMARY_MAX_DAILY_DOCS,
   getFinSummaryDailyDocId,
-  getFinSummaryDailyRef,
   getFinSummaryGlobalRef,
   readFinSummaryRefsInTransaction,
   summaryDailyDocsToLedgerAggregations,
@@ -154,7 +145,6 @@ const finMemoryCache: {
   settings: CachedValue<FinSettings> | null;
   accounts: CachedValue<FinAccount[]> | null;
   couriers: CachedValue<FinCourier[]> | null;
-  receivables: CachedValue<FinReceivableEntry[]> | null;
   reversedIds: CachedValue<string[]> | null;
   categories: CachedValue<FinCategory[]> | null;
   summaryGlobal: CachedValue<FinGlobalSummaryDoc | null> | null;
@@ -166,7 +156,6 @@ const finMemoryCache: {
   settings: null,
   accounts: null,
   couriers: null,
-  receivables: null,
   reversedIds: null,
   categories: null,
   summaryGlobal: null,
@@ -208,7 +197,6 @@ export type FinCacheKey =
   | 'settings'
   | 'accounts'
   | 'couriers'
-  | 'receivables'
   | 'reversedIds'
   | 'categories'
   | 'summaryGlobal'
@@ -222,7 +210,6 @@ export function invalidateFinCache(keys?: FinCacheKey[]): void {
     finMemoryCache.settings = null;
     finMemoryCache.accounts = null;
     finMemoryCache.couriers = null;
-    finMemoryCache.receivables = null;
     finMemoryCache.reversedIds = null;
     finMemoryCache.categories = null;
     finMemoryCache.summaryGlobal = null;
@@ -2317,541 +2304,6 @@ export async function upsertFinCourier(
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
-}
-
-export async function getFinReceivables(options?: {
-  forceRefresh?: boolean;
-}): Promise<FinReceivableEntry[]> {
-  if (!options?.forceRefresh && isCacheFresh(finMemoryCache.receivables)) {
-    return finMemoryCache.receivables.data;
-  }
-  try {
-    const snap = await getDocs(
-      query(
-        collection(db, FIN_COLLECTIONS.RECEIVABLES),
-        orderBy('createdAt', 'desc'),
-        limit(100)
-      )
-    );
-    const list = snap.docs.map((d) => ({ ...(d.data() as FinReceivableEntry), id: d.id }));
-    finMemoryCache.receivables = { data: list, fetchedAt: Date.now() };
-    return list;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.RECEIVABLES);
-  }
-}
-
-/**
- * Ledger-backed Receivable/Payable add or amount adjustment.
- * Direct edits without ledger entries are prohibited.
- */
-export async function postReceivableAdjustmentTransaction(
-  input: {
-    id?: string;
-    type: FinReceivableType;
-    personName: string;
-    description: string;
-    targetAmount: number;
-    fundingAccountId?: string | null; // optional: if lent out from a cash/bank account today
-    date?: string;
-    note?: string;
-  },
-  user: Pick<UserProfile, 'id' | 'email' | 'name'>
-): Promise<{ receivable: FinReceivableEntry; ledgerEntry: FinLedgerEntry }> {
-  const cleanName = input.personName.trim();
-  if (!cleanName) throw new Error('Party or person name is required.');
-
-  const targetAmount = roundMoney2(input.targetAmount);
-  if (targetAmount < 0) {
-    throw new Error('Amount cannot be negative.');
-  }
-
-  const now = Date.now();
-  const date = input.date || getDhakaIsoDate(new Date(now));
-  const recId =
-    input.id || `rec_${normalizeIdFragment(cleanName) || 'item'}_${now}_${buildRandomSuffix()}`;
-  const ledgerId = `led_recadj_${now}_${buildRandomSuffix()}`;
-  const path = `${FIN_COLLECTIONS.RECEIVABLES}/${recId}`;
-
-  try {
-    const result = await runTransaction(db, async (tx) => {
-      const recRef = doc(db, FIN_COLLECTIONS.RECEIVABLES, recId);
-      const ledgerRef = doc(db, FIN_COLLECTIONS.LEDGER, ledgerId);
-      const fundingRef =
-        input.fundingAccountId && input.fundingAccountId !== 'opening_adjustment'
-          ? doc(db, FIN_COLLECTIONS.ACCOUNTS, input.fundingAccountId)
-          : null;
-
-      const [recSnap, ledgerSnap, fundingSnap, summaryState] = await Promise.all([
-        tx.get(recRef),
-        tx.get(ledgerRef),
-        fundingRef ? tx.get(fundingRef) : Promise.resolve(null),
-        readFinSummaryRefsInTransaction(tx, [date], now),
-      ]);
-
-      if (ledgerSnap.exists()) {
-        throw new Error('Duplicate receivable ledger adjustment rejected.');
-      }
-
-      const existing = recSnap.exists() ? (recSnap.data() as FinReceivableEntry) : null;
-      const previousAmount = existing?.amount ?? 0;
-      const deltaAmount = roundMoney2(targetAmount - previousAmount);
-
-      if (deltaAmount === 0) {
-        throw new Error(
-          'No amount change entered. Balance changes require a non-zero ledger adjustment.'
-        );
-      }
-
-      let fundingAcc: FinAccount | null = null;
-      if (fundingRef) {
-        if (!fundingSnap?.exists()) {
-          throw new Error('Selected funding account was not found.');
-        }
-        fundingAcc = { ...(fundingSnap.data() as FinAccount), id: fundingSnap.id };
-        if (!fundingAcc.active) {
-          throw new Error(`Account "${fundingAcc.name}" is inactive.`);
-        }
-      }
-
-      const lines = buildReceivableAdjustmentLines({
-        receivableType: input.type,
-        personName: cleanName,
-        deltaAmount,
-        fundingAccount: fundingAcc,
-        memo: input.note?.trim() || input.description.trim() || cleanName,
-      });
-      const totals = assertBalancedLines(lines);
-
-      let recOverdraftAudit: FinAuditEntry | null = null;
-      if (fundingAcc) {
-        if (fundingAcc.id === 'cash_in_hand') {
-          throw new Error('Cash in Hand is disabled. Use City Bank or an active wallet.');
-        }
-        const cashDelta = computeCashAccountDeltaForLines(fundingAcc.id, lines);
-        const projected = roundMoney2((fundingAcc.currentBalance || 0) + cashDelta);
-        recOverdraftAudit = assertOrPrepareOverdraftOverride({
-          account: fundingAcc,
-          nextBalance: projected,
-          overdraftOverrideReason: undefined,
-          ledgerId,
-          user,
-          now,
-          contextLabel: 'receivable_adjustment',
-        });
-        if (cashDelta !== 0) {
-          tx.update(fundingRef!, {
-            currentBalance: projected,
-            lastLedgerEntryId: ledgerId,
-            updatedAt: now,
-            updatedBy: user.id,
-          });
-        }
-      }
-
-      const isOpeningEntry = existing ? existing.isOpening && !fundingAcc : !fundingAcc;
-      const nextReceivable: FinReceivableEntry = {
-        id: recId,
-        type: existing?.type || input.type,
-        personName: cleanName.slice(0, 120),
-        description: (input.description || cleanName).trim().slice(0, 300),
-        amount: targetAmount,
-        status: targetAmount === 0 ? 'settled' : 'open',
-        isOpening: existing?.isOpening ?? false,
-        date: existing?.date || date,
-        createdAt: existing?.createdAt ?? now,
-        updatedAt: now,
-        createdBy: existing?.createdBy || user.id,
-      };
-
-      const actionWord = existing
-        ? deltaAmount > 0
-          ? `Increased ${cleanName} by ৳${deltaAmount.toFixed(2)}`
-          : `Adjusted ${cleanName} down by ৳${Math.abs(deltaAmount).toFixed(2)}`
-        : `Recorded ${cleanName} (৳${targetAmount.toFixed(2)})`;
-
-      const ledgerEntry: FinLedgerEntry = {
-        id: ledgerId,
-        date,
-        type: 'adjustment',
-        amount: totals.totalDebit,
-        category: 'Receivable Adjustment',
-        description: `${actionWord}${input.note?.trim() ? ` — ${input.note.trim()}` : ''}`.slice(0, 390),
-        ...(input.note?.trim() ? { note: input.note.trim().slice(0, 300) } : {}),
-        lines,
-        totalDebit: totals.totalDebit,
-        totalCredit: totals.totalCredit,
-        accountIds: extractAccountIdsFromLines(lines),
-        isPreOpening: false,
-        isOpening: isOpeningEntry,
-        source: {
-          type: 'receivable_adjustment',
-          id: recId,
-          note: input.note?.trim() || undefined,
-        },
-        createdAt: now,
-        createdBy: user.id,
-        createdByName: user.name || user.email || 'Super Admin',
-      };
-
-      const audit = buildAuditEntry({
-        id: `audit_${ledgerId}`,
-        action: existing ? 'RECEIVABLE_UPDATED' : 'RECEIVABLE_CREATED',
-        targetCollection: FIN_COLLECTIONS.RECEIVABLES,
-        targetId: recId,
-        summary: `${actionWord} via ledger ${ledgerId}`,
-        details: {
-          recId,
-          previousAmount,
-          newAmount: targetAmount,
-          deltaAmount,
-          fundingAccountId: fundingAcc?.id || 'opening_adjustment',
-          ledgerId,
-        },
-        user,
-        createdAt: now,
-      });
-
-      applyLedgerEntryToSummaryState({ state: summaryState, entry: ledgerEntry, now });
-
-      if (existing) {
-        tx.update(recRef, sanitizeData(nextReceivable));
-      } else {
-        tx.set(recRef, sanitizeData(nextReceivable));
-      }
-      tx.set(ledgerRef, sanitizeData(ledgerEntry));
-      tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
-      if (recOverdraftAudit) {
-        tx.set(doc(db, FIN_COLLECTIONS.AUDIT, recOverdraftAudit.id), sanitizeData(recOverdraftAudit));
-      }
-      writeFinSummaryStateInTransaction(tx, summaryState);
-
-      return { receivable: nextReceivable, ledgerEntry };
-    });
-
-    invalidateFinCache(['receivables', 'accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
-    return result;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-  }
-}
-
-export async function recordReceivableReceivedTransaction(
-  params: {
-    receivableId: string;
-    receivedAmount: number;
-    depositAccountId: string;
-    date?: string;
-    note?: string;
-  },
-  user: Pick<UserProfile, 'id' | 'email' | 'name'>
-): Promise<{ receivable: FinReceivableEntry; ledgerEntry: FinLedgerEntry }> {
-  const receivedAmount = roundMoney2(params.receivedAmount);
-  if (!(receivedAmount > 0)) {
-    throw new Error('Received amount must be greater than zero.');
-  }
-  if (!params.depositAccountId || params.depositAccountId === 'cash_in_hand') {
-    throw new Error('Select a valid Bank / MFS account (Cash in Hand is disabled).');
-  }
-
-  const now = Date.now();
-  const date = params.date || getDhakaIsoDate(new Date(now));
-  const ledgerId = `led_recpay_${now}_${buildRandomSuffix()}`;
-  const path = `${FIN_COLLECTIONS.RECEIVABLES}/${params.receivableId}`;
-
-  try {
-    const result = await runTransaction(db, async (tx) => {
-      const recRef = doc(db, FIN_COLLECTIONS.RECEIVABLES, params.receivableId);
-      const accRef = doc(db, FIN_COLLECTIONS.ACCOUNTS, params.depositAccountId);
-      const ledgerRef = doc(db, FIN_COLLECTIONS.LEDGER, ledgerId);
-
-      const [recSnap, accSnap, ledgerSnap, summaryState] = await Promise.all([
-        tx.get(recRef),
-        tx.get(accRef),
-        tx.get(ledgerRef),
-        readFinSummaryRefsInTransaction(tx, [date], now),
-      ]);
-
-      if (ledgerSnap.exists()) {
-        throw new Error('Duplicate receipt rejected.');
-      }
-      if (!recSnap.exists()) {
-        throw new Error('Receivable record was not found.');
-      }
-      if (!accSnap.exists()) {
-        throw new Error('Selected deposit account was not found.');
-      }
-
-      const rec = { ...(recSnap.data() as FinReceivableEntry), id: recSnap.id };
-      const acc = { ...(accSnap.data() as FinAccount), id: accSnap.id };
-
-      if (!acc.active) {
-        throw new Error(`Account "${acc.name}" is inactive.`);
-      }
-      if (rec.type === 'supplier_payable_opening') {
-        throw new Error('Supplier payables cannot use Record Received.');
-      }
-      const currentDue = roundMoney2(rec.amount ?? 0);
-      if (!(currentDue > 0)) {
-        throw new Error(`${rec.personName} has no remaining balance to receive.`);
-      }
-      if (receivedAmount > currentDue) {
-        throw new Error(
-          `Received amount (৳${receivedAmount.toFixed(2)}) exceeds remaining receivable (৳${currentDue.toFixed(2)}).`
-        );
-      }
-
-      const lines = buildReceivableReceiptLines({
-        receivableType: rec.type,
-        personName: rec.personName,
-        amount: receivedAmount,
-        depositAccount: acc,
-        memo: params.note?.trim(),
-      });
-      const totals = assertBalancedLines(lines);
-
-      const remaining = roundMoney2(currentDue - receivedAmount);
-      const nextReceivable: FinReceivableEntry = {
-        ...rec,
-        amount: remaining,
-        status: remaining === 0 ? 'settled' : 'open',
-        updatedAt: now,
-      };
-
-      const ledgerEntry: FinLedgerEntry = {
-        id: ledgerId,
-        date,
-        type: 'adjustment',
-        amount: totals.totalDebit,
-        category: 'Receivable Collection',
-        description: `Received ৳${receivedAmount.toFixed(2)} from ${rec.personName} into ${acc.name}${params.note?.trim() ? ` — ${params.note.trim()}` : ''}`.slice(0, 390),
-        ...(params.note?.trim() ? { note: params.note.trim().slice(0, 300) } : {}),
-        lines,
-        totalDebit: totals.totalDebit,
-        totalCredit: totals.totalCredit,
-        accountIds: extractAccountIdsFromLines(lines),
-        isPreOpening: false,
-        isOpening: false,
-        source: {
-          type: 'receivable_payment',
-          id: rec.id,
-          note: params.note?.trim() || undefined,
-        },
-        createdAt: now,
-        createdBy: user.id,
-        createdByName: user.name || user.email || 'Super Admin',
-      };
-
-      const audit = buildAuditEntry({
-        id: `audit_${ledgerId}`,
-        action: 'RECEIVABLE_PAYMENT_RECEIVED',
-        targetCollection: FIN_COLLECTIONS.RECEIVABLES,
-        targetId: rec.id,
-        summary: `Received ৳${receivedAmount.toFixed(2)} from ${rec.personName} into ${acc.name} (remaining ৳${remaining.toFixed(2)})`,
-        details: {
-          receivableId: rec.id,
-          receivedAmount,
-          remaining,
-          depositAccountId: acc.id,
-          ledgerId,
-        },
-        user,
-        createdAt: now,
-      });
-
-      applyLedgerEntryToSummaryState({ state: summaryState, entry: ledgerEntry, now });
-
-      tx.update(accRef, {
-        currentBalance: roundMoney2((acc.currentBalance || 0) + receivedAmount),
-        lastLedgerEntryId: ledgerId,
-        updatedAt: now,
-        updatedBy: user.id,
-      });
-      tx.update(recRef, sanitizeData(nextReceivable));
-      tx.set(ledgerRef, sanitizeData(ledgerEntry));
-      tx.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
-      writeFinSummaryStateInTransaction(tx, summaryState);
-
-      return { receivable: nextReceivable, ledgerEntry };
-    });
-
-    invalidateFinCache(['receivables', 'accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
-    return result;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-  }
-}
-
-// ==========================================
-// MANUAL BOUNDED INTEGRITY CHECK & SUMMARY REBUILD (OFF BY DEFAULT)
-// ==========================================
-
-export async function runManualBalanceIntegrityCheck(params: {
-  startDate: string;
-  endDate: string;
-  maxDocs?: number;
-}): Promise<FinBalanceIntegrityReport> {
-  const [{ entries, truncated }, accounts, settings, storedGlobal] = await Promise.all([
-    fetchBoundedLedgerForIntegrityOrRebuild({
-      startDate: params.startDate,
-      endDate: params.endDate,
-      maxDocs: params.maxDocs,
-    }),
-    getFinAccounts({ forceRefresh: false }),
-    getFinSettings({ forceRefresh: false }),
-    getFinSummaryGlobal({ forceRefresh: true }),
-  ]);
-
-  return computeBalanceIntegrityReportFromEntries({
-    entries,
-    accounts,
-    storedGlobal,
-    startDate: params.startDate,
-    endDate: params.endDate,
-    openingDate: settings.openingDate || FINANCE_OPENING_DATE,
-    truncated,
-  });
-}
-
-export async function rebuildFinSummariesFromLedgerBounded(params: {
-  startDate: string;
-  endDate: string;
-  maxDocs?: number;
-  user: Pick<UserProfile, 'id' | 'email' | 'name'>;
-}): Promise<{
-  scannedEntries: number;
-  updatedDailyDocs: number;
-  rebuiltGlobal: boolean;
-  truncated: boolean;
-  globalSummary: FinGlobalSummaryDoc | null;
-}> {
-  const [{ entries, truncated }, settings] = await Promise.all([
-    fetchBoundedLedgerForIntegrityOrRebuild({
-      startDate: params.startDate,
-      endDate: params.endDate,
-      maxDocs: params.maxDocs,
-    }),
-    getFinSettings({ forceRefresh: false }),
-  ]);
-
-  const now = Date.now();
-  const byId = new Map<string, FinLedgerEntry>(entries.map((e) => [e.id, e]));
-  const chronological = [...entries].sort(
-    (a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0)
-  );
-  const state = createSummaryMutableState(null, new Map(), now);
-  for (const entry of chronological) {
-    const target = entry.reversesEntryId ? byId.get(entry.reversesEntryId) || null : null;
-    applyLedgerEntryToSummaryState({
-      state,
-      entry,
-      targetEntryForReversal: target,
-      now,
-    });
-  }
-
-  const openingDate = settings.openingDate || FINANCE_OPENING_DATE;
-  const shouldWriteGlobal = params.startDate <= openingDate && !truncated;
-  const markerLedgerId = `led_sumrebuild_${now}_${buildRandomSuffix()}`;
-  const markerLines = [
-    {
-      coaCode: '3900',
-      coaName: 'Opening Adjustment',
-      category: 'equity' as const,
-      debit: 0.01,
-      credit: 0,
-      memo: 'Summary rebuild verification marker',
-    },
-    {
-      coaCode: '3900',
-      coaName: 'Opening Adjustment',
-      category: 'equity' as const,
-      debit: 0,
-      credit: 0.01,
-      memo: 'Summary rebuild verification marker (self-cancelling)',
-    },
-  ];
-  const markerEntry: FinLedgerEntry = {
-    id: markerLedgerId,
-    date: getDhakaIsoDate(new Date(now)),
-    type: 'adjustment',
-    amount: 0.01,
-    category: 'Summary Rebuild Marker',
-    description: `Summary rebuild verification (${params.startDate}..${params.endDate})`,
-    lines: markerLines,
-    totalDebit: 0.01,
-    totalCredit: 0.01,
-    accountIds: [],
-    isPreOpening: true,
-    isOpening: true,
-    source: {
-      type: 'system',
-      id: `sumrebuild_${now}`,
-      note: 'Self-cancelling atomic summary rebuild marker',
-    },
-    createdAt: now,
-    createdBy: params.user.id,
-    createdByName: params.user.name || params.user.email || 'Super Admin',
-  };
-
-  if (shouldWriteGlobal) {
-    state.global.rebuiltAt = now;
-    state.global.rebuiltFromDate = params.startDate;
-    state.global.rebuiltToDate = params.endDate;
-  }
-  state.global.lastLedgerEntryId = markerLedgerId;
-  state.global.updatedAt = now;
-
-  // Write via bounded batches (<= 450 writes per batch)
-  const batch = writeBatch(db);
-  batch.set(doc(db, FIN_COLLECTIONS.LEDGER, markerLedgerId), sanitizeData(markerEntry));
-  if (shouldWriteGlobal) {
-    batch.set(getFinSummaryGlobalRef(), sanitizeData(state.global));
-  }
-  let dailyCount = 0;
-  for (const dIso of state.dirtyDates) {
-    if (dailyCount >= 400) break;
-    const dayDoc = state.dailyByDate.get(dIso);
-    if (dayDoc) {
-      batch.set(
-        getFinSummaryDailyRef(dIso),
-        sanitizeData({
-          ...dayDoc,
-          lastLedgerEntryId: markerLedgerId,
-          updatedAt: now,
-        })
-      );
-      dailyCount += 1;
-    }
-  }
-  const audit = buildAuditEntry({
-    id: `audit_sum_rebuild_${now}`,
-    action: 'BALANCE_RECOMPUTED',
-    targetCollection: FIN_COLLECTIONS.SUMMARY,
-    targetId: shouldWriteGlobal ? 'global' : `${params.startDate}_${params.endDate}`,
-    summary: `Manual bounded summary rebuild (${params.startDate}..${params.endDate}): ${entries.length} ledger docs, ${dailyCount} daily summaries${shouldWriteGlobal ? ', global rebuilt' : ''}`,
-    details: {
-      startDate: params.startDate,
-      endDate: params.endDate,
-      scannedEntries: entries.length,
-      dailyCount,
-      rebuiltGlobal: shouldWriteGlobal,
-      markerLedgerId,
-    },
-    user: params.user,
-    createdAt: now,
-  });
-  batch.set(doc(db, FIN_COLLECTIONS.AUDIT, audit.id), sanitizeData(audit));
-  await batch.commit();
-
-  invalidateFinCache(['summaryGlobal', 'summaryDaily', 'aggregations']);
-  return {
-    scannedEntries: entries.length,
-    updatedDailyDocs: dailyCount,
-    rebuiltGlobal: shouldWriteGlobal,
-    truncated,
-    globalSummary: shouldWriteGlobal ? state.global : null,
-  };
 }
 
 // ==========================================

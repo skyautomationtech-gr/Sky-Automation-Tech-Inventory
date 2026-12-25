@@ -2544,20 +2544,6 @@ export type FinReceivableType =
   | 'supplier_payable_opening'
   | 'courier_receivable_opening';
 
-export interface FinReceivableEntry {
-  id: string;
-  type: FinReceivableType;
-  personName: string;
-  description: string;
-  amount: number | null;
-  status: 'open' | 'settled' | 'void';
-  isOpening: boolean;
-  date: string;
-  createdAt: number;
-  updatedAt: number;
-  createdBy: string;
-}
-
 export interface FinOrderReservedFinancials {
   invoiceTotal: number;
   deliveryChargeBilled: number;
