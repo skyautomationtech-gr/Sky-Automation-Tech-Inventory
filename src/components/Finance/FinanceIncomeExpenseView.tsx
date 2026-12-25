@@ -1639,7 +1639,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
         <button
           type="button"
           onClick={() => openSingleModal('expense')}
-          className="md:hidden fin-btn-motion fixed bottom-24 right-4 z-30 min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-slate-900 dark:bg-[#D4AF37] text-[#E2C255] dark:text-slate-950 text-[13px] font-semibold shadow-lg border border-[#D4AF37]/40 cursor-pointer"
+          className="md:hidden fin-btn-motion fixed bottom-5 right-4 z-30 min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-slate-900 dark:bg-[#D4AF37] text-[#E2C255] dark:text-slate-950 text-[13px] font-semibold shadow-lg border border-[#D4AF37]/40 cursor-pointer"
           aria-label="লেনদেন যোগ"
         >
           <Plus size={16} />

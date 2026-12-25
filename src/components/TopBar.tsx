@@ -137,8 +137,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenMobileSidebar}
-            className="lg:hidden flex items-center justify-center w-10 h-10 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+            className="lg:hidden flex items-center justify-center w-11 h-11 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/90 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shadow-2xs shrink-0 cursor-pointer transition-colors"
             aria-label="Open navigation menu"
+            title="মেনু খুলুন"
           >
             <Menu size={20} />
           </button>
