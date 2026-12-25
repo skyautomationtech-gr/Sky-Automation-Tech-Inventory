@@ -21,9 +21,9 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Sky Automation Tech Inventory',
-          short_name: 'SAT Tech',
-          description: 'Premium Inventory Management platform for Sky Automation Tech, GadgetZu, and RTX Gadget brands.',
+          name: 'Stock Mate',
+          short_name: 'Stock Mate',
+          description: 'Stock Mate — Smart inventory, order, pre-order & financial management platform.',
           theme_color: '#0f172a',
           background_color: '#0f172a',
           display: 'standalone',

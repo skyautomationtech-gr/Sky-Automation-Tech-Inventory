@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { Download, Smartphone, Share2, PlusSquare, CheckCircle2, X } from 'lucide-react';
+import { APP_NAME } from '../utils/brandLogos';
 
 interface PWAInstallButtonProps {
   variant?: 'compact' | 'sidebar' | 'banner';
@@ -47,7 +48,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           onClick={handleInstallClick}
           disabled={isInstalling}
           className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600/20 to-sky-500/10 hover:from-blue-600/30 hover:to-sky-500/20 text-sky-300 border border-sky-500/30 transition-all text-xs font-medium group shadow-sm ${className}`}
-          title="Install Sky Automation Tech PWA App"
+          title={`Install ${APP_NAME} PWA App`}
         >
           <div className="flex items-center gap-2.5">
             <div className="p-1.5 rounded-lg bg-blue-500/20 text-blue-400 group-hover:bg-blue-500/30 transition">
@@ -74,7 +75,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             </div>
             <div>
               <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                Sky Automation Tech Mobile / Desktop App
+                {APP_NAME} Mobile / Desktop App
                 <span className="px-2 py-0.5 text-[10px] font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-md">
                   PWA Ready
                 </span>
@@ -102,7 +103,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         onClick={handleInstallClick}
         disabled={isInstalling}
         className={`flex items-center gap-2 rounded-xl bg-blue-600/90 hover:bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:shadow-md transition active:scale-95 border border-blue-400/30 ${className}`}
-        title="Install Sky Automation Tech Application"
+        title={`Install ${APP_NAME} Application`}
       >
         <Download className="w-3.5 h-3.5 text-sky-200" />
         <span>Install App</span>
@@ -137,7 +138,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               </div>
               <div>
                 <h3 className="text-base font-bold text-white">অ্যাপ ইনস্টলেশন গাইড (PWA)</h3>
-                <p className="text-xs text-slate-400">Sky Automation Tech</p>
+                <p className="text-xs text-slate-400">{APP_NAME}</p>
               </div>
             </div>
 
@@ -180,7 +181,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             ) : (
               <div className="space-y-4 text-sm text-slate-300">
                 <p className="text-xs text-slate-300">
-                  ব্রাউজারের অ্যাড্রেস বারের ডানপাশে থাকা <strong className="text-blue-400">Install App</strong> আইকন অথবা ব্রাউজার মেনু (তিনটি ডট <strong className="text-white">⋮</strong>) থেকে <strong>"Install Sky Automation Tech"</strong> বা <strong>"Add to Home Screen"</strong> এ ক্লিক করুন।
+                  ব্রাউজারের অ্যাড্রেস বারের ডানপাশে থাকা <strong className="text-blue-400">Install App</strong> আইকন অথবা ব্রাউজার মেনু (তিনটি ডট <strong className="text-white">⋮</strong>) থেকে <strong>"Install {APP_NAME}"</strong> বা <strong>"Add to Home Screen"</strong> এ ক্লিক করুন।
                 </p>
                 <div className="p-3 rounded-xl bg-blue-950/40 border border-blue-800/40 text-xs text-blue-200">
                   ✓ সরাসরি ফুলস্ক্রিন অ্যাপ উইন্ডোতে চলবে<br />

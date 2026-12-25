@@ -279,14 +279,14 @@ export async function handleSendOtpRequest(
   try {
     const transporter = createGmailTransporter(user, pass);
     await transporter.sendMail({
-      from: `"Sky Automation Tech" <${user}>`,
+      from: `"Stock Mate" <${user}>`,
       to: emailRaw,
       replyTo: user,
-      subject: `${otpRaw} is your Sky Automation Tech verification code`,
+      subject: `${otpRaw} is your Stock Mate verification code`,
       text: [
         `Hello ${nameClean},`,
         '',
-        `Your Sky Automation Tech 6-digit verification code is: ${otpRaw}`,
+        `Your Stock Mate 6-digit verification code is: ${otpRaw}`,
         'This code expires in 5 minutes. Do not share it with anyone.',
         '',
         'If you did not request this code, please ignore this message.',
@@ -295,7 +295,7 @@ export async function handleSendOtpRequest(
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #f8fafc; color: #0f172a;">
           <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 28px;">
             <div style="font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #b45309; margin-bottom: 8px;">
-              Sky Automation Tech
+              Stock Mate
             </div>
             <h2 style="margin: 0 0 12px; font-size: 20px; color: #0f172a;">Verification Code</h2>
             <p style="margin: 0 0 18px; font-size: 14px; line-height: 1.5; color: #334155;">
@@ -390,10 +390,10 @@ export async function handleSendWelcomeRequest(
   try {
     const transporter = createGmailTransporter(user, pass);
     await transporter.sendMail({
-      from: `"Sky Automation Tech" <${user}>`,
+      from: `"Stock Mate" <${user}>`,
       to: emailRaw,
       replyTo: user,
-      subject: 'Welcome to Sky Automation Tech!',
+      subject: 'Welcome to Stock Mate!',
       text: [
         `Hello ${nameClean},`,
         '',
@@ -406,7 +406,7 @@ export async function handleSendWelcomeRequest(
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #f8fafc; color: #0f172a;">
           <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 28px;">
             <div style="font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #b45309; margin-bottom: 8px;">
-              Sky Automation Tech
+              Stock Mate
             </div>
             <h2 style="margin: 0 0 12px; font-size: 20px; color: #0f172a;">Account Approved</h2>
             <p style="margin: 0 0 14px; font-size: 14px; line-height: 1.5; color: #334155;">

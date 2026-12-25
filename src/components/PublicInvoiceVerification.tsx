@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { findInvoiceForVerification } from '../firebase/db';
 import { Invoice, Order } from '../types';
-import { APP_LOGO_URL, getSubBrandCompanyInfo } from '../utils/brandLogos';
+import { APP_LOGO_URL, APP_NAME, getSubBrandCompanyInfo } from '../utils/brandLogos';
 import { getImageUrl } from '../utils/imgUrl';
 import { DEFAULT_SELLING_SUB_BRANDS, formatBrandBadgeMeta } from '../utils/subBrands';
 
@@ -340,7 +340,7 @@ export const PublicInvoiceVerification: React.FC<PublicInvoiceVerificationProps>
       {/* Footer & Dismiss / Staff Login */}
       <div className="max-w-md w-full mx-auto pt-6 pb-2 text-center space-y-3">
         <p className="text-[10px] text-slate-500 font-mono">
-          Sky Automation Tech Smart ERP © {new Date().getFullYear()} • Secure QR Verification
+          {APP_NAME} © {new Date().getFullYear()} • Secure QR Verification
         </p>
 
         {onDismiss && (

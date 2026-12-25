@@ -10,6 +10,7 @@ import {
   sanitizeHexColor,
 } from './subBrands';
 
+export const APP_NAME = 'Stock Mate';
 export const APP_LOGO_URL = '/assets/aistudio/f7655215-ebc5-41e0-bb3e-58d6744158a3_02df8a9e.png';
 
 export function resolveAppLogoUrl(rawUrl?: string | null): string {

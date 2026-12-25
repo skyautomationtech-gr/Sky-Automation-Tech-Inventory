@@ -91,7 +91,7 @@ export default function OnboardingWizard({ onComplete, userId }: OnboardingWizar
         <div className="flex justify-between items-center mb-8 border-b border-slate-800 pb-5">
           <div>
             <span className="text-sm font-mono text-amber-400 tracking-widest uppercase">System Initialization</span>
-            <h1 className="text-xl font-bold text-white font-sans mt-0.5">Setup Wizard</h1>
+            <h1 className="text-xl font-bold text-white font-sans mt-0.5">Stock Mate Setup Wizard</h1>
           </div>
           <div className="flex gap-2">
             {[1, 2, 3].map((s) => (

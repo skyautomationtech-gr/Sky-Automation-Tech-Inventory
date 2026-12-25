@@ -2,7 +2,7 @@ import { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.skyautomationtech.inventory',
-  appName: 'Sky Automation Tech Inventory',
+  appName: 'Stock Mate',
   webDir: 'dist',
   server: {
     androidScheme: 'https'

@@ -19,7 +19,7 @@ import { auth as firebaseAuth, authPersistenceReady, db, isFirebaseConfigured } 
 import { sendOTPEmail } from '../lib/email';
 import { UserProfile, UserRole } from '../types';
 import { getSellingSubBrands } from '../utils/subBrands';
-import { APP_LOGO_URL } from '../utils/brandLogos';
+import { APP_LOGO_URL, APP_NAME } from '../utils/brandLogos';
 import { imgUrl } from '../utils/imgUrl';
 import {
   perfMarkLoginClicked,
@@ -750,7 +750,7 @@ export default function SplashAndAuth({
           <div className="w-28 h-28 bg-slate-900 rounded-3xl flex items-center justify-center border border-[#D4AF37]/40 shadow-[0_0_60px_rgba(212,175,55,0.2)] mb-6 animate-bounce overflow-hidden p-1.5">
             <img
               src={APP_LOGO_URL}
-              alt="Sky Automation Tech Logo"
+              alt={`${APP_NAME} Logo`}
               className="w-full h-full object-contain rounded-2xl"
               onError={(e) => {
                 e.currentTarget.onerror = null;
@@ -760,10 +760,10 @@ export default function SplashAndAuth({
           </div>
           
           <h1 className="text-3xl md:text-4xl font-extrabold text-white font-sans tracking-tight">
-            Sky Automation Tech
+            {APP_NAME}
           </h1>
           <p className="text-sm text-slate-400 max-w-sm mt-3 leading-relaxed">
-            Enterprise Gadget & Mobile Accessories Core Management System
+            Smart Inventory, Order &amp; Business Management System
           </p>
 
           {/* Sub brands logos/chips */}
@@ -837,7 +837,7 @@ export default function SplashAndAuth({
             <div className="w-14 h-14 bg-slate-900 rounded-2xl flex items-center justify-center border border-[#D4AF37]/40 shadow-[0_0_30px_rgba(212,175,55,0.2)] p-1 overflow-hidden shrink-0">
               <img
                 src={APP_LOGO_URL}
-                alt="Sky Automation Tech Logo"
+                alt={`${APP_NAME} Logo`}
                 className="w-full h-full object-contain rounded-xl"
                 onError={(e) => {
                   e.currentTarget.onerror = null;
@@ -847,10 +847,10 @@ export default function SplashAndAuth({
             </div>
             <div>
               <h1 className="text-xl font-black text-white tracking-tight uppercase">
-                Sky Automation Tech
+                {APP_NAME}
               </h1>
               <p className="text-xs font-mono text-[#D4AF37] tracking-widest uppercase">
-                Enterprise Core Operating Platform
+                Inventory &amp; Enterprise Core Platform
               </p>
             </div>
           </div>
@@ -918,7 +918,7 @@ export default function SplashAndAuth({
 
         {/* Footer info */}
         <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 pt-6 border-t border-slate-800/80">
-          <span>Sky Automation Tech © 2026</span>
+          <span>{APP_NAME} © 2026</span>
           <span>v2.4 Desktop Edition</span>
         </div>
       </div>
@@ -932,7 +932,7 @@ export default function SplashAndAuth({
             <div className="w-16 h-16 bg-slate-900 rounded-2xl flex items-center justify-center border border-[#D4AF37]/30 shadow-lg p-1 mx-auto mb-3">
               <img
                 src={APP_LOGO_URL}
-                alt="Sky Automation Tech Logo"
+                alt={`${APP_NAME} Logo`}
                 className="w-full h-full object-contain rounded-xl"
                 onError={(e) => {
                   e.currentTarget.onerror = null;
@@ -940,8 +940,8 @@ export default function SplashAndAuth({
                 }}
               />
             </div>
-            <h2 className="text-2xl font-black text-white tracking-tight">Sky Automation Tech</h2>
-            <p className="text-xs font-mono text-[#D4AF37] mt-0.5 uppercase tracking-widest">Enterprise Ecosystem</p>
+            <h2 className="text-2xl font-black text-white tracking-tight">{APP_NAME}</h2>
+            <p className="text-xs font-mono text-[#D4AF37] mt-0.5 uppercase tracking-widest">Inventory &amp; Enterprise Core</p>
           </div>
 
           {/* Form Header Title */}

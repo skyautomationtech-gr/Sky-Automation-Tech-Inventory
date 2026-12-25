@@ -19,7 +19,7 @@ import {
   getSellingSubBrands,
   getUserAllowedSubBrandIds,
 } from '../utils/subBrands';
-import { APP_LOGO_URL, resolveAppLogoUrl } from '../utils/brandLogos';
+import { APP_LOGO_URL, APP_NAME, resolveAppLogoUrl } from '../utils/brandLogos';
 import { getImageUrl } from '../utils/imgUrl';
 
 interface SidebarProps {
@@ -400,7 +400,7 @@ export default function Sidebar({
                 <div className="w-9 h-9 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-[#D4AF37]/30 flex items-center justify-center p-0.5 shrink-0 shadow-xs">
                   <img
                     src={getImageUrl(resolveAppLogoUrl(logoUrl), { width: 120 })}
-                    alt="Sky Automation Tech"
+                    alt={APP_NAME}
                     loading="lazy"
                     className="w-full h-full rounded-lg object-contain"
                     onError={(e) => {
@@ -411,10 +411,10 @@ export default function Sidebar({
                 </div>
                 <div className="min-w-0 flex-1">
                   <h1 className="text-slate-900 dark:text-slate-50 font-extrabold tracking-tight text-xs uppercase truncate leading-tight font-sans">
-                    {companyName || 'Sky Automation Tech'}
+                    {APP_NAME}
                   </h1>
                   <p className="text-[9.5px] font-semibold text-amber-800 dark:text-[#E2C255] font-mono tracking-wider uppercase truncate mt-0.5">
-                    Parent Importer HQ
+                    {companyName || 'Parent Importer HQ'}
                   </p>
                 </div>
               </div>
@@ -436,11 +436,11 @@ export default function Sidebar({
               <div
                 onClick={() => setIsCollapsed && setIsCollapsed(!isCollapsed)}
                 className="w-9 h-9 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-[#D4AF37]/30 flex items-center justify-center p-0.5 cursor-pointer shadow-xs hover:border-[#D4AF37] transition-colors"
-                title="Expand sidebar"
+                title={`${APP_NAME} — Expand sidebar`}
               >
                 <img
                   src={getImageUrl(resolveAppLogoUrl(logoUrl), { width: 120 })}
-                  alt="Sky Automation Tech"
+                  alt={APP_NAME}
                   loading="lazy"
                   className="w-full h-full rounded-lg object-contain"
                   onError={(e) => {
