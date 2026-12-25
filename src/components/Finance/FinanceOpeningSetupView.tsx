@@ -645,7 +645,9 @@ export const FinanceOpeningSetupView: React.FC<FinanceTabCommonProps> = ({
             </div>
           </div>
           {openingError && (
-            <div className="text-rose-600 dark:text-rose-400 font-medium">{openingError}</div>
+            <div className="p-2.5 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 font-medium break-words max-h-28 overflow-y-auto">
+              {openingError}
+            </div>
           )}
           <div className="flex justify-end gap-2 pt-2">
             <Button

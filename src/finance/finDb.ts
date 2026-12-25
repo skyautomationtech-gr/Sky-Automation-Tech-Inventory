@@ -2851,14 +2851,114 @@ export async function confirmOpeningBalancesBatch(params: {
       });
     });
 
+    const [
+      existingAccSnap,
+      existingCouriersSnap,
+      existingReceivablesSnap,
+      existingGlobalSnap,
+      existingLedgerSnap,
+    ] = await Promise.all([
+      getDocs(query(collection(db, FIN_COLLECTIONS.ACCOUNTS), limit(50))),
+      getDocs(query(collection(db, FIN_COLLECTIONS.COURIERS), limit(50))),
+      getDocs(query(collection(db, FIN_COLLECTIONS.RECEIVABLES), limit(50))),
+      getDoc(getFinSummaryGlobalRef()),
+      ledgerEntries.length > 0
+        ? getDocs(
+            query(
+              collection(db, FIN_COLLECTIONS.LEDGER),
+              where(
+                documentId(),
+                'in',
+                ledgerEntries.map((e) => e.id).slice(0, 30)
+              ),
+              limit(30)
+            )
+          )
+        : Promise.resolve(null),
+    ]);
+
+    const existingAccById = new Map<string, FinAccount>();
+    existingAccSnap.docs.forEach((d) => {
+      existingAccById.set(d.id, { ...(d.data() as FinAccount), id: d.id });
+    });
+    const existingCourierIds = new Set(existingCouriersSnap.docs.map((d) => d.id));
+    const existingReceivableIds = new Set(existingReceivablesSnap.docs.map((d) => d.id));
+    const existingLedgerIds = new Set(
+      existingLedgerSnap ? existingLedgerSnap.docs.map((d) => d.id) : []
+    );
+
+    // Guard against duplicate or non-zero City Bank before committing
+    const existingCityBanks = Array.from(existingAccById.values()).filter(
+      (a) =>
+        a.id.toLowerCase() === 'city_bank' ||
+        String(a.name || '').trim().toLowerCase() === 'city bank'
+    );
+    if (existingCityBanks.length > 1) {
+      throw new Error(
+        `একাধিক "City Bank" অ্যাকাউন্ট পাওয়া গেছে (${existingCityBanks.length}টি)। আগে ডুপ্লিকেট ঠিক করুন।`
+      );
+    }
+    if (existingCityBanks.length === 1) {
+      const cb = existingCityBanks[0];
+      if (cb.id !== 'city_bank') {
+        throw new Error(
+          `বিদ্যমান "City Bank" অ্যাকাউন্টের ID "${cb.id}" ("city_bank" নয়)। ডুপ্লিকেট এড়াতে থামানো হলো।`
+        );
+      }
+      const existingBal = roundMoney2(Number(cb.currentBalance || 0));
+      if (existingBal !== 0) {
+        throw new Error(
+          `"City Bank"-এর বর্তমান ব্যালেন্স ৳${existingBal.toFixed(2)} (০ নয়)। তাই Opening Balance বসানো হয়নি।`
+        );
+      }
+    }
+
+    // Filter out any already-existing opening ledger IDs (never trigger allow update: if false)
+    const collidingOpeningIds = ledgerEntries
+      .map((e) => e.id)
+      .filter((id) => existingLedgerIds.has(id));
+    if (collidingOpeningIds.length > 0) {
+      throw new Error(
+        `Opening ledger এন্ট্রি আগেই তৈরি আছে (${collidingOpeningIds.join(', ')})। ডুপ্লিকেট এড়াতে থামানো হলো।`
+      );
+    }
+
+    // Explicitly whitelist ONLY keys allowed by firestore.rules isValidFinSettings hasOnly()
+    const safeDefaultCashAccountId =
+      currentSettings.defaultCashAccountId &&
+      currentSettings.defaultCashAccountId !== 'cash_in_hand'
+        ? currentSettings.defaultCashAccountId
+        : undefined;
     const nextSettings: FinSettings = {
-      ...currentSettings,
       id: 'config',
+      numberFormat: currentSettings.numberFormat === 'en' ? 'en' : 'bn',
+      ...(safeDefaultCashAccountId
+        ? { defaultCashAccountId: safeDefaultCashAccountId }
+        : {}),
+      saleRecognitionPoint:
+        currentSettings.saleRecognitionPoint === 'delivered'
+          ? 'delivered'
+          : 'confirmation',
+      legacyAccountingPostingsEnabled: Boolean(
+        currentSettings.legacyAccountingPostingsEnabled
+      ),
+      courierUnsettledThresholdDays:
+        typeof currentSettings.courierUnsettledThresholdDays === 'number' &&
+        Number.isFinite(currentSettings.courierUnsettledThresholdDays) &&
+        currentSettings.courierUnsettledThresholdDays >= 1
+          ? Math.min(90, Math.round(currentSettings.courierUnsettledThresholdDays))
+          : 7,
+      autoPosting: {
+        salesPayments: Boolean(currentSettings.autoPosting?.salesPayments),
+        advances: Boolean(currentSettings.autoPosting?.advances),
+        courierSettlement: Boolean(currentSettings.autoPosting?.courierSettlement),
+        supplierPayments: Boolean(currentSettings.autoPosting?.supplierPayments),
+      },
       openingConfirmed: true,
       openingDate,
       openingConfirmedAt: now,
       openingConfirmedBy: user.id,
-      openingConfirmedByName: actorName,
+      openingConfirmedByName: actorName.slice(0, 120),
       updatedAt: now,
       updatedBy: user.id,
     };
@@ -2884,23 +2984,39 @@ export async function confirmOpeningBalancesBatch(params: {
 
     const batch = writeBatch(db);
     for (const acc of accounts) {
-      batch.set(doc(db, FIN_COLLECTIONS.ACCOUNTS, acc.id), sanitizeData(acc));
+      const existingAcc = existingAccById.get(acc.id);
+      if (!existingAcc) {
+        batch.set(doc(db, FIN_COLLECTIONS.ACCOUNTS, acc.id), sanitizeData(acc));
+      } else if (roundMoney2(acc.currentBalance) !== 0 && acc.lastLedgerEntryId) {
+        // Update ONLY allowed mutable fields so createdAt/openingBalance/createdBy stay immutable
+        batch.update(doc(db, FIN_COLLECTIONS.ACCOUNTS, acc.id), {
+          currentBalance: roundMoney2(acc.currentBalance),
+          lastLedgerEntryId: acc.lastLedgerEntryId,
+          updatedAt: now,
+          updatedBy: user.id,
+        });
+      }
     }
     for (const courier of couriers) {
-      batch.set(doc(db, FIN_COLLECTIONS.COURIERS, courier.id), sanitizeData(courier));
+      if (!existingCourierIds.has(courier.id)) {
+        batch.set(doc(db, FIN_COLLECTIONS.COURIERS, courier.id), sanitizeData(courier));
+      }
     }
     for (const entry of ledgerEntries) {
       batch.set(doc(db, FIN_COLLECTIONS.LEDGER, entry.id), sanitizeData(entry));
     }
     for (const rec of receivables) {
-      batch.set(doc(db, FIN_COLLECTIONS.RECEIVABLES, rec.id), sanitizeData(rec));
+      if (!existingReceivableIds.has(rec.id)) {
+        batch.set(doc(db, FIN_COLLECTIONS.RECEIVABLES, rec.id), sanitizeData(rec));
+      }
     }
 
-    const summaryState = createSummaryMutableState(null, new Map(), now);
+    // Preserve existing fin_summary/global (e.g., Historical expenses posted before Opening Setup)
+    const summaryState = createSummaryMutableState(existingGlobalSnap, new Map(), now);
     for (const entry of ledgerEntries) {
       applyLedgerEntryToSummaryState({ state: summaryState, entry, now });
     }
-    if (summaryState.globalDirty) {
+    if (summaryState.globalDirty && ledgerEntries.length > 0) {
       batch.set(getFinSummaryGlobalRef(), sanitizeData(summaryState.global));
     }
     for (const dIso of summaryState.dirtyDates) {
