@@ -5,11 +5,8 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
-  FileImage,
   Layers,
   Loader2,
   Pencil,
@@ -18,7 +15,10 @@ import {
   RotateCcw,
   Search,
   Settings2,
+  SlidersHorizontal,
   Trash2,
+  TrendingDown,
+  TrendingUp,
   Upload,
   X,
 } from 'lucide-react';
@@ -65,12 +65,14 @@ import {
 } from '../../utils/dhakaDate';
 import { getImageUrl } from '../../utils/imgUrl';
 import { uploadImage, validateImageUploadFile } from '../../utils/mediaUpload';
-import { Button, EmptyState, Modal, useToast } from '../../design-system';
+import { Button, Modal, useToast } from '../../design-system';
 import { FinanceShell, type FinanceTabId } from './FinanceShell';
 import { FinReceiptModal } from './FinReceiptModal';
-import { FinSummaryStrip } from './FinSummaryStrip';
+import { FinResponsiveSheet } from './FinResponsiveSheet';
+import { FinTimelineFeed } from './FinTimelineFeed';
 import { NumberInput } from './NumberInput';
 import {
+  AnimatedMoney,
   FIN_GROUP_LABELS_BN,
   FIN_TYPE_LABELS_BN,
   formatCountDisplay,
@@ -98,6 +100,14 @@ interface BatchRowDraft {
 const PAGE_SIZE = 30;
 const I_E_DEFAULT_TYPES: FinLedgerEntryType[] = ['expense', 'income', 'loss', 'transfer'];
 
+const DATE_PRESETS: Array<{ id: DatePreset; label: string }> = [
+  { id: 'today', label: 'আজ' },
+  { id: 'week', label: 'এই সপ্তাহ' },
+  { id: 'month', label: 'এই মাস' },
+  { id: 'all', label: 'সব' },
+  { id: 'custom', label: 'কাস্টম' },
+];
+
 export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> = ({
   user,
   onNavigate,
@@ -123,6 +133,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [accountFilter, setAccountFilter] = useState<string>('all');
   const [searchText, setSearchText] = useState('');
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   // Cursor pagination
   const [cursorStack, setCursorStack] = useState<Array<DocumentSnapshot | null>>([null]);
@@ -140,7 +151,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   const [reversing, setReversing] = useState(false);
   const [reverseError, setReverseError] = useState<string | null>(null);
 
-  // Single Transaction Modal
+  // Single Transaction Sheet
   const [addOpen, setAddOpen] = useState(false);
   const [addStep, setAddStep] = useState<'form' | 'preview'>('form');
   const [singleMode, setSingleMode] = useState<SingleMode>('expense');
@@ -156,7 +167,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   const [singleSubmitting, setSingleSubmitting] = useState(false);
   const [singleError, setSingleError] = useState<string | null>(null);
 
-  // Background receipt upload inside Single Add Modal
+  // Background receipt upload inside Single Add Sheet
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
   const [receiptFileName, setReceiptFileName] = useState<string>('');
   const [receiptUploadState, setReceiptUploadState] = useState<'idle' | 'uploading' | 'ready' | 'error'>('idle');
@@ -165,7 +176,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   const receiptPromiseRef = useRef<Promise<string> | null>(null);
   const receiptAbortRef = useRef<AbortController | null>(null);
 
-  // Batch ("Add Multiple") Modal
+  // Batch ("একাধিক যোগ") Sheet
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchStep, setBatchStep] = useState<'form' | 'preview'>('form');
   const [batchMode, setBatchMode] = useState<FinCategoryGroup>('expense');
@@ -175,7 +186,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   const [batchSubmitting, setBatchSubmitting] = useState(false);
   const [batchError, setBatchError] = useState<string | null>(null);
 
-  // Manage Categories Modal
+  // Manage Categories Sheet
   const [catModalOpen, setCatModalOpen] = useState(false);
   const [catTab, setCatTab] = useState<FinCategoryGroup>('expense');
   const [newCatName, setNewCatName] = useState('');
@@ -271,7 +282,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
         });
         setSummary(agg);
       } catch (err: any) {
-        let msg = err?.message || 'Failed to load Income & Expense data.';
+        let msg = err?.message || 'আয়-ব্যয় তথ্য লোড করা যায়নি।';
         try {
           const parsed = JSON.parse(msg);
           if (parsed?.error) msg = parsed.error;
@@ -305,7 +316,6 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startDate, endDate, accountFilter, typeFilter, categoryFilter]);
 
-  // Cleanup any preview objectURL on unmount
   useEffect(() => {
     return () => {
       if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl);
@@ -320,7 +330,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
       setStartDate(r.startIso);
       setEndDate(r.endIso);
     } else if (preset === 'week') {
-      const r = getDhakaWeekRange(new Date(), 6); // Sat..Fri business week
+      const r = getDhakaWeekRange(new Date(), 6);
       setStartDate(r.startIso);
       setEndDate(r.endIso);
     } else if (preset === 'month') {
@@ -370,8 +380,31 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     return list;
   }, [categories]);
 
+  // Summary metrics for Bento layout
+  const totalIncome = roundMoney2(summary?.totalIncome ?? 0);
+  const totalExpense = roundMoney2(summary?.totalExpense ?? 0);
+  const totalLoss = roundMoney2(summary?.totalLoss ?? 0);
+  const netResult = roundMoney2(totalIncome - totalExpense - totalLoss);
+
+  // Horizontal category expense bars (sorted large -> small; fall back to all categories if no expenses yet)
+  const categoryExpenseBars = useMemo(() => {
+    const all = summary?.topCategories || [];
+    const expenses = all
+      .filter((c) => c.type === 'expense')
+      .sort((a, b) => b.totalAmount - a.totalAmount);
+    if (expenses.length > 0 && (typeFilter === 'all' || typeFilter === 'expense')) {
+      return expenses;
+    }
+    return [...all].sort((a, b) => b.totalAmount - a.totalAmount);
+  }, [summary?.topCategories, typeFilter]);
+
+  const maxCategoryBarAmount = useMemo(() => {
+    if (categoryExpenseBars.length === 0) return 1;
+    return Math.max(...categoryExpenseBars.map((c) => c.totalAmount), 1);
+  }, [categoryExpenseBars]);
+
   // ==========================================
-  // SINGLE ENTRY MODAL + BACKGROUND RECEIPT UPLOAD
+  // SINGLE ENTRY SHEET + BACKGROUND RECEIPT UPLOAD
   // ==========================================
 
   const resetReceiptState = () => {
@@ -465,7 +498,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
         if (ac.signal.aborted) return;
         setReceiptUploadState('error');
         showToast(
-          `Receipt background upload failed (${uploadErr?.message || 'network'}). You can still save the transaction.`,
+          `রসিদ আপলোড ব্যর্থ হয়েছে (${uploadErr?.message || 'network'})। তবুও লেনদেন সংরক্ষণ করতে পারবেন।`,
           'warning'
         );
       });
@@ -562,33 +595,33 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     setSingleError(null);
     const amt = roundMoney2(singleAmount ?? 0);
     if (!(amt > 0)) {
-      setSingleError('Enter an amount greater than zero.');
+      setSingleError('শূন্যের চেয়ে বেশি পরিমাণ লিখুন।');
       return;
     }
     if (!singleDate) {
-      setSingleError('Select a transaction date.');
+      setSingleError('তারিখ নির্বাচন করুন।');
       return;
     }
 
     if (singleMode === 'transfer') {
       if (!singleAccountId || !singleToAccountId) {
-        setSingleError('Select both source and destination accounts.');
+        setSingleError('উৎস ও গন্তব্য অ্যাকাউন্ট নির্বাচন করুন।');
         return;
       }
       if (singleAccountId === singleToAccountId) {
-        setSingleError('Source and destination accounts must be different.');
+        setSingleError('উৎস ও গন্তব্য অ্যাকাউন্ট ভিন্ন হতে হবে।');
         return;
       }
       const fromAcc = accountMap.get(singleAccountId);
       if (fromAcc && roundMoney2(fromAcc.currentBalance) < amt) {
         if (!singleAllowOverdraft) {
           setSingleError(
-            `Insufficient balance in ${fromAcc.name} (available ${fmt(fromAcc.currentBalance)}). Enable Super Admin Overdraft Override with a reason if intentional.`
+            `${fromAcc.name}-এ পর্যাপ্ত ব্যালেন্স নেই (আছে ${fmt(fromAcc.currentBalance)})। প্রয়োজনে Super Admin ওভাররাইড চালু করুন।`
           );
           return;
         }
         if (!singleOverdraftReason.trim()) {
-          setSingleError('Please enter a mandatory Super Admin overdraft override reason.');
+          setSingleError('Super Admin ওভারড্রাফ্ট ওভাররাইডের কারণ লিখুন।');
           return;
         }
       }
@@ -597,28 +630,28 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     }
 
     if (!singleDesc.trim()) {
-      setSingleError('Please enter a short description.');
+      setSingleError('অনুগ্রহ করে সংক্ষিপ্ত বিবরণ লিখুন।');
       return;
     }
     if (!singleSelectedCategory) {
-      setSingleError('Select a category.');
+      setSingleError('একটি ক্যাটাগরি নির্বাচন করুন।');
       return;
     }
     if (singleAccountId !== NON_CASH_LOSS_ACCOUNT_ID) {
       const acc = accountMap.get(singleAccountId);
       if (!acc) {
-        setSingleError('Select a valid Bank / MFS account.');
+        setSingleError('সঠিক ব্যাংক বা MFS অ্যাকাউন্ট নির্বাচন করুন।');
         return;
       }
       if ((singleMode === 'expense' || singleMode === 'loss') && roundMoney2(acc.currentBalance) < amt) {
         if (!singleAllowOverdraft) {
           setSingleError(
-            `Insufficient balance in ${acc.name} (available ${fmt(acc.currentBalance)}). Enable Super Admin Overdraft Override with a reason if intentional.`
+            `${acc.name}-এ পর্যাপ্ত ব্যালেন্স নেই (আছে ${fmt(acc.currentBalance)})। প্রয়োজনে Super Admin ওভাররাইড চালু করুন।`
           );
           return;
         }
         if (!singleOverdraftReason.trim()) {
-          setSingleError('Please enter a mandatory Super Admin overdraft override reason.');
+          setSingleError('Super Admin ওভারড্রাফ্ট ওভাররাইডের কারণ লিখুন।');
           return;
         }
       }
@@ -645,7 +678,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
           },
           user
         );
-        showToast(`Transfer of ${fmt(amt)} posted to ledger.`, 'success');
+        showToast(`${fmt(amt)} ট্রান্সফার লেডজারে সংরক্ষিত হয়েছে।`, 'success');
         setAddOpen(false);
         resetReceiptState();
         setCursorStack([null]);
@@ -657,7 +690,6 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
       const pendingUpload = receiptPromiseRef.current;
       const capturedFileName = receiptFileName;
 
-      // Save ledger entry immediately WITHOUT waiting on receipt upload
       const created = await postIncomeExpenseLossTransaction(
         {
           entryType: singleMode,
@@ -674,7 +706,6 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
         user
       );
 
-      // Attach receipt in background if upload is still running or already completed
       if (readyUrl) {
         void saveFinReceiptAttachment(
           {
@@ -699,19 +730,16 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
             )
           )
           .then(() => {
-            showToast('Receipt photo attached in background.', 'success');
+            showToast('রসিদের ছবি ব্যাকগ্রাউন্ডে যুক্ত হয়েছে।', 'success');
           })
-          .catch(() => {
-            // already warned user softly
-          });
+          .catch(() => {});
       }
 
       showToast(
-        `${singleMode.charAt(0).toUpperCase() + singleMode.slice(1)} of ${fmt(amt)} saved to ledger.`,
+        `${FIN_TYPE_LABELS_BN[singleMode]} (${fmt(amt)}) লেডজারে সংরক্ষিত হয়েছে।`,
         'success'
       );
       setAddOpen(false);
-      // Clear preview URL state without aborting in-flight background upload
       if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl);
       setReceiptPreviewUrl(null);
       setReceiptFileName('');
@@ -723,7 +751,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
       setCursorStack([null]);
       await loadPageAndSummary(0, null, true);
     } catch (err: any) {
-      let msg = err?.message || 'Failed to save transaction.';
+      let msg = err?.message || 'লেনদেন সংরক্ষণ করা যায়নি।';
       try {
         const parsed = JSON.parse(msg);
         if (parsed?.error) msg = parsed.error;
@@ -738,7 +766,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   };
 
   // ==========================================
-  // BATCH ENTRY ("ADD MULTIPLE") MODAL
+  // BATCH ENTRY ("একাধিক যোগ") SHEET
   // ==========================================
 
   const createBlankBatchRow = useCallback(
@@ -838,7 +866,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
             e.description.trim().toLowerCase() === row.title.trim().toLowerCase())
       );
       if (hit) {
-        warnings.push(`Row #${idx + 1} (${row.title || row.categoryName}) matches an existing entry (${fmt(amt)} on ${row.date}).`);
+        warnings.push(`সারি #${idx + 1} (${row.title || row.categoryName})-এর অনুরূপ এন্ট্রি ইতিমধ্যে আছে (${fmt(amt)}, ${row.date})।`);
       }
     });
     return warnings;
@@ -848,25 +876,25 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     e.preventDefault();
     setBatchError(null);
     if (batchRows.length === 0) {
-      setBatchError('Add at least one row.');
+      setBatchError('কমপক্ষে একটি সারি যোগ করুন।');
       return;
     }
     for (let i = 0; i < batchRows.length; i += 1) {
       const r = batchRows[i];
       if (!r.title.trim()) {
-        setBatchError(`Row #${i + 1}: Title / description is required.`);
+        setBatchError(`সারি #${i + 1}: বিবরণ প্রয়োজন।`);
         return;
       }
       if (!(roundMoney2(r.amount ?? 0) > 0)) {
-        setBatchError(`Row #${i + 1}: Amount must be greater than zero.`);
+        setBatchError(`সারি #${i + 1}: শূন্যের বেশি পরিমাণ লিখুন।`);
         return;
       }
       if (!r.date) {
-        setBatchError(`Row #${i + 1}: Date is required.`);
+        setBatchError(`সারি #${i + 1}: তারিখ নির্বাচন করুন।`);
         return;
       }
       if (!r.accountId) {
-        setBatchError(`Row #${i + 1}: Select an account.`);
+        setBatchError(`সারি #${i + 1}: অ্যাকাউন্ট নির্বাচন করুন।`);
         return;
       }
     }
@@ -874,12 +902,12 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     if (overdraft) {
       if (!batchAllowOverdraft) {
         setBatchError(
-          `Insufficient combined balance in ${overdraft.name} (available ${fmt(overdraft.before)}, needed ${fmt(Math.abs(overdraft.delta))}). Enable Super Admin Overdraft Override below if intentional.`
+          `${overdraft.name}-এ পর্যাপ্ত ব্যালেন্স নেই (আছে ${fmt(overdraft.before)}, প্রয়োজন ${fmt(Math.abs(overdraft.delta))})। প্রয়োজনে Super Admin ওভাররাইড চালু করুন।`
         );
         return;
       }
       if (!batchOverdraftReason.trim()) {
-        setBatchError('Please provide a mandatory Super Admin overdraft override reason.');
+        setBatchError('Super Admin ওভারড্রাফ্ট ওভাররাইডের কারণ লিখুন।');
         return;
       }
     }
@@ -910,14 +938,14 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
         user
       );
       showToast(
-        `Posted ${res.entries.length} ${batchMode} entries totaling ${fmt(res.totalAmount)} in one atomic batch.`,
+        `${res.entries.length}টি ${FIN_GROUP_LABELS_BN[batchMode]} এন্ট্রি (মোট ${fmt(res.totalAmount)}) সংরক্ষিত হয়েছে।`,
         'success'
       );
       setBatchOpen(false);
       setCursorStack([null]);
       await loadPageAndSummary(0, null, true);
     } catch (err: any) {
-      const msg = err?.message || 'Batch submission failed.';
+      const msg = err?.message || 'ব্যাচ সংরক্ষণ ব্যর্থ হয়েছে।';
       setBatchError(msg);
       showToast(msg, 'error');
     } finally {
@@ -926,14 +954,14 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
   };
 
   // ==========================================
-  // MANAGE CATEGORIES MODAL
+  // MANAGE CATEGORIES SHEET
   // ==========================================
 
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     setCatError(null);
     if (!newCatName.trim()) {
-      setCatError('Category name is required.');
+      setCatError('ক্যাটাগরির নাম লিখুন।');
       return;
     }
     setCatSaving(true);
@@ -949,10 +977,10 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
       );
       setNewCatName('');
       setNewCatCoa('');
-      showToast(`Category "${saved.name}" added.`, 'success');
+      showToast(`"${saved.name}" ক্যাটাগরি যোগ হয়েছে।`, 'success');
       await loadMeta(true);
     } catch (err: any) {
-      setCatError(err?.message || 'Failed to save category.');
+      setCatError(err?.message || 'ক্যাটাগরি সংরক্ষণ করা যায়নি।');
     } finally {
       setCatSaving(false);
     }
@@ -960,7 +988,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
 
   const handleRenameCategory = async (cat: FinCategory) => {
     if (!editingCatName.trim()) {
-      setCatError('Category name cannot be empty.');
+      setCatError('ক্যাটাগরির নাম খালি রাখা যাবে না।');
       return;
     }
     setCatSaving(true);
@@ -977,10 +1005,10 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
         user
       );
       setEditingCat(null);
-      showToast(`Renamed category to "${editingCatName.trim()}".`, 'success');
+      showToast(`ক্যাটাগরির নাম "${editingCatName.trim()}" করা হয়েছে।`, 'success');
       await loadMeta(true);
     } catch (err: any) {
-      setCatError(err?.message || 'Failed to rename category.');
+      setCatError(err?.message || 'নাম পরিবর্তন করা যায়নি।');
     } finally {
       setCatSaving(false);
     }
@@ -991,10 +1019,10 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     setCatError(null);
     try {
       await toggleFinCategoryActive(cat, !cat.active, user);
-      showToast(`${cat.name} ${cat.active ? 'deactivated' : 'activated'}.`, 'success');
+      showToast(`${cat.name} ${cat.active ? 'নিষ্ক্রিয়' : 'সক্রিয়'} করা হয়েছে।`, 'success');
       await loadMeta(true);
     } catch (err: any) {
-      setCatError(err?.message || 'Could not update category status.');
+      setCatError(err?.message || 'ক্যাটাগরি পরিবর্তন করা যায়নি।');
     } finally {
       setCatSaving(false);
     }
@@ -1050,17 +1078,17 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
     e.preventDefault();
     if (!reverseTarget) return;
     if (reverseReason.trim().length < 3) {
-      setReverseError('Please provide a clear reason (at least 3 characters).');
+      setReverseError('কমপক্ষে ৩ অক্ষরের একটি স্পষ্ট কারণ লিখুন।');
       return;
     }
     if (reversePredictedNegativeAccounts.length > 0 && !reverseAllowOverdraft) {
       setReverseError(
-        `Reversing makes ${reversePredictedNegativeAccounts.map((a) => `${a.name} (${fmt(a.after)})`).join(', ')} negative. Enable Super Admin override below with a reason if intentional.`
+        `রিভার্স করলে ${reversePredictedNegativeAccounts.map((a) => `${a.name} (${fmt(a.after)})`).join(', ')} ঋণাত্মক হবে। প্রয়োজনে Super Admin ওভাররাইড চালু করুন।`
       );
       return;
     }
     if (reverseAllowOverdraft && !reverseOverdraftReason.trim()) {
-      setReverseError('Please provide a mandatory Super Admin override reason.');
+      setReverseError('Super Admin ওভারড্রাফ্ট ওভাররাইডের কারণ লিখতে হবে।');
       return;
     }
     setReversing(true);
@@ -1079,28 +1107,42 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
       setReverseTarget(null);
       setReverseAllowOverdraft(false);
       setReverseOverdraftReason('');
-      showToast('Reversal entry appended to ledger and balances restored.', 'success');
+      showToast('রিভার্সাল এন্ট্রি লেডজারে যুক্ত হয়েছে ও ব্যালেন্স আপডেট হয়েছে।', 'success');
       setCursorStack([null]);
       await loadPageAndSummary(0, null, true);
     } catch (err: any) {
-      setReverseError(err?.message || 'Could not reverse entry.');
+      setReverseError(err?.message || 'রিভার্স করা যায়নি।');
     } finally {
       setReversing(false);
     }
-  };
-
-  const getTypeChipClass = (type: FinLedgerEntryType) => {
-    if (type === 'income') return 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300';
-    if (type === 'loss' || type === 'reversal') return 'bg-rose-500/12 text-rose-800 dark:text-rose-300';
-    if (type === 'expense') return 'bg-amber-500/14 text-amber-800 dark:text-amber-300';
-    if (type === 'transfer') return 'bg-sky-500/12 text-sky-800 dark:text-sky-300';
-    return 'bg-[#D4AF37]/15 text-amber-900 dark:text-[#E2C255]';
   };
 
   const singleModalCategories =
     singleMode === 'transfer' ? [] : getActiveCategoriesForGroup(singleMode);
   const batchModalCategories = getActiveCategoriesForGroup(batchMode);
   const manageCategoriesList = categories.filter((c) => c.group === catTab);
+
+  const activeFilterCount =
+    (accountFilter !== 'all' ? 1 : 0) +
+    (typeFilter !== 'all' ? 1 : 0) +
+    (categoryFilter !== 'all' ? 1 : 0) +
+    (datePreset !== 'month' ? 1 : 0) +
+    (searchText.trim() ? 1 : 0);
+
+  const getAccountNames = useCallback(
+    (entry: FinLedgerEntry) =>
+      entry.accountIds.map((id) => accountMap.get(id)?.name || id),
+    [accountMap]
+  );
+
+  const getMetaFlags = useCallback((entry: FinLedgerEntry, isReversed: boolean) => {
+    const flags: string[] = [];
+    if (entry.isHistorical) flags.push('Historical');
+    if (entry.isOpening) flags.push('প্রারম্ভিক');
+    if (entry.historicalDateApprox) flags.push('তারিখ আনুমানিক');
+    if (isReversed) flags.push('রিভার্সড');
+    return flags;
+  }, []);
 
   return (
     <FinanceShell
@@ -1109,514 +1151,465 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
       loading={loading}
       onRefresh={handleRefresh}
     >
-      <div className="space-y-4 pb-16 md:pb-0">
+      <div className="space-y-4 sm:space-y-5 pb-16 md:pb-0">
+        {errorMsg && (
+          <div className="fin-enter flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-rose-50/90 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800 text-[13px] font-medium text-rose-800 dark:text-rose-300">
+            <AlertCircle size={15} className="shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
 
-      {errorMsg && (
-        <div className="fin-enter flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[13px] font-medium text-rose-800 dark:text-rose-300">
-          <AlertCircle size={14} className="shrink-0" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
+        {/* ওপরে শিরোনাম ও প্রধান অ্যাকশন বোতাম ("লেনদেন যোগ", "একাধিক যোগ", "ক্যাটাগরি") */}
+        <section className="fin-enter flex flex-wrap items-center justify-between gap-2.5">
+          <div>
+            <h2 className="text-[16px] sm:text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
+              আয় ও ব্যয়
+            </h2>
+            <p className="text-[12px] text-slate-500 dark:text-slate-400">
+              ব্যয়, আয়, লস ও অভ্যন্তরীণ ট্রান্সফার পরিচালনা করুন।
+            </p>
+          </div>
 
-      {/* Action Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-[16px] font-semibold text-slate-900 dark:text-white tracking-tight">
-            আয়, ব্যয় ও লস
-          </h2>
-          <p className="text-[12px] text-slate-500 dark:text-slate-400">
-            দৈনন্দিন খরচ, অন্যান্য আয়, লস ও ট্রান্সফার হিসাব করুন।
-          </p>
-        </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setCatError(null);
+                setEditingCat(null);
+                setCatModalOpen(true);
+              }}
+              className="fin-glass-card fin-btn-motion inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-[12.5px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap"
+            >
+              <Settings2 size={14} className="text-[#B89628] dark:text-[#E2C255]" />
+              <span>ক্যাটাগরি</span>
+            </button>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="fin-btn-motion whitespace-nowrap"
-            onClick={() => {
-              setCatError(null);
-              setEditingCat(null);
-              setCatModalOpen(true);
-            }}
-            leftIcon={<Settings2 size={14} />}
-          >
-            ক্যাটাগরি পরিচালনা
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="fin-btn-motion whitespace-nowrap"
-            onClick={openBatchModal}
-            leftIcon={<Layers size={14} />}
-          >
-            একাধিক যোগ করুন
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            className="fin-btn-motion whitespace-nowrap hidden md:inline-flex"
-            onClick={() => openSingleModal('expense')}
-            leftIcon={<Plus size={14} />}
-          >
-            লেনদেন যোগ করুন
-          </Button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={openBatchModal}
+              className="fin-glass-card fin-btn-motion inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-[12.5px] font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap"
+            >
+              <Layers size={14} className="text-[#B89628] dark:text-[#E2C255]" />
+              <span>একাধিক যোগ</span>
+            </button>
 
-      {/* Top 4 Summary Cards (আয়, ব্যয়, লস, নিট) + Compact Category Proportion Bars */}
-      <FinSummaryStrip
-        summary={summary}
-        loading={summaryLoading}
-        numberFormat={settings.numberFormat}
-        activeCategoryFilter={categoryFilter}
-        onCategoryClick={(cat) => setCategoryFilter(cat)}
-        showNetCard
-      />
+            <button
+              type="button"
+              onClick={() => openSingleModal('expense')}
+              className="hidden md:inline-flex fin-btn-motion items-center gap-1.5 px-4 py-2 rounded-2xl text-[12.5px] font-semibold bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950 shadow-xs cursor-pointer whitespace-nowrap"
+            >
+              <Plus size={14} />
+              <span>লেনদেন যোগ</span>
+            </button>
+          </div>
+        </section>
 
-      {/* Filter Toolbar */}
-      <div className="fin-glass-card fin-enter rounded-xl p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1 bg-slate-100/80 dark:bg-slate-950/70 p-1 rounded-lg border border-slate-200/70 dark:border-slate-800 overflow-x-auto max-w-full">
-            {(
-              [
-                { id: 'today', label: 'আজ' },
-                { id: 'week', label: 'এই সপ্তাহ' },
-                { id: 'month', label: 'এই মাস' },
-                { id: 'all', label: 'সব' },
-                { id: 'custom', label: 'কাস্টম' },
-              ] as const
-            ).map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => applyDatePreset(p.id)}
-                className={`fin-btn-motion px-2.5 py-1 rounded-md text-[12px] font-medium whitespace-nowrap cursor-pointer ${
-                  datePreset === p.id
-                    ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+        {/* BENTO লেআউট: বাঁয়ে বড় "নিট ফলাফল" হিরো কার্ড, ডানে তিনটি ছোট কার্ড (আয়, ব্যয়, লস) */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch fin-enter fin-enter-d1">
+          {/* বাম: বড় "নিট ফলাফল" হিরো কার্ড */}
+          <div className="lg:col-span-5 fin-glass-hero rounded-3xl p-5 flex flex-col justify-between gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] sm:text-[12px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                  নিট ফলাফল
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  আয় − ব্যয় − লস
+                </div>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                  netResult >= 0
+                    ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
                 }`}
               >
-                {p.label}
-              </button>
-            ))}
-          </div>
+                {netResult >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                <span>{netResult >= 0 ? 'উদ্বৃত্ত' : 'ঘাটতি'}</span>
+              </span>
+            </div>
 
-          <Button
-            variant="ghost"
-            size="xs"
-            className="fin-btn-motion whitespace-nowrap"
-            onClick={clearFilters}
-            leftIcon={<X size={12} />}
-          >
-            ফিল্টার মুছুন
-          </Button>
-        </div>
+            <div>
+              {summaryLoading && !summary ? (
+                <div className="h-9 w-44 rounded-lg fin-skeleton" />
+              ) : (
+                <div
+                  className={`text-[26px] sm:text-[32px] leading-tight font-bold font-mono tabular-nums ${
+                    netResult >= 0
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-rose-700 dark:text-rose-400'
+                  }`}
+                >
+                  {netResult > 0 ? '+' : ''}
+                  <AnimatedMoney value={netResult} format={settings.numberFormat} />
+                </div>
+              )}
+            </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-              শুরু তারিখ
-            </label>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => {
-                setDatePreset('custom');
-                setStartDate(e.target.value);
-              }}
-              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[12px] font-mono text-slate-900 dark:text-slate-100"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-              শেষ তারিখ
-            </label>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => {
-                setDatePreset('custom');
-                setEndDate(e.target.value);
-              }}
-              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[12px] font-mono text-slate-900 dark:text-slate-100"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-              ধরন
-            </label>
-            <select
-              value={typeFilter}
-              onChange={(e) =>
-                setTypeFilter(e.target.value as 'all' | 'expense' | 'income' | 'loss' | 'transfer')
-              }
-              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
-            >
-              <option value="all">সব ধরন</option>
-              <option value="expense">{FIN_TYPE_LABELS_BN.expense}</option>
-              <option value="income">{FIN_TYPE_LABELS_BN.income}</option>
-              <option value="loss">{FIN_TYPE_LABELS_BN.loss}</option>
-              <option value="transfer">{FIN_TYPE_LABELS_BN.transfer}</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-              ক্যাটাগরি
-            </label>
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
-            >
-              <option value="all">সব ক্যাটাগরি</option>
-              {allCategoryFilterOptions.map((cName) => (
-                <option key={cName} value={cName}>
-                  {cName}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-              অ্যাকাউন্ট
-            </label>
-            <select
-              value={accountFilter}
-              onChange={(e) => setAccountFilter(e.target.value)}
-              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
-            >
-              <option value="all">সব অ্যাকাউন্ট</option>
-              {accounts
-                .filter((acc) => acc.id !== 'cash_in_hand' || Math.abs(acc.currentBalance || 0) > 0.001)
-                .map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name}{acc.currentBalance < 0 ? ' (ঋণাত্মক)' : ''}
-                  </option>
-                ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-              খুঁজুন
-            </label>
-            <div className="relative">
-              <Search
-                size={13}
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
-              />
-              <input
-                type="text"
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                placeholder="বিবরণ, নোট, ক্যাটাগরি..."
-                className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 pl-8 pr-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-              />
+            <div className="pt-2.5 border-t border-slate-300/45 dark:border-slate-700/50 flex items-center justify-between text-[12px] text-slate-600 dark:text-slate-400 tabular-nums">
+              <span>মোট সক্রিয় এন্ট্রি</span>
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                {formatCountDisplay(
+                  (summary?.incomeCount ?? 0) + (summary?.expenseCount ?? 0) + (summary?.lossCount ?? 0),
+                  settings.numberFormat
+                )}টি
+              </span>
             </div>
           </div>
-        </div>
-      </div>
 
-      {/* Ledger Entries List */}
-      <div className="fin-glass-card fin-enter rounded-2xl overflow-hidden">
-        {loading ? (
-          <div className="p-4 space-y-2">
-            {[1, 2, 3, 4, 5].map((i) => (
-              <div
-                key={i}
-                className="h-11 rounded-lg bg-slate-200/70 dark:bg-slate-800/60 animate-pulse"
-              />
-            ))}
+          {/* ডান: তিনটি ছোট কার্ড (আয়, ব্যয়, লস) */}
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <button
+              type="button"
+              onClick={() => setTypeFilter((prev) => (prev === 'income' ? 'all' : 'income'))}
+              className={`fin-glass-card fin-card-hover text-left rounded-2xl p-4 flex flex-col justify-between gap-2 cursor-pointer ${
+                typeFilter === 'income' ? 'ring-2 ring-emerald-500/60' : ''
+              }`}
+            >
+              <div className="text-[12px] font-semibold text-slate-600 dark:text-slate-400">
+                আয়
+              </div>
+              {summaryLoading && !summary ? (
+                <div className="h-7 w-24 rounded-md fin-skeleton" />
+              ) : (
+                <div className="text-[21px] sm:text-[23px] leading-tight font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                  <AnimatedMoney value={totalIncome} format={settings.numberFormat} />
+                </div>
+              )}
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                {formatCountDisplay(summary?.incomeCount ?? 0, settings.numberFormat)}টি এন্ট্রি
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTypeFilter((prev) => (prev === 'expense' ? 'all' : 'expense'))}
+              className={`fin-glass-card fin-card-hover text-left rounded-2xl p-4 flex flex-col justify-between gap-2 cursor-pointer ${
+                typeFilter === 'expense' ? 'ring-2 ring-orange-500/60' : ''
+              }`}
+            >
+              <div className="text-[12px] font-semibold text-slate-600 dark:text-slate-400">
+                ব্যয়
+              </div>
+              {summaryLoading && !summary ? (
+                <div className="h-7 w-24 rounded-md fin-skeleton" />
+              ) : (
+                <div className="text-[21px] sm:text-[23px] leading-tight font-bold font-mono tabular-nums text-orange-700 dark:text-orange-400">
+                  <AnimatedMoney value={totalExpense} format={settings.numberFormat} />
+                </div>
+              )}
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                {formatCountDisplay(summary?.expenseCount ?? 0, settings.numberFormat)}টি এন্ট্রি
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTypeFilter((prev) => (prev === 'loss' ? 'all' : 'loss'))}
+              className={`fin-glass-card fin-card-hover text-left rounded-2xl p-4 flex flex-col justify-between gap-2 cursor-pointer ${
+                typeFilter === 'loss' ? 'ring-2 ring-rose-500/60' : ''
+              }`}
+            >
+              <div className="text-[12px] font-semibold text-slate-600 dark:text-slate-400">
+                লস
+              </div>
+              {summaryLoading && !summary ? (
+                <div className="h-7 w-24 rounded-md fin-skeleton" />
+              ) : (
+                <div className="text-[21px] sm:text-[23px] leading-tight font-bold font-mono tabular-nums text-rose-700 dark:text-rose-400">
+                  <AnimatedMoney value={totalLoss} format={settings.numberFormat} />
+                </div>
+              )}
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                {formatCountDisplay(summary?.lossCount ?? 0, settings.numberFormat)}টি এন্ট্রি
+              </div>
+            </button>
           </div>
-        ) : visibleEntries.length === 0 ? (
-          <div className="p-8">
-            <EmptyState
-              icon={<ReceiptText size={24} />}
-              title="কোনো আয় বা ব্যয় পাওয়া যায়নি"
-              description="নতুন খরচ, আয়, লস বা ট্রান্সফার যোগ করুন অথবা তারিখের ফিল্টার পরিবর্তন করুন।"
-              action={
+        </section>
+
+        {/* নিচে ক্যাটাগরি-ভিত্তিক খরচ অনুভূমিক বার (বড় থেকে ছোট, ট্যাপে সেই ক্যাটাগরির ফিল্টার) */}
+        {categoryExpenseBars.length > 0 && (
+          <section className="fin-glass-card fin-enter fin-enter-d2 rounded-3xl p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-[14px] font-bold text-slate-900 dark:text-white tracking-tight">
+                  ক্যাটাগরি-ভিত্তিক খরচ
+                </h3>
+                <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                  যেকোনো বারে ট্যাপ করলে ওই ক্যাটাগরির এন্ট্রি ফিল্টার হবে
+                </p>
+              </div>
+              {categoryFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setCategoryFilter('all')}
+                  className="fin-btn-motion inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-semibold bg-[#D4AF37]/18 text-amber-900 dark:text-[#E2C255] cursor-pointer"
+                >
+                  <X size={12} />
+                  <span>ফিল্টার সরান</span>
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              {categoryExpenseBars.map((item) => {
+                const pct = Math.min(
+                  100,
+                  Math.max(4, Math.round((item.totalAmount / maxCategoryBarAmount) * 100))
+                );
+                const isSelected = categoryFilter === item.category;
+                const barTone =
+                  item.type === 'income'
+                    ? 'bg-linear-to-r from-emerald-600 to-emerald-500'
+                    : item.type === 'loss'
+                    ? 'bg-linear-to-r from-rose-600 to-rose-500'
+                    : 'bg-linear-to-r from-orange-600 to-[#D4AF37]';
+
+                return (
+                  <button
+                    key={`${item.type}_${item.category}`}
+                    type="button"
+                    onClick={() => setCategoryFilter(isSelected ? 'all' : item.category)}
+                    className={`w-full text-left rounded-2xl px-3 py-2 transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#D4AF37]/16 ring-1 ring-[#D4AF37]/65'
+                        : 'hover:bg-slate-900/4 dark:hover:bg-white/5'
+                    }`}
+                  >
+                    <div className="flex items-baseline justify-between gap-2 text-[13px] mb-1.5">
+                      <div className="flex items-baseline gap-2 min-w-0">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {item.category}
+                        </span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                          {formatCountDisplay(item.count, settings.numberFormat)}টি
+                        </span>
+                      </div>
+                      <span className="font-mono font-bold tabular-nums text-[13px] text-slate-900 dark:text-white shrink-0">
+                        <AnimatedMoney value={item.totalAmount} format={settings.numberFormat} />
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-slate-200/80 dark:bg-slate-800/90 overflow-hidden">
+                      <div
+                        className={`fin-bar-fill h-full rounded-full ${barTone}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* সংকুচিত ফিল্টার চিপ-বার */}
+        <section className="fin-glass-card fin-enter fin-enter-d3 rounded-2xl p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+              <div className="inline-flex items-center gap-0.5 bg-slate-900/5 dark:bg-slate-950/70 p-1 rounded-full border border-slate-200/70 dark:border-slate-800 overflow-x-auto max-w-full no-scrollbar">
+                {DATE_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => applyDatePreset(p.id)}
+                    className={`fin-btn-motion px-3 py-1 rounded-full text-[12px] font-semibold whitespace-nowrap cursor-pointer ${
+                      datePreset === p.id
+                        ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950 shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="hidden md:flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+                <select
+                  aria-label="ধরন ফিল্টার"
+                  value={typeFilter}
+                  onChange={(e) =>
+                    setTypeFilter(e.target.value as 'all' | 'expense' | 'income' | 'loss' | 'transfer')
+                  }
+                  className="rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-950/75 px-3 py-1 text-[12px] font-medium text-slate-800 dark:text-slate-100 cursor-pointer"
+                >
+                  <option value="all">সব ধরন</option>
+                  <option value="expense">{FIN_TYPE_LABELS_BN.expense}</option>
+                  <option value="income">{FIN_TYPE_LABELS_BN.income}</option>
+                  <option value="loss">{FIN_TYPE_LABELS_BN.loss}</option>
+                  <option value="transfer">{FIN_TYPE_LABELS_BN.transfer}</option>
+                </select>
+
+                <select
+                  aria-label="ক্যাটাগরি ফিল্টার"
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-950/75 px-3 py-1 text-[12px] font-medium text-slate-800 dark:text-slate-100 cursor-pointer max-w-[160px]"
+                >
+                  <option value="all">সব ক্যাটাগরি</option>
+                  {allCategoryFilterOptions.map((cName) => (
+                    <option key={cName} value={cName}>
+                      {cName}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="অ্যাকাউন্ট ফিল্টার"
+                  value={accountFilter}
+                  onChange={(e) => setAccountFilter(e.target.value)}
+                  className="rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-950/75 px-3 py-1 text-[12px] font-medium text-slate-800 dark:text-slate-100 cursor-pointer"
+                >
+                  <option value="all">সব অ্যাকাউন্ট</option>
+                  {accounts
+                    .filter((acc) => acc.id !== 'cash_in_hand' || Math.abs(acc.currentBalance || 0) > 0.001)
+                    .map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name}
+                        {acc.currentBalance < 0 ? ' (ঋণাত্মক)' : ''}
+                      </option>
+                    ))}
+                </select>
+
+                <div className="relative min-w-[160px] max-w-[240px] flex-1">
+                  <Search
+                    size={13}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+                  <input
+                    type="text"
+                    value={searchText}
+                    onChange={(e) => setSearchText(e.target.value)}
+                    placeholder="বিবরণ, নোট, ক্যাটাগরি..."
+                    className="w-full rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-950/75 pl-8 pr-3 py-1 text-[12px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMobileFilterOpen(true)}
+                className="md:hidden fin-btn-motion inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold bg-white/90 dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 cursor-pointer"
+              >
+                <SlidersHorizontal size={13} className="text-[#B89628] dark:text-[#E2C255]" />
+                <span>ফিল্টার</span>
+                {activeFilterCount > 0 && (
+                  <span className="px-1.5 rounded-full text-[10px] font-bold bg-[#D4AF37] text-slate-950 tabular-nums">
+                    {formatCountDisplay(activeFilterCount, settings.numberFormat)}
+                  </span>
+                )}
+              </button>
+
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="hidden md:inline-flex fin-btn-motion items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X size={12} />
+                  <span>রিসেট</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {datePreset === 'custom' && (
+            <div className="hidden md:flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-200/60 dark:border-slate-800/80 text-[12px]">
+              <span className="text-slate-500 dark:text-slate-400 font-medium">কাস্টম তারিখ:</span>
+              <input
+                type="date"
+                aria-label="শুরু তারিখ"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1 text-[12px] font-mono text-slate-900 dark:text-slate-100"
+              />
+              <span className="text-slate-400">থেকে</span>
+              <input
+                type="date"
+                aria-label="শেষ তারিখ"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1 text-[12px] font-mono text-slate-900 dark:text-slate-100"
+              />
+            </div>
+          )}
+
+          {/* Mobile Quick Search */}
+          <div className="md:hidden relative">
+            <Search
+              size={13}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            />
+            <input
+              type="text"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="বিবরণ, নোট বা ক্যাটাগরি খুঁজুন..."
+              className="w-full rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/85 dark:bg-slate-950/75 pl-8 pr-3 py-1.5 text-[12.5px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+            />
+          </div>
+        </section>
+
+        {/* সাম্প্রতিক এন্ট্রির টাইমলাইন (Transactions-এর একই সারি নকশা) */}
+        <section className="space-y-3 fin-enter fin-enter-d4">
+          <div className="flex items-center justify-between px-1">
+            <h3 className="text-[14px] font-bold text-slate-900 dark:text-white tracking-tight">
+              সাম্প্রতিক এন্ট্রি
+            </h3>
+            <span className="text-[12px] text-slate-500 dark:text-slate-400 tabular-nums">
+              {formatCountDisplay(visibleEntries.length, settings.numberFormat)}টি দেখানো হচ্ছে
+            </span>
+          </div>
+
+          <FinTimelineFeed
+            entries={visibleEntries}
+            loading={loading}
+            numberFormat={settings.numberFormat}
+            reversedIds={reversedIds}
+            expandedId={expandedId}
+            onToggleExpand={(id) => setExpandedId((prev) => (prev === id ? null : id))}
+            getAccountNames={getAccountNames}
+            getMetaFlags={getMetaFlags}
+            canReverseEntry={(_entry, isReversed, isReversal) => !isReversed && !isReversal}
+            onReverse={(entry) => {
+              setReverseTarget(entry);
+              setReverseReason('');
+              setReverseAllowOverdraft(false);
+              setReverseOverdraftReason('');
+              setReverseError(null);
+            }}
+            onViewReceipt={setReceiptTarget}
+            emptyState={
+              <div className="fin-glass-card rounded-3xl py-10 px-6 flex flex-col items-center text-center max-w-md mx-auto">
+                <div className="w-14 h-14 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/35 flex items-center justify-center text-[#93741E] dark:text-[#E2C255] mb-3.5">
+                  <ReceiptText size={26} />
+                </div>
+                <h3 className="text-[15px] font-bold text-slate-900 dark:text-white">
+                  কোনো আয় বা ব্যয় পাওয়া যায়নি
+                </h3>
+                <p className="mt-1 text-[13px] text-slate-500 dark:text-slate-400">
+                  নতুন খরচ, আয়, লস বা ট্রান্সফার যোগ করুন অথবা তারিখের ফিল্টার পরিবর্তন করুন।
+                </p>
                 <Button
                   variant="primary"
                   size="sm"
                   onClick={() => openSingleModal('expense')}
                   leftIcon={<Plus size={14} />}
+                  className="mt-4 fin-btn-motion"
                 >
                   প্রথম লেনদেন যোগ করুন
                 </Button>
-              }
-            />
-          </div>
-        ) : (
-          <>
-            {/* Compact Desktop Table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/50 text-[12px] font-semibold text-slate-600 dark:text-slate-400">
-                    <th className="py-2.5 px-3.5 whitespace-nowrap">তারিখ</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">ধরন ও ক্যাটাগরি</th>
-                    <th className="py-2.5 px-3">বিবরণ</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">অ্যাকাউন্ট</th>
-                    <th className="py-2.5 px-3 text-right whitespace-nowrap">পরিমাণ</th>
-                    <th className="py-2.5 px-3.5 text-right whitespace-nowrap">কাজ</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800/70 text-[13px]">
-                  {visibleEntries.map((entry) => {
-                    const isExpanded = expandedId === entry.id;
-                    const isReversed = reversedIds.has(entry.id) || Boolean(entry.reversedByEntryId);
-                    const isReversal = entry.type === 'reversal' || Boolean(entry.reversesEntryId);
-                    const hasReceipt = Boolean(entry.receiptUrl || entry.receiptAttached);
-                    const accText =
-                      entry.accountIds.length > 0
-                        ? entry.accountIds.map((id) => accountMap.get(id)?.name || id).join(', ')
-                        : 'নন-ক্যাশ';
-                    const metaFlags: string[] = [];
-                    if (entry.isHistorical) metaFlags.push('Historical');
-                    if (entry.isOpening) metaFlags.push('প্রারম্ভিক');
-                    if (entry.historicalDateApprox) metaFlags.push('তারিখ আনুমানিক');
-                    if (isReversed) metaFlags.push('রিভার্সড');
+              </div>
+            }
+          />
+        </section>
 
-                    return (
-                      <React.Fragment key={entry.id}>
-                        <tr
-                          className={`hover:bg-slate-100/60 dark:hover:bg-slate-800/35 transition-colors ${
-                            isReversed ? 'opacity-65' : ''
-                          }`}
-                        >
-                          <td className="py-2.5 px-3.5 font-mono text-[12px] whitespace-nowrap text-slate-600 dark:text-slate-300 tabular-nums">
-                            {formatFinDateLabel(entry.date, settings.numberFormat)}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span
-                                className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-medium ${getTypeChipClass(entry.type)}`}
-                              >
-                                {FIN_TYPE_LABELS_BN[entry.type] || entry.type}
-                              </span>
-                              {entry.category && (
-                                <span className="text-[12px] text-slate-700 dark:text-slate-300">
-                                  {entry.category}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-3 max-w-md">
-                            <div className="font-medium text-slate-900 dark:text-slate-100 truncate">
-                              {entry.description}
-                            </div>
-                            {(entry.note || metaFlags.length > 0) && (
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                                {metaFlags.join(' · ')}
-                                {metaFlags.length > 0 && entry.note ? ' · ' : ''}
-                                {entry.note || ''}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-[12px] text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                            {accText}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap text-slate-900 dark:text-white">
-                            {fmt(entry.amount || entry.totalDebit)}
-                          </td>
-                          <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-0.5">
-                              {hasReceipt && (
-                                <button
-                                  type="button"
-                                  onClick={() => setReceiptTarget(entry)}
-                                  className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
-                                >
-                                  <FileImage size={12} />
-                                  <span>রসিদ</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setExpandedId(isExpanded ? null : entry.id)}
-                                className="fin-btn-motion inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
-                              >
-                                {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                                <span>Dr/Cr</span>
-                              </button>
-                              {!isReversed && !isReversal && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setReverseTarget(entry);
-                                    setReverseReason('');
-                                    setReverseError(null);
-                                  }}
-                                  className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 cursor-pointer"
-                                >
-                                  <RotateCcw size={12} />
-                                  <span>Reverse</span>
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                        {isExpanded && (
-                          <tr className="bg-slate-50/85 dark:bg-slate-950/60">
-                            <td colSpan={6} className="px-4 py-3">
-                              <div className="space-y-2 text-[12px]">
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-500 dark:text-slate-400">
-                                  <span>
-                                    আইডি: <code className="font-mono text-[11px]">{entry.id}</code> · {entry.createdByName}
-                                  </span>
-                                  <span className="font-mono font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
-                                    Dr {fmt(entry.totalDebit)} = Cr {fmt(entry.totalCredit)}
-                                  </span>
-                                </div>
-                                <table className="w-full text-[12px] border-collapse">
-                                  <thead>
-                                    <tr className="border-b border-slate-200/80 dark:border-slate-800 text-slate-500">
-                                      <th className="py-1 px-2 font-medium">COA</th>
-                                      <th className="py-1 px-2 font-medium">হিসাব</th>
-                                      <th className="py-1 px-2 text-right font-medium">ডেবিট</th>
-                                      <th className="py-1 px-2 text-right font-medium">ক্রেডিট</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-slate-200/50 dark:divide-slate-800/60">
-                                    {entry.lines.map((line, idx) => (
-                                      <tr key={`${entry.id}_l_${idx}`}>
-                                        <td className="py-1 px-2 font-mono text-[11px] text-slate-500">
-                                          {line.coaCode}
-                                        </td>
-                                        <td className="py-1 px-2 font-medium text-slate-800 dark:text-slate-200">
-                                          {line.coaName}
-                                        </td>
-                                        <td className="py-1 px-2 text-right font-mono tabular-nums">
-                                          {line.debit > 0 ? fmt(line.debit) : '—'}
-                                        </td>
-                                        <td className="py-1 px-2 text-right font-mono tabular-nums">
-                                          {line.credit > 0 ? fmt(line.credit) : '—'}
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile Cards */}
-            <div className="md:hidden divide-y divide-slate-200/60 dark:divide-slate-800">
-              {visibleEntries.map((entry) => {
-                const isExpanded = expandedId === entry.id;
-                const isReversed = reversedIds.has(entry.id) || Boolean(entry.reversedByEntryId);
-                const isReversal = entry.type === 'reversal' || Boolean(entry.reversesEntryId);
-                const hasReceipt = Boolean(entry.receiptUrl || entry.receiptAttached);
-
-                return (
-                  <div key={entry.id} className={`p-3.5 space-y-2 ${isReversed ? 'opacity-65' : ''}`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                          <span className="font-mono tabular-nums">
-                            {formatFinDateLabel(entry.date, settings.numberFormat)}
-                          </span>
-                          <span>·</span>
-                          <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${getTypeChipClass(entry.type)}`}>
-                            {FIN_TYPE_LABELS_BN[entry.type] || entry.type}
-                          </span>
-                          {entry.category && <span>· {entry.category}</span>}
-                        </div>
-                        <div className="text-[13px] font-medium text-slate-900 dark:text-white">
-                          {entry.description}
-                        </div>
-                        {(entry.note || entry.isHistorical || entry.historicalDateApprox || isReversed) && (
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {[
-                              entry.isHistorical ? 'Historical' : '',
-                              entry.historicalDateApprox ? 'তারিখ আনুমানিক' : '',
-                              isReversed ? 'রিভার্সড' : '',
-                              entry.note || '',
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </div>
-                        )}
-                      </div>
-                      <div className="text-[14px] font-mono font-semibold tabular-nums text-slate-900 dark:text-white shrink-0">
-                        {fmt(entry.amount || entry.totalDebit)}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-0.5">
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setExpandedId(isExpanded ? null : entry.id)}
-                          className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
-                        >
-                          {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                          <span>{isExpanded ? 'Dr/Cr লুকান' : 'Dr/Cr দেখুন'}</span>
-                        </button>
-                        {hasReceipt && (
-                          <button
-                            type="button"
-                            onClick={() => setReceiptTarget(entry)}
-                            className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <FileImage size={12} />
-                            <span>রসিদ</span>
-                          </button>
-                        )}
-                      </div>
-                      {!isReversed && !isReversal && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReverseTarget(entry);
-                            setReverseReason('');
-                            setReverseError(null);
-                          }}
-                          className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 cursor-pointer"
-                        >
-                          <RotateCcw size={12} />
-                          <span>Reverse</span>
-                        </button>
-                      )}
-                    </div>
-
-                    {isExpanded && (
-                      <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/70 p-2.5 space-y-1.5">
-                        {entry.lines.map((line, idx) => (
-                          <div key={`${entry.id}_ml_${idx}`} className="flex items-center justify-between text-[11px] gap-2">
-                            <span className="text-slate-700 dark:text-slate-300 truncate">
-                              {line.coaCode} · {line.coaName}
-                            </span>
-                            <span className="font-mono tabular-nums font-medium shrink-0">
-                              {line.debit > 0 ? `Dr ${fmt(line.debit)}` : `Cr ${fmt(line.credit)}`}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
-
-        {/* Cursor Pagination */}
-        <div className="px-4 py-2.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50 dark:bg-slate-950/30 text-[12px]">
-          <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-            পৃষ্ঠা {formatCountDisplay(pageIndex + 1, settings.numberFormat)} · দেখানো হচ্ছে {formatCountDisplay(visibleEntries.length, settings.numberFormat)}টি
+        {/* Cursor Pagination Footer */}
+        <div className="fin-glass-card rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+          <span className="text-slate-600 dark:text-slate-400 tabular-nums">
+            পৃষ্ঠা {formatCountDisplay(pageIndex + 1, settings.numberFormat)} · দেখানো হচ্ছে{' '}
+            {formatCountDisplay(visibleEntries.length, settings.numberFormat)}টি
           </span>
           <div className="flex items-center gap-1.5">
             <Button
@@ -1641,23 +1634,169 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
             </Button>
           </div>
         </div>
+
+        {/* Mobile Floating Button */}
+        <button
+          type="button"
+          onClick={() => openSingleModal('expense')}
+          className="md:hidden fin-btn-motion fixed bottom-20 right-4 z-30 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-slate-900 dark:bg-[#D4AF37] text-[#E2C255] dark:text-slate-950 text-[13px] font-semibold shadow-lg border border-[#D4AF37]/40 cursor-pointer"
+          aria-label="লেনদেন যোগ"
+        >
+          <Plus size={16} />
+          <span>লেনদেন যোগ</span>
+        </button>
       </div>
 
-      {/* Mobile Floating Button: খরচ যোগ করো */}
-      <button
-        type="button"
-        onClick={() => openSingleModal('expense')}
-        className="md:hidden fin-btn-motion fixed bottom-20 right-4 z-30 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-slate-900 dark:bg-[#D4AF37] text-[#E2C255] dark:text-slate-950 text-[13px] font-semibold shadow-lg border border-[#D4AF37]/40 cursor-pointer"
-        aria-label="খরচ যোগ করো"
+      {/* ==========================================
+          MOBILE FILTER BOTTOM SHEET
+         ========================================== */}
+      <FinResponsiveSheet
+        isOpen={mobileFilterOpen}
+        onClose={() => setMobileFilterOpen(false)}
+        title="আয় ও ব্যয় ফিল্টার"
+        subtitle="সময়, ধরন, ক্যাটাগরি বা অ্যাকাউন্ট অনুযায়ী দেখুন"
+        mobileOnlyBottom
       >
-        <Plus size={16} />
-        <span>খরচ যোগ করো</span>
-      </button>
+        <div className="space-y-4 text-[13px]">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+              সময়কাল
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {DATE_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => applyDatePreset(p.id)}
+                  className={`px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer ${
+                    datePreset === p.id
+                      ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                শুরু তারিখ
+              </label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => {
+                  setDatePreset('custom');
+                  setStartDate(e.target.value);
+                }}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[12px] font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                শেষ তারিখ
+              </label>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => {
+                  setDatePreset('custom');
+                  setEndDate(e.target.value);
+                }}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[12px] font-mono"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+              ধরন
+            </label>
+            <select
+              value={typeFilter}
+              onChange={(e) =>
+                setTypeFilter(e.target.value as 'all' | 'expense' | 'income' | 'loss' | 'transfer')
+              }
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px]"
+            >
+              <option value="all">সব ধরন</option>
+              <option value="expense">{FIN_TYPE_LABELS_BN.expense}</option>
+              <option value="income">{FIN_TYPE_LABELS_BN.income}</option>
+              <option value="loss">{FIN_TYPE_LABELS_BN.loss}</option>
+              <option value="transfer">{FIN_TYPE_LABELS_BN.transfer}</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+              ক্যাটাগরি
+            </label>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px]"
+            >
+              <option value="all">সব ক্যাটাগরি</option>
+              {allCategoryFilterOptions.map((cName) => (
+                <option key={cName} value={cName}>
+                  {cName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+              অ্যাকাউন্ট
+            </label>
+            <select
+              value={accountFilter}
+              onChange={(e) => setAccountFilter(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px]"
+            >
+              <option value="all">সব অ্যাকাউন্ট</option>
+              {accounts
+                .filter((acc) => acc.id !== 'cash_in_hand' || Math.abs(acc.currentBalance || 0) > 0.001)
+                .map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name}
+                    {acc.currentBalance < 0 ? ' (ঋণাত্মক)' : ''}
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-200 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                clearFilters();
+                setMobileFilterOpen(false);
+              }}
+            >
+              রিসেট
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => setMobileFilterOpen(false)}
+            >
+              প্রয়োগ করুন
+            </Button>
+          </div>
+        </div>
+      </FinResponsiveSheet>
 
       {/* ==========================================
-          SINGLE ADD TRANSACTION MODAL
+          SINGLE ADD TRANSACTION SLIDE-OVER / BOTTOM SHEET
          ========================================== */}
-      <Modal
+      <FinResponsiveSheet
         isOpen={addOpen}
         onClose={() => {
           if (!singleSubmitting) {
@@ -1665,23 +1804,24 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
             setAddOpen(false);
           }
         }}
+        disableClose={singleSubmitting}
         title={addStep === 'form' ? 'নতুন লেনদেন যোগ করুন' : 'সংরক্ষণের আগে যাচাই'}
         subtitle={
           addStep === 'form'
-            ? 'আয়, ব্যয়, লস বা ট্রান্সফার হিসাব যুক্ত করুন।'
-            : 'অ্যাকাউন্ট ও পরিমাণ ঠিক আছে কি না যাচাই করুন।'
+            ? 'খরচ, আয়, লস বা ট্রান্সফার লেডজারে যুক্ত করুন'
+            : 'অ্যাকাউন্টের ব্যালেন্স ও পরিমাণ ঠিক আছে কি না দেখে নিন'
         }
         size="md"
       >
-        <div className="space-y-3.5">
-          {/* Segmented Switch */}
-          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+        <div className="space-y-4">
+          {/* বড় সেগমেন্টেড টগল: খরচ / আয় / লস / ট্রান্সফার */}
+          <div className="grid grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-slate-900/6 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
             {(
               [
-                { id: 'expense', label: FIN_TYPE_LABELS_BN.expense },
-                { id: 'income', label: FIN_TYPE_LABELS_BN.income },
-                { id: 'loss', label: FIN_TYPE_LABELS_BN.loss },
-                { id: 'transfer', label: FIN_TYPE_LABELS_BN.transfer },
+                { id: 'expense', label: 'খরচ', activeCls: 'bg-orange-600 text-white shadow-sm' },
+                { id: 'income', label: 'আয়', activeCls: 'bg-emerald-600 text-white shadow-sm' },
+                { id: 'loss', label: 'লস', activeCls: 'bg-rose-600 text-white shadow-sm' },
+                { id: 'transfer', label: 'ট্রান্সফার', activeCls: 'bg-sky-600 text-white shadow-sm' },
               ] as const
             ).map((tab) => (
               <button
@@ -1689,10 +1829,10 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                 type="button"
                 disabled={singleSubmitting}
                 onClick={() => handleSingleModeChange(tab.id)}
-                className={`fin-btn-motion py-1.5 px-2 rounded-lg text-[12px] font-semibold transition-colors cursor-pointer ${
+                className={`fin-btn-motion py-2.5 px-2 rounded-xl text-[13px] font-bold transition-colors cursor-pointer ${
                   singleMode === tab.id
-                    ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950 shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    ? tab.activeCls
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white'
                 }`}
               >
                 {tab.label}
@@ -1701,14 +1841,14 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
           </div>
 
           {singleError && (
-            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300 flex items-center gap-2">
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[12.5px] font-semibold text-rose-800 dark:text-rose-300 flex items-center gap-2">
               <AlertCircle size={14} className="shrink-0" />
               <span>{singleError}</span>
             </div>
           )}
 
           {addStep === 'form' ? (
-            <form onSubmit={handleSingleProceedToPreview} className="space-y-3">
+            <form onSubmit={handleSingleProceedToPreview} className="space-y-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
@@ -1719,7 +1859,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     onChange={setSingleAmount}
                     format={settings.numberFormat}
                     min={0}
-                    ariaLabel="Transaction amount"
+                    ariaLabel="লেনদেনের পরিমাণ"
                   />
                 </div>
 
@@ -1732,7 +1872,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     required
                     value={singleDate}
                     onChange={(e) => setSingleDate(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px] font-mono text-slate-900 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -1746,11 +1886,11 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     <select
                       value={singleAccountId}
                       onChange={(e) => setSingleAccountId(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100"
                     >
                       {activeAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
-                          {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' [NEGATIVE]' : ''}
+                          {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' [ঋণাত্মক]' : ''}
                         </option>
                       ))}
                     </select>
@@ -1762,11 +1902,11 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     <select
                       value={singleToAccountId}
                       onChange={(e) => setSingleToAccountId(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100"
                     >
                       {activeAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
-                          {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' [NEGATIVE]' : ''}
+                          {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' [ঋণাত্মক]' : ''}
                         </option>
                       ))}
                     </select>
@@ -1781,16 +1921,16 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     <select
                       value={singleAccountId}
                       onChange={(e) => setSingleAccountId(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100"
                     >
                       {activeAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
-                          {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' [NEGATIVE]' : ''}
+                          {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' [ঋণাত্মক]' : ''}
                         </option>
                       ))}
                       {singleMode === 'loss' && (
                         <option value={NON_CASH_LOSS_ACCOUNT_ID}>
-                          Non-cash Asset (Inventory / Equipment)
+                          নন-ক্যাশ সম্পদ (স্টক / সরঞ্জাম)
                         </option>
                       )}
                     </select>
@@ -1816,7 +1956,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     <select
                       value={singleCategoryId}
                       onChange={(e) => setSingleCategoryId(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100"
                     >
                       {singleModalCategories.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -1839,14 +1979,14 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                   onChange={(e) => setSingleDesc(e.target.value)}
                   placeholder={
                     singleMode === 'expense'
-                      ? 'e.g. Facebook Ads boost or Delivery rider fuel'
+                      ? 'যেমন: ডেলিভারি রাইডার খরচ বা মার্কেটিং বিল'
                       : singleMode === 'income'
-                      ? 'e.g. Courier claim refund'
+                      ? 'যেমন: কুরিয়ার ক্লেইম বা অন্যান্য আয়'
                       : singleMode === 'loss'
-                      ? 'e.g. Thermal printer head damaged'
-                      : 'e.g. bKash sweep to City Bank'
+                      ? 'যেমন: ক্ষতিগ্রস্ত পণ্যের লস'
+                      : 'যেমন: bKash থেকে City Bank-এ সুইপ'
                   }
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100"
                 />
               </div>
 
@@ -1860,16 +2000,16 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                       type="text"
                       value={singleNote}
                       onChange={(e) => setSingleNote(e.target.value)}
-                      placeholder="Optional memo or invoice reference"
-                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                      placeholder="ঐচ্ছিক মেমো বা ইনভয়েস রেফারেন্স"
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100"
                     />
                   </div>
 
                   {/* Background Non-Blocking Receipt Upload */}
-                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-2.5">
+                  <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
-                        <Upload size={13} className="text-[#D4AF37]" />
+                      <label className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                        <Upload size={14} className="text-[#D4AF37]" />
                         <span>{receiptFileName ? 'রসিদ পরিবর্তন করুন' : 'রসিদের ছবি যুক্ত করুন (ঐচ্ছিক)'}</span>
                         <input
                           type="file"
@@ -1882,31 +2022,31 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                       {receiptUploadState === 'uploading' && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
                           <Loader2 size={12} className="animate-spin" />
-                          <span>Uploading in background ({receiptUploadPct}%) — Save anytime</span>
+                          <span>আপলোড হচ্ছে ({receiptUploadPct}%) — যেকোনো সময় সংরক্ষণ করুন</span>
                         </span>
                       )}
                       {receiptUploadState === 'ready' && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                           <CheckCircle2 size={12} />
-                          <span>Receipt ready</span>
+                          <span>রসিদ প্রস্তুত</span>
                         </span>
                       )}
                       {receiptUploadState === 'error' && (
                         <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                          Upload failed (you can still save)
+                          আপলোড ব্যর্থ (তবুও সংরক্ষণ করা যাবে)
                         </span>
                       )}
                     </div>
 
                     {receiptPreviewUrl && (
-                      <div className="mt-2 flex items-center justify-between gap-2">
+                      <div className="mt-2.5 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <img
                             src={receiptPreviewUrl}
                             alt="Receipt preview"
                             className="w-10 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-800 shrink-0"
                           />
-                          <span className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                          <span className="text-[11.5px] text-slate-600 dark:text-slate-300 truncate">
                             {receiptFileName}
                           </span>
                         </div>
@@ -1915,7 +2055,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                           onClick={resetReceiptState}
                           className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
                         >
-                          Remove
+                          সরান
                         </button>
                       </div>
                     )}
@@ -1925,20 +2065,19 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
 
               {/* Live Duplicate Warning */}
               {singleDuplicateMatches.length > 0 && (
-                <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-[12px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
                   <AlertTriangle size={14} className="shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-bold">Possible duplicate detected:</span> An active{' '}
-                    {singleMode} entry of {fmt(roundMoney2(singleAmount ?? 0))} on {singleDate}{' '}
-                    already exists in loaded entries ({singleDuplicateMatches[0].description}).
+                    <span className="font-bold">সম্ভাব্য ডুপ্লিকেট সতর্কতা:</span> {singleDate} তারিখে{' '}
+                    {fmt(roundMoney2(singleAmount ?? 0))} পরিমাণের অনুরূপ এন্ট্রি ইতিমধ্যে আছে ({singleDuplicateMatches[0].description})।
                   </div>
                 </div>
               )}
 
               {singleWillOverdraft && (
-                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-xs">
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-[12px]">
                   <div className="font-bold text-rose-800 dark:text-rose-300">
-                    Overdraft Alert: This posting makes {accountMap.get(singleAccountId)?.name || singleAccountId} negative.
+                    ওভারড্রাফ্ট সতর্কতা: এটি করলে {accountMap.get(singleAccountId)?.name || singleAccountId}-এর ব্যালেন্স ঋণাত্মক হবে।
                   </div>
                   <label className="inline-flex items-center gap-2 font-semibold text-rose-900 dark:text-rose-200 cursor-pointer">
                     <input
@@ -1947,21 +2086,21 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                       onChange={(e) => setSingleAllowOverdraft(e.target.checked)}
                       className="rounded border-rose-400"
                     />
-                    <span>Super Admin Overdraft Override (logs audit entry)</span>
+                    <span>Super Admin ওভারড্রাফ্ট ওভাররাইড</span>
                   </label>
                   {singleAllowOverdraft && (
                     <input
                       type="text"
                       value={singleOverdraftReason}
                       onChange={(e) => setSingleOverdraftReason(e.target.value)}
-                      placeholder="Mandatory reason for negative balance override..."
-                      className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                      placeholder="কারণ লিখুন (বাধ্যতামূলক)..."
+                      className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[12px] text-slate-900 dark:text-slate-100"
                     />
                   )}
                 </div>
               )}
 
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-200/70 dark:border-slate-800">
                 <Button
                   type="button"
                   variant="ghost"
@@ -1979,34 +2118,33 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
               </div>
             </form>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-3.5">
               {singleDuplicateMatches.length > 0 && (
-                <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-[12px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
                   <AlertTriangle size={14} className="shrink-0 mt-0.5" />
                   <span>
-                    Duplicate check warning: similar entry already exists on {singleDate} for{' '}
-                    {fmt(roundMoney2(singleAmount ?? 0))}. Confirm only if this is intentional.
+                    সতর্কতা: {singleDate} তারিখে {fmt(roundMoney2(singleAmount ?? 0))} পরিমাণের অনুরূপ এন্ট্রি আগে থেকেই রয়েছে। নিশ্চিত হয়ে সংরক্ষণ করুন।
                   </span>
                 </div>
               )}
 
               {singlePreviewData?.isTransfer ? (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 space-y-2 text-xs">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950 p-3.5 space-y-2.5 text-[12.5px]">
                   <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                     <ArrowLeftRight size={14} className="text-[#D4AF37]" />
                     <span>
-                      Transfer {fmt(roundMoney2(singleAmount ?? 0))} on {singleDate}
+                      ট্রান্সফার {fmt(roundMoney2(singleAmount ?? 0))} · {formatFinDateLabel(singleDate, settings.numberFormat)}
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    <div className="rounded-lg bg-white dark:bg-slate-900 p-2 border border-slate-200 dark:border-slate-800">
-                      <div className="text-[11px] text-slate-500">From: {singlePreviewData.fromAcc.name}</div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="rounded-xl bg-white dark:bg-slate-900 p-2.5 border border-slate-200 dark:border-slate-800">
+                      <div className="text-[11px] text-slate-500">থেকে: {singlePreviewData.fromAcc.name}</div>
                       <div className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
                         {fmt(singlePreviewData.fromBefore)} → {fmt(singlePreviewData.fromAfter)}
                       </div>
                     </div>
-                    <div className="rounded-lg bg-white dark:bg-slate-900 p-2 border border-slate-200 dark:border-slate-800">
-                      <div className="text-[11px] text-slate-500">To: {singlePreviewData.toAcc.name}</div>
+                    <div className="rounded-xl bg-white dark:bg-slate-900 p-2.5 border border-slate-200 dark:border-slate-800">
+                      <div className="text-[11px] text-slate-500">এতে: {singlePreviewData.toAcc.name}</div>
                       <div className="font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
                         {fmt(singlePreviewData.toBefore)} → {fmt(singlePreviewData.toAfter)}
                       </div>
@@ -2014,39 +2152,39 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                   </div>
                 </div>
               ) : singlePreviewData && !singlePreviewData.isTransfer ? (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950 p-3.5 space-y-2.5 text-[12.5px]">
+                  <div className="flex items-center justify-between gap-2">
                     <div>
-                      <span className="font-bold text-slate-900 dark:text-white">
+                      <div className="font-bold text-slate-900 dark:text-white">
                         {singleDesc.trim()}
-                      </span>
+                      </div>
                       <div className="text-[11px] text-slate-500">
-                        {singleDate} · {singleMode.toUpperCase()} · {singleSelectedCategory?.name}
+                        {formatFinDateLabel(singleDate, settings.numberFormat)} · {FIN_TYPE_LABELS_BN[singleMode]} · {singleSelectedCategory?.name}
                       </div>
                     </div>
-                    <span className="text-base font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                    <span className="text-base font-mono font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
                       {fmt(roundMoney2(singleAmount ?? 0))}
                     </span>
                   </div>
 
                   {singlePreviewData.acc ? (
-                    <div className="rounded-lg bg-white dark:bg-slate-900 px-3 py-2 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                    <div className="rounded-xl bg-white dark:bg-slate-900 px-3 py-2 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
                       <span className="text-slate-600 dark:text-slate-300 font-semibold">
-                        {singlePreviewData.acc.name} Balance
+                        {singlePreviewData.acc.name} ব্যালেন্স
                       </span>
                       <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
                         {fmt(singlePreviewData.accBefore)} → {fmt(singlePreviewData.accAfter)}
                       </span>
                     </div>
                   ) : (
-                    <div className="rounded-lg bg-white dark:bg-slate-900 px-3 py-2 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300">
-                      Non-cash loss write-off (no cash or bank account balance changed).
+                    <div className="rounded-xl bg-white dark:bg-slate-900 px-3 py-2 border border-slate-200 dark:border-slate-800 text-[11.5px] text-slate-600 dark:text-slate-300">
+                      নন-ক্যাশ লস সমন্বয় (কোনো ব্যাংক বা ওয়ালেট ব্যালেন্স পরিবর্তন হবে না)।
                     </div>
                   )}
 
                   <div className="space-y-1 pt-1">
                     {singlePreviewData.lines.map((l, idx) => (
-                      <div key={idx} className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400">
+                      <div key={idx} className="flex items-center justify-between text-[11.5px] text-slate-600 dark:text-slate-400">
                         <span>
                           {l.coaCode} · {l.coaName}
                         </span>
@@ -2059,7 +2197,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                 </div>
               ) : null}
 
-              <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="pt-3 flex items-center justify-between gap-2 border-t border-slate-200/70 dark:border-slate-800">
                 <Button
                   type="button"
                   variant="ghost"
@@ -2082,29 +2220,30 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
             </div>
           )}
         </div>
-      </Modal>
+      </FinResponsiveSheet>
 
       {/* ==========================================
-          ADD MULTIPLE (BATCH) MODAL
+          ADD MULTIPLE (BATCH) SLIDE-OVER / BOTTOM SHEET
          ========================================== */}
-      <Modal
+      <FinResponsiveSheet
         isOpen={batchOpen}
         onClose={() => !batchSubmitting && setBatchOpen(false)}
+        disableClose={batchSubmitting}
         title={batchStep === 'form' ? 'একাধিক লেনদেন যোগ করুন' : 'ব্যাচ যাচাই করুন'}
         subtitle="সব সারি একসাথে একটি নিরাপদ ব্যাচে সংরক্ষিত হবে।"
         size="lg"
       >
-        <div className="space-y-3">
+        <div className="space-y-3.5">
           {/* Batch Mode Switch */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 gap-1">
+            <div className="inline-flex p-1 rounded-2xl bg-slate-900/6 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 gap-1">
               {(['expense', 'income', 'loss'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
                   disabled={batchSubmitting}
                   onClick={() => handleBatchModeChange(m)}
-                  className={`fin-btn-motion px-3 py-1 rounded-lg text-[12px] font-semibold cursor-pointer ${
+                  className={`fin-btn-motion px-3.5 py-1.5 rounded-xl text-[12.5px] font-bold cursor-pointer ${
                     batchMode === m
                       ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950'
                       : 'text-slate-600 dark:text-slate-400'
@@ -2114,13 +2253,13 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                 </button>
               ))}
             </div>
-            <div className="text-[13px] font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
+            <div className="text-[13px] font-mono font-bold tabular-nums text-slate-900 dark:text-white">
               মোট: {fmt(batchTotal)} ({formatCountDisplay(batchRows.length, settings.numberFormat)}টি সারি)
             </div>
           </div>
 
           {batchError && (
-            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300 flex items-center gap-2">
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[12px] font-semibold text-rose-800 dark:text-rose-300 flex items-center gap-2">
               <AlertCircle size={14} className="shrink-0" />
               <span>{batchError}</span>
             </div>
@@ -2128,14 +2267,14 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
 
           {batchStep === 'form' ? (
             <form onSubmit={handleBatchProceedToPreview} className="space-y-3">
-              <div className="space-y-2 max-h-[55vh] overflow-y-auto pr-1">
+              <div className="space-y-2.5">
                 {batchRows.map((row, idx) => (
                   <div
                     key={row.uid}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-2.5 space-y-2"
+                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/60 p-3 space-y-2"
                   >
                     <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
-                      <span>Row #{idx + 1}</span>
+                      <span>সারি #{formatCountDisplay(idx + 1, settings.numberFormat)}</span>
                       {batchRows.length > 1 && (
                         <button
                           type="button"
@@ -2145,7 +2284,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                           className="inline-flex items-center gap-1 text-rose-600 hover:underline cursor-pointer"
                         >
                           <Trash2 size={11} />
-                          <span>Remove</span>
+                          <span>বাদ দিন</span>
                         </button>
                       )}
                     </div>
@@ -2198,12 +2337,12 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                       >
                         {activeAccounts.map((acc) => (
                           <option key={acc.id} value={acc.id}>
-                            {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' [NEGATIVE]' : ''}
+                            {acc.name} ({fmt(acc.currentBalance)}){acc.currentBalance < 0 ? ' [ঋণাত্মক]' : ''}
                           </option>
                         ))}
                         {batchMode === 'loss' && (
                           <option value={NON_CASH_LOSS_ACCOUNT_ID}>
-                            Non-cash Asset (Inventory / Equipment)
+                            নন-ক্যাশ সম্পদ (স্টক / সরঞ্জাম)
                           </option>
                         )}
                       </select>
@@ -2211,7 +2350,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                         type="text"
                         value={row.note}
                         onChange={(e) => updateBatchRow(row.uid, { note: e.target.value })}
-                        placeholder="Optional note"
+                        placeholder="ঐচ্ছিক নোট"
                         className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
                       />
                     </div>
@@ -2222,7 +2361,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
               {batchAccountPreview.some((p) => p.isOverdraft) && (
                 <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-xs">
                   <div className="font-bold text-rose-800 dark:text-rose-300">
-                    Overdraft Alert: One or more accounts will drop below ৳0.00.
+                    ওভারড্রাফ্ট সতর্কতা: এক বা একাধিক অ্যাকাউন্ট ঋণাত্মক হবে।
                   </div>
                   <label className="inline-flex items-center gap-2 font-semibold text-rose-900 dark:text-rose-200 cursor-pointer">
                     <input
@@ -2231,21 +2370,21 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                       onChange={(e) => setBatchAllowOverdraft(e.target.checked)}
                       className="rounded border-rose-400"
                     />
-                    <span>Super Admin Overdraft Override (logs audit entry)</span>
+                    <span>Super Admin ওভারড্রাফ্ট ওভাররাইড</span>
                   </label>
                   {batchAllowOverdraft && (
                     <input
                       type="text"
                       value={batchOverdraftReason}
                       onChange={(e) => setBatchOverdraftReason(e.target.value)}
-                      placeholder="Mandatory reason for negative balance override..."
+                      placeholder="কারণ লিখুন (বাধ্যতামূলক)..."
                       className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
                     />
                   )}
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200/70 dark:border-slate-800">
                 <Button
                   type="button"
                   variant="secondary"
@@ -2279,20 +2418,20 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                 </div>
               )}
 
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 space-y-2 text-xs">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950 p-3.5 space-y-2 text-xs">
                 <div className="font-bold text-slate-900 dark:text-white">
-                  Account Balance Impact ({batchRows.length} {batchMode} rows · {fmt(batchTotal)})
+                  অ্যাকাউন্টে প্রভাব ({batchRows.length}টি {FIN_GROUP_LABELS_BN[batchMode]} · {fmt(batchTotal)})
                 </div>
                 {batchAccountPreview.length === 0 ? (
                   <div className="text-[11px] text-slate-500">
-                    Non-cash asset write-offs only (no cash/bank account impact).
+                    শুধুমাত্র নন-ক্যাশ লস সমন্বয় (কোনো ব্যাংক বা ওয়ালেট ব্যালেন্স পরিবর্তন হবে না)।
                   </div>
                 ) : (
                   <div className="space-y-1.5">
                     {batchAccountPreview.map((p) => (
                       <div
                         key={p.accId}
-                        className="flex items-center justify-between bg-white dark:bg-slate-900 rounded-lg px-2.5 py-1.5 border border-slate-200 dark:border-slate-800"
+                        className="flex items-center justify-between bg-white dark:bg-slate-900 rounded-xl px-3 py-2 border border-slate-200 dark:border-slate-800"
                       >
                         <span className="font-semibold text-slate-700 dark:text-slate-200">
                           {p.name}
@@ -2306,7 +2445,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-200/70 dark:border-slate-800">
                 <Button
                   type="button"
                   variant="ghost"
@@ -2329,20 +2468,21 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
             </div>
           )}
         </div>
-      </Modal>
+      </FinResponsiveSheet>
 
       {/* ==========================================
-          MANAGE CATEGORIES MODAL
+          MANAGE CATEGORIES SLIDE-OVER / BOTTOM SHEET
          ========================================== */}
-      <Modal
+      <FinResponsiveSheet
         isOpen={catModalOpen}
         onClose={() => !catSaving && setCatModalOpen(false)}
+        disableClose={catSaving}
         title="ক্যাটাগরি পরিচালনা"
         subtitle="নতুন ক্যাটাগরি যোগ, নাম পরিবর্তন বা নিষ্ক্রিয় করুন।"
         size="md"
       >
-        <div className="space-y-3">
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+        <div className="space-y-3.5">
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-900/6 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
             {(['expense', 'income', 'loss'] as const).map((g) => (
               <button
                 key={g}
@@ -2352,7 +2492,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                   setEditingCat(null);
                   setCatError(null);
                 }}
-                className={`fin-btn-motion py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer ${
+                className={`fin-btn-motion py-2 rounded-xl text-[12.5px] font-bold cursor-pointer ${
                   catTab === g
                     ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950'
                     : 'text-slate-600 dark:text-slate-400'
@@ -2364,7 +2504,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
           </div>
 
           {catError && (
-            <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300">
               {catError}
             </div>
           )}
@@ -2375,7 +2515,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
               value={newCatName}
               onChange={(e) => setNewCatName(e.target.value)}
               placeholder={`নতুন ${FIN_GROUP_LABELS_BN[catTab]} ক্যাটাগরি...`}
-              className="flex-1 min-w-[160px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
+              className="flex-1 min-w-[160px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100"
             />
             <input
               type="text"
@@ -2383,20 +2523,20 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
               onChange={(e) => setNewCatCoa(e.target.value)}
               title={`ডিফল্ট হিসাব কোড: ${getDefaultCoaForCategoryGroup(catTab)}`}
               placeholder="কোড (ঐচ্ছিক)"
-              className="w-24 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-[12px] font-mono"
+              className="w-24 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[12px] font-mono"
             />
-            <Button type="submit" variant="primary" size="xs" isLoading={catSaving} leftIcon={<Plus size={12} />}>
-              যোগ করুন
+            <Button type="submit" variant="primary" size="sm" isLoading={catSaving} leftIcon={<Plus size={13} />}>
+              যোগ
             </Button>
           </form>
 
-          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
             {manageCategoriesList.map((cat) => {
               const isEditing = editingCat?.id === cat.id;
               return (
                 <div
                   key={cat.id}
-                  className="px-3 py-2 flex items-center justify-between gap-2 text-xs bg-white dark:bg-slate-900"
+                  className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs bg-white/80 dark:bg-slate-900/75"
                 >
                   {isEditing ? (
                     <div className="flex-1 flex items-center gap-1.5">
@@ -2404,7 +2544,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                         type="text"
                         value={editingCatName}
                         onChange={(e) => setEditingCatName(e.target.value)}
-                        className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
+                        className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
                       />
                       <Button
                         variant="primary"
@@ -2424,16 +2564,14 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     </div>
                   ) : (
                     <>
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          title={`COA ${cat.coaCode}`}
-                          className={`font-medium truncate ${
-                            cat.active ? 'text-slate-900 dark:text-white' : 'text-slate-400 line-through'
-                          }`}
-                        >
-                          {cat.name}
-                        </span>
-                      </div>
+                      <span
+                        title={`COA ${cat.coaCode}`}
+                        className={`font-semibold text-[13px] truncate ${
+                          cat.active ? 'text-slate-900 dark:text-white' : 'text-slate-400 line-through'
+                        }`}
+                      >
+                        {cat.name}
+                      </span>
                       <div className="flex items-center gap-1 shrink-0">
                         <Button
                           variant="ghost"
@@ -2463,7 +2601,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
             })}
           </div>
         </div>
-      </Modal>
+      </FinResponsiveSheet>
 
       {/* Receipt Preview Modal */}
       <FinReceiptModal entry={receiptTarget} onClose={() => setReceiptTarget(null)} />
@@ -2488,7 +2626,8 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                 {reverseTarget.description}
               </div>
               <div className="text-[12px] text-slate-500 font-mono tabular-nums">
-                {reverseTarget.date} · {fmt(reverseTarget.amount || reverseTarget.totalDebit)}
+                {formatFinDateLabel(reverseTarget.date, settings.numberFormat)} ·{' '}
+                {fmt(reverseTarget.amount || reverseTarget.totalDebit)}
               </div>
             </div>
           )}
@@ -2550,7 +2689,6 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
           </div>
         </form>
       </Modal>
-      </div>
     </FinanceShell>
   );
 };

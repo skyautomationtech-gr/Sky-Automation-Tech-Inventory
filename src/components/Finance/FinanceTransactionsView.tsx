@@ -1,18 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DocumentSnapshot } from 'firebase/firestore';
 import {
-  BookOpen,
-  Search,
-  ChevronDown,
-  ChevronUp,
-  RotateCcw,
+  AlertCircle,
+  BookOpenCheck,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  AlertCircle,
-  CheckCircle2,
-  FileImage,
   FileSpreadsheet,
   FileText,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import type {
@@ -46,11 +44,12 @@ import {
   getDhakaMonthRange,
   getDhakaWeekRange,
 } from '../../utils/dhakaDate';
-import { Button, EmptyState, Modal, useToast } from '../../design-system';
+import { Button, Modal, useToast } from '../../design-system';
 import { FinanceShell, type FinanceTabId } from './FinanceShell';
 import { FinReceiptModal } from './FinReceiptModal';
-import { FinSummaryStrip } from './FinSummaryStrip';
-import { FIN_TYPE_LABELS_BN, formatCountDisplay } from './finUiKit';
+import { FinResponsiveSheet } from './FinResponsiveSheet';
+import { FinTimelineFeed } from './FinTimelineFeed';
+import { AnimatedMoney, FIN_TYPE_LABELS_BN, formatCountDisplay } from './finUiKit';
 
 interface FinanceTransactionsViewProps {
   user: UserProfile;
@@ -86,22 +85,6 @@ const DATE_PRESET_LABELS: Array<{
   { id: 'custom', label: 'কাস্টম' },
 ];
 
-function getTypeChipClass(type: FinLedgerEntryType): string {
-  if (type === 'capital' || type === 'income' || type === 'sale' || type === 'courier_settlement') {
-    return 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300';
-  }
-  if (type === 'loss' || type === 'reversal') {
-    return 'bg-rose-500/12 text-rose-800 dark:text-rose-300';
-  }
-  if (type === 'expense' || type === 'supplier_payment') {
-    return 'bg-amber-500/14 text-amber-800 dark:text-amber-300';
-  }
-  if (type === 'transfer' || type === 'advance') {
-    return 'bg-sky-500/12 text-sky-800 dark:text-sky-300';
-  }
-  return 'bg-[#D4AF37]/15 text-amber-900 dark:text-[#E2C255]';
-}
-
 export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = ({
   user,
   onNavigate,
@@ -127,6 +110,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
   const [typeFilter, setTypeFilter] = useState<FinLedgerEntryType | 'all'>('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [searchText, setSearchText] = useState('');
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   // Cursor pagination state
   const [cursorStack, setCursorStack] = useState<Array<DocumentSnapshot | null>>([null]);
@@ -489,6 +473,13 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
     return out;
   }, [categories]);
 
+  const activeFilterCount =
+    (accountFilter !== 'all' ? 1 : 0) +
+    (typeFilter !== 'all' ? 1 : 0) +
+    (categoryFilter !== 'all' ? 1 : 0) +
+    (datePreset !== 'month' ? 1 : 0) +
+    (searchText.trim() ? 1 : 0);
+
   const hasActiveFilters =
     Boolean(startDate) ||
     Boolean(endDate) ||
@@ -496,6 +487,27 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
     typeFilter !== 'all' ||
     categoryFilter !== 'all' ||
     Boolean(searchText.trim());
+
+  const getAccountNames = useCallback(
+    (entry: FinLedgerEntry) =>
+      entry.accountIds.map((id) => accountNameMap.get(id) || id),
+    [accountNameMap]
+  );
+
+  const getMetaFlags = useCallback((entry: FinLedgerEntry, isReversed: boolean) => {
+    const flags: string[] = [];
+    if (entry.isHistorical) flags.push('Historical');
+    if (entry.isOpening) flags.push('প্রারম্ভিক');
+    if (entry.historicalDateApprox) flags.push('তারিখ আনুমানিক');
+    if (isReversed) flags.push('রিভার্সড');
+    return flags;
+  }, []);
+
+  const canReverseEntry = useCallback(
+    (_entry: FinLedgerEntry, isReversed: boolean, isReversal: boolean) =>
+      !isReversed && !isReversal,
+    []
+  );
 
   return (
     <FinanceShell
@@ -505,481 +517,347 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
       onRefresh={handleRefresh}
     >
       <div className="space-y-4">
-
-      {toastMsg && (
-        <div className="fin-enter flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[13px] font-medium text-emerald-800 dark:text-emerald-300">
-          <CheckCircle2 size={14} className="shrink-0" />
-          <span>{toastMsg}</span>
-        </div>
-      )}
-
-      {errorMsg && (
-        <div className="fin-enter flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[13px] font-medium text-rose-800 dark:text-rose-300">
-          <AlertCircle size={14} className="shrink-0" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
-
-      <FinSummaryStrip
-        summary={summary}
-        loading={summaryLoading}
-        numberFormat={settings.numberFormat}
-        activeCategoryFilter={categoryFilter}
-        onCategoryClick={(cat) => setCategoryFilter(cat)}
-        showTransferTotal
-      />
-
-      {/* Filter & Export Toolbar */}
-      <div className="fin-glass-card fin-enter rounded-xl p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1 bg-slate-100/80 dark:bg-slate-950/70 p-1 rounded-lg border border-slate-200/70 dark:border-slate-800 overflow-x-auto max-w-full">
-            {DATE_PRESET_LABELS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => applyDatePreset(p.id)}
-                className={`fin-btn-motion px-2.5 py-1 rounded-md text-[12px] font-medium whitespace-nowrap cursor-pointer ${
-                  datePreset === p.id
-                    ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
+        {toastMsg && (
+          <div className="fin-enter flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/45 border border-emerald-200 dark:border-emerald-800 text-[13px] font-medium text-emerald-800 dark:text-emerald-300">
+            <CheckCircle2 size={15} className="shrink-0" />
+            <span>{toastMsg}</span>
           </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {hasActiveFilters && (
-              <Button
-                variant="ghost"
-                size="xs"
-                className="fin-btn-motion whitespace-nowrap"
-                onClick={clearFilters}
-                leftIcon={<X size={12} />}
-              >
-                ফিল্টার মুছুন
-              </Button>
-            )}
-            <Button
-              variant="secondary"
-              size="xs"
-              className="fin-btn-motion whitespace-nowrap"
-              disabled={visibleEntries.length === 0 || exportingFormat !== null}
-              isLoading={exportingFormat === 'excel'}
-              onClick={() => void handleExport('excel')}
-              leftIcon={<FileSpreadsheet size={12} />}
-            >
-              Excel
-            </Button>
-            <Button
-              variant="secondary"
-              size="xs"
-              className="fin-btn-motion whitespace-nowrap"
-              disabled={visibleEntries.length === 0 || exportingFormat !== null}
-              isLoading={exportingFormat === 'pdf'}
-              onClick={() => void handleExport('pdf')}
-              leftIcon={<FileText size={12} />}
-            >
-              PDF
-            </Button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-              শুরু তারিখ
-            </label>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => {
-                setDatePreset('custom');
-                setStartDate(e.target.value);
-              }}
-              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[12px] font-mono text-slate-900 dark:text-slate-100"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-              শেষ তারিখ
-            </label>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => {
-                setDatePreset('custom');
-                setEndDate(e.target.value);
-              }}
-              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[12px] font-mono text-slate-900 dark:text-slate-100"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-              অ্যাকাউন্ট
-            </label>
-            <select
-              value={accountFilter}
-              onChange={(e) => setAccountFilter(e.target.value)}
-              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
-            >
-              <option value="all">সব অ্যাকাউন্ট</option>
-              {accounts
-                .filter((acc) => acc.id !== 'cash_in_hand' || Math.abs(acc.currentBalance || 0) > 0.001)
-                .map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name}
-                    {acc.currentBalance < 0 ? ' (ঋণাত্মক)' : ''}
-                  </option>
-                ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-              ধরন
-            </label>
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value as FinLedgerEntryType | 'all')}
-              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
-            >
-              {ENTRY_TYPE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-              ক্যাটাগরি
-            </label>
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
-            >
-              <option value="all">সব ক্যাটাগরি</option>
-              {allCategoryFilterOptions.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-              খুঁজুন
-            </label>
-            <div className="relative">
-              <Search
-                size={13}
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
-              />
-              <input
-                type="text"
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                placeholder="বিবরণ, গ্রাহক, PO..."
-                className="w-full rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 pl-8 pr-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Ledger Table & Mobile List */}
-      <div className="fin-glass-card fin-enter rounded-2xl overflow-hidden">
-        {loading ? (
-          <div className="p-4 space-y-2">
-            {[1, 2, 3, 4, 5].map((i) => (
-              <div
-                key={i}
-                className="h-11 rounded-lg bg-slate-200/70 dark:bg-slate-800/60 animate-pulse"
-              />
-            ))}
-          </div>
-        ) : visibleEntries.length === 0 ? (
-          <div className="p-8">
-            <EmptyState
-              icon={<BookOpen size={24} />}
-              title="কোনো লেনদেন পাওয়া যায়নি"
-              description={
-                hasActiveFilters
-                  ? 'এই ফিল্টারে কোনো লেনদেন নেই। তারিখ বা শর্ত পরিবর্তন করে আবার দেখুন।'
-                  : 'এখনো কোনো লেনদেন লেডজারে যুক্ত হয়নি।'
-              }
-              action={
-                hasActiveFilters ? (
-                  <Button variant="secondary" size="sm" onClick={clearFilters}>
-                    সব ফিল্টার মুছুন
-                  </Button>
-                ) : undefined
-              }
-            />
-          </div>
-        ) : (
-          <>
-            {/* Compact Desktop Table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/50 text-[12px] font-semibold text-slate-600 dark:text-slate-400">
-                    <th className="py-2.5 px-3.5 whitespace-nowrap">তারিখ</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">ধরন</th>
-                    <th className="py-2.5 px-3">বিবরণ</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">অ্যাকাউন্ট</th>
-                    <th className="py-2.5 px-3 text-right whitespace-nowrap">পরিমাণ</th>
-                    <th className="py-2.5 px-3.5 text-right whitespace-nowrap">কাজ</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800/70 text-[13px]">
-                  {visibleEntries.map((entry) => {
-                    const isExpanded = expandedId === entry.id;
-                    const isReversed = reversedIds.has(entry.id) || Boolean(entry.reversedByEntryId);
-                    const isReversal = entry.type === 'reversal' || Boolean(entry.reversesEntryId);
-                    const accText =
-                      entry.accountIds.length > 0
-                        ? entry.accountIds.map((id) => accountNameMap.get(id) || id).join(', ')
-                        : 'নন-ক্যাশ';
-                    const metaFlags: string[] = [];
-                    if (entry.isHistorical) metaFlags.push('Historical');
-                    if (entry.isOpening) metaFlags.push('প্রারম্ভিক');
-                    if (entry.historicalDateApprox) metaFlags.push('তারিখ আনুমানিক');
-                    if (isReversed) metaFlags.push('রিভার্সড');
-
-                    return (
-                      <React.Fragment key={entry.id}>
-                        <tr
-                          className={`hover:bg-slate-100/60 dark:hover:bg-slate-800/35 transition-colors ${
-                            isReversed ? 'opacity-65' : ''
-                          }`}
-                        >
-                          <td className="py-2.5 px-3.5 font-mono text-[12px] whitespace-nowrap text-slate-600 dark:text-slate-300 tabular-nums">
-                            {formatFinDateLabel(entry.date, settings.numberFormat)}
-                          </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">
-                            <span
-                              className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-medium ${getTypeChipClass(entry.type)}`}
-                            >
-                              {FIN_TYPE_LABELS_BN[entry.type] || entry.type}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 max-w-md">
-                            <div className="font-medium text-slate-900 dark:text-slate-100 truncate">
-                              {entry.description}
-                            </div>
-                            {(metaFlags.length > 0 || entry.source?.preOrderNumber || entry.reversalReason) && (
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                                {metaFlags.join(' · ')}
-                                {entry.source?.preOrderNumber
-                                  ? `${metaFlags.length > 0 ? ' · ' : ''}${entry.source.preOrderNumber}`
-                                  : ''}
-                                {entry.reversalReason
-                                  ? `${metaFlags.length > 0 || entry.source?.preOrderNumber ? ' · ' : ''}কারণ: ${entry.reversalReason}`
-                                  : ''}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-[12px] text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                            {accText}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap text-slate-900 dark:text-white">
-                            {fmt(entry.totalDebit)}
-                          </td>
-                          <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-0.5">
-                              {(entry.receiptUrl || entry.receiptAttached) && (
-                                <button
-                                  type="button"
-                                  onClick={() => setReceiptTarget(entry)}
-                                  title="রসিদ দেখুন"
-                                  className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
-                                >
-                                  <FileImage size={12} />
-                                  <span>রসিদ</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setExpandedId(isExpanded ? null : entry.id)}
-                                className="fin-btn-motion inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
-                              >
-                                {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                                <span>Dr/Cr</span>
-                              </button>
-                              {!isReversed && !isReversal && (
-                                <button
-                                  type="button"
-                                  onClick={() => openReverseModal(entry)}
-                                  className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 cursor-pointer"
-                                >
-                                  <RotateCcw size={12} />
-                                  <span>Reverse</span>
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                        {isExpanded && (
-                          <tr className="bg-slate-50/85 dark:bg-slate-950/60">
-                            <td colSpan={6} className="px-4 py-3">
-                              <div className="space-y-2 text-[12px]">
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-500 dark:text-slate-400">
-                                  <span>
-                                    আইডি: <code className="font-mono text-[11px]">{entry.id}</code> · {entry.createdByName}
-                                  </span>
-                                  <span className="font-mono font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
-                                    Dr {fmt(entry.totalDebit)} = Cr {fmt(entry.totalCredit)}
-                                  </span>
-                                </div>
-                                <div className="overflow-x-auto">
-                                  <table className="w-full text-[12px] border-collapse">
-                                    <thead>
-                                      <tr className="border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                                        <th className="py-1 px-2 font-medium">COA</th>
-                                        <th className="py-1 px-2 font-medium">হিসাব</th>
-                                        <th className="py-1 px-2 font-medium">মেমো</th>
-                                        <th className="py-1 px-2 text-right font-medium">ডেবিট</th>
-                                        <th className="py-1 px-2 text-right font-medium">ক্রেডিট</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-200/50 dark:divide-slate-800/60">
-                                      {entry.lines.map((line, idx) => (
-                                        <tr key={`${entry.id}_l_${idx}`}>
-                                          <td className="py-1.5 px-2 font-mono text-[11px] text-slate-500">
-                                            {line.coaCode}
-                                          </td>
-                                          <td className="py-1.5 px-2 font-medium text-slate-800 dark:text-slate-200">
-                                            {line.coaName}
-                                          </td>
-                                          <td className="py-1.5 px-2 text-slate-500 dark:text-slate-400">
-                                            {line.memo || '—'}
-                                          </td>
-                                          <td className="py-1.5 px-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                                            {line.debit > 0 ? fmt(line.debit) : '—'}
-                                          </td>
-                                          <td className="py-1.5 px-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                                            {line.credit > 0 ? fmt(line.credit) : '—'}
-                                          </td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile Responsive Card List */}
-            <div className="md:hidden divide-y divide-slate-200/60 dark:divide-slate-800">
-              {visibleEntries.map((entry) => {
-                const isExpanded = expandedId === entry.id;
-                const isReversed = reversedIds.has(entry.id) || Boolean(entry.reversedByEntryId);
-                const isReversal = entry.type === 'reversal' || Boolean(entry.reversesEntryId);
-                const accText =
-                  entry.accountIds.length > 0
-                    ? entry.accountIds.map((id) => accountNameMap.get(id) || id).join(', ')
-                    : 'নন-ক্যাশ';
-                return (
-                  <div key={entry.id} className={`p-3.5 space-y-2 ${isReversed ? 'opacity-65' : ''}`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                          <span className="font-mono tabular-nums">
-                            {formatFinDateLabel(entry.date, settings.numberFormat)}
-                          </span>
-                          <span>·</span>
-                          <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${getTypeChipClass(entry.type)}`}>
-                            {FIN_TYPE_LABELS_BN[entry.type] || entry.type}
-                          </span>
-                        </div>
-                        <div className="text-[13px] font-medium text-slate-900 dark:text-white">
-                          {entry.description}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {accText}
-                          {entry.isHistorical ? ' · Historical' : ''}
-                          {entry.historicalDateApprox ? ' · তারিখ আনুমানিক' : ''}
-                          {isReversed ? ' · রিভার্সড' : ''}
-                        </div>
-                      </div>
-                      <div className="text-[14px] font-mono font-semibold tabular-nums text-slate-900 dark:text-white shrink-0">
-                        {fmt(entry.totalDebit)}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-0.5">
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setExpandedId(isExpanded ? null : entry.id)}
-                          className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
-                        >
-                          {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                          <span>{isExpanded ? 'Dr/Cr লুকান' : 'Dr/Cr দেখুন'}</span>
-                        </button>
-                        {(entry.receiptUrl || entry.receiptAttached) && (
-                          <button
-                            type="button"
-                            onClick={() => setReceiptTarget(entry)}
-                            className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <FileImage size={12} />
-                            <span>রসিদ</span>
-                          </button>
-                        )}
-                      </div>
-                      {!isReversed && !isReversal && (
-                        <button
-                          type="button"
-                          onClick={() => openReverseModal(entry)}
-                          className="fin-btn-motion inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 cursor-pointer"
-                        >
-                          <RotateCcw size={12} />
-                          <span>Reverse</span>
-                        </button>
-                      )}
-                    </div>
-
-                    {isExpanded && (
-                      <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/70 p-2.5 space-y-1.5">
-                        {entry.lines.map((line, idx) => (
-                          <div key={`${entry.id}_ml_${idx}`} className="flex items-center justify-between text-[11px] gap-2">
-                            <span className="text-slate-700 dark:text-slate-300 truncate">
-                              {line.coaCode} · {line.coaName}
-                            </span>
-                            <span className="font-mono tabular-nums font-medium shrink-0">
-                              {line.debit > 0 ? `Dr ${fmt(line.debit)}` : `Cr ${fmt(line.credit)}`}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </>
         )}
 
+        {errorMsg && (
+          <div className="fin-enter flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-rose-50/90 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800 text-[13px] font-medium text-rose-800 dark:text-rose-300">
+            <AlertCircle size={15} className="shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {/* ওপরে ছোট সারসংক্ষেপ-স্ট্রিপ (আয়, ব্যয়, লস, ট্রান্সফার) */}
+        <section className="fin-glass-card fin-enter rounded-2xl p-3 sm:px-5 sm:py-3.5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+            <div className="space-y-0.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                আয়
+              </div>
+              {summaryLoading && !summary ? (
+                <div className="h-6 w-24 rounded-md fin-skeleton" />
+              ) : (
+                <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                  <AnimatedMoney value={summary?.totalIncome ?? 0} format={settings.numberFormat} />
+                </div>
+              )}
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                {formatCountDisplay(summary?.incomeCount ?? 0, settings.numberFormat)}টি এন্ট্রি
+              </div>
+            </div>
+
+            <div className="space-y-0.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                ব্যয়
+              </div>
+              {summaryLoading && !summary ? (
+                <div className="h-6 w-24 rounded-md fin-skeleton" />
+              ) : (
+                <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-orange-700 dark:text-orange-400">
+                  <AnimatedMoney value={summary?.totalExpense ?? 0} format={settings.numberFormat} />
+                </div>
+              )}
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                {formatCountDisplay(summary?.expenseCount ?? 0, settings.numberFormat)}টি এন্ট্রি
+              </div>
+            </div>
+
+            <div className="space-y-0.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                লস
+              </div>
+              {summaryLoading && !summary ? (
+                <div className="h-6 w-24 rounded-md fin-skeleton" />
+              ) : (
+                <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-rose-700 dark:text-rose-400">
+                  <AnimatedMoney value={summary?.totalLoss ?? 0} format={settings.numberFormat} />
+                </div>
+              )}
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                {formatCountDisplay(summary?.lossCount ?? 0, settings.numberFormat)}টি এন্ট্রি
+              </div>
+            </div>
+
+            <div className="space-y-0.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                ট্রান্সফার
+              </div>
+              {summaryLoading && !summary ? (
+                <div className="h-6 w-24 rounded-md fin-skeleton" />
+              ) : (
+                <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-sky-700 dark:text-sky-400">
+                  <AnimatedMoney value={summary?.totalTransfer ?? 0} format={settings.numberFormat} />
+                </div>
+              )}
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                {formatCountDisplay(summary?.transferCount ?? 0, settings.numberFormat)}টি ট্রান্সফার
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* সংকুচিত ফিল্টার চিপ-বার (ডেস্কটপ) ও মোবাইল "ফিল্টার" বোতাম + এক্সপোর্ট */}
+        <section className="fin-glass-card fin-enter fin-enter-d1 rounded-2xl p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Date Preset Capsule + Desktop Chip Bar */}
+            <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+              <div className="inline-flex items-center gap-0.5 bg-slate-900/5 dark:bg-slate-950/70 p-1 rounded-full border border-slate-200/70 dark:border-slate-800 overflow-x-auto max-w-full no-scrollbar">
+                {DATE_PRESET_LABELS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => applyDatePreset(p.id)}
+                    className={`fin-btn-motion px-3 py-1 rounded-full text-[12px] font-semibold whitespace-nowrap cursor-pointer ${
+                      datePreset === p.id
+                        ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950 shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Desktop inline filter chips (ধরন, অ্যাকাউন্ট, ক্যাটাগরি, সার্চ) */}
+              <div className="hidden md:flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+                <select
+                  aria-label="ধরন ফিল্টার"
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value as FinLedgerEntryType | 'all')}
+                  className="rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-950/75 px-3 py-1 text-[12px] font-medium text-slate-800 dark:text-slate-100 cursor-pointer"
+                >
+                  {ENTRY_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="অ্যাকাউন্ট ফিল্টার"
+                  value={accountFilter}
+                  onChange={(e) => setAccountFilter(e.target.value)}
+                  className="rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-950/75 px-3 py-1 text-[12px] font-medium text-slate-800 dark:text-slate-100 cursor-pointer"
+                >
+                  <option value="all">সব অ্যাকাউন্ট</option>
+                  {accounts
+                    .filter((acc) => acc.id !== 'cash_in_hand' || Math.abs(acc.currentBalance || 0) > 0.001)
+                    .map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name}
+                        {acc.currentBalance < 0 ? ' (ঋণাত্মক)' : ''}
+                      </option>
+                    ))}
+                </select>
+
+                <select
+                  aria-label="ক্যাটাগরি ফিল্টার"
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-950/75 px-3 py-1 text-[12px] font-medium text-slate-800 dark:text-slate-100 cursor-pointer max-w-[160px]"
+                >
+                  <option value="all">সব ক্যাটাগরি</option>
+                  {allCategoryFilterOptions.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="relative min-w-[165px] max-w-[240px] flex-1">
+                  <Search
+                    size={13}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+                  <input
+                    type="text"
+                    value={searchText}
+                    onChange={(e) => setSearchText(e.target.value)}
+                    placeholder="খুঁজুন (বিবরণ, গ্রাহক...)"
+                    className="w-full rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-950/75 pl-8 pr-3 py-1 text-[12px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Right Controls: Mobile Filter Button + Exports */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMobileFilterOpen(true)}
+                className="md:hidden fin-btn-motion inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold bg-white/90 dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 cursor-pointer"
+              >
+                <SlidersHorizontal size={13} className="text-[#B89628] dark:text-[#E2C255]" />
+                <span>ফিল্টার</span>
+                {activeFilterCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-[#D4AF37] text-slate-950 tabular-nums">
+                    {formatCountDisplay(activeFilterCount, settings.numberFormat)}
+                  </span>
+                )}
+              </button>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  title="সব ফিল্টার মুছুন"
+                  className="hidden md:inline-flex fin-btn-motion items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X size={12} />
+                  <span>রিসেট</span>
+                </button>
+              )}
+
+              <Button
+                variant="secondary"
+                size="xs"
+                className="fin-btn-motion whitespace-nowrap"
+                disabled={visibleEntries.length === 0 || exportingFormat !== null}
+                isLoading={exportingFormat === 'excel'}
+                onClick={() => void handleExport('excel')}
+                leftIcon={<FileSpreadsheet size={12} />}
+              >
+                Excel
+              </Button>
+              <Button
+                variant="secondary"
+                size="xs"
+                className="fin-btn-motion whitespace-nowrap"
+                disabled={visibleEntries.length === 0 || exportingFormat !== null}
+                isLoading={exportingFormat === 'pdf'}
+                onClick={() => void handleExport('pdf')}
+                leftIcon={<FileText size={12} />}
+              >
+                PDF
+              </Button>
+            </div>
+          </div>
+
+          {/* Custom Date Inputs Row on Desktop when 'custom' selected */}
+          {datePreset === 'custom' && (
+            <div className="hidden md:flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-200/60 dark:border-slate-800/80 text-[12px]">
+              <span className="text-slate-500 dark:text-slate-400 font-medium">কাস্টম তারিখ:</span>
+              <input
+                type="date"
+                aria-label="শুরু তারিখ"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1 text-[12px] font-mono text-slate-900 dark:text-slate-100"
+              />
+              <span className="text-slate-400">থেকে</span>
+              <input
+                type="date"
+                aria-label="শেষ তারিখ"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1 text-[12px] font-mono text-slate-900 dark:text-slate-100"
+              />
+            </div>
+          )}
+
+          {/* Mobile Quick Search Bar */}
+          <div className="md:hidden relative">
+            <Search
+              size={13}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            />
+            <input
+              type="text"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="বিবরণ, গ্রাহক বা রেফারেন্স খুঁজুন..."
+              className="w-full rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/85 dark:bg-slate-950/75 pl-8 pr-3 py-1.5 text-[12.5px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+            />
+          </div>
+
+          {/* Active Non-Default Filter Indicator */}
+          {(typeFilter !== 'all' || accountFilter !== 'all' || categoryFilter !== 'all') && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
+              {typeFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setTypeFilter('all')}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-900/8 dark:bg-white/10 text-slate-800 dark:text-slate-200 cursor-pointer"
+                >
+                  <span>ধরন: {FIN_TYPE_LABELS_BN[typeFilter]}</span>
+                  <X size={11} />
+                </button>
+              )}
+              {accountFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setAccountFilter('all')}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-900/8 dark:bg-white/10 text-slate-800 dark:text-slate-200 cursor-pointer"
+                >
+                  <span>অ্যাকাউন্ট: {accountNameMap.get(accountFilter) || accountFilter}</span>
+                  <X size={11} />
+                </button>
+              )}
+              {categoryFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setCategoryFilter('all')}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#D4AF37]/20 text-amber-900 dark:text-[#E2C255] cursor-pointer"
+                >
+                  <span>ক্যাটাগরি: {categoryFilter}</span>
+                  <X size={11} />
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* টাইমলাইন ফিড */}
+        <div className="fin-enter fin-enter-d2">
+          <FinTimelineFeed
+            entries={visibleEntries}
+            loading={loading}
+            numberFormat={settings.numberFormat}
+            reversedIds={reversedIds}
+            expandedId={expandedId}
+            onToggleExpand={(id) => setExpandedId((prev) => (prev === id ? null : id))}
+            getAccountNames={getAccountNames}
+            getMetaFlags={getMetaFlags}
+            canReverseEntry={canReverseEntry}
+            onReverse={openReverseModal}
+            onViewReceipt={setReceiptTarget}
+            emptyState={
+              <div className="fin-glass-card rounded-3xl py-10 px-6 flex flex-col items-center text-center max-w-md mx-auto">
+                <div className="w-14 h-14 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/35 flex items-center justify-center text-[#93741E] dark:text-[#E2C255] mb-3.5">
+                  <BookOpenCheck size={26} />
+                </div>
+                <h3 className="text-[15px] font-bold text-slate-900 dark:text-white">
+                  কোনো লেনদেন পাওয়া যায়নি
+                </h3>
+                <p className="mt-1 text-[13px] text-slate-500 dark:text-slate-400">
+                  {hasActiveFilters
+                    ? 'এই ফিল্টারে কোনো লেনদেন নেই। তারিখ বা শর্ত বদলে আবার দেখুন।'
+                    : 'এখনো কোনো লেনদেন লেডজারে যুক্ত হয়নি।'}
+                </p>
+                {hasActiveFilters && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={clearFilters}
+                    className="mt-4 fin-btn-motion"
+                  >
+                    সব ফিল্টার মুছুন
+                  </Button>
+                )}
+              </div>
+            }
+          />
+        </div>
+
         {/* Cursor Pagination Footer */}
-        <div className="px-4 py-2.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50 dark:bg-slate-950/30 text-[12px]">
-          <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-            পৃষ্ঠা {formatCountDisplay(pageIndex + 1, settings.numberFormat)} · দেখানো হচ্ছে {formatCountDisplay(visibleEntries.length, settings.numberFormat)}টি
+        <div className="fin-glass-card rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+          <span className="text-slate-600 dark:text-slate-400 tabular-nums">
+            পৃষ্ঠা {formatCountDisplay(pageIndex + 1, settings.numberFormat)} · দেখানো হচ্ছে{' '}
+            {formatCountDisplay(visibleEntries.length, settings.numberFormat)}টি
           </span>
           <div className="flex items-center gap-1.5">
             <Button
@@ -1006,6 +884,148 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
         </div>
       </div>
 
+      {/* Mobile Bottom Filter Sheet */}
+      <FinResponsiveSheet
+        isOpen={mobileFilterOpen}
+        onClose={() => setMobileFilterOpen(false)}
+        title="লেনদেন ফিল্টার"
+        subtitle="সময়, ধরন, অ্যাকাউন্ট বা ক্যাটাগরি অনুযায়ী বাছাই করুন"
+        mobileOnlyBottom
+      >
+        <div className="space-y-4 text-[13px]">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+              সময়কাল
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {DATE_PRESET_LABELS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => applyDatePreset(p.id)}
+                  className={`px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer ${
+                    datePreset === p.id
+                      ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                শুরু তারিখ
+              </label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => {
+                  setDatePreset('custom');
+                  setStartDate(e.target.value);
+                }}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[12px] font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                শেষ তারিখ
+              </label>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => {
+                  setDatePreset('custom');
+                  setEndDate(e.target.value);
+                }}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[12px] font-mono"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+              ধরন
+            </label>
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value as FinLedgerEntryType | 'all')}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px]"
+            >
+              {ENTRY_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+              অ্যাকাউন্ট
+            </label>
+            <select
+              value={accountFilter}
+              onChange={(e) => setAccountFilter(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px]"
+            >
+              <option value="all">সব অ্যাকাউন্ট</option>
+              {accounts
+                .filter((acc) => acc.id !== 'cash_in_hand' || Math.abs(acc.currentBalance || 0) > 0.001)
+                .map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name}
+                    {acc.currentBalance < 0 ? ' (ঋণাত্মক)' : ''}
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+              ক্যাটাগরি
+            </label>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px]"
+            >
+              <option value="all">সব ক্যাটাগরি</option>
+              {allCategoryFilterOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-200 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                clearFilters();
+                setMobileFilterOpen(false);
+              }}
+            >
+              রিসেট
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => setMobileFilterOpen(false)}
+            >
+              প্রয়োগ করুন
+            </Button>
+          </div>
+        </div>
+      </FinResponsiveSheet>
+
       {/* Reverse Entry Modal */}
       <Modal
         isOpen={Boolean(reverseTarget)}
@@ -1027,7 +1047,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                 {reverseTarget.description}
               </div>
               <div className="text-[12px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                {reverseTarget.date} · {fmt(reverseTarget.totalDebit)}
+                {formatFinDateLabel(reverseTarget.date, settings.numberFormat)} · {fmt(reverseTarget.totalDebit)}
               </div>
             </div>
           )}
@@ -1086,7 +1106,6 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
       </Modal>
 
       <FinReceiptModal entry={receiptTarget} onClose={() => setReceiptTarget(null)} />
-      </div>
     </FinanceShell>
   );
 };
