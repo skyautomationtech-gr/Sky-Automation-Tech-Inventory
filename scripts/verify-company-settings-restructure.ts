@@ -1,11 +1,11 @@
 /**
  * Mocked Verification Suite for Company Settings Restructure (Part 1):
  *  - Verifies complete removal of third-party client email helper files & references (SMTP preserved)
- *  - Verifies new 01-09 left-nav order and removal of legacy tab/duplicate blocks
+ *  - Verifies new 01-08 left-nav order and removal of legacy tab/duplicate blocks
  *  - Verifies General & Regional helpers (digitLanguage, dateFormat, currencySymbol, weekStartDay)
  *  - Verifies Unified Sticky Save Bar change tracking & Discard baseline comparison
  *  - Verifies Zero Reads on Company Settings open & lazy-cached invoiceCounters ONLY on invoice/preview
- *  - Verifies System & Integrations has zero auto-fetch on open & returns boolean-only status (no secrets)
+ *  - Verifies ImageKit & SMTP read-only status endpoints return boolean-only status (no secrets)
  *
  * Strictly offline — NO production Firestore calls.
  */
@@ -102,7 +102,7 @@ function verifyEmailRemovalAndSmtpPreserved() {
 }
 
 async function verifyNavStructureAndModules() {
-  const { COMPANY_SETTINGS_NAV_ITEMS, buildCompanySettingsSnapshot, countCompanySettingsChanges, readLocalDeviceCacheStats } =
+  const { COMPANY_SETTINGS_NAV_ITEMS, buildCompanySettingsSnapshot, countCompanySettingsChanges } =
     await import('../src/utils/companySettingsHelpers');
 
   assert.deepEqual(
@@ -116,9 +116,8 @@ async function verifyNavStructureAndModules() {
       ['06', 'preview', 'Live Invoice Preview'],
       ['07', 'backup', 'Data Backup & Export'],
       ['08', 'general', 'General & Regional'],
-      ['09', 'system', 'System & Integrations'],
     ],
-    'Left-nav modules must strictly match 01-09 specification'
+    'Left-nav modules must strictly match 01-08 specification (System & Integrations removed)'
   );
 
   // Dirty counter accuracy
@@ -147,16 +146,6 @@ async function verifyNavStructureAndModules() {
   };
   assert.equal(countCompanySettingsChanges(base, edited), 3, 'Must count exact modified fields');
 
-  // Local device cache stats helper
-  localStorage.setItem('sat_cache_company_settings', '{"companyName":"Sky"}');
-  localStorage.setItem('sat_sync_ts_company_settings', '1735000000000');
-  localStorage.setItem('sat_data_epoch_applied', '3');
-  const stats = readLocalDeviceCacheStats();
-  assert.equal(stats.cacheKeyCount, 1);
-  assert.equal(stats.syncTimestampCount, 1);
-  assert.equal(stats.localEpoch, 3);
-  assert.ok(stats.totalBytes > 10);
-
   // Verify App.tsx has no duplicate bottom Export & Maintenance section and wires sticky unsaved guard
   const appSrc = readSource('src/App.tsx');
   assert.ok(!appSrc.includes('Export Everything (.xlsx)'), 'App.tsx must not duplicate Data Backup & Excel Export at the bottom');
@@ -174,11 +163,7 @@ async function verifyNavStructureAndModules() {
   assert.ok(viewSrc.includes('সব পরিবর্তন সংরক্ষিত'), 'Sticky save bar must show saved state in Bengali');
   assert.ok(viewSrc.includes('টি অসংরক্ষিত পরিবর্তন'), 'Sticky save bar must show unsaved count badge in Bengali');
 
-  // Verify System module has zero automatic fetch on mount (button-click only)
-  const sysSrc = readSource('src/components/CompanySettingsSystemModule.tsx');
-  assert.equal(sysSrc.includes('useEffect('), false, 'System & Integrations module must NOT auto-run useEffect calls on open');
-
-  console.log('✓ 01-09 Navigation, Sticky Save bar counter, Read budget lazy-loading, and No-duplicate Backup layout verified');
+  console.log('✓ 01-08 Navigation, Sticky Save bar counter, Read budget lazy-loading, and No-duplicate Backup layout verified');
 }
 
 async function verifyRegionalFormattingAndSmtpHelper() {

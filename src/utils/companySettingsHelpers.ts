@@ -24,8 +24,7 @@ export type CompanySettingsTabId =
   | 'tracking'
   | 'preview'
   | 'backup'
-  | 'general'
-  | 'system';
+  | 'general';
 
 export type CompanySettingsRouteSlug =
   | 'parent'
@@ -35,8 +34,7 @@ export type CompanySettingsRouteSlug =
   | 'tracking'
   | 'preview'
   | 'backup'
-  | 'regional'
-  | 'system';
+  | 'regional';
 
 export interface CompanySettingsNavItem {
   id: CompanySettingsTabId;
@@ -56,7 +54,6 @@ export const COMPANY_SETTINGS_NAV_ITEMS: ReadonlyArray<CompanySettingsNavItem> =
   { id: 'preview', routeSlug: 'preview', route: '/settings/preview', num: '06', label: 'Live Invoice Preview', sectionLabel: 'SECTION 6' },
   { id: 'backup', routeSlug: 'backup', route: '/settings/backup', num: '07', label: 'Data Backup & Export', sectionLabel: 'SECTION 7' },
   { id: 'general', routeSlug: 'regional', route: '/settings/regional', num: '08', label: 'General & Regional', sectionLabel: 'SECTION 8' },
-  { id: 'system', routeSlug: 'system', route: '/settings/system', num: '09', label: 'System & Integrations', sectionLabel: 'SECTION 9' },
 ];
 
 export const DEFAULT_SETTINGS_ROUTE_SLUG: CompanySettingsRouteSlug = 'parent';
@@ -70,7 +67,6 @@ export const SETTINGS_ROUTE_TO_TAB: Record<CompanySettingsRouteSlug, CompanySett
   preview: 'preview',
   backup: 'backup',
   regional: 'general',
-  system: 'system',
 };
 
 export const SETTINGS_TAB_TO_ROUTE: Record<CompanySettingsTabId, CompanySettingsRouteSlug> = {
@@ -82,7 +78,6 @@ export const SETTINGS_TAB_TO_ROUTE: Record<CompanySettingsTabId, CompanySettings
   preview: 'preview',
   backup: 'backup',
   general: 'regional',
-  system: 'system',
 };
 
 export function normalizeSettingsRouteSlug(raw?: string | null): CompanySettingsRouteSlug {
@@ -504,56 +499,4 @@ export function computeBackupFreshness(
     daysAgo,
     label: daysAgo === 0 ? 'Backed up today' : `Backed up ${daysAgo} day${daysAgo === 1 ? '' : 's'} ago`,
   };
-}
-
-export interface DeviceCacheStats {
-  cacheKeyCount: number;
-  syncTimestampCount: number;
-  totalBytes: number;
-  localEpoch: number | null;
-}
-
-export function readLocalDeviceCacheStats(storage?: {
-  length: number;
-  key(index: number): string | null;
-  getItem(key: string): string | null;
-} | null): DeviceCacheStats {
-  const targetStorage =
-    storage !== undefined
-      ? storage
-      : typeof localStorage !== 'undefined'
-        ? localStorage
-        : null;
-
-  if (!targetStorage) {
-    return { cacheKeyCount: 0, syncTimestampCount: 0, totalBytes: 0, localEpoch: null };
-  }
-
-  let cacheKeyCount = 0;
-  let syncTimestampCount = 0;
-  let totalBytes = 0;
-  let localEpoch: number | null = null;
-
-  try {
-    for (let i = 0; i < targetStorage.length; i += 1) {
-      const k = targetStorage.key(i);
-      if (!k) continue;
-      const v = targetStorage.getItem(k) || '';
-      if (k === 'sat_data_epoch_applied') {
-        const parsed = Number(v);
-        localEpoch = Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : null;
-      }
-      if (k.startsWith('sat_cache_')) {
-        cacheKeyCount += 1;
-        totalBytes += (k.length + v.length) * 2;
-      } else if (k.startsWith('sat_sync_ts_')) {
-        syncTimestampCount += 1;
-        totalBytes += (k.length + v.length) * 2;
-      }
-    }
-  } catch {
-    // ignore storage access errors
-  }
-
-  return { cacheKeyCount, syncTimestampCount, totalBytes, localEpoch };
 }

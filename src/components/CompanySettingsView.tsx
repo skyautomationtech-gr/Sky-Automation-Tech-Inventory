@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { doc, getDoc } from '../firebase/meteredFirestore';
 import type {
   CompanySettings,
-  Product,
   SubBrand,
   UserProfile,
 } from '../types';
@@ -13,13 +12,8 @@ import {
   uploadImage,
   validateImageUploadFile,
 } from '../utils/mediaUpload';
-import {
-  imgUrl,
-  isCloudinaryUrl,
-  isImageKitUrl,
-} from '../utils/imgUrl';
+import { imgUrl } from '../utils/imgUrl';
 import { APP_LOGO_URL, resolveAppLogoUrl } from '../utils/brandLogos';
-import { normalizeProductImages } from '../utils/productImageUpload';
 import {
   type CompanyDateFormat,
   type CompanyDigitLanguage,
@@ -65,7 +59,6 @@ import {
   Loader2,
   RotateCcw,
 } from 'lucide-react';
-import { getProducts } from '../firebase/db';
 import {
   DEFAULT_PUBLIC_APP_URL,
   DEFAULT_TRACKING_AUTO_EXPIRY_DAYS,
@@ -100,16 +93,6 @@ import {
   toggleSubBrandActive,
   updateSubBrand,
 } from '../firebase/subBrandsRegistry';
-import {
-  Base64CleanResult,
-  LargeBlobScanReport,
-  MAX_LARGE_DOC_SCAN_LIMIT,
-  SCANNABLE_COLLECTIONS,
-  ScannableCollection,
-  cleanFoundDataUrlsManual,
-  estimateDataUrlScanPlan,
-  scanFirestoreForLargeBlobs,
-} from '../firebase/dataUrlScanner';
 import { isPermanentSuperAdminEmail } from '../firebase/sessionProfile';
 import {
   type CompanySettingsFormSnapshot,
@@ -123,11 +106,6 @@ import {
 } from '../utils/companySettingsHelpers';
 import { CompanySettingsBackupModule } from './CompanySettingsBackupModule';
 import { CompanySettingsGeneralModule } from './CompanySettingsGeneralModule';
-import {
-  CompanySettingsSystemModule,
-  type ImageUploadTestResult,
-  type MigrationScanResult,
-} from './CompanySettingsSystemModule';
 
 interface CompanySettingsViewProps {
   user: UserProfile | null;
@@ -325,12 +303,6 @@ export default function CompanySettingsView({
   const [dateFormat, setDateFormat] = useState<CompanyDateFormat>('DD MMM YYYY');
   const [currencySymbol, setCurrencySymbol] = useState<string>('৳');
 
-  // System & Integrations manual diagnostic states (0 network calls on mount/open)
-  const [testingImageHosting, setTestingImageHosting] = useState(false);
-  const [testUploadResult, setTestUploadResult] = useState<ImageUploadTestResult | null>(null);
-  const [scanningMigration, setScanningMigration] = useState(false);
-  const [migrationScan, setMigrationScan] = useState<MigrationScanResult | null>(null);
-
   // Public Tracking Portal Settings
   const [publicAppUrl, setPublicAppUrl] = useState(DEFAULT_PUBLIC_APP_URL);
   const [trackingAutoExpiryEnabled, setTrackingAutoExpiryEnabled] = useState(true);
@@ -350,25 +322,6 @@ export default function CompanySettingsView({
   const [saving, setSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
-
-  // Super Admin Bounded Large Document / Base64 Scanner (Section 5D)
-  const [scanCollectionChoice, setScanCollectionChoice] = useState<ScannableCollection | 'ALL_PRIMARY'>('ALL_PRIMARY');
-  const [scanMaxDocs, setScanMaxDocs] = useState<number>(MAX_LARGE_DOC_SCAN_LIMIT);
-  const [scanConfirmed, setScanConfirmed] = useState(false);
-  const [runningLargeDocScan, setRunningLargeDocScan] = useState(false);
-  const [largeDocReport, setLargeDocReport] = useState<LargeBlobScanReport | null>(null);
-  const [cleanConfirmed, setCleanConfirmed] = useState(false);
-  const [cleaningBase64, setCleaningBase64] = useState(false);
-  const [cleanBase64Result, setCleanBase64Result] = useState<Base64CleanResult | null>(null);
-
-  const largeDocScanPlan = useMemo(
-    () =>
-      estimateDataUrlScanPlan({
-        selectedCollection: scanCollectionChoice,
-        requestedMaxDocs: scanMaxDocs,
-      }),
-    [scanCollectionChoice, scanMaxDocs]
-  );
 
   const sellingBrands = useMemo(
     () => getSellingSubBrands(subBrandsList, { includeInactive: true, companySettings }),
@@ -1073,142 +1026,6 @@ export default function CompanySettingsView({
     }
   };
 
-  const handleTestImageUpload = async () => {
-    if (!isSuperAdmin || testingImageHosting) return;
-    setTestingImageHosting(true);
-    setTestUploadResult(null);
-    const t0 = performance.now();
-
-    try {
-      // Generate tiny valid PNG test image in browser
-      const canvas = document.createElement('canvas');
-      canvas.width = 16;
-      canvas.height = 16;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#0F766E';
-        ctx.fillRect(0, 0, 16, 16);
-        ctx.fillStyle = '#F59E0B';
-        ctx.fillRect(4, 4, 8, 8);
-      }
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (b) => (b ? resolve(b) : reject(new Error('Could not generate test PNG blob.'))),
-          'image/png'
-        );
-      });
-      const testFile = new File([blob], `sat-test-${Date.now()}.png`, { type: 'image/png' });
-
-      const uploadedUrl = await uploadImage(testFile, '/misc', {
-        maxDimension: 128,
-      });
-
-      const durationMs = Math.round(performance.now() - t0);
-      setTestUploadResult({
-        ok: true,
-        url: uploadedUrl,
-        provider: 'ImageKit',
-        durationMs,
-      });
-    } catch (err: any) {
-      const durationMs = Math.round(performance.now() - t0);
-      setTestUploadResult({
-        ok: false,
-        provider: 'ImageKit',
-        durationMs,
-        error: err?.message || 'Test upload failed.',
-      });
-    } finally {
-      setTestingImageHosting(false);
-    }
-  };
-
-  const canManageLegacyMigration = isSuperAdmin || user?.role === 'admin';
-
-  const scanLegacyProductImages = async () => {
-    if (!canManageLegacyMigration || scanningMigration) return;
-    setScanningMigration(true);
-    try {
-      const allProducts = await getProducts(true);
-      let alreadyCloudinaryCount = 0;
-      let legacyUrlCount = 0;
-      const candidates: Array<{ product: Product; legacyUrls: string[] }> = [];
-
-      for (const product of allProducts) {
-        const urls = normalizeProductImages(product);
-        const legacyUrls: string[] = [];
-        for (const u of urls) {
-          if (isImageKitUrl(u) || isCloudinaryUrl(u)) {
-            alreadyCloudinaryCount++;
-          } else if (u.toLowerCase().startsWith('https://')) {
-            legacyUrls.push(u);
-          }
-        }
-        if (legacyUrls.length > 0) {
-          legacyUrlCount += legacyUrls.length;
-          candidates.push({ product, legacyUrls });
-        }
-      }
-
-      const scan = {
-        totalProducts: allProducts.length,
-        productsNeedingMigration: candidates.length,
-        legacyUrlCount,
-        alreadyCloudinaryCount,
-        candidates,
-      };
-      setMigrationScan(scan);
-      return scan;
-    } catch (err: any) {
-      setErrorMsg(`Scan failed: ${err?.message || 'Could not inspect products.'}`);
-      return null;
-    } finally {
-      setScanningMigration(false);
-    }
-  };
-
-  const handleRunLargeDocDryRunScan = async () => {
-    if (!isSuperAdmin || !scanConfirmed || runningLargeDocScan) return;
-    setRunningLargeDocScan(true);
-    setErrorMsg('');
-    setCleanBase64Result(null);
-    setCleanConfirmed(false);
-    try {
-      const report = await scanFirestoreForLargeBlobs(largeDocScanPlan, user);
-      setLargeDocReport(report);
-    } catch (err: any) {
-      const code = String(err?.code || '').toLowerCase();
-      const msg = String(err?.message || '').toLowerCase();
-      if (code.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
-        setErrorMsg('এই কালেকশন এখনো সেটআপ হয়নি বা পড়ার অনুমতি নেই।');
-      } else {
-        setErrorMsg(err?.message || 'Large document dry-run scan failed.');
-      }
-    } finally {
-      setRunningLargeDocScan(false);
-    }
-  };
-
-  const handleCleanScannedBase64 = async () => {
-    if (!isSuperAdmin || !largeDocReport || !cleanConfirmed || cleaningBase64) return;
-    const targets = largeDocReport.findings.filter((f) => f.dataUrlFields.length > 0);
-    if (targets.length === 0) return;
-    setCleaningBase64(true);
-    setErrorMsg('');
-    try {
-      const res = await cleanFoundDataUrlsManual(targets, user);
-      setCleanBase64Result(res);
-      setSuccessMsg(
-        `Stripped inline base64 data URLs from ${res.cleanedFields} field(s) across ${res.cleanedDocs} document(s). No documents were deleted.`
-      );
-      setCleanConfirmed(false);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to clean base64 fields.');
-    } finally {
-      setCleaningBase64(false);
-    }
-  };
-
   // Submit Save All Global Settings
   const handleSaveAll = async (e?: React.FormEvent): Promise<boolean> => {
     if (e) e.preventDefault();
@@ -1531,7 +1348,7 @@ export default function CompanySettingsView({
           <ShieldCheck size={15} className="shrink-0" />
           <span className="font-semibold">
             {isSuperAdmin
-              ? 'Super Admin Authorized: You can configure parent company metadata, create or edit selling sub-brands, and manage system settings.'
+              ? 'Super Admin Authorized: You can configure parent company metadata, create or edit selling sub-brands, and manage global settings.'
               : 'Read-Only Mode: Contact Super Admin to modify platform or sub-brand settings.'}
           </span>
         </div>
@@ -3153,40 +2970,6 @@ export default function CompanySettingsView({
               />
             )}
 
-            {/* ========================================================================= */}
-            {/* SECTION 9: SYSTEM & INTEGRATIONS */}
-            {/* ========================================================================= */}
-            {activeTab === 'system' && (
-              <CompanySettingsSystemModule
-                user={user}
-                isSuperAdmin={isSuperAdmin}
-                canManageLegacyMigration={canManageLegacyMigration}
-                companySettings={companySettings}
-                testingImageHosting={testingImageHosting}
-                testUploadResult={testUploadResult}
-                onTestImageUpload={() => void handleTestImageUpload()}
-                scanningMigration={scanningMigration}
-                migrationScan={migrationScan}
-                onScanLegacyProductImages={() => void scanLegacyProductImages()}
-                scannableCollections={SCANNABLE_COLLECTIONS}
-                maxLargeDocScanLimit={MAX_LARGE_DOC_SCAN_LIMIT}
-                scanCollectionChoice={scanCollectionChoice}
-                onChangeScanCollectionChoice={setScanCollectionChoice}
-                scanMaxDocs={scanMaxDocs}
-                onChangeScanMaxDocs={setScanMaxDocs}
-                scanConfirmed={scanConfirmed}
-                onChangeScanConfirmed={setScanConfirmed}
-                largeDocScanPlan={largeDocScanPlan}
-                runningLargeDocScan={runningLargeDocScan}
-                onRunLargeDocDryRunScan={() => void handleRunLargeDocDryRunScan()}
-                largeDocReport={largeDocReport}
-                cleanConfirmed={cleanConfirmed}
-                onChangeCleanConfirmed={setCleanConfirmed}
-                cleaningBase64={cleaningBase64}
-                onCleanScannedBase64={() => void handleCleanScannedBase64()}
-                cleanBase64Result={cleanBase64Result}
-              />
-            )}
           </form>
         </div>
       </div>

@@ -2,7 +2,7 @@
  * Mocked & Static Verification Suite for Company Settings Collapsible Sidebar Group
  *
  * Verifies:
- *  1. Super Admin sees collapsible `company_settings` group with 9 sub-items in exact order, icons, NO numbers, and no `admin_company_settings` under `administration`.
+ *  1. Super Admin sees collapsible `company_settings` group with 8 sub-items in exact order, icons, NO numbers, and no `admin_company_settings` under `administration`.
  *  2. Non-Super Admin (`admin`, `manager`, `staff`) does NOT see the `company_settings` group.
  *  3. Route normalization & refresh restoration (`/settings`, `/settings/<slug>`, `?tab=settings&sub=<slug>`, `#/settings/<slug>`, legacy IDs).
  *  4. Inner `"Settings Nav"` (`Configuration Modules`) panel, mobile chip bar, and obsolete CSS rules are completely removed.
@@ -53,7 +53,6 @@ const EXPECTED_SUB_ITEMS = [
   ['settings_preview', 'preview', 'Live Invoice Preview'],
   ['settings_backup', 'backup', 'Data Backup & Export'],
   ['settings_regional', 'regional', 'General & Regional'],
-  ['settings_system', 'system', 'System & Integrations'],
 ] as const;
 
 // 1. Super Admin sidebar structure
@@ -65,7 +64,7 @@ const EXPECTED_SUB_ITEMS = [
   assert.equal(csGroup.singleTab, undefined, 'company_settings must be a collapsible group, not a single link');
   assert.ok(csGroup.icon, 'company_settings group must have an icon');
 
-  assert.equal(csGroup.items.length, 9, 'company_settings group must have exactly 9 sub-items');
+  assert.equal(csGroup.items.length, 8, 'company_settings group must have exactly 8 sub-items');
   assert.deepEqual(
     csGroup.items.map((item) => [item.id, item.subAction, item.label]),
     EXPECTED_SUB_ITEMS.map((row) => [...row]),
@@ -89,7 +88,7 @@ const EXPECTED_SUB_ITEMS = [
   const csIdx = groups.findIndex((g) => g.id === 'company_settings');
   const adminIdx = groups.findIndex((g) => g.id === 'administration');
   assert.ok(csIdx < adminIdx, 'company_settings group should appear before administration');
-  console.log('✓ Super Admin sidebar shows collapsible Company Settings group (9 items, exact order, icons, no numbers)');
+  console.log('✓ Super Admin sidebar shows collapsible Company Settings group (8 items, exact order, icons, no numbers)');
 }
 
 // 2. Non-Super Admin visibility
@@ -130,7 +129,7 @@ const EXPECTED_SUB_ITEMS = [
     tabId: 'main',
   });
 
-  // Direct URL refresh for every single one of the 9 modules
+  // Direct URL refresh for every single one of the 8 modules
   for (const nav of COMPANY_SETTINGS_NAV_ITEMS) {
     assert.deepEqual(
       parseSettingsRouteFromUrl({ pathname: `/settings/${nav.routeSlug}`, search: '', hash: '' }),
@@ -180,7 +179,7 @@ const EXPECTED_SUB_ITEMS = [
   assert.equal(bareMatch?.group.id, 'company_settings');
   assert.equal(bareMatch?.subItem?.subAction, 'parent');
 
-  console.log('✓ All 9 /settings/<slug> routes, bare /settings → parent redirect, and legacy IDs verified');
+  console.log('✓ All 8 /settings/<slug> routes, bare /settings → parent redirect, and legacy IDs verified');
 }
 
 // 4. Static checks: inner nav removed, Finance-style accordion reused, unsaved guard, tracking shortcut, read budget

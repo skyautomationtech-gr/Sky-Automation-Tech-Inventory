@@ -15,7 +15,6 @@ import {
   Eye,
   Download,
   Globe,
-  Cpu,
   SlidersHorizontal,
 } from 'lucide-react';
 import { RolePermissionsMap, UserProfile } from '../types';
@@ -463,14 +462,6 @@ export function buildSidebarGroups({
                 subAction: 'regional',
                 icon: Globe,
                 keywords: 'company settings general regional language digits date currency week',
-              },
-              {
-                id: 'settings_system',
-                label: 'System & Integrations',
-                tab: 'settings',
-                subAction: 'system',
-                icon: Cpu,
-                keywords: 'company settings system integrations imagekit smtp health scanner',
               },
             ],
           },

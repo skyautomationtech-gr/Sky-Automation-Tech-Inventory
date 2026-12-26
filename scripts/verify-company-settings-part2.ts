@@ -148,14 +148,9 @@ const read = (relPath: string) => fs.readFileSync(path.join(root, relPath), 'utf
     assert.ok(!css.includes(removedSelector), `src/index.css must remove obsolete ${removedSelector}`);
   }
 
-  const systemModule = read('src/components/CompanySettingsSystemModule.tsx');
-  assert.ok(!systemModule.includes('useEffect('), 'CompanySettingsSystemModule must have zero useEffect calls');
-
   const noHexFiles = [
     'src/components/CompanySettingsBackupModule.tsx',
     'src/components/CompanySettingsGeneralModule.tsx',
-    'src/components/CompanySettingsSystemModule.tsx',
-    'src/components/DataHealthCheckCard.tsx',
   ];
   for (const relPath of noHexFiles) {
     const src = read(relPath);
