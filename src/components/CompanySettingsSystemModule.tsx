@@ -22,6 +22,7 @@ import { firebaseConfig } from '../firebase/config';
 import { formatDhakaDateTime } from '../utils/dhakaDate';
 import { readLocalDeviceCacheStats, type DeviceCacheStats } from '../utils/companySettingsHelpers';
 import { DataHealthCheckCard } from './DataHealthCheckCard';
+import { SingleRejectedProductDeleteCard } from './SingleRejectedProductDeleteCard';
 
 export interface MigrationScanResult {
   totalProducts: number;
@@ -827,6 +828,9 @@ export const CompanySettingsSystemModule: React.FC<CompanySettingsSystemModulePr
 
       {/* 9F. SUPER ADMIN READ-ONLY DATA HEALTH CHECK (<= 400 READS, 0 WRITES) */}
       {isSuperAdmin && <DataHealthCheckCard user={user} />}
+
+      {/* 9G. SUPER ADMIN ONE-TIME REJECTED PRODUCT CLEANUP (HARDCODED ID) */}
+      {isSuperAdmin && <SingleRejectedProductDeleteCard user={user} />}
     </div>
   );
 };
