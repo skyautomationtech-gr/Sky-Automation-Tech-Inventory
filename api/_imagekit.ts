@@ -39,7 +39,6 @@ function readFirebaseApiKeyFromConfigFile(): string {
   if (cachedFirebaseApiKey !== null) return cachedFirebaseApiKey;
   const candidatePaths = [
     path.resolve(process.cwd(), 'firebase-applet-config.json'),
-    path.resolve(path.dirname(new URL(import.meta.url).pathname), '../firebase-applet-config.json'),
   ];
   for (const filePath of candidatePaths) {
     try {

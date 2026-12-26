@@ -1,0 +1,129 @@
+rules_version = '2';
+
+// PROPOSED hardened Firebase Storage Security Rules for Stock Mate (NOT auto-deployed)
+// Key changes vs current storage.rules:
+// 1. Require email_verified == true for owner email Super Admin check.
+// 2. Replace broad `isSignedIn()` on internal folders & writes/deletes with `isApprovedActiveUser()`
+//    so pending/unapproved/inactive accounts cannot upload, overwrite, or delete files.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() &&
+        firestore.exists(/databases/ai-studio-6630a5d3-18da-424e-ba5b-db65e1dcfa41/documents/users/$(request.auth.uid));
+    }
+
+    function userData() {
+      return firestore.get(/databases/ai-studio-6630a5d3-18da-424e-ba5b-db65e1dcfa41/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isOwnerEmail() {
+      return isSignedIn() &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email.lower() == 'skyautomationtech@gmail.com';
+    }
+
+    function isApprovedActiveUser() {
+      return isOwnerEmail() || (
+        hasUserDoc() &&
+        userData().get('active', true) != false &&
+        userData().get('status', 'approved') == 'approved'
+      );
+    }
+
+    function isSuperAdmin() {
+      return isOwnerEmail() || (
+        isApprovedActiveUser() &&
+        userData().get('role', 'staff') in ['superadmin', 'super_admin']
+      );
+    }
+
+    function isAllowedImage(maxBytes) {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= maxBytes
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    function isAllowedDocument(maxBytes) {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= maxBytes
+        && (
+          request.resource.contentType.matches('image/.*')
+          || request.resource.contentType == 'application/pdf'
+        );
+    }
+
+    match /products/{folder}/{allPaths=**} {
+      allow get: if true;
+      allow list: if isApprovedActiveUser();
+      allow create, update: if isApprovedActiveUser() && isAllowedImage(2 * 1024 * 1024);
+      allow delete: if isApprovedActiveUser();
+    }
+
+    match /preOrders/products/{allPaths=**} {
+      allow get: if true;
+      allow list: if isApprovedActiveUser();
+      allow create, update: if isApprovedActiveUser() && isAllowedImage(2 * 1024 * 1024);
+      allow delete: if isApprovedActiveUser();
+    }
+
+    match /preOrders/receipts/{allPaths=**} {
+      allow read: if isApprovedActiveUser();
+      allow create, update: if isApprovedActiveUser() && isAllowedImage(2 * 1024 * 1024);
+      allow delete: if isApprovedActiveUser();
+    }
+
+    match /preOrders/{preOrderId}/docs/{fileName} {
+      allow read: if isApprovedActiveUser();
+      allow create, update: if isApprovedActiveUser() && isAllowedDocument(5 * 1024 * 1024);
+      allow delete: if isApprovedActiveUser();
+    }
+
+    match /profilePhotos/{userId}/{fileName} {
+      allow read: if isApprovedActiveUser() || (isSignedIn() && request.auth.uid == userId);
+      allow create, update: if isSignedIn()
+        && request.auth.uid == userId
+        && isAllowedImage(2 * 1024 * 1024);
+      allow delete: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /operator_avatars/{allPaths=**} {
+      allow read: if isApprovedActiveUser();
+      allow create, update: if isSignedIn() && isAllowedImage(2 * 1024 * 1024);
+      allow delete: if isSuperAdmin();
+    }
+
+    match /logos/{allPaths=**} {
+      allow get: if true;
+      allow list: if isApprovedActiveUser();
+      allow create, update: if isSuperAdmin() && isAllowedImage(2 * 1024 * 1024);
+      allow delete: if isSuperAdmin();
+    }
+
+    match /receipts/{allPaths=**} {
+      allow read: if isSuperAdmin();
+      allow create, update: if isApprovedActiveUser() && isAllowedImage(2 * 1024 * 1024);
+      allow delete: if isSuperAdmin();
+    }
+
+    match /monthlyReports/{allPaths=**} {
+      allow read: if isSuperAdmin();
+      allow create, update: if isSuperAdmin()
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 25 * 1024 * 1024
+        && request.resource.contentType == 'application/pdf';
+      allow delete: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

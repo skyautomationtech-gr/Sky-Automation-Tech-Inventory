@@ -155,7 +155,7 @@ const read = (relPath: string) => fs.readFileSync(path.join(root, relPath), 'utf
     'src/components/CompanySettingsBackupModule.tsx',
     'src/components/CompanySettingsGeneralModule.tsx',
     'src/components/CompanySettingsSystemModule.tsx',
-    'src/components/FieldHealthScannerCard.tsx',
+    'src/components/DataHealthCheckCard.tsx',
   ];
   for (const relPath of noHexFiles) {
     const src = read(relPath);

@@ -1177,7 +1177,13 @@ export default function CompanySettingsView({
       const report = await scanFirestoreForLargeBlobs(largeDocScanPlan, user);
       setLargeDocReport(report);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Large document dry-run scan failed.');
+      const code = String(err?.code || '').toLowerCase();
+      const msg = String(err?.message || '').toLowerCase();
+      if (code.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
+        setErrorMsg('এই কালেকশন এখনো সেটআপ হয়নি বা পড়ার অনুমতি নেই।');
+      } else {
+        setErrorMsg(err?.message || 'Large document dry-run scan failed.');
+      }
     } finally {
       setRunningLargeDocScan(false);
     }

@@ -22,7 +22,6 @@ export const SCANNABLE_COLLECTIONS = [
   'users',
   'customers',
   'notifications',
-  'settings',
   'expenses',
   'incomes',
 ] as const;
@@ -56,6 +55,7 @@ export interface LargeBlobScanReport {
   dataUrlDocCount: number;
   oversizedDocCount: number;
   collectionBreakdown: Record<string, { scanned: number; flagged: number }>;
+  skippedCollections?: Array<{ collection: string; reason: string }>;
   findings: LargeBlobDocFinding[];
 }
 
@@ -88,7 +88,7 @@ export function estimateDataUrlScanPlan(params: {
 
   const collections: ScannableCollection[] =
     params.selectedCollection === 'ALL_PRIMARY'
-      ? ['products', 'orders', 'preOrders', 'users', 'customers', 'notifications', 'settings', 'expenses']
+      ? ['products', 'orders', 'preOrders', 'users', 'customers', 'notifications', 'expenses', 'incomes']
       : [params.selectedCollection];
 
   const perCollectionLimit =
@@ -218,11 +218,27 @@ export async function scanFirestoreForLargeBlobs(
   let oversizedDocCount = 0;
   const findings: LargeBlobDocFinding[] = [];
   const collectionBreakdown: Record<string, { scanned: number; flagged: number }> = {};
+  const skippedCollections: Array<{ collection: string; reason: string }> = [];
 
   for (const colName of plan.collections) {
     if (remainingBudget <= 0) break;
     const batchCap = Math.min(plan.perCollectionLimit, remainingBudget, MAX_LARGE_DOC_SCAN_LIMIT);
-    const snap = await getDocs(query(collection(db, colName), limit(batchCap)));
+    let snap;
+    try {
+      snap = await getDocs(query(collection(db, colName), limit(batchCap)));
+    } catch (err: any) {
+      const code = String(err?.code || '').toLowerCase();
+      const msg = String(err?.message || '').toLowerCase();
+      if (code.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
+        collectionBreakdown[colName] = { scanned: 0, flagged: 0 };
+        skippedCollections.push({
+          collection: colName,
+          reason: 'পড়ার অনুমতি নেই বা rules দ্বারা সীমাবদ্ধ (স্কিপ করা হয়েছে)।',
+        });
+        continue;
+      }
+      throw err;
+    }
     const readCount = snap.docs.length;
     scannedDocs += readCount;
     remainingBudget -= readCount;
@@ -251,6 +267,7 @@ export async function scanFirestoreForLargeBlobs(
     dataUrlDocCount,
     oversizedDocCount,
     collectionBreakdown,
+    skippedCollections,
     findings,
   };
 }

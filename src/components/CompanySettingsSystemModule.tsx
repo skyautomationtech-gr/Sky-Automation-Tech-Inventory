@@ -21,7 +21,7 @@ import type { CompanySettings, Product, UserProfile } from '../types';
 import { firebaseConfig } from '../firebase/config';
 import { formatDhakaDateTime } from '../utils/dhakaDate';
 import { readLocalDeviceCacheStats, type DeviceCacheStats } from '../utils/companySettingsHelpers';
-import { FieldHealthScannerCard } from './FieldHealthScannerCard';
+import { DataHealthCheckCard } from './DataHealthCheckCard';
 
 export interface MigrationScanResult {
   totalProducts: number;
@@ -825,8 +825,8 @@ export const CompanySettingsSystemModule: React.FC<CompanySettingsSystemModulePr
         </div>
       )}
 
-      {/* 9F. SUPER ADMIN MISSING REQUIRED FIELD SCANNER */}
-      {isSuperAdmin && <FieldHealthScannerCard user={user} />}
+      {/* 9F. SUPER ADMIN READ-ONLY DATA HEALTH CHECK (<= 400 READS, 0 WRITES) */}
+      {isSuperAdmin && <DataHealthCheckCard user={user} />}
     </div>
   );
 };

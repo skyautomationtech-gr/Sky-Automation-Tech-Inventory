@@ -635,7 +635,7 @@ Moved the 9 **Company Settings** modules out of the inner `"Settings Nav"` (`Con
 | **Live Invoice Preview** | `/settings/preview` | **1 `getDoc`** (`settings/invoiceCounters`, cold) / **0** (warm) | **0** | Shares session-cached `countersLoadedRef` with Invoice & Payment |
 | **Data Backup & Export** | `/settings/backup` | **0 on open** | **0** | Export & Maintenance Epoch actions are confirmation-gated manual clicks |
 | **General & Regional** | `/settings/regional` | **0 extra reads** | **0** | Saves `weekStartDay`, `digitLanguage`, `dateFormat`, and `currencySymbol` inside existing `settings/company` |
-| **System & Integrations** | `/settings/system` | **0 on open** | **0 on open** | App Version (`/version.json`), SMTP Status (`/api/email/status`), ImageKit Status (`/api/imagekit-auth?mode=status`), Test Upload, Legacy Image Audit, Base64 Scanner, and Field Health Scanner run ONLY on explicit button click (zero secrets exposed) |
+| **System & Integrations** | `/settings/system` | **0 on open** | **0 on open** | App Version (`/version.json`), SMTP Status (`/api/email/status`), ImageKit Status (`/api/imagekit-auth?mode=status`), Test Upload, Legacy Image Audit, Base64 Scanner, and Data Health Check run ONLY on explicit button click (zero secrets exposed) |
 
 **Switching between Company Settings modules** triggers **0 extra Firestore reads** (except the single session-cached `settings/invoiceCounters` read on the first visit to `invoice` or `preview`).
 
