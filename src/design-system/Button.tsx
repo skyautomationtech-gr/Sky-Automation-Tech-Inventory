@@ -28,24 +28,24 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   const isDisabled = disabled || isLoading;
 
   // Base layout, font, transition & micro-interaction styles
-  const baseClasses = 'inline-flex items-center justify-center font-sans font-semibold transition-all duration-150 cursor-pointer select-none active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:active:scale-100 disabled:opacity-50';
+  const baseClasses = 'sm-btn-press inline-flex items-center justify-center font-sans font-semibold cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af37] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0f172b] disabled:cursor-not-allowed disabled:opacity-50';
 
-  // Size specifications (Desktop-focused laptop ergonomics)
+  // Compact sizing specifications
   const sizeClasses: Record<ButtonSize, string> = {
-    xs: 'h-7 px-2.5 text-xs rounded-md gap-1.5',
-    sm: 'h-8 px-3 text-xs rounded-lg gap-1.5',
-    md: 'h-9 px-4 text-sm rounded-lg gap-2',
-    lg: 'h-11 px-5 text-sm rounded-xl gap-2.5',
-    xl: 'h-13 px-6 text-base rounded-xl gap-3 font-bold',
+    xs: 'h-6.5 px-2 text-[11px] rounded-md gap-1',
+    sm: 'h-7.5 px-2.5 text-xs rounded-lg gap-1.5',
+    md: 'h-8.5 px-3.5 text-xs sm:text-[13px] rounded-lg gap-1.5',
+    lg: 'h-10 px-4.5 text-sm rounded-xl gap-2',
+    xl: 'h-11.5 px-5 text-sm sm:text-base rounded-xl gap-2.5 font-bold',
   };
 
-  // Variant styling with pure hex colors and dark-mode adaptation
+  // Variant styling with pure hex/rgba colors and dark-mode glass adaptation
   const variantClasses: Record<ButtonVariant, string> = {
-    primary: 'bg-[#D4AF37] hover:bg-[#B89628] active:bg-[#93741E] text-slate-950 shadow-xs hover:shadow-sm font-bold',
-    secondary: 'bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 border border-slate-200 shadow-2xs dark:bg-slate-800 dark:hover:bg-slate-700 dark:active:bg-slate-750 dark:text-slate-100 dark:border-slate-700',
-    ghost: 'bg-transparent hover:bg-slate-100 active:bg-slate-200 text-slate-700 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:active:bg-slate-800',
-    danger: 'bg-red-600 hover:bg-red-700 active:bg-red-800 text-white shadow-xs',
-    soft: 'bg-slate-100 hover:bg-slate-200/80 active:bg-slate-200 text-slate-800 soft-ui-flat dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-750',
+    primary: 'bg-[#d4af37] hover:bg-[#e6c35a] active:bg-[#b89628] text-[#0f172b] shadow-[0_2px_10px_rgba(212,175,55,0.2)] hover:shadow-[0_6px_20px_rgba(212,175,55,0.34)] font-bold',
+    secondary: 'bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 border border-slate-200 shadow-2xs dark:bg-[#151f36]/80 dark:hover:bg-[#1c2944] dark:active:bg-[#1e2d4a] dark:text-[#e8ecf5] dark:border-white/10 dark:backdrop-blur-md',
+    ghost: 'bg-transparent hover:bg-slate-100 active:bg-slate-200 text-slate-700 dark:text-[#94a3b8] dark:hover:text-[#e8ecf5] dark:hover:bg-white/6 dark:active:bg-white/10',
+    danger: 'bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white shadow-[0_2px_10px_rgba(244,63,94,0.22)] hover:shadow-[0_6px_18px_rgba(244,63,94,0.32)]',
+    soft: 'bg-slate-100 hover:bg-slate-200/80 active:bg-slate-200 text-slate-800 soft-ui-flat dark:bg-[#151f36]/90 dark:text-[#e8ecf5] dark:hover:bg-[#1c2944]',
   };
 
   const widthClass = fullWidth ? 'w-full' : '';

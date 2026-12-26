@@ -84,31 +84,31 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const iconMap: Record<ToastType, React.ReactNode> = {
-    success: <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />,
-    error: <AlertCircle className="w-5 h-5 text-rose-500 shrink-0" />,
-    warning: <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0" />,
-    info: <Info className="w-5 h-5 text-blue-500 shrink-0" />,
+    success: <CheckCircle2 className="w-4.5 h-4.5 text-emerald-400 shrink-0" />,
+    error: <AlertCircle className="w-4.5 h-4.5 text-rose-400 shrink-0" />,
+    warning: <AlertTriangle className="w-4.5 h-4.5 text-amber-400 shrink-0" />,
+    info: <Info className="w-4.5 h-4.5 text-sky-400 shrink-0" />,
   };
 
   const borderStyles: Record<ToastType, string> = {
-    success: 'border-l-4 border-l-emerald-500',
-    error: 'border-l-4 border-l-rose-500',
-    warning: 'border-l-4 border-l-amber-500',
-    info: 'border-l-4 border-l-blue-500',
+    success: 'border-l-4 border-l-emerald-400',
+    error: 'border-l-4 border-l-rose-400',
+    warning: 'border-l-4 border-l-amber-400',
+    info: 'border-l-4 border-l-sky-400',
   };
 
   return (
     <ToastContext.Provider value={contextValue}>
       {children}
       {/* Toast Container Top-Right (Desktop) */}
-      <div className="fixed top-5 right-5 z-[1070] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none">
+      <div className="fixed top-4 right-4 z-[1070] flex flex-col gap-2 max-w-sm w-full pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}
             className={`
-              pointer-events-auto p-4 rounded-xl shadow-xl flex items-start gap-3
-              bg-white/95 dark:bg-slate-900/95 backdrop-blur-md
-              border border-slate-200/90 dark:border-slate-800
+              pointer-events-auto p-3.5 rounded-xl shadow-[0_14px_38px_rgba(2,6,23,0.52)] flex items-start gap-2.5
+              bg-white/95 dark:bg-[#151f36]/92 backdrop-blur-xl
+              border border-slate-200/90 dark:border-white/10
               ${borderStyles[t.type]}
               animate-slideInRight
             `}
@@ -116,11 +116,11 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             {iconMap[t.type]}
             <div className="flex-1 min-w-0">
               {t.title && (
-                <h5 className="text-xs font-bold text-slate-900 dark:text-slate-100 font-sans">
+                <h5 className="text-xs font-bold text-slate-900 dark:text-[#e8ecf5] font-sans">
                   {t.title}
                 </h5>
               )}
-              <p className="text-xs text-slate-600 dark:text-slate-300 font-sans leading-snug mt-0.5">
+              <p className="text-xs text-slate-600 dark:text-[#94a3b8] font-sans leading-snug mt-0.5">
                 {t.message}
               </p>
               {t.action && (
@@ -130,7 +130,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                     t.action?.onClick();
                     dismiss(t.id);
                   }}
-                  className="mt-2 text-xs font-bold text-[#D4AF37] hover:underline cursor-pointer"
+                  className="mt-1.5 text-xs font-bold text-[#d4af37] hover:text-[#e6c35a] hover:underline cursor-pointer"
                 >
                   {t.action.label}
                 </button>
@@ -139,7 +139,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             <button
               type="button"
               onClick={() => dismiss(t.id)}
-              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded cursor-pointer shrink-0"
+              className="p-1 text-slate-400 dark:text-[#94a3b8] hover:text-slate-700 dark:hover:text-[#e8ecf5] rounded cursor-pointer shrink-0"
               title="Dismiss"
             >
               <X className="w-3.5 h-3.5" />

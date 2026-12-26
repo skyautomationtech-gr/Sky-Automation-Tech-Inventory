@@ -29,22 +29,22 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
   };
 
   const variantBarClasses = {
-    gold: 'bg-[#D4AF37]',
-    success: 'bg-emerald-500',
-    warning: 'bg-amber-500',
-    danger: 'bg-rose-500',
-    info: 'bg-blue-500',
+    gold: 'bg-[#d4af37]',
+    success: 'bg-emerald-400',
+    warning: 'bg-amber-400',
+    danger: 'bg-rose-400',
+    info: 'bg-sky-400',
   };
 
   return (
     <div className={`w-full flex flex-col gap-1.5 ${className}`}>
       {(label || showPercentage) && (
-        <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300">
+        <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-[#e8ecf5]">
           {label && <span>{label}</span>}
           {showPercentage && <span className="font-mono">{percentage}%</span>}
         </div>
       )}
-      <div className={`w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden soft-ui-inner ${sizeClasses[size]}`}>
+      <div className={`w-full bg-slate-100 dark:bg-white/8 rounded-full overflow-hidden soft-ui-inner ${sizeClasses[size]}`}>
         <div
           className={`h-full rounded-full transition-all duration-300 ${variantBarClasses[variant]}`}
           style={{ width: `${percentage}%` }}
@@ -78,10 +78,10 @@ export const ProgressRing: React.FC<ProgressRingProps> = ({
   const offset = circumference - (percentage / 100) * circumference;
 
   const colorMap = {
-    gold: '#D4AF37',
-    success: '#10B981',
-    danger: '#EF4444',
-    info: '#3B82F6',
+    gold: '#d4af37',
+    success: '#34d399',
+    danger: '#fb7185',
+    info: '#38bdf8',
   };
 
   return (
@@ -97,7 +97,7 @@ export const ProgressRing: React.FC<ProgressRingProps> = ({
           r={radius}
           stroke="currentColor"
           strokeWidth={strokeWidth}
-          className="text-slate-100 dark:text-slate-800"
+          className="text-slate-100 dark:text-white/10"
           fill="transparent"
         />
         {/* Active progress stroke */}
@@ -115,7 +115,7 @@ export const ProgressRing: React.FC<ProgressRingProps> = ({
         />
       </svg>
       {/* Centered label or content */}
-      <div className="absolute inset-0 flex items-center justify-center font-mono font-bold text-xs text-slate-800 dark:text-slate-200">
+      <div className="absolute inset-0 flex items-center justify-center font-mono font-bold text-xs text-slate-800 dark:text-[#e8ecf5]">
         {children !== undefined ? children : `${percentage}%`}
       </div>
     </div>

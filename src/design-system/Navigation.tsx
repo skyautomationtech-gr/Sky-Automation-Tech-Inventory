@@ -108,7 +108,7 @@ export function Tabs<T extends string | number = string>({
 }: TabsProps<T>) {
   if (variant === 'segmented') {
     return (
-      <div className={`inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-900 soft-ui-inner ${className}`}>
+      <div className={`inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#111a2e]/80 dark:border dark:border-white/8 soft-ui-inner ${className}`}>
         {tabs.map((tab) => {
           const isActive = tab.id === activeTab;
           return (
@@ -117,10 +117,10 @@ export function Tabs<T extends string | number = string>({
               type="button"
               onClick={() => onChange(tab.id)}
               className={`
-                flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer select-none
+                flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer select-none
                 ${isActive
-                  ? 'bg-white text-slate-900 dark:bg-slate-800 dark:text-slate-100 shadow-2xs font-bold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'bg-white text-slate-900 dark:bg-[#1c2944] dark:text-[#e6c35a] dark:border dark:border-[#d4af37]/30 shadow-2xs font-bold'
+                  : 'text-slate-600 dark:text-[#94a3b8] hover:text-slate-900 dark:hover:text-[#e8ecf5]'
                 }
               `}
             >
@@ -128,7 +128,7 @@ export function Tabs<T extends string | number = string>({
               <span>{tab.label}</span>
               {tab.badge !== undefined && (
                 <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
-                  isActive ? 'bg-[#D4AF37] text-slate-950 font-bold' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                  isActive ? 'bg-[#d4af37] text-[#0f172b] font-bold' : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-[#cbd5e1]'
                 }`}>
                   {tab.badge}
                 </span>
@@ -142,7 +142,7 @@ export function Tabs<T extends string | number = string>({
 
   // Underline Tabs (Standard Desktop Structure)
   return (
-    <div className={`border-b border-slate-200 dark:border-slate-800 flex items-center gap-6 ${className}`}>
+    <div className={`border-b border-slate-200 dark:border-white/8 flex items-center gap-5 ${className}`}>
       {tabs.map((tab) => {
         const isActive = tab.id === activeTab;
         return (
@@ -151,10 +151,10 @@ export function Tabs<T extends string | number = string>({
             type="button"
             onClick={() => onChange(tab.id)}
             className={`
-              flex items-center gap-2 pb-3 pt-1 text-sm font-semibold transition-all duration-150 border-b-2 cursor-pointer select-none -mb-px
+              flex items-center gap-1.5 pb-2.5 pt-1 text-[13px] font-semibold transition-all duration-150 border-b-2 cursor-pointer select-none -mb-px
               ${isActive
-                ? 'border-[#D4AF37] text-[#93741E] dark:text-[#E2C255] font-bold'
-                : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                ? 'border-[#d4af37] text-[#93741e] dark:text-[#e6c35a] font-bold'
+                : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-[#94a3b8] dark:hover:text-[#e8ecf5]'
               }
             `}
           >
@@ -162,7 +162,7 @@ export function Tabs<T extends string | number = string>({
             <span>{tab.label}</span>
             {tab.badge !== undefined && (
               <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
-                isActive ? 'bg-[#D4AF37]/20 text-[#93741E] dark:text-[#E2C255]' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                isActive ? 'bg-[#d4af37]/20 text-[#93741e] dark:text-[#e6c35a]' : 'bg-slate-100 dark:bg-white/8 text-slate-500 dark:text-[#94a3b8]'
               }`}>
                 {tab.badge}
               </span>
@@ -188,7 +188,7 @@ export interface BreadcrumbProps {
 
 export const Breadcrumb: React.FC<BreadcrumbProps> = ({ items, className = '' }) => {
   return (
-    <nav aria-label="Breadcrumb" className={`flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 ${className}`}>
+    <nav aria-label="Breadcrumb" className={`flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-[#94a3b8] ${className}`}>
       {items.map((item, index) => {
         const isLast = index === items.length - 1;
         return (
@@ -197,16 +197,16 @@ export const Breadcrumb: React.FC<BreadcrumbProps> = ({ items, className = '' })
               <button
                 type="button"
                 onClick={item.onClick}
-                className="hover:text-slate-900 dark:hover:text-slate-100 hover:underline cursor-pointer"
+                className="hover:text-slate-900 dark:hover:text-[#e8ecf5] hover:underline cursor-pointer"
               >
                 {item.label}
               </button>
             ) : (
-              <span className={isLast ? 'text-slate-900 dark:text-slate-100 font-semibold' : ''}>
+              <span className={isLast ? 'text-slate-900 dark:text-[#e8ecf5] font-semibold' : ''}>
                 {item.label}
               </span>
             )}
-            {!isLast && <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
+            {!isLast && <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-[#64748b] shrink-0" />}
           </React.Fragment>
         );
       })}
@@ -268,7 +268,7 @@ export const Pagination: React.FC<PaginationProps> = ({
           type="button"
           disabled={currentPage === 1}
           onClick={() => onPageChange(currentPage - 1)}
-          className="h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center transition-colors"
+          className="h-7.5 px-2 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111a2e]/85 text-slate-700 dark:text-[#e8ecf5] hover:bg-slate-50 dark:hover:bg-[#1c2944] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center transition-colors"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -276,7 +276,7 @@ export const Pagination: React.FC<PaginationProps> = ({
         {getPageNumbers().map((p, idx) => {
           if (p === '...') {
             return (
-              <span key={`dots-${idx}`} className="px-2 py-1 text-slate-400">
+              <span key={`dots-${idx}`} className="px-2 py-1 text-slate-400 dark:text-[#94a3b8]">
                 ...
               </span>
             );
@@ -288,10 +288,10 @@ export const Pagination: React.FC<PaginationProps> = ({
               type="button"
               onClick={() => onPageChange(Number(p))}
               className={`
-                h-8 min-w-[32px] px-2 rounded-lg text-xs font-mono font-semibold transition-colors cursor-pointer
+                h-7.5 min-w-[30px] px-2 rounded-lg text-xs font-mono font-semibold transition-colors cursor-pointer
                 ${isCurrent
-                  ? 'bg-[#D4AF37] text-slate-950 font-bold shadow-2xs'
-                  : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  ? 'bg-[#d4af37] text-[#0f172b] font-bold shadow-[0_2px_10px_rgba(212,175,55,0.28)]'
+                  : 'border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111a2e]/85 text-slate-700 dark:text-[#e8ecf5] hover:bg-slate-50 dark:hover:bg-[#1c2944]'
                 }
               `}
             >
@@ -304,7 +304,7 @@ export const Pagination: React.FC<PaginationProps> = ({
           type="button"
           disabled={currentPage === totalPages}
           onClick={() => onPageChange(currentPage + 1)}
-          className="h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center transition-colors"
+          className="h-7.5 px-2 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111a2e]/85 text-slate-700 dark:text-[#e8ecf5] hover:bg-slate-50 dark:hover:bg-[#1c2944] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center transition-colors"
         >
           <ChevronRight className="w-4 h-4" />
         </button>

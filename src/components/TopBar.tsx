@@ -129,29 +129,29 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <>
-      <header className="sticky top-0 z-30 h-16 w-full max-w-full box-border bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800/90 px-4 lg:px-6 flex items-center justify-between gap-2.5 lg:gap-3 transition-colors shadow-2xs shrink-0">
+      <header className="sticky top-0 z-30 h-14 w-full max-w-full box-border bg-white/85 dark:bg-[#111a2e]/78 backdrop-blur-xl border-b border-slate-200/85 dark:border-white/8 px-3.5 lg:px-5 flex items-center justify-between gap-2 lg:gap-3 transition-colors shadow-[0_4px_20px_rgba(2,6,23,0.16)] shrink-0">
         
         {/* Left Zone: Mobile Menu + Page Title Only */}
-        <div className="flex items-center gap-3 min-w-0 flex-1">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           {/* Mobile Menu Button */}
           <button
             type="button"
             onClick={onOpenMobileSidebar}
-            className="lg:hidden flex items-center justify-center w-11 h-11 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/90 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shadow-2xs shrink-0 cursor-pointer transition-colors"
+            className="sm-btn-press lg:hidden flex items-center justify-center w-9.5 h-9.5 rounded-xl bg-white/80 dark:bg-[#151f36]/80 border border-slate-200/90 dark:border-white/10 text-slate-700 dark:text-[#e8ecf5] hover:bg-slate-100 dark:hover:bg-[#1c2944] shadow-2xs shrink-0 cursor-pointer transition-colors"
             aria-label="Open navigation menu"
             title="মেনু খুলুন"
           >
-            <Menu size={20} />
+            <Menu size={18} />
           </button>
 
           {/* Page Title */}
           <div className="min-w-0 flex items-center gap-2">
-            <h2 className="text-lg lg:text-xl font-semibold text-slate-900 dark:text-white tracking-tight truncate leading-tight whitespace-nowrap">
+            <h2 className="text-base lg:text-lg font-semibold text-slate-900 dark:text-[#e8ecf5] tracking-tight truncate leading-tight whitespace-nowrap">
               {activePageTitle}
             </h2>
             {dataLoading && (
-              <span className="inline-flex items-center gap-1 text-[10px] text-amber-500 font-mono shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping" />
+              <span className="inline-flex items-center gap-1 text-[10px] text-amber-500 dark:text-amber-400 font-mono shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
                 Syncing
               </span>
             )}
@@ -159,19 +159,19 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         {/* Center Zone: Search Bar */}
-        <div className="flex-[0_1_320px] min-w-0 max-w-[360px] flex items-center justify-center shrink">
+        <div className="flex-[0_1_300px] min-w-0 max-w-[340px] flex items-center justify-center shrink">
           {/* Desktop Search Bar */}
           <button
             type="button"
             onClick={() => setIsSearchOpen(true)}
-            className="hidden xl:flex w-full min-w-[200px] h-10 px-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-800 border border-slate-200/90 dark:border-slate-700/80 text-slate-500 dark:text-slate-400 text-xs items-center justify-between transition-all cursor-pointer shadow-inner focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40 group"
+            className="hidden xl:flex w-full min-w-[200px] h-9 px-3 rounded-xl bg-slate-100/90 dark:bg-[#151f36]/75 hover:bg-slate-200/70 dark:hover:bg-[#1c2944]/90 border border-slate-200/90 dark:border-white/8 hover:dark:border-[#d4af37]/35 text-slate-500 dark:text-[#94a3b8] text-xs items-center justify-between transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#d4af37]/40 group"
           >
-            <div className="flex items-center gap-2.5 min-w-0 truncate">
-              <Search size={15} className="text-slate-400 group-hover:text-[#D4AF37] transition-colors shrink-0" />
+            <div className="flex items-center gap-2 min-w-0 truncate">
+              <Search size={14} className="text-slate-400 dark:text-[#94a3b8] group-hover:text-[#d4af37] transition-colors shrink-0" />
               <span className="truncate">Search anything… (Ctrl+K)</span>
             </div>
-            <kbd className="inline-flex items-center gap-0.5 px-2 py-0.5 text-[10px] font-mono font-bold rounded-md bg-white dark:bg-slate-700 text-slate-500 dark:text-slate-300 border border-slate-200 dark:border-slate-600 shadow-2xs shrink-0 ml-2">
-              <span className="text-xs">⌘</span>K
+            <kbd className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold rounded-md bg-white dark:bg-[#0f172b]/80 text-slate-500 dark:text-[#94a3b8] border border-slate-200 dark:border-white/10 shrink-0 ml-2">
+              <span className="text-[11px]">⌘</span>K
             </kbd>
           </button>
 
@@ -179,21 +179,21 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={() => setIsSearchOpen(true)}
-            className="xl:hidden flex items-center justify-center w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer shrink-0 shadow-2xs"
+            className="sm-btn-press xl:hidden flex items-center justify-center w-9 h-9 rounded-xl bg-slate-100 dark:bg-[#151f36]/80 border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-[#94a3b8] hover:text-slate-900 dark:hover:text-[#e8ecf5] hover:bg-slate-200 dark:hover:bg-[#1c2944] transition-colors cursor-pointer shrink-0"
             title="Search anything… (Ctrl+K)"
             aria-label="Open global search"
           >
-            <Search size={18} />
+            <Search size={16} />
           </button>
         </div>
 
         {/* Right Zone: Date/Time widget, Notifications, Theme toggle */}
-        <div className="flex items-center gap-2 lg:gap-3 whitespace-nowrap shrink-0">
+        <div className="flex items-center gap-1.5 lg:gap-2.5 whitespace-nowrap shrink-0">
 
           {/* Date/Time Widget (isolated interval prevents TopBar/NotificationCenter re-renders) */}
           <LiveClockWidget variant="topbar" />
 
-          {/* Notification Center (40x40 wrapper) */}
+          {/* Notification Center */}
           {user && auth?.currentUser && (
             <div className="shrink-0">
               <NotificationCenter

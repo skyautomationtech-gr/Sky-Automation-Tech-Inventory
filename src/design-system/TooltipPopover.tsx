@@ -40,9 +40,9 @@ export const Tooltip: React.FC<TooltipProps> = ({
         <div
           role="tooltip"
           className={`
-            absolute z-[1080] px-2.5 py-1 text-xs font-semibold font-sans
-            bg-slate-900 text-white rounded-md shadow-md whitespace-nowrap pointer-events-none
-            animate-fadeIn ${positionClasses[position]}
+            sm-dropdown-enter absolute z-[1080] px-2.5 py-1 text-xs font-semibold font-sans
+            bg-[#151f36] text-[#e8ecf5] border border-white/10 rounded-md shadow-xl whitespace-nowrap pointer-events-none
+            ${positionClasses[position]}
           `}
         >
           {content}
@@ -92,19 +92,19 @@ export const Popover: React.FC<PopoverProps> = ({
       {isOpen && (
         <div
           className={`
-            absolute right-0 mt-2 z-[1060] ${width}
-            glass-surface rounded-2xl shadow-xl p-4
-            bg-white/95 dark:bg-slate-900/95 backdrop-blur-md
-            border border-slate-200/90 dark:border-slate-800
-            animate-fadeIn ${className}
+            sm-dropdown-enter absolute right-0 mt-2 z-[1060] ${width}
+            glass-surface rounded-2xl shadow-[0_18px_46px_rgba(2,6,23,0.55)] p-3.5
+            bg-white/95 dark:bg-[#151f36]/94 backdrop-blur-xl
+            border border-slate-200/90 dark:border-white/10
+            ${className}
           `}
         >
           {title && (
-            <div className="pb-2 mb-2 border-b border-slate-100 dark:border-slate-800 text-xs font-bold text-slate-800 dark:text-slate-200 font-display">
+            <div className="pb-2 mb-2 border-b border-slate-100 dark:border-white/8 text-xs font-bold text-slate-800 dark:text-[#e8ecf5] font-display">
               {title}
             </div>
           )}
-          <div className="text-xs text-slate-600 dark:text-slate-300">
+          <div className="text-xs text-slate-600 dark:text-[#94a3b8]">
             {children}
           </div>
         </div>

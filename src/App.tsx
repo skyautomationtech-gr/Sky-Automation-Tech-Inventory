@@ -1973,11 +1973,16 @@ function AppContent() {
       }}
     >
       <TrackingSyncWarningBridge />
-      <div className="h-screen w-full max-w-full overflow-hidden bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col lg:flex-row transition-colors">
+      <div className="sm-app-canvas h-screen w-full max-w-full overflow-hidden bg-slate-100 dark:bg-[#0f172b] text-slate-800 dark:text-[#e8ecf5] flex flex-col lg:flex-row transition-colors">
+          {/* Global Subtle Dot-Grid Pattern & Two Drifting Ambient Gradient Glows */}
+          <div aria-hidden="true" className="sm-dot-grid pointer-events-none fixed inset-0 z-0 overflow-hidden">
+            <div className="sm-ambient-orb-blue absolute -top-36 -left-24 w-[520px] h-[520px] rounded-full" />
+            <div className="sm-ambient-orb-gold absolute -bottom-40 -right-24 w-[560px] h-[560px] rounded-full" />
+          </div>
           
           {/* Sidebar Navigation */}
           <ErrorBoundary compact fallbackTitle="Sidebar failed to load" modulePath="src/components/Sidebar.tsx">
-            <Suspense fallback={<aside className="hidden lg:block w-64 shrink-0 bg-slate-900" />}>
+            <Suspense fallback={<aside className="relative z-10 hidden lg:block w-64 shrink-0 bg-[#111a2e]/80 border-r border-white/8" />}>
               <Sidebar 
                 currentTab={currentTab} 
                 currentSubAction={currentSubAction}
@@ -2005,11 +2010,11 @@ function AppContent() {
           </ErrorBoundary>
 
           {/* Main Content Workspace */}
-          <div className="flex-1 flex flex-col h-full min-h-0 min-w-0 max-w-full bg-slate-50 dark:bg-slate-950">
+          <div className="relative z-10 flex-1 flex flex-col h-full min-h-0 min-w-0 max-w-full bg-slate-50/70 dark:bg-transparent">
             
             {/* Sticky Top Header Bar (Laptop & Mobile Glass Header) */}
             <ErrorBoundary compact fallbackTitle="Top header failed to load" modulePath="src/components/TopBar.tsx">
-              <Suspense fallback={<div className="h-16 border-b border-slate-200 dark:border-slate-800" />}>
+              <Suspense fallback={<div className="h-14 border-b border-slate-200 dark:border-white/8 bg-white/75 dark:bg-[#111a2e]/70 backdrop-blur-md" />}>
                 <TopBar 
                   currentTab={currentTab}
                 currentSubAction={currentSubAction}
@@ -2038,14 +2043,22 @@ function AppContent() {
             <main
               className={
                 currentTab === 'settings' && isUserSuperAdmin
-                  ? 'flex-1 flex flex-col min-h-0 overflow-hidden bg-slate-50 dark:bg-slate-950 w-full max-w-full min-w-0'
+                  ? 'flex-1 flex flex-col min-h-0 overflow-hidden bg-slate-50/60 dark:bg-transparent w-full max-w-full min-w-0'
                   : (currentTab === 'finance' || isFinanceTabId(currentTab)) &&
                       isUserSuperAdmin &&
                       hasPermission(user, rolePermissions, 'finView')
                     ? 'flex-1 overflow-y-auto overflow-x-hidden p-0 fin-page-bg w-full max-w-full min-w-0'
-                    : 'flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6 lg:p-8 bg-slate-50 dark:bg-slate-950 w-full max-w-full min-w-0'
+                    : 'flex-1 overflow-y-auto overflow-x-hidden p-3.5 md:p-5 lg:p-6 bg-slate-50/60 dark:bg-transparent w-full max-w-full min-w-0'
               }
             >
+              <div
+                key={currentTab}
+                className={
+                  currentTab === 'settings' && isUserSuperAdmin
+                    ? 'sm-page-enter flex-1 flex flex-col min-h-0 w-full min-w-0'
+                    : 'sm-page-enter w-full min-w-0'
+                }
+              >
               <Suspense fallback={<RouteSkeleton />}>
           
           {/* Compact Dismissible Circuit Breaker Toast (Super Admin Only — never shown to normal staff) */}
@@ -2532,6 +2545,7 @@ function AppContent() {
 
 
               </Suspense>
+              </div>
       </main>
 
       {/* Persistent Offline Connectivity Indicator */}

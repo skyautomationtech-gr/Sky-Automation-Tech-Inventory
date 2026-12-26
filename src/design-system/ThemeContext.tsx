@@ -28,7 +28,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
   initialUserPreference,
   onThemePersisted,
 }) => {
-  // Determine initial preference: user profile > localStorage > 'system'
+  // Determine initial preference: user profile > localStorage > 'dark'
   const [preference, setPreference] = useState<ThemePreference>(() => {
     if (initialUserPreference) return initialUserPreference;
     if (typeof window !== 'undefined') {
@@ -37,7 +37,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
         return stored;
       }
     }
-    return 'system';
+    return 'dark';
   });
 
   // Track last persisted preference and serialize writes (never triggers writes from effects/renders)
@@ -49,7 +49,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     if (typeof window !== 'undefined') {
       return window.matchMedia('(prefers-color-scheme: dark)').matches;
     }
-    return false;
+    return true;
   });
 
   // Keep system query in sync
@@ -59,6 +59,24 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     const handler = (e: MediaQueryListEvent) => setSystemIsDark(e.matches);
     mediaQuery.addEventListener('change', handler);
     return () => mediaQuery.removeEventListener('change', handler);
+  }, []);
+
+  // Detect low-power / data-saver devices to pause ambient gradient animations
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof navigator === 'undefined') return;
+    const nav = navigator as Navigator & {
+      deviceMemory?: number;
+      connection?: { saveData?: boolean };
+    };
+    const isLowPower =
+      (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 4) ||
+      (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4) ||
+      Boolean(nav.connection?.saveData);
+    if (isLowPower) {
+      document.documentElement.dataset.lowPower = 'true';
+    } else {
+      delete document.documentElement.dataset.lowPower;
+    }
   }, []);
 
   // Sync local display state when user profile prop updates (never writes back to Firestore)

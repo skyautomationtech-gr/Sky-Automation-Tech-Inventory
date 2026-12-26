@@ -361,7 +361,7 @@ export default function Sidebar({
       <div
         aria-hidden={!isOpen}
         onClick={() => setIsOpen(false)}
-        className={`lg:hidden fixed inset-0 z-40 bg-slate-950/45 backdrop-blur-md transition-opacity duration-240 ease-out ${
+        className={`lg:hidden fixed inset-0 z-40 bg-[#070b16]/65 backdrop-blur-md transition-opacity duration-240 ease-out ${
           isOpen
             ? 'opacity-100 pointer-events-auto'
             : 'opacity-0 pointer-events-none'
@@ -372,10 +372,10 @@ export default function Sidebar({
       <aside
         className={`
           sat-sidebar-glass fixed inset-y-0 left-0 z-40 flex flex-col justify-between
-          text-slate-800 dark:text-slate-100 w-64
+          text-slate-800 dark:text-[#e8ecf5] w-64
           transition-[transform,width] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)]
           ${isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
-          ${isCollapsed ? 'lg:w-[76px]' : 'lg:w-[260px]'}
+          ${isCollapsed ? 'lg:w-[72px]' : 'lg:w-[252px]'}
           lg:relative lg:top-0 lg:h-screen lg:shrink-0 lg:flex-none
         `}
       >
@@ -466,7 +466,7 @@ export default function Sidebar({
 
         {/* Selling Brand Scope Switcher (Sidebar-only; never placed in TopBar) */}
         {onGlobalBrandFilterChange && (
-          <div className="relative z-10 px-3 py-2 border-y border-slate-200/60 dark:border-slate-800/70 bg-white/35 dark:bg-slate-900/35 shrink-0">
+          <div className="relative z-10 px-2.5 py-2 border-y border-slate-200/60 dark:border-white/8 bg-white/35 dark:bg-[#151f36]/45 shrink-0">
             {isCollapsed ? (
               <button
                 type="button"
@@ -486,7 +486,7 @@ export default function Sidebar({
                     ? `Active Scope: ${activeBrandMeta.label} (Click to switch)`
                     : 'Active Scope: All Selling Brands (Click to switch)'
                 }
-                className="w-full flex items-center justify-center py-1.5 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/80 text-slate-800 dark:text-slate-100 text-[10px] font-mono font-bold cursor-pointer hover:border-[#D4AF37] transition-colors"
+                className="w-full flex items-center justify-center py-1.5 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-[#111a2e]/85 text-slate-800 dark:text-[#e8ecf5] text-[10px] font-mono font-bold cursor-pointer hover:border-[#d4af37] transition-colors"
                 style={
                   activeBrandMeta
                     ? {
@@ -501,7 +501,7 @@ export default function Sidebar({
               </button>
             ) : !isAdminOrSuperAdmin && visibleBrandOptions.length === 1 ? (
               <div className="space-y-1">
-                <span className="text-[9.5px] font-mono font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400 block">
+                <span className="text-[9.5px] font-mono font-bold uppercase tracking-widest text-slate-600 dark:text-[#94a3b8] block">
                   Assigned Brand
                 </span>
                 <div
@@ -522,7 +522,7 @@ export default function Sidebar({
             ) : (
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-[9.5px] font-mono font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">
+                  <span className="text-[9.5px] font-mono font-bold uppercase tracking-widest text-slate-600 dark:text-[#94a3b8]">
                     Selling Brand Scope
                   </span>
                   {activeBrandMeta && (
@@ -536,7 +536,7 @@ export default function Sidebar({
                   value={globalBrandFilter || 'ALL'}
                   onChange={(e) => onGlobalBrandFilterChange(e.target.value)}
                   aria-label="Selling Brand Scope"
-                  className="w-full bg-white/80 dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-700/80 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37]/50 cursor-pointer"
+                  className="w-full bg-white/80 dark:bg-[#111a2e]/85 border border-slate-200/90 dark:border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-[#e8ecf5] focus:outline-hidden focus:ring-2 focus:ring-[#d4af37]/50 cursor-pointer"
                 >
                   <option value="ALL">All Selling Brands</option>
                   {visibleBrandOptions.map((sb) => (
@@ -812,10 +812,10 @@ export default function Sidebar({
               style={{ top: `${hoveredFlyout.top}px` }}
               onMouseEnter={cancelCloseFlyout}
               onMouseLeave={scheduleCloseFlyout}
-              className="fixed left-[76px] ml-2 z-50 w-64 max-h-[calc(100vh-24px)] overflow-y-auto rounded-2xl sat-sidebar-glass border border-slate-200/90 dark:border-[#D4AF37]/25 shadow-2xl p-2 space-y-1 animate-fade-in"
+              className="sm-dropdown-enter fixed left-[72px] ml-2 z-50 w-60 max-h-[calc(100vh-24px)] overflow-y-auto rounded-2xl sat-sidebar-glass border border-slate-200/90 dark:border-white/10 shadow-2xl p-2 space-y-1"
             >
-              <div className="px-2.5 py-1.5 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-900 dark:text-slate-50 truncate">
+              <div className="px-2.5 py-1.5 border-b border-slate-200/80 dark:border-white/8 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-900 dark:text-[#e8ecf5] truncate">
                   {activeFlyoutGroup.title}
                 </span>
                 {activeFlyoutGroup.badgeText && (

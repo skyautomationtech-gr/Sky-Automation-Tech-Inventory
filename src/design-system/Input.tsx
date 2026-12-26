@@ -27,21 +27,21 @@ export const FormField: React.FC<FormFieldWrapperProps> = ({
       {label && (
         <label
           htmlFor={id}
-          className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-between"
+          className="text-xs font-semibold text-slate-700 dark:text-[#e8ecf5] flex items-center justify-between"
         >
           <span>
             {label}
-            {required && <span className="text-red-500 ml-1 font-bold">*</span>}
+            {required && <span className="text-rose-500 dark:text-rose-400 ml-1 font-bold">*</span>}
           </span>
         </label>
       )}
       {children}
       {error ? (
-        <span className="text-xs font-medium text-red-600 dark:text-red-400 mt-0.5 animate-fadeIn">
+        <span className="text-xs font-medium text-rose-600 dark:text-rose-400 mt-0.5 animate-fadeIn">
           {error}
         </span>
       ) : hint ? (
-        <span className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+        <span className="text-xs text-slate-500 dark:text-[#94a3b8] mt-0.5">
           {hint}
         </span>
       ) : null}
@@ -58,9 +58,9 @@ export interface BaseInputProps extends Omit<React.InputHTMLAttributes<HTMLInput
 }
 
 const inputSizeClasses: Record<InputSize, string> = {
-  sm: 'h-8 px-2.5 text-xs rounded-md',
-  md: 'h-9 px-3 text-sm rounded-lg',
-  lg: 'h-11 px-3.5 text-sm rounded-xl',
+  sm: 'h-7.5 px-2.5 text-xs rounded-md',
+  md: 'h-8.5 px-3 text-[13px] rounded-lg',
+  lg: 'h-10 px-3.5 text-sm rounded-xl',
 };
 
 export const Input = React.forwardRef<HTMLInputElement, BaseInputProps>(({
@@ -79,20 +79,20 @@ export const Input = React.forwardRef<HTMLInputElement, BaseInputProps>(({
     w-full font-sans transition-all duration-150 outline-none
     bg-white text-slate-900 placeholder:text-slate-400
     border border-slate-200 hover:border-slate-300
-    focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/25
-    dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500
-    dark:border-slate-700 dark:hover:border-slate-600
-    dark:focus:border-[#D4AF37] dark:focus:ring-[#D4AF37]/20
+    focus:border-[#d4af37] focus:ring-2 focus:ring-[#d4af37]/25
+    dark:bg-[#111a2e]/85 dark:text-[#e8ecf5] dark:placeholder:text-[#94a3b8]/75
+    dark:border-white/10 dark:hover:border-white/18
+    dark:focus:border-[#d4af37] dark:focus:ring-[#d4af37]/22
     disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed
-    dark:disabled:bg-slate-800 dark:disabled:text-slate-500
+    dark:disabled:bg-[#0f172b]/60 dark:disabled:text-[#64748b]
   `;
 
   const errorStyle = hasError 
-    ? '!border-red-500 focus:!ring-red-500/25 dark:!border-red-500' 
+    ? '!border-rose-500 focus:!ring-rose-500/25 dark:!border-rose-400' 
     : '';
 
   const softStyle = isSoftUI
-    ? 'soft-ui-inner !border-transparent bg-slate-50 dark:bg-slate-950'
+    ? 'soft-ui-inner !border-transparent bg-slate-50 dark:bg-[#0f172b]/90'
     : 'shadow-2xs';
 
   return (
@@ -235,19 +235,19 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(({
   const hasError = Boolean(error);
 
   const baseTextareaStyle = `
-    w-full p-3 text-sm font-sans rounded-xl outline-none transition-all duration-150
+    w-full p-2.5 text-[13px] font-sans rounded-xl outline-none transition-all duration-150
     bg-white text-slate-900 placeholder:text-slate-400
     border border-slate-200 hover:border-slate-300
-    focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/25
-    dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500
-    dark:border-slate-700 dark:hover:border-slate-600
-    dark:focus:border-[#D4AF37] dark:focus:ring-[#D4AF37]/20
+    focus:border-[#d4af37] focus:ring-2 focus:ring-[#d4af37]/25
+    dark:bg-[#111a2e]/85 dark:text-[#e8ecf5] dark:placeholder:text-[#94a3b8]/75
+    dark:border-white/10 dark:hover:border-white/18
+    dark:focus:border-[#d4af37] dark:focus:ring-[#d4af37]/22
     disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed
-    dark:disabled:bg-slate-800 dark:disabled:text-slate-500
+    dark:disabled:bg-[#0f172b]/60 dark:disabled:text-[#64748b]
   `;
 
-  const errorStyle = hasError ? '!border-red-500 focus:!ring-red-500/25 dark:!border-red-500' : '';
-  const softStyle = isSoftUI ? 'soft-ui-inner !border-transparent bg-slate-50 dark:bg-slate-950' : 'shadow-2xs';
+  const errorStyle = hasError ? '!border-rose-500 focus:!ring-rose-500/25 dark:!border-rose-400' : '';
+  const softStyle = isSoftUI ? 'soft-ui-inner !border-transparent bg-slate-50 dark:bg-[#0f172b]/90' : 'shadow-2xs';
 
   return (
     <textarea

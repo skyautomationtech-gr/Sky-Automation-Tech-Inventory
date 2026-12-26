@@ -86,19 +86,19 @@
 
 .dark {
   /* Surfaces & Backgrounds */
-  --color-bg-primary: #090d16;
-  --color-surface-card: #0f172a;
-  --color-surface-card-hover: #1e293b;
-  --color-surface-muted: #1e293b;
-  --color-border-primary: #334155;
-  --color-border-subtle: #1e293b;
+  --color-bg-primary: #0f172b;
+  --color-surface-card: #151f36;
+  --color-surface-card-hover: #1c2944;
+  --color-surface-muted: #1e2d4a;
+  --color-border-primary: rgba(255, 255, 255, 0.12);
+  --color-border-subtle: rgba(255, 255, 255, 0.08);
 
-  /* Typography / Text Tokens (WCAG AA compliant against dark cards #0f172a) */
-  --color-text-primary: #f8fafc;     /* 17.5:1 contrast on #0f172a */
-  --color-text-secondary: #cbd5e1;   /* 10.2:1 contrast on #0f172a */
-  --color-text-muted: #94a3b8;       /* 5.8:1 contrast on #0f172a */
-  --color-text-disabled: #64748b;    /* 4.5:1 contrast on #0f172a */
-  --color-text-inverse: #0f172a;
+  /* Typography / Text Tokens (WCAG AA compliant against #0f172b / #151f36) */
+  --color-text-primary: #e8ecf5;     /* ~13.5:1 contrast on #151f36 */
+  --color-text-secondary: #94a3b8;   /* ~5.6:1 contrast on #151f36 */
+  --color-text-muted: #94a3b8;       /* ~5.6:1 contrast on #151f36 */
+  --color-text-disabled: #64748b;    /* disabled UI state */
+  --color-text-inverse: #0f172b;
 
   /* Brand Gold Accent Scale (Dark Optimized) */
   --color-gold-50: #261c05;
@@ -107,53 +107,53 @@
   --color-gold-300: #93741e;
   --color-gold-400: #b89628;
   --color-gold-500: #d4af37;
-  --color-gold-600: #e2c255;
+  --color-gold-600: #e6c35a;
   --color-gold-700: #ebd584;
   --color-gold-800: #f3e6b2;
   --color-gold-900: #faf4dd;
   --color-gold-950: #fdfbf2;
   --color-gold-accent: #d4af37;
-  --color-gold-hover: #e2c255;
+  --color-gold-hover: #e6c35a;
   --color-gold-active: #ebd584;
-  --color-gold-text-on-accent: #090d16;
+  --color-gold-text-on-accent: #0f172b;
 
-  /* Status Tokens (Soft Dark BG + Border + Readable Text with >= 4.5:1 contrast) */
-  --color-success-bg: rgba(6, 95, 70, 0.25);
-  --color-success-border: rgba(52, 211, 153, 0.4);
+  /* Status Tokens (Bright, readable on dark surfaces, >= 4.5:1 contrast) */
+  --color-success-bg: rgba(16, 185, 129, 0.14);
+  --color-success-border: rgba(52, 211, 153, 0.35);
   --color-success-text: #34d399;
 
-  --color-warning-bg: rgba(146, 64, 14, 0.25);
-  --color-warning-border: rgba(251, 191, 36, 0.4);
+  --color-warning-bg: rgba(245, 158, 11, 0.14);
+  --color-warning-border: rgba(251, 191, 36, 0.35);
   --color-warning-text: #fbbf24;
 
-  --color-danger-bg: rgba(153, 27, 27, 0.25);
-  --color-danger-border: rgba(248, 113, 113, 0.4);
-  --color-danger-text: #f87171;
+  --color-danger-bg: rgba(244, 63, 94, 0.14);
+  --color-danger-border: rgba(251, 113, 133, 0.35);
+  --color-danger-text: #fb7185;
 
-  --color-info-bg: rgba(30, 64, 175, 0.25);
-  --color-info-border: rgba(96, 165, 250, 0.4);
-  --color-info-text: #60a5fa;
+  --color-info-bg: rgba(14, 165, 233, 0.14);
+  --color-info-border: rgba(56, 189, 248, 0.35);
+  --color-info-text: #38bdf8;
 
   /* Focus, Inputs & Interactive States */
   --color-focus-ring: #d4af37;
-  --color-input-bg: #0f172a;
-  --color-input-border: #334155;
-  --color-input-text: #f8fafc;
-  --color-placeholder: #94a3b8;        /* 5.8:1 contrast on #0f172a */
+  --color-input-bg: #111a2e;
+  --color-input-border: rgba(255, 255, 255, 0.12);
+  --color-input-text: #e8ecf5;
+  --color-placeholder: #94a3b8;        /* >= 5.5:1 contrast on #111a2e */
 
   /* Tables & Lists */
-  --color-table-header-bg: #1e293b;
-  --color-table-header-text: #f8fafc;
-  --color-table-row-hover: #1e293b;
-  --color-table-row-zebra: #0f172a;
+  --color-table-header-bg: #18233c;
+  --color-table-header-text: #e8ecf5;
+  --color-table-row-hover: rgba(255, 255, 255, 0.04);
+  --color-table-row-zebra: rgba(255, 255, 255, 0.02);
 
   /* Shadows & Overlays */
-  --shadow-card: 0 4px 6px -1px rgba(0, 0, 0, 0.5), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
-  --shadow-dropdown: 0 10px 15px -3px rgba(0, 0, 0, 0.6), 0 4px 6px -4px rgba(0, 0, 0, 0.4);
-  --color-overlay: rgba(4, 6, 11, 0.75);
+  --shadow-card: 0 6px 24px -4px rgba(2, 6, 23, 0.45), 0 1px 0 0 rgba(255, 255, 255, 0.04) inset;
+  --shadow-dropdown: 0 14px 36px -6px rgba(2, 6, 23, 0.65), 0 1px 0 0 rgba(255, 255, 255, 0.06) inset;
+  --color-overlay: rgba(7, 11, 22, 0.72);
 
   /* Chart Categorical Palette */
-  --chart-series-1: #60a5fa;
+  --chart-series-1: #38bdf8;
   --chart-series-2: #34d399;
   --chart-series-3: #fbbf24;
   --chart-series-4: #c084fc;
@@ -161,6 +161,6 @@
   --chart-series-6: #fb7185;
 
   /* Glassmorphism */
-  --glass-bg: rgba(15, 23, 42, 0.88);
-  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-bg: rgba(21, 31, 54, 0.74);
+  --glass-border: rgba(255, 255, 255, 0.08);
 }

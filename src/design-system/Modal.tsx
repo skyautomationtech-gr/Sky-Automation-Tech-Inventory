@@ -54,33 +54,33 @@ export const Modal: React.FC<ModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 animate-fadeIn">
       {/* Glass Backdrop */}
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-[#070b16]/68 backdrop-blur-xs transition-opacity"
         onClick={onClose}
       />
 
       {/* Modal Dialog Card (Layered Glassmorphic Surface) */}
       <div
         className={`
-          relative w-full ${sizeClasses[size]} z-10
-          bg-white/95 dark:bg-slate-900/95 backdrop-blur-md
-          border border-slate-200/90 dark:border-slate-700/80
-          rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden
-          flex flex-col max-h-[90vh] animate-scaleUp
+          sm-modal-enter relative w-full ${sizeClasses[size]} z-10
+          bg-white/95 dark:bg-[#151f36]/92 backdrop-blur-xl
+          border border-slate-200/90 dark:border-white/10
+          rounded-2xl shadow-[0_24px_64px_rgba(2,6,23,0.62)] overflow-hidden
+          flex flex-col max-h-[90vh]
         `}
         role="dialog"
         aria-modal="true"
       >
         {/* Header */}
         {(title || showCloseButton) && (
-          <div className="px-6 py-4.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0 bg-white/70 dark:bg-slate-900/70">
+          <div className="px-5 py-3.5 border-b border-slate-100 dark:border-white/8 flex items-center justify-between shrink-0 bg-white/70 dark:bg-[#111a2e]/55">
             <div>
               {title && (
-                <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 font-display">
+                <h3 className="text-base font-bold text-slate-900 dark:text-[#e8ecf5] font-display">
                   {title}
                 </h3>
               )}
               {subtitle && (
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-[#94a3b8] mt-0.5">
                   {subtitle}
                 </p>
               )}
@@ -90,7 +90,7 @@ export const Modal: React.FC<ModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                className="w-7.5 h-7.5 rounded-lg flex items-center justify-center text-slate-400 dark:text-[#94a3b8] hover:text-slate-700 dark:hover:text-[#e8ecf5] hover:bg-slate-100 dark:hover:bg-white/8 cursor-pointer transition-colors"
                 title="Close modal"
               >
                 <X className="w-4 h-4" />
@@ -100,13 +100,13 @@ export const Modal: React.FC<ModalProps> = ({
         )}
 
         {/* Content Body */}
-        <div className="p-6 overflow-y-auto flex-1 font-sans text-sm text-slate-700 dark:text-slate-200 scrollbar-thin">
+        <div className="p-5 overflow-y-auto flex-1 font-sans text-[13px] text-slate-700 dark:text-[#e8ecf5] scrollbar-thin">
           {children}
         </div>
 
         {/* Footer */}
         {footer && (
-          <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex items-center justify-end gap-3 shrink-0">
+          <div className="px-5 py-3 border-t border-slate-100 dark:border-white/8 bg-slate-50/60 dark:bg-[#0f172b]/45 flex items-center justify-end gap-2.5 shrink-0">
             {footer}
           </div>
         )}
@@ -162,13 +162,13 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="sm" showCloseButton={false}>
       <div className="flex flex-col items-center text-center p-2 space-y-3">
-        <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+        <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-white/6 border border-transparent dark:border-white/10 flex items-center justify-center">
           {iconMap[variant]}
         </div>
-        <h4 className="text-base font-bold text-slate-900 dark:text-slate-100 font-display">
+        <h4 className="text-base font-bold text-slate-900 dark:text-[#e8ecf5] font-display">
           {title}
         </h4>
-        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-xs whitespace-pre-line">
+        <p className="text-xs text-slate-500 dark:text-[#94a3b8] leading-relaxed max-w-xs whitespace-pre-line">
           {message}
         </p>
         <div className="flex items-center gap-3 w-full pt-4">
@@ -242,15 +242,15 @@ export const PromptDialog: React.FC<PromptDialogProps> = ({
         className="flex flex-col p-2 space-y-3"
       >
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700/60 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-500/12 border border-amber-200 dark:border-amber-400/30 flex items-center justify-center shrink-0">
             <HelpCircle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
           </div>
           <div>
-            <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 font-display">
+            <h4 className="text-sm font-bold text-slate-900 dark:text-[#e8ecf5] font-display">
               {title}
             </h4>
             {message && (
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+              <p className="text-xs text-slate-500 dark:text-[#94a3b8] mt-0.5 leading-snug">
                 {message}
               </p>
             )}
@@ -263,7 +263,7 @@ export const PromptDialog: React.FC<PromptDialogProps> = ({
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder={placeholder}
-          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-amber-400"
+          className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#111a2e]/85 px-3 py-2 text-xs text-slate-900 dark:text-[#e8ecf5] placeholder:text-slate-400 dark:placeholder:text-[#64748b] focus:outline-hidden focus:ring-2 focus:ring-[#d4af37]/50 focus:border-[#d4af37]/60"
         />
 
         <div className="flex items-center gap-2.5 pt-2">
@@ -431,7 +431,7 @@ export const Drawer: React.FC<DrawerProps> = ({
     <div className="fixed inset-0 z-50 overflow-hidden animate-fadeIn">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-[#070b16]/68 backdrop-blur-xs transition-opacity"
         onClick={onClose}
       />
 
@@ -439,21 +439,21 @@ export const Drawer: React.FC<DrawerProps> = ({
         <div
           className={`
             w-screen ${widthMap[width]}
-            bg-white/95 dark:bg-slate-900/95 backdrop-blur-md
-            border-l border-slate-200 dark:border-slate-800 shadow-2xl
+            bg-white/95 dark:bg-[#151f36]/94 backdrop-blur-xl
+            border-l border-slate-200 dark:border-white/10 shadow-2xl
             flex flex-col h-full animate-slideInRight
           `}
         >
           {/* Header */}
-          <div className="px-6 py-4.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0 bg-white/70 dark:bg-slate-900/70">
+          <div className="px-5 py-3.5 border-b border-slate-100 dark:border-white/8 flex items-center justify-between shrink-0 bg-white/70 dark:bg-[#111a2e]/55">
             <div>
               {title && (
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 font-display">
+                <h3 className="text-base font-bold text-slate-900 dark:text-[#e8ecf5] font-display">
                   {title}
                 </h3>
               )}
               {subtitle && (
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-[#94a3b8] mt-0.5">
                   {subtitle}
                 </p>
               )}
@@ -462,20 +462,20 @@ export const Drawer: React.FC<DrawerProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+              className="w-7.5 h-7.5 rounded-lg flex items-center justify-center text-slate-400 dark:text-[#94a3b8] hover:text-slate-700 dark:hover:text-[#e8ecf5] hover:bg-slate-100 dark:hover:bg-white/8 cursor-pointer transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
           {/* Body */}
-          <div className="p-6 overflow-y-auto flex-1 font-sans text-sm text-slate-700 dark:text-slate-200 scrollbar-thin">
+          <div className="p-5 overflow-y-auto flex-1 font-sans text-[13px] text-slate-700 dark:text-[#e8ecf5] scrollbar-thin">
             {children}
           </div>
 
           {/* Footer */}
           {footer && (
-            <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex items-center justify-end gap-3 shrink-0">
+            <div className="px-5 py-3 border-t border-slate-100 dark:border-white/8 bg-slate-50/60 dark:bg-[#0f172b]/45 flex items-center justify-end gap-2.5 shrink-0">
               {footer}
             </div>
           )}

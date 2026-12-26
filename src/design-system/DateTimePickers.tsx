@@ -36,7 +36,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
         </span>
       )}
       <div className="relative flex items-center">
-        <Calendar className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 pointer-events-none" />
+        <Calendar className="w-4 h-4 text-slate-400 dark:text-[#94a3b8] absolute left-3 pointer-events-none" />
         <input
           type="date"
           value={value || ''}
@@ -44,7 +44,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
           disabled={disabled}
           min={min}
           max={max}
-          className="w-full h-9 pl-9 pr-3 text-sm font-sans rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 outline-none focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/25 shadow-2xs transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          className="w-full h-8.5 pl-9 pr-3 text-[13px] font-sans rounded-lg bg-white dark:bg-[#111a2e]/85 text-slate-900 dark:text-[#e8ecf5] border border-slate-200 dark:border-white/10 outline-none focus:border-[#d4af37] focus:ring-2 focus:ring-[#d4af37]/25 shadow-2xs transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         />
       </div>
     </div>
@@ -85,35 +85,35 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
   };
 
   return (
-    <div className={`flex flex-col gap-2 p-2.5 bg-slate-50 dark:bg-slate-850 rounded-xl border border-slate-200 dark:border-slate-700 ${className}`}>
+    <div className={`flex flex-col gap-2 p-2.5 bg-slate-50 dark:bg-[#151f36]/75 rounded-xl border border-slate-200 dark:border-white/8 ${className}`}>
       {/* Quick Presets */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs font-semibold">
-        <span className="text-[11px] text-slate-400 uppercase mr-1">Quick:</span>
+        <span className="text-[11px] text-slate-400 dark:text-[#94a3b8] uppercase mr-1">Quick:</span>
         <button
           type="button"
           onClick={() => setPreset('today')}
-          className="px-2 py-1 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded border border-slate-200 dark:border-slate-700 cursor-pointer shadow-3xs"
+          className="px-2 py-1 bg-white dark:bg-[#111a2e]/85 hover:bg-slate-100 dark:hover:bg-[#1c2944] text-slate-700 dark:text-[#e8ecf5] rounded border border-slate-200 dark:border-white/10 cursor-pointer shadow-3xs transition-colors"
         >
           Today
         </button>
         <button
           type="button"
           onClick={() => setPreset('yesterday')}
-          className="px-2 py-1 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded border border-slate-200 dark:border-slate-700 cursor-pointer shadow-3xs"
+          className="px-2 py-1 bg-white dark:bg-[#111a2e]/85 hover:bg-slate-100 dark:hover:bg-[#1c2944] text-slate-700 dark:text-[#e8ecf5] rounded border border-slate-200 dark:border-white/10 cursor-pointer shadow-3xs transition-colors"
         >
           Yesterday
         </button>
         <button
           type="button"
           onClick={() => setPreset('7days')}
-          className="px-2 py-1 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded border border-slate-200 dark:border-slate-700 cursor-pointer shadow-3xs"
+          className="px-2 py-1 bg-white dark:bg-[#111a2e]/85 hover:bg-slate-100 dark:hover:bg-[#1c2944] text-slate-700 dark:text-[#e8ecf5] rounded border border-slate-200 dark:border-white/10 cursor-pointer shadow-3xs transition-colors"
         >
           Last 7 Days
         </button>
         <button
           type="button"
           onClick={() => setPreset('month')}
-          className="px-2 py-1 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded border border-slate-200 dark:border-slate-700 cursor-pointer shadow-3xs"
+          className="px-2 py-1 bg-white dark:bg-[#111a2e]/85 hover:bg-slate-100 dark:hover:bg-[#1c2944] text-slate-700 dark:text-[#e8ecf5] rounded border border-slate-200 dark:border-white/10 cursor-pointer shadow-3xs transition-colors"
         >
           This Month
         </button>
@@ -126,16 +126,16 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
             type="date"
             value={startDate || ''}
             onChange={(e) => onChange(e.target.value, endDate || e.target.value)}
-            className="w-full h-8 px-2 text-xs font-sans rounded-md bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 outline-none focus:border-[#D4AF37] cursor-pointer"
+            className="w-full h-8 px-2 text-xs font-sans rounded-md bg-white dark:bg-[#111a2e]/85 text-slate-900 dark:text-[#e8ecf5] border border-slate-200 dark:border-white/10 outline-none focus:border-[#d4af37] cursor-pointer"
           />
         </div>
-        <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+        <ArrowRight className="w-3.5 h-3.5 text-slate-400 dark:text-[#94a3b8] shrink-0" />
         <div className="relative flex-1">
           <input
             type="date"
             value={endDate || ''}
             onChange={(e) => onChange(startDate || e.target.value, e.target.value)}
-            className="w-full h-8 px-2 text-xs font-sans rounded-md bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 outline-none focus:border-[#D4AF37] cursor-pointer"
+            className="w-full h-8 px-2 text-xs font-sans rounded-md bg-white dark:bg-[#111a2e]/85 text-slate-900 dark:text-[#e8ecf5] border border-slate-200 dark:border-white/10 outline-none focus:border-[#d4af37] cursor-pointer"
           />
         </div>
       </div>
@@ -165,12 +165,12 @@ export const TimePicker: React.FC<TimePickerProps> = ({
         </span>
       )}
       <div className="relative flex items-center">
-        <Clock className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 pointer-events-none" />
+        <Clock className="w-4 h-4 text-slate-400 dark:text-[#94a3b8] absolute left-3 pointer-events-none" />
         <input
           type="time"
           value={value || ''}
           onChange={(e) => onChange(e.target.value)}
-          className="w-full h-9 pl-9 pr-3 text-sm font-sans rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 outline-none focus:border-[#D4AF37] focus:ring-2 focus:ring-[#D4AF37]/25 shadow-2xs cursor-pointer"
+          className="w-full h-8.5 pl-9 pr-3 text-[13px] font-sans rounded-lg bg-white dark:bg-[#111a2e]/85 text-slate-900 dark:text-[#e8ecf5] border border-slate-200 dark:border-white/10 outline-none focus:border-[#d4af37] focus:ring-2 focus:ring-[#d4af37]/25 shadow-2xs cursor-pointer"
         />
       </div>
     </div>

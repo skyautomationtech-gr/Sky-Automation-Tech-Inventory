@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react';
+import { AnimatedNumber } from './AnimatedNumber';
 
 export interface StatCardProps {
   label: string;
@@ -32,69 +33,28 @@ export const StatCard: React.FC<StatCardProps> = ({
   onClick,
   className = '',
 }) => {
-  // Animated number count-up (subtle 200-300ms transition)
-  const [displayValue, setDisplayValue] = useState<number>(0);
-
-  useEffect(() => {
-    // Check if user prefers reduced motion
-    const prefersReducedMotion = typeof window !== 'undefined' && 
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (prefersReducedMotion) {
-      setDisplayValue(value);
-      return;
-    }
-
-    let start = 0;
-    const duration = 300; // ms
-    const startTime = performance.now();
-
-    const animate = (currentTime: number) => {
-      const elapsed = currentTime - startTime;
-      const progress = Math.min(elapsed / duration, 1);
-      // easeOutQuad
-      const easedProgress = progress * (2 - progress);
-      const current = start + (value - start) * easedProgress;
-
-      setDisplayValue(current);
-
-      if (progress < 1) {
-        requestAnimationFrame(animate);
-      } else {
-        setDisplayValue(value);
-      }
-    };
-
-    requestAnimationFrame(animate);
-  }, [value]);
-
-  const formattedNumber = displayValue.toLocaleString(undefined, {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-
   const variantStyles = {
-    gold: 'border-l-4 border-l-[#D4AF37]',
-    default: 'border-l-4 border-l-slate-400 dark:border-l-slate-600',
-    success: 'border-l-4 border-l-emerald-500',
-    danger: 'border-l-4 border-l-rose-500',
-    info: 'border-l-4 border-l-blue-500',
+    gold: 'border-l-4 border-l-[#d4af37]',
+    default: 'border-l-4 border-l-slate-400 dark:border-l-white/25',
+    success: 'border-l-4 border-l-emerald-400',
+    danger: 'border-l-4 border-l-rose-400',
+    info: 'border-l-4 border-l-sky-400',
   };
 
   const iconBgStyles = {
-    gold: 'bg-[#D4AF37]/10 text-[#93741E] dark:text-[#E2C255]',
-    default: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200',
-    success: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400',
-    danger: 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400',
-    info: 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400',
+    gold: 'bg-[#d4af37]/12 text-[#93741e] dark:text-[#e6c35a]',
+    default: 'bg-slate-100 dark:bg-white/6 text-slate-700 dark:text-[#e8ecf5]',
+    success: 'bg-emerald-50 dark:bg-emerald-500/14 text-emerald-600 dark:text-emerald-300',
+    danger: 'bg-rose-50 dark:bg-rose-500/14 text-rose-600 dark:text-rose-300',
+    info: 'bg-sky-50 dark:bg-sky-500/14 text-sky-600 dark:text-sky-300',
   };
 
   return (
     <div
       onClick={onClick}
       className={`
-        bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800
-        p-4 sm:p-5 rounded-2xl shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md
+        bg-white dark:bg-[#151f36]/75 dark:backdrop-blur-md border border-slate-200/90 dark:border-white/8
+        p-3.5 sm:p-4 rounded-2xl shadow-2xs dark:shadow-[0_6px_24px_rgba(2,6,23,0.34)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md dark:hover:border-white/14
         flex flex-col justify-between
         ${variantStyles[variant]}
         ${onClick ? 'cursor-pointer' : ''}
@@ -102,35 +62,35 @@ export const StatCard: React.FC<StatCardProps> = ({
       `}
     >
       <div>
-        <div className="flex items-center justify-between gap-3 mb-2">
-          <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+        <div className="flex items-center justify-between gap-2.5 mb-1.5">
+          <span className="text-[11px] font-bold text-slate-500 dark:text-[#94a3b8] uppercase tracking-wider">
             {label}
           </span>
           {icon && (
-            <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${iconBgStyles[variant]}`}>
+            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${iconBgStyles[variant]}`}>
               {icon}
             </div>
           )}
         </div>
 
-        <div className="flex items-baseline gap-1 mt-1 font-mono font-black text-2xl sm:text-3xl text-slate-900 dark:text-slate-50 tracking-tight">
-          {prefix && <span className="text-lg sm:text-xl font-bold opacity-80">{prefix}</span>}
-          <span>{formattedNumber}</span>
-          {suffix && <span className="text-xs font-sans font-medium text-slate-400 ml-1">{suffix}</span>}
+        <div className="flex items-baseline gap-1 mt-0.5 font-mono font-black text-xl sm:text-2xl text-slate-900 dark:text-[#e8ecf5] tracking-tight">
+          {prefix && <span className="text-base sm:text-lg font-bold opacity-80">{prefix}</span>}
+          <AnimatedNumber value={value} decimals={decimals} duration={280} />
+          {suffix && <span className="text-xs font-sans font-medium text-slate-400 dark:text-[#94a3b8] ml-1">{suffix}</span>}
         </div>
       </div>
 
       {(trend || helperText) && (
-        <div className="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-xs">
+        <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-slate-100 dark:border-white/8 text-xs">
           {trend && (
             <div className="flex items-center gap-1.5 font-semibold">
               <span
                 className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-mono font-bold ${
                   trend.isPositive === true
-                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/14 dark:text-emerald-300'
                     : trend.isPositive === false
-                    ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                    ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/14 dark:text-rose-300'
+                    : 'bg-slate-100 text-slate-600 dark:bg-white/6 dark:text-[#94a3b8]'
                 }`}
               >
                 {trend.isPositive === true ? (
@@ -143,13 +103,13 @@ export const StatCard: React.FC<StatCardProps> = ({
                 {trend.value}
               </span>
               {trend.label && (
-                <span className="text-[11px] text-slate-400 truncate">{trend.label}</span>
+                <span className="text-[11px] text-slate-400 dark:text-[#94a3b8] truncate">{trend.label}</span>
               )}
             </div>
           )}
 
           {helperText && !trend && (
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            <span className="text-[11px] text-slate-500 dark:text-[#94a3b8] truncate">
               {helperText}
             </span>
           )}

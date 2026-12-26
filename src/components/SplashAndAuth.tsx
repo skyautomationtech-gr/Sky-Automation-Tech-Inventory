@@ -738,16 +738,17 @@ export default function SplashAndAuth({
   // Splash Component Render
   if (showSplash) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col justify-between items-center p-8 text-center select-none animate-fade-in relative overflow-hidden">
-        {/* Abstract background ambient glows */}
-        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-[#D4AF37]/10 rounded-full blur-3xl animate-pulse" />
-        <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-teal-500/10 rounded-full blur-3xl" />
+      <div className="sm-app-canvas dark min-h-screen bg-[#0f172b] flex flex-col justify-between items-center p-8 text-center select-none relative overflow-hidden">
+        {/* Subtle dot-grid + drifting ambient glows */}
+        <div aria-hidden="true" className="sm-dot-grid pointer-events-none absolute inset-0" />
+        <div aria-hidden="true" className="sm-ambient-orb-blue pointer-events-none absolute -top-24 -left-16 w-[460px] h-[460px] rounded-full" />
+        <div aria-hidden="true" className="sm-ambient-orb-gold pointer-events-none absolute -bottom-28 -right-16 w-[480px] h-[480px] rounded-full" />
 
         <div />
 
         {/* Logo Container */}
-        <div className="flex flex-col items-center">
-          <div className="w-28 h-28 bg-slate-900 rounded-3xl flex items-center justify-center border border-[#D4AF37]/40 shadow-[0_0_60px_rgba(212,175,55,0.2)] mb-6 animate-bounce overflow-hidden p-1.5">
+        <div className="relative z-10 flex flex-col items-center sm-page-enter">
+          <div className="w-24 h-24 bg-[#151f36]/80 backdrop-blur-xl rounded-3xl flex items-center justify-center border border-[#d4af37]/35 shadow-[0_0_50px_rgba(212,175,55,0.18)] mb-5 overflow-hidden p-1.5">
             <img
               src={APP_LOGO_URL}
               alt={`${APP_NAME} Logo`}
@@ -759,20 +760,20 @@ export default function SplashAndAuth({
             />
           </div>
           
-          <h1 className="text-3xl md:text-4xl font-extrabold text-white font-sans tracking-tight">
+          <h1 className="text-3xl md:text-4xl font-extrabold text-[#e8ecf5] font-display tracking-tight">
             {APP_NAME}
           </h1>
-          <p className="text-sm text-slate-400 max-w-sm mt-3 leading-relaxed">
+          <p className="text-sm text-[#94a3b8] max-w-sm mt-2.5 leading-relaxed">
             Smart Inventory, Order &amp; Business Management System
           </p>
 
           {/* Sub brands logos/chips */}
-          <div className="flex items-center gap-3 mt-8">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-slate-900/90 border border-amber-400/30 text-xs text-amber-400 font-bold font-sans shadow-xs">
+          <div className="flex items-center gap-2.5 mt-7">
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#151f36]/80 backdrop-blur-md border border-amber-400/25 text-xs text-amber-300 font-bold font-sans shadow-xs">
               <img 
                 src="/gz_logo.jpg" 
                 alt="GadgetZu" 
-                className="w-5 h-5 object-contain rounded-md bg-white p-0.5" 
+                className="w-4.5 h-4.5 object-contain rounded bg-white p-0.5" 
                 onError={(e) => {
                   e.currentTarget.onerror = null;
                   e.currentTarget.src = "/gz_logo.jpg";
@@ -780,11 +781,11 @@ export default function SplashAndAuth({
               />
               GadgetZu
             </div>
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-slate-900/90 border border-teal-500/30 text-xs text-teal-400 font-bold font-sans shadow-xs">
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#151f36]/80 backdrop-blur-md border border-sky-400/25 text-xs text-sky-300 font-bold font-sans shadow-xs">
               <img 
                 src="/rtx_logo.jpg" 
                 alt="RTX Gadget" 
-                className="w-5 h-5 object-contain rounded-md bg-white p-0.5" 
+                className="w-4.5 h-4.5 object-contain rounded bg-white p-0.5" 
                 onError={(e) => {
                   e.currentTarget.onerror = null;
                   e.currentTarget.src = "/rtx_logo.jpg";
@@ -795,7 +796,7 @@ export default function SplashAndAuth({
           </div>
         </div>
 
-        <div className="w-full max-w-xs space-y-4">
+        <div className="relative z-10 w-full max-w-xs space-y-3.5">
           <button
             onClick={() => {
               setShowSplash(false);
@@ -803,12 +804,12 @@ export default function SplashAndAuth({
                 sessionStorage.setItem('sat_splash_seen', 'true');
               } catch (e) {}
             }}
-            className="w-full bg-[#D4AF37] hover:bg-[#b89628] text-slate-950 font-extrabold py-3.5 px-6 rounded-2xl transition-all duration-200 transform active:scale-95 shadow-[0_4px_25px_rgba(212,175,55,0.35)] font-sans text-sm cursor-pointer"
+            className="sm-btn-press w-full bg-[#d4af37] hover:bg-[#e6c35a] text-[#0f172b] font-extrabold py-3 px-6 rounded-xl shadow-[0_6px_24px_rgba(212,175,55,0.28)] font-sans text-sm cursor-pointer"
           >
             Launch System Console →
           </button>
           
-          <p className="text-xs text-slate-500 font-mono tracking-wider">
+          <p className="text-[11px] text-[#94a3b8] font-mono tracking-wider">
             SECURE ACCESS ENCRYPTED • LAPTOP EDITION
           </p>
         </div>
@@ -816,13 +817,14 @@ export default function SplashAndAuth({
     );
   }
 
-  // Auth View: Laptop Full-Screen Split Layout (Brand Panel Left + Glass Card Right)
+  // Auth View: Distinctive Full-Screen Split Architectural Dark Layout
   return (
-    <div className="min-h-screen w-full bg-slate-950 flex flex-col lg:flex-row relative overflow-hidden font-sans">
+    <div className="sm-app-canvas dark min-h-screen w-full bg-[#0f172b] text-[#e8ecf5] flex flex-col lg:flex-row relative overflow-hidden font-sans">
       
-      {/* Background Ambient Glows */}
-      <div className="absolute top-1/4 left-1/4 w-[600px] h-[600px] bg-[#D4AF37]/5 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 w-[600px] h-[600px] bg-teal-500/5 rounded-full blur-3xl pointer-events-none" />
+      {/* Subtle Dot-Grid Pattern & Two Drifting Ambient Gradient Glows */}
+      <div aria-hidden="true" className="sm-dot-grid pointer-events-none fixed inset-0 z-0" />
+      <div aria-hidden="true" className="sm-ambient-orb-blue pointer-events-none fixed -top-32 -left-24 w-[580px] h-[580px] rounded-full z-0" />
+      <div aria-hidden="true" className="sm-ambient-orb-gold pointer-events-none fixed -bottom-32 -right-20 w-[560px] h-[560px] rounded-full z-0" />
 
       {/* Top right PWA install button */}
       <div className="absolute top-4 right-4 z-30">
@@ -830,11 +832,11 @@ export default function SplashAndAuth({
       </div>
 
       {/* LEFT BRAND PANEL (Desktop Laptop Viewport >= 1024px) */}
-      <div className="hidden lg:flex lg:w-1/2 flex-col justify-between p-12 lg:p-16 relative z-10 border-r border-slate-800/80 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
+      <div className="hidden lg:flex lg:w-[48%] flex-col justify-between p-10 xl:p-14 relative z-10 border-r border-white/8 bg-[#111a2e]/45 backdrop-blur-md">
         <div>
           {/* Logo & Header */}
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 bg-slate-900 rounded-2xl flex items-center justify-center border border-[#D4AF37]/40 shadow-[0_0_30px_rgba(212,175,55,0.2)] p-1 overflow-hidden shrink-0">
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 bg-[#151f36]/90 rounded-2xl flex items-center justify-center border border-[#d4af37]/35 shadow-[0_0_28px_rgba(212,175,55,0.16)] p-1 overflow-hidden shrink-0">
               <img
                 src={APP_LOGO_URL}
                 alt={`${APP_NAME} Logo`}
@@ -846,35 +848,39 @@ export default function SplashAndAuth({
               />
             </div>
             <div>
-              <h1 className="text-xl font-black text-white tracking-tight uppercase">
+              <h1 className="text-lg font-black text-[#e8ecf5] tracking-tight uppercase font-display">
                 {APP_NAME}
               </h1>
-              <p className="text-xs font-mono text-[#D4AF37] tracking-widest uppercase">
+              <p className="text-[11px] font-mono text-[#d4af37] tracking-widest uppercase">
                 Inventory &amp; Enterprise Core Platform
               </p>
             </div>
           </div>
 
           {/* Hero Pitch */}
-          <div className="mt-12 space-y-4 max-w-lg">
-            <h2 className="text-3xl lg:text-4xl font-black text-white tracking-tight leading-tight">
-              Precision Inventory, Financials & Multi-Branch Operations
+          <div className="mt-10 space-y-3.5 max-w-lg">
+            <div className="inline-flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-[0.16em] text-[#d4af37]">
+              <span className="w-5 h-px bg-[#d4af37]/70" />
+              Command Workspace
+            </div>
+            <h2 className="text-3xl xl:text-[38px] font-black text-[#e8ecf5] tracking-tight leading-[1.12] font-display">
+              Precision Inventory, Financials &amp; Multi-Branch Operations
             </h2>
-            <p className="text-sm text-slate-400 leading-relaxed">
+            <p className="text-sm text-[#94a3b8] leading-relaxed">
               Designed explicitly for high-throughput laptop and desktop consoles. Manage product catalogs, serial stock operations, sales desks, and double-entry accounting in one unified ecosystem.
             </p>
           </div>
 
-          {/* Sub-Brands Badges */}
-          <div className="mt-8 pt-8 border-t border-slate-800/80">
-            <p className="text-[11px] font-mono font-bold text-slate-500 uppercase tracking-widest mb-3">
+          {/* Subtle Editorial Divider + Sub-Brands */}
+          <div className="mt-8 pt-7 border-t border-white/8">
+            <p className="text-[11px] font-mono font-bold text-[#94a3b8] uppercase tracking-widest mb-3">
               Parent Importer HQ · Active Selling Sub-Brands
             </p>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               {sellingBrandsList.map((brand) => (
                 <div
                   key={brand.shortCode}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-800 text-xs font-bold text-slate-200"
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#151f36]/70 backdrop-blur-md border border-white/8 text-xs font-bold text-[#e8ecf5]"
                 >
                   {brand.logoUrl ? (
                     <img
@@ -901,35 +907,35 @@ export default function SplashAndAuth({
         </div>
 
         {/* Feature Checklist */}
-        <div className="space-y-3 max-w-lg">
-          <div className="flex items-center gap-3 text-xs text-slate-300">
-            <CheckCircle2 size={16} className="text-[#D4AF37] shrink-0" />
-            <span>Real-time stock level synchronization & automated low-stock alerts</span>
+        <div className="space-y-2.5 max-w-lg">
+          <div className="flex items-center gap-3 text-xs text-[#e8ecf5]/90">
+            <CheckCircle2 size={15} className="text-[#d4af37] shrink-0" />
+            <span>Real-time stock level synchronization &amp; automated low-stock alerts</span>
           </div>
-          <div className="flex items-center gap-3 text-xs text-slate-300">
-            <CheckCircle2 size={16} className="text-[#D4AF37] shrink-0" />
-            <span>Role-based staff permissions & full action audit trail</span>
+          <div className="flex items-center gap-3 text-xs text-[#e8ecf5]/90">
+            <CheckCircle2 size={15} className="text-[#d4af37] shrink-0" />
+            <span>Role-based staff permissions &amp; full action audit trail</span>
           </div>
-          <div className="flex items-center gap-3 text-xs text-slate-300">
-            <CheckCircle2 size={16} className="text-[#D4AF37] shrink-0" />
-            <span>Double-entry accounting, profit tracking & instant Excel exports</span>
+          <div className="flex items-center gap-3 text-xs text-[#e8ecf5]/90">
+            <CheckCircle2 size={15} className="text-[#d4af37] shrink-0" />
+            <span>Double-entry accounting, profit tracking &amp; instant Excel exports</span>
           </div>
         </div>
 
         {/* Footer info */}
-        <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 pt-6 border-t border-slate-800/80">
+        <div className="flex items-center justify-between text-[11px] font-mono text-[#94a3b8] pt-5 border-t border-white/8">
           <span>{APP_NAME} © 2026</span>
           <span>v2.4 Desktop Edition</span>
         </div>
       </div>
 
       {/* RIGHT FORM CARD PANEL */}
-      <div className="flex-1 flex flex-col justify-center items-center p-6 sm:p-12 lg:p-16 relative z-20 overflow-y-auto">
-        <div className={`w-full transition-all duration-300 ${!isLogin && !isForgotPassword && !signupSuccess ? 'max-w-2xl' : 'max-w-md'}`}>
+      <div className="flex-1 flex flex-col justify-center items-center p-5 sm:p-10 lg:p-12 relative z-20 overflow-y-auto">
+        <div className={`sm-page-enter w-full transition-all duration-300 ${!isLogin && !isForgotPassword && !signupSuccess ? 'max-w-2xl' : 'max-w-md'}`}>
           
           {/* Mobile Header Brand Lockup */}
-          <div className="lg:hidden text-center mb-8">
-            <div className="w-16 h-16 bg-slate-900 rounded-2xl flex items-center justify-center border border-[#D4AF37]/30 shadow-lg p-1 mx-auto mb-3">
+          <div className="lg:hidden text-center mb-6">
+            <div className="w-14 h-14 bg-[#151f36]/85 rounded-2xl flex items-center justify-center border border-[#d4af37]/35 shadow-lg p-1 mx-auto mb-2.5">
               <img
                 src={APP_LOGO_URL}
                 alt={`${APP_NAME} Logo`}
@@ -940,13 +946,13 @@ export default function SplashAndAuth({
                 }}
               />
             </div>
-            <h2 className="text-2xl font-black text-white tracking-tight">{APP_NAME}</h2>
-            <p className="text-xs font-mono text-[#D4AF37] mt-0.5 uppercase tracking-widest">Inventory &amp; Enterprise Core</p>
+            <h2 className="text-xl font-black text-[#e8ecf5] tracking-tight font-display">{APP_NAME}</h2>
+            <p className="text-[11px] font-mono text-[#d4af37] mt-0.5 uppercase tracking-widest">Inventory &amp; Enterprise Core</p>
           </div>
 
           {/* Form Header Title */}
-          <div className="mb-6 text-center lg:text-left">
-            <h2 className="text-2xl lg:text-3xl font-black text-white tracking-tight">
+          <div className="mb-5 text-center lg:text-left">
+            <h2 className="text-2xl lg:text-[26px] font-black text-[#e8ecf5] tracking-tight font-display">
               {signupSuccess 
                 ? 'Registration Submitted' 
                 : otpSent 
@@ -957,7 +963,7 @@ export default function SplashAndAuth({
                       ? 'Operator Console Login' 
                       : 'Employee Profile Registration'}
             </h2>
-            <p className="mt-1 text-xs sm:text-sm text-slate-400">
+            <p className="mt-1 text-xs sm:text-sm text-[#94a3b8]">
               {signupSuccess
                 ? 'Your profile is awaiting Super Admin activation.'
                 : otpSent 
@@ -971,25 +977,25 @@ export default function SplashAndAuth({
           </div>
 
           {/* Glass Form Container */}
-          <div className="bg-slate-900/90 backdrop-blur-xl py-8 px-6 sm:px-8 shadow-2xl rounded-3xl border border-slate-800">
+          <div className="sm-glass-card bg-[#151f36]/75 backdrop-blur-xl py-6 px-5 sm:px-7 shadow-[0_18px_50px_rgba(2,6,23,0.48)] rounded-2xl border border-white/8">
             
             {/* Session Expired Banner */}
             {sessionExpiredMessage && !error && (
-              <div className="mb-6 bg-amber-950/60 border border-amber-500/40 text-amber-200 p-4 rounded-2xl text-xs sm:text-sm flex items-start gap-3 animate-fade-in">
-                <ShieldAlert size={18} className="text-amber-400 shrink-0 mt-0.5" />
+              <div className="mb-5 bg-amber-500/12 border border-amber-400/35 text-amber-200 p-3.5 rounded-xl text-xs sm:text-sm flex items-start gap-2.5 animate-fade-in">
+                <ShieldAlert size={17} className="text-amber-400 shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-amber-100">{sessionExpiredMessage}</p>
-                  <p className="mt-0.5 text-xs text-amber-300/80">Please verify your credentials to start an authenticated session.</p>
+                  <p className="mt-0.5 text-xs text-amber-200/80">Please verify your credentials to start an authenticated session.</p>
                 </div>
               </div>
             )}
 
             {/* Error Alert Box */}
             {error && (
-              <div className="mb-6 bg-red-950/50 border border-red-500/40 text-red-300 p-4 rounded-2xl text-xs sm:text-sm flex items-start gap-3 animate-fade-in">
-                <ShieldAlert size={18} className="text-red-400 shrink-0 mt-0.5" />
+              <div className="mb-5 bg-rose-500/12 border border-rose-400/35 text-rose-200 p-3.5 rounded-xl text-xs sm:text-sm flex items-start gap-2.5 animate-fade-in">
+                <ShieldAlert size={17} className="text-rose-400 shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0">
-                  <p className="font-bold text-red-200">Authentication Alert</p>
+                  <p className="font-bold text-rose-100">Authentication Alert</p>
                   <p className="mt-0.5 leading-relaxed">{error}</p>
                 </div>
               </div>
@@ -997,8 +1003,8 @@ export default function SplashAndAuth({
 
             {/* Info Alert Box */}
             {infoMessage && (
-              <div className="mb-6 bg-teal-950/50 border border-teal-500/40 text-teal-300 p-4 rounded-2xl text-xs sm:text-sm flex items-start gap-3 animate-fade-in">
-                <CheckCircle2 size={18} className="text-teal-400 shrink-0 mt-0.5" />
+              <div className="mb-5 bg-emerald-500/12 border border-emerald-400/35 text-emerald-200 p-3.5 rounded-xl text-xs sm:text-sm flex items-start gap-2.5 animate-fade-in">
+                <CheckCircle2 size={17} className="text-emerald-400 shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0">
                   <p className="leading-relaxed">{infoMessage}</p>
                 </div>
@@ -1007,14 +1013,16 @@ export default function SplashAndAuth({
 
             {signupSuccess ? (
               /* REGISTRATION SUCCESS VIEW */
-              <div className="text-center space-y-6 py-6">
-                <div className="mx-auto w-20 h-20 bg-[#D4AF37]/15 rounded-3xl flex items-center justify-center border border-[#D4AF37]/40 text-[#D4AF37] animate-pulse">
-                  <CheckCircle2 size={40} />
+              <div className="text-center space-y-5 py-5 sm-modal-enter">
+                <div className="mx-auto w-18 h-18 bg-[#d4af37]/14 rounded-2xl flex items-center justify-center border border-[#d4af37]/40 text-[#d4af37] shadow-[0_0_32px_rgba(212,175,55,0.2)]">
+                  <CheckCircle2 size={36} />
                 </div>
-                <h3 className="text-xl font-bold text-white">Application Received Successfully</h3>
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-md mx-auto">
-                  Your employee registration request has been dispatched. Once your Super Admin approves your account and assigns role permissions, you will be able to log in.
-                </p>
+                <div className="space-y-1.5">
+                  <h3 className="text-lg font-bold text-[#e8ecf5] font-display">Application Received Successfully</h3>
+                  <p className="text-xs sm:text-sm text-[#94a3b8] leading-relaxed max-w-md mx-auto">
+                    Your employee registration request has been dispatched. Once your Super Admin approves your account and assigns role permissions, you will be able to log in.
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
@@ -1022,7 +1030,7 @@ export default function SplashAndAuth({
                     setIsLogin(true);
                     resetForm();
                   }}
-                  className="w-full flex justify-center py-3.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold text-slate-950 bg-[#D4AF37] hover:bg-[#b89628] transition-all cursor-pointer shadow-md"
+                  className="sm-btn-press w-full flex justify-center py-3 px-4 rounded-xl text-xs sm:text-sm font-extrabold text-[#0f172b] bg-[#d4af37] hover:bg-[#e6c35a] shadow-[0_6px_20px_rgba(212,175,55,0.22)] cursor-pointer"
                 >
                   Return to Console Sign In
                 </button>
@@ -1042,7 +1050,7 @@ export default function SplashAndAuth({
                       placeholder="6-digit code"
                       value={userEnteredOtp}
                       onChange={(e) => setUserEnteredOtp(e.target.value.replace(/\D/g, ''))}
-                      className="pl-11 w-full bg-slate-950 border border-slate-800 rounded-xl py-3 text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-[#D4AF37] focus:border-transparent text-center text-xl tracking-widest font-mono font-bold"
+                      className="pl-11 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-[#D4AF37] focus:border-transparent text-center text-xl tracking-widest font-mono font-bold"
                       required
                     />
                   </div>
@@ -1051,7 +1059,7 @@ export default function SplashAndAuth({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full flex justify-center py-3.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold text-slate-950 bg-[#D4AF37] hover:bg-[#b89628] transition-all cursor-pointer shadow-md"
+                  className="w-full flex justify-center py-3.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold text-slate-950 bg-[#d4af37] hover:bg-[#e6c35a] transition-all cursor-pointer shadow-md"
                 >
                   {loading ? 'Verifying Code...' : 'Verify OTP & Enter Console →'}
                 </button>
@@ -1098,7 +1106,7 @@ export default function SplashAndAuth({
 
                     {forgotStep === 1 && (
                       <div className="space-y-4">
-                        <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300">
+                        <div className="p-3 bg-[#0f172b]/80 border border-white/10 rounded-xl text-xs text-slate-300">
                           Enter your registered account email address. We will email you a 6-digit verification code or a password reset link.
                         </div>
                         <div>
@@ -1112,7 +1120,7 @@ export default function SplashAndAuth({
                               placeholder="you@example.com"
                               value={email}
                               onChange={(e) => setEmail(e.target.value)}
-                              className="pl-10 w-full bg-slate-950 border border-slate-800 rounded-xl py-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="pl-10 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                               required
                             />
                           </div>
@@ -1153,7 +1161,7 @@ export default function SplashAndAuth({
                               setLoading(false);
                             }
                           }}
-                          className="w-full py-3.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold text-slate-950 bg-[#D4AF37] hover:bg-[#b89628] transition-all cursor-pointer disabled:opacity-50"
+                          className="w-full py-3.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold text-slate-950 bg-[#d4af37] hover:bg-[#e6c35a] transition-all cursor-pointer disabled:opacity-50"
                         >
                           {loading ? 'Sending Code...' : forgotCooldown > 0 ? `Please wait ${forgotCooldown}s` : 'Send Verification Code →'}
                         </button>
@@ -1178,7 +1186,7 @@ export default function SplashAndAuth({
                               setLoading(false);
                             }
                           }}
-                          className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-[#D4AF37] bg-slate-950 border border-slate-800 hover:bg-slate-800 transition-all cursor-pointer"
+                          className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-[#D4AF37] bg-[#0f172b]/80 border border-white/10 hover:bg-slate-800 transition-all cursor-pointer"
                         >
                           Send Password Reset Email Link
                         </button>
@@ -1187,7 +1195,7 @@ export default function SplashAndAuth({
 
                     {forgotStep === 2 && (
                       <div className="space-y-4">
-                        <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300">
+                        <div className="p-3 bg-[#0f172b]/80 border border-white/10 rounded-xl text-xs text-slate-300">
                           Enter the 6-digit verification code sent to your email. The code expires in 5 minutes.
                         </div>
                         <div>
@@ -1200,7 +1208,7 @@ export default function SplashAndAuth({
                             placeholder="6-digit code"
                             value={forgotUserEnteredOtp}
                             onChange={(e) => setForgotUserEnteredOtp(e.target.value.replace(/\D/g, ''))}
-                            className="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 text-white text-center font-mono tracking-widest text-xl focus:ring-2 focus:ring-[#D4AF37]"
+                            className="w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white text-center font-mono tracking-widest text-xl focus:ring-2 focus:ring-[#D4AF37]"
                           />
                         </div>
                         <div className="flex items-center justify-between text-xs">
@@ -1301,7 +1309,7 @@ export default function SplashAndAuth({
                                 }
                               }
                             }}
-                            className="flex-1 py-3 bg-[#D4AF37] hover:bg-[#b89628] text-slate-950 font-extrabold rounded-xl text-xs sm:text-sm cursor-pointer disabled:opacity-50"
+                            className="flex-1 py-3 bg-[#d4af37] hover:bg-[#e6c35a] text-[#0f172b] font-extrabold rounded-xl text-xs sm:text-sm cursor-pointer disabled:opacity-50"
                           >
                             {loading ? 'Sending Reset Link...' : 'Verify & Send Reset Link →'}
                           </button>
@@ -1333,7 +1341,7 @@ export default function SplashAndAuth({
                             setError('');
                             setInfoMessage('');
                           }}
-                          className="w-full py-3.5 bg-[#D4AF37] hover:bg-[#b89628] text-slate-950 font-extrabold rounded-xl text-xs sm:text-sm cursor-pointer mt-2"
+                          className="w-full py-3.5 bg-[#d4af37] hover:bg-[#e6c35a] text-[#0f172b] font-extrabold rounded-xl text-xs sm:text-sm cursor-pointer mt-2"
                         >
                           Return to Sign In →
                         </button>
@@ -1389,7 +1397,7 @@ export default function SplashAndAuth({
                             placeholder="Your Full Name"
                             value={fullName}
                             onChange={(e) => setFullName(e.target.value)}
-                            className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                            className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                           />
                         </div>
                         <div>
@@ -1401,7 +1409,7 @@ export default function SplashAndAuth({
                             placeholder="https://example.com/photo.jpg"
                             value={photoUrl}
                             onChange={(e) => setPhotoUrl(e.target.value)}
-                            className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                            className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                           />
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1413,7 +1421,7 @@ export default function SplashAndAuth({
                               type="date"
                               value={dob}
                               onChange={(e) => setDob(e.target.value)}
-                              className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                             />
                           </div>
                           <div>
@@ -1423,7 +1431,7 @@ export default function SplashAndAuth({
                             <select
                               value={gender}
                               onChange={(e) => setGender(e.target.value)}
-                              className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                             >
                               <option value="Male">Male</option>
                               <option value="Female">Female</option>
@@ -1440,7 +1448,7 @@ export default function SplashAndAuth({
                             placeholder="National ID Number"
                             value={nidNumber}
                             onChange={(e) => setNidNumber(e.target.value)}
-                            className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                            className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                           />
                         </div>
                         <div className="pt-2">
@@ -1459,7 +1467,7 @@ export default function SplashAndAuth({
                               setError('');
                               setSignupStep(2);
                             }}
-                            className="w-full py-3 bg-[#D4AF37] hover:bg-[#b89628] text-slate-950 font-extrabold rounded-xl text-xs sm:text-sm transition-all cursor-pointer"
+                            className="w-full py-3 bg-[#d4af37] hover:bg-[#e6c35a] text-[#0f172b] font-extrabold rounded-xl text-xs sm:text-sm transition-all cursor-pointer"
                           >
                             Next: Contact & Verification →
                           </button>
@@ -1482,7 +1490,7 @@ export default function SplashAndAuth({
                               placeholder="01700000000"
                               value={phone}
                               onChange={(e) => setPhone(e.target.value)}
-                              className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                             />
                           </div>
                           <div>
@@ -1494,7 +1502,7 @@ export default function SplashAndAuth({
                               placeholder="01800000000"
                               value={alternativeMobile}
                               onChange={(e) => setAlternativeMobile(e.target.value)}
-                              className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                             />
                           </div>
                         </div>
@@ -1510,7 +1518,7 @@ export default function SplashAndAuth({
                               value={email}
                               disabled={emailOtpVerified}
                               onChange={(e) => setEmail(e.target.value)}
-                              className="flex-1 bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37] disabled:opacity-50"
+                              className="flex-1 bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37] disabled:opacity-50"
                             />
                             {!emailOtpVerified && (
                               <button
@@ -1538,7 +1546,7 @@ export default function SplashAndAuth({
                                   setSignupCooldown(45);
                                   setInfoMessage(`Verification OTP sent to ${email.trim()}`);
                                 }}
-                                className="px-4 py-2 bg-[#D4AF37] hover:bg-[#b89628] text-slate-950 font-bold rounded-xl text-xs whitespace-nowrap cursor-pointer disabled:opacity-50"
+                                className="px-4 py-2 bg-[#d4af37] hover:bg-[#e6c35a] text-[#0f172b] font-bold rounded-xl text-xs whitespace-nowrap cursor-pointer disabled:opacity-50"
                               >
                                 {signupCooldown > 0 ? `${signupCooldown}s` : 'Send OTP'}
                               </button>
@@ -1646,7 +1654,7 @@ export default function SplashAndAuth({
                               placeholder="Current address..."
                               value={presentAddress}
                               onChange={(e) => setPresentAddress(e.target.value)}
-                              className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37] resize-none"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37] resize-none"
                             />
                           </div>
                           <div>
@@ -1658,7 +1666,7 @@ export default function SplashAndAuth({
                               placeholder="Permanent address..."
                               value={permanentAddress}
                               onChange={(e) => setPermanentAddress(e.target.value)}
-                              className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37] resize-none"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37] resize-none"
                             />
                           </div>
                         </div>
@@ -1685,7 +1693,7 @@ export default function SplashAndAuth({
                               setError('');
                               setSignupStep(3);
                             }}
-                            className="flex-1 py-3 bg-[#D4AF37] hover:bg-[#b89628] text-slate-950 font-extrabold rounded-xl text-xs sm:text-sm cursor-pointer"
+                            className="flex-1 py-3 bg-[#d4af37] hover:bg-[#e6c35a] text-[#0f172b] font-extrabold rounded-xl text-xs sm:text-sm cursor-pointer"
                           >
                             Next: Employment & Credentials →
                           </button>
@@ -1706,7 +1714,7 @@ export default function SplashAndAuth({
                             <select
                               value={requestedDepartment}
                               onChange={(e) => setRequestedDepartment(e.target.value)}
-                              className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                             >
                               <option value="Sales">Sales & Distribution</option>
                               <option value="Warehouse">Warehouse & Inventory</option>
@@ -1724,7 +1732,7 @@ export default function SplashAndAuth({
                               placeholder="e.g. Senior Executive"
                               value={designation}
                               onChange={(e) => setDesignation(e.target.value)}
-                              className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                             />
                           </div>
                         </div>
@@ -1737,7 +1745,7 @@ export default function SplashAndAuth({
                             <select
                               value={requestedBranch}
                               onChange={(e) => setRequestedBranch(e.target.value)}
-                              className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                             >
                               <option value="">Select Branch...</option>
                               {branchesList.map(b => (
@@ -1753,7 +1761,7 @@ export default function SplashAndAuth({
                               type="date"
                               value={requestedJoiningDate}
                               onChange={(e) => setRequestedJoiningDate(e.target.value)}
-                              className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                             />
                           </div>
                           <div>
@@ -1763,7 +1771,7 @@ export default function SplashAndAuth({
                             <select
                               value={requestedEmploymentType}
                               onChange={(e) => setRequestedEmploymentType(e.target.value)}
-                              className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                             >
                               <option value="Full-Time">Full-Time</option>
                               <option value="Part-Time">Part-Time</option>
@@ -1781,7 +1789,7 @@ export default function SplashAndAuth({
                             <select
                               value={requestedRole}
                               onChange={(e) => setRequestedRole(e.target.value as any)}
-                              className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                             >
                               <option value="staff">Staff (Operator)</option>
                               <option value="manager">Manager</option>
@@ -1832,7 +1840,7 @@ export default function SplashAndAuth({
                               placeholder="••••••••"
                               value={password}
                               onChange={(e) => setPassword(e.target.value)}
-                              className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                             />
                           </div>
                           <div>
@@ -1844,7 +1852,7 @@ export default function SplashAndAuth({
                               placeholder="••••••••"
                               value={confirmPassword}
                               onChange={(e) => setConfirmPassword(e.target.value)}
-                              className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
                             />
                           </div>
                         </div>
@@ -1861,7 +1869,7 @@ export default function SplashAndAuth({
                             type="button"
                             disabled={loading}
                             onClick={handleFinalSignup}
-                            className="flex-1 py-3 bg-[#D4AF37] hover:bg-[#b89628] text-slate-950 font-extrabold rounded-xl text-xs sm:text-sm cursor-pointer"
+                            className="flex-1 py-3 bg-[#d4af37] hover:bg-[#e6c35a] text-[#0f172b] font-extrabold rounded-xl text-xs sm:text-sm cursor-pointer"
                           >
                             {loading ? 'Submitting Application...' : 'Submit Registration Request'}
                           </button>
@@ -1897,7 +1905,7 @@ export default function SplashAndAuth({
                           placeholder="you@example.com"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
-                          className="pl-11 w-full bg-slate-950 border border-slate-800 rounded-xl py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-[#D4AF37] focus:border-transparent font-medium"
+                          className="pl-11 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-[#D4AF37] focus:border-transparent font-medium"
                           required
                         />
                       </div>
@@ -1928,7 +1936,7 @@ export default function SplashAndAuth({
                           placeholder="••••••••"
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
-                          className="pl-11 pr-11 w-full bg-slate-950 border border-slate-800 rounded-xl py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-[#D4AF37] focus:border-transparent font-medium"
+                          className="pl-11 pr-11 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-[#D4AF37] focus:border-transparent font-medium"
                           required
                         />
                         <button
@@ -1946,7 +1954,7 @@ export default function SplashAndAuth({
                       <button
                         type="submit"
                         disabled={loading || loginCooldown > 0}
-                        className="w-full flex justify-center items-center gap-2 py-3.5 px-4 border border-transparent rounded-xl shadow-lg text-xs sm:text-sm font-extrabold text-slate-950 bg-[#D4AF37] hover:bg-[#b89628] transition-all cursor-pointer active:scale-98 disabled:opacity-50"
+                        className="w-full flex justify-center items-center gap-2 py-3.5 px-4 border border-transparent rounded-xl shadow-lg text-xs sm:text-sm font-extrabold text-slate-950 bg-[#d4af37] hover:bg-[#e6c35a] transition-all cursor-pointer active:scale-98 disabled:opacity-50"
                       >
                         <span>
                           {loginCooldown > 0
@@ -1959,7 +1967,7 @@ export default function SplashAndAuth({
                       </button>
                     </div>
 
-                    <div className="text-center pt-3 border-t border-slate-800/80 mt-4">
+                    <div className="text-center pt-3 border-t border-white/8 mt-4">
                       <button
                         type="button"
                         onClick={() => {

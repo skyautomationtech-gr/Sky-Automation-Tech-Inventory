@@ -20,3 +20,4 @@ export * from './Badge';
 export * from './Progress';
 export * from './Navigation';
 export * from './DataTable';
+export * from './AnimatedNumber';

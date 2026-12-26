@@ -14,9 +14,9 @@ export const colors = {
     100: '#FAF4DD',
     200: '#F3E6B2',
     300: '#EBD584',
-    400: '#E2C255',
+    400: '#E6C35A', // Hover accent
     500: '#D4AF37', // Primary Brand Gold
-    600: '#B89628', // Darker Gold for hover & high-contrast text
+    600: '#B89628', // Darker Gold for high-contrast light text
     700: '#93741E',
     800: '#6E5517',
     900: '#4A380F',
@@ -33,20 +33,20 @@ export const colors = {
     borderFocus: '#D4AF37',
     textPrimary: '#0F172A', // Slate-900
     textSecondary: '#475569',// Slate-600
-    textMuted: '#94A3B8',   // Slate-400
+    textMuted: '#64748B',   // Slate-500 (AA readable)
   },
 
-  // Dark Mode Surfaces & Text (First-class Dark Theme)
+  // Dark Mode Surfaces & Text (First-class Premium Dark Theme)
   dark: {
-    bg: '#090D16',          // Deep luxury canvas
-    card: '#0F172A',        // Card background (Slate-900)
-    cardRaised: '#1E293B',  // Raised sub-element (Slate-800)
-    border: '#1E293B',      // Standard border
-    borderSubtle: '#334155',
+    bg: '#0F172B',          // Main canvas
+    card: '#151F36',        // Glass card surface
+    cardRaised: '#1C2944',  // Raised sub-element
+    border: '#24324E',      // Subtle hairline border fallback
+    borderSubtle: '#1E2D4A',
     borderFocus: '#D4AF37',
-    textPrimary: '#F8FAFC', // Slate-50
-    textSecondary: '#94A3B8',// Slate-400
-    textMuted: '#64748B',   // Slate-500
+    textPrimary: '#E8ECF5', // Crisp cool off-white
+    textSecondary: '#94A3B8',// Muted slate secondary
+    textMuted: '#64748B',   // Disabled / tertiary
   },
 
   // Semantic Feedback Colors
@@ -71,17 +71,17 @@ export const colors = {
       light: '#EF4444',
       bgLight: '#FEF2F2',
       textLight: '#991B1B',
-      dark: '#F87171',
-      bgDark: '#7F1D1D',
-      textDark: '#FECACA',
+      dark: '#FB7185',
+      bgDark: '#4C0519',
+      textDark: '#FECDD3',
     },
     info: {
-      light: '#3B82F6',
-      bgLight: '#EFF6FF',
-      textLight: '#1E40AF',
-      dark: '#60A5FA',
-      bgDark: '#1E3A8A',
-      textDark: '#BFDBFE',
+      light: '#0EA5E9',
+      bgLight: '#F0F9FF',
+      textLight: '#075985',
+      dark: '#38BDF8',
+      bgDark: '#0C4A6E',
+      textDark: '#BAE6FD',
     },
   },
 } as const;
