@@ -309,7 +309,12 @@ service cloud.firestore {
           request.resource.data.role in ['superadmin', 'super_admin'] &&
           request.resource.data.get('active', true) != false &&
           request.resource.data.get('status', 'approved') == 'approved'
-        ) || isAdmin() || (
+        ) || (
+          isAdmin() && (
+            !(request.resource.data.get('role', 'staff') in ['superadmin', 'super_admin']) ||
+            isSuperAdmin()
+          )
+        ) || (
           isOwner(userId) &&
           !isProtectedOwnerDoc(request.resource.data) &&
           request.resource.data.get('role', 'staff') == 'staff' &&
@@ -335,6 +340,9 @@ service cloud.firestore {
           )
         )) ||
         (isAdmin() && (
+          !(request.resource.data.get('role', 'staff') in ['superadmin', 'super_admin']) ||
+          isSuperAdmin()
+        ) && (
           !isProtectedOwnerDoc(resource.data) ||
           (
             (isOwnerEmailSuperAdmin() || (isSuperAdmin() && isOwner(userId))) &&
@@ -1024,8 +1032,10 @@ service cloud.firestore {
       allow read: if isWorkingOrExempt();
       allow create: if !hasForbiddenPasswordKeys(request.resource.data) && (
         isAdminWorking() || (
-          isActiveUser() &&
-          request.resource.data.type in ['pending_approval']
+          request.resource.data.type == 'pending_approval' && (
+            isActiveUser() ||
+            (hasUserDoc() && userData().get('status', '') == 'pending_approval')
+          )
         )
       );
       allow delete: if isAdminWorking();

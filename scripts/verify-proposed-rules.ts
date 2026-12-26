@@ -57,14 +57,25 @@ function run() {
     'Self-signup must forbid permissionOverrides'
   );
 
-  // Admin approval & Add User still allowed
-  assert.ok(usersBlock.includes('|| isAdmin() ||'), 'Admin must retain ability to create users (Add User flow)');
-  assert.ok(usersBlock.includes('(isAdmin() && ('), 'Admin must retain ability to approve/update non-owner users');
+  // Admin approval & Add User still allowed, but ONLY Super Admin can assign superadmin/super_admin role
+  assert.ok(usersBlock.includes('isAdmin() && ('), 'Admin must retain ability to create/update non-superadmin users');
+  const superAdminRoleGuard = "!(request.resource.data.get('role', 'staff') in ['superadmin', 'super_admin']) ||";
+  const guardOccurrences = usersBlock.split(superAdminRoleGuard).length - 1;
+  assert.equal(guardOccurrences, 2, 'Both users create and update must block non-SuperAdmin from setting superadmin/super_admin role');
 
   // Protected owner doc update fallback for approved Super Admin even if unverified
   assert.ok(
     usersBlock.includes('(isOwnerEmailSuperAdmin() || (isSuperAdmin() && isOwner(userId)))'),
     'Protected owner update must allow approved Super Admin self-update'
+  );
+
+  // Notifications create must allow newly signed-up pending_approval user for type == 'pending_approval' only
+  const notifMatch = fsRules.match(/match \/notifications\/\{docId\} \{([\s\S]*?)\n    \}/);
+  assert.ok(notifMatch, 'notifications match block missing');
+  assert.ok(
+    notifMatch[1].includes("request.resource.data.type == 'pending_approval'") &&
+      notifMatch[1].includes("hasUserDoc() && userData().get('status', '') == 'pending_approval'"),
+    'notifications create must allow signed-in pending_approval users to emit pending_approval notifications'
   );
 
   // Self-update fields needed by ProfileSettingsView.tsx
