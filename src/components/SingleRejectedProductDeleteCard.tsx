@@ -14,6 +14,7 @@ import {
   TARGET_REJECTED_PRODUCT_NAME_HINT,
   TARGET_REJECTED_PRODUCT_SKU,
   executeSingleRejectedProductDelete,
+  formatBengaliNumber,
   previewSingleRejectedProductCleanup,
   type RejectedProductDeleteResult,
   type RejectedProductPreviewReport,
@@ -32,6 +33,7 @@ export const SingleRejectedProductDeleteCard: React.FC<SingleRejectedProductDele
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [confirmNonZeroStock, setConfirmNonZeroStock] = useState(false);
   const [preview, setPreview] = useState<RejectedProductPreviewReport | null>(null);
   const [deleteResult, setDeleteResult] = useState<RejectedProductDeleteResult | null>(null);
   const [error, setError] = useState('');
@@ -41,6 +43,7 @@ export const SingleRejectedProductDeleteCard: React.FC<SingleRejectedProductDele
     setLoadingPreview(true);
     setError('');
     setConfirmed(false);
+    setConfirmNonZeroStock(false);
     setDeleteResult(null);
     try {
       const report = await previewSingleRejectedProductCleanup(user);
@@ -52,15 +55,24 @@ export const SingleRejectedProductDeleteCard: React.FC<SingleRejectedProductDele
     }
   };
 
+  const canSubmitDelete =
+    Boolean(preview?.canDelete) &&
+    confirmed &&
+    (!preview?.requiresNonZeroStockAck || confirmNonZeroStock);
+
   const handleDelete = async () => {
-    if (deleting || loadingPreview || !preview?.canDelete || !confirmed) return;
+    if (deleting || loadingPreview || !canSubmitDelete) return;
     setDeleting(true);
     setError('');
     try {
-      const result = await executeSingleRejectedProductDelete(user, { confirmed: true });
+      const result = await executeSingleRejectedProductDelete(user, {
+        confirmed: true,
+        confirmNonZeroStock: preview?.requiresNonZeroStockAck ? confirmNonZeroStock : false,
+      });
       removeProductFromCaches(TARGET_REJECTED_PRODUCT_ID);
       setDeleteResult(result);
       setConfirmed(false);
+      setConfirmNonZeroStock(false);
       setPreview(null);
     } catch (err: any) {
       setError(err?.message || 'মোছার সময় সমস্যা হয়েছে।');
@@ -143,6 +155,13 @@ export const SingleRejectedProductDeleteCard: React.FC<SingleRejectedProductDele
               {formatDhakaDateTime(deleteResult.executedAt)})।
             </span>
           </div>
+          <div className="text-[11px] font-semibold">
+            মুছে ফেলা প্রোডাক্ট: {deleteResult.deletedProduct.name || '—'} • SKU:{' '}
+            <span className="font-mono">{deleteResult.deletedProduct.sku || '—'}</span> • স্টক:{' '}
+            <span className="font-mono tabular-nums">
+              {formatBengaliNumber(deleteResult.deletedProduct.stock)} ({deleteResult.deletedProduct.stock})
+            </span>
+          </div>
           <ul className="list-disc pl-5 font-mono text-[11px] space-y-0.5">
             {deleteResult.deletedPaths.map((p) => (
               <li key={p}>{p}</li>
@@ -216,7 +235,7 @@ export const SingleRejectedProductDeleteCard: React.FC<SingleRejectedProductDele
                       color:
                         preview.product.effectiveStock === 0
                           ? 'var(--color-success-text)'
-                          : 'var(--color-danger-text)',
+                          : 'var(--color-warning-text)',
                     }}
                   >
                     {preview.product.totalStockField} (variant: {preview.product.variantStockSum})
@@ -365,13 +384,35 @@ export const SingleRejectedProductDeleteCard: React.FC<SingleRejectedProductDele
                   style={{ accentColor: 'var(--color-danger-text)' }}
                 />
                 <span>
-                  আমি নিশ্চিত করছি যে উপরের rejected প্রোডাক্ট (stock ০, কোনো order/invoice/stockLog/preOrder-এ অব্যবহৃত) এবং এর নিজস্ব index ডকুমেন্টগুলো স্থায়ীভাবে মুছে ফেলতে চাই।
+                  আমি নিশ্চিত করছি যে উপরের rejected প্রোডাক্ট (কোনো order/invoice/stockLog/preOrder/stockPurchase-এ অব্যবহৃত) এবং এর নিজস্ব index ডকুমেন্টগুলো স্থায়ীভাবে মুছে ফেলতে চাই।
                 </span>
               </label>
+              {preview.requiresNonZeroStockAck && (
+                <label
+                  className="flex items-start gap-2 cursor-pointer text-[11px] font-semibold p-2.5 rounded-lg border"
+                  style={{
+                    backgroundColor: 'var(--color-warning-bg)',
+                    borderColor: 'var(--color-warning-border)',
+                    color: 'var(--color-warning-text)',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={confirmNonZeroStock}
+                    onChange={(e) => setConfirmNonZeroStock(e.target.checked)}
+                    className="mt-0.5 rounded"
+                    style={{ accentColor: 'var(--color-warning-text)' }}
+                  />
+                  <span>
+                    আমি নিশ্চিত করছি এই rejected প্রোডাক্টের স্টক (
+                    {formatBengaliNumber(preview.nonZeroStockValue)}) বাস্তবে নেই, এটা ভুল/টেস্ট ডেটা
+                  </span>
+                </label>
+              )}
               <button
                 type="button"
                 onClick={() => void handleDelete()}
-                disabled={!confirmed || deleting}
+                disabled={!canSubmitDelete || deleting}
                 className="cs-btn-danger"
               >
                 {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}

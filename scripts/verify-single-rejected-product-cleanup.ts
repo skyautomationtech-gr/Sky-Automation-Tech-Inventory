@@ -6,6 +6,7 @@ import {
   TARGET_REJECTED_PRODUCT_SKU,
   documentReferencesTargetProduct,
   executeSingleRejectedProductDelete,
+  formatBengaliNumber,
   previewSingleRejectedProductCleanup,
   setSingleRejectedProductTestAdapter,
   type SingleRejectedProductAdapter,
@@ -125,41 +126,101 @@ async function runTests() {
     assert.equal(state.batches.length, 0);
   }
 
-  // 2. status !== 'rejected' blocks deletion
+  assert.equal(formatBengaliNumber(3), '৩');
+
+  // 2. (গ) status !== 'rejected' (e.g. approved, pending_review, draft, empty) NEVER deletes even with both checkboxes
   for (const badStatus of ['approved', 'pending_review', 'draft', '']) {
+    for (const stockPatch of [{ totalStock: 0 }, { totalStock: 3 }]) {
+      const state: MockDbState = { docs: new Map(), batches: [], referenceReads: 0 };
+      state.docs.set(
+        `products/${TARGET_REJECTED_PRODUCT_ID}`,
+        makeBaseProduct({ status: badStatus, ...stockPatch })
+      );
+      setSingleRejectedProductTestAdapter(makeAdapter(state));
+      const preview = await previewSingleRejectedProductCleanup(superAdmin);
+      assert.equal(preview.canDelete, false, `status=${badStatus} must block delete`);
+      assert.equal(preview.requiresNonZeroStockAck, false);
+      await assert.rejects(() =>
+        executeSingleRejectedProductDelete(superAdmin, {
+          confirmed: true,
+          confirmNonZeroStock: true,
+        })
+      );
+      assert.equal(state.batches.length, 0);
+      assert.equal(state.docs.has(`products/${TARGET_REJECTED_PRODUCT_ID}`), true);
+    }
+  }
+
+  // 3. (ক) rejected + stock 3 (totalStock or variant stock) WITHOUT second checkbox MUST NOT delete
+  for (const badStockPatch of [
+    { totalStock: 3 },
+    { totalStock: 0, variants: [{ id: 'v1', stock: 3 }] },
+  ]) {
     const state: MockDbState = { docs: new Map(), batches: [], referenceReads: 0 };
-    state.docs.set(`products/${TARGET_REJECTED_PRODUCT_ID}`, makeBaseProduct({ status: badStatus }));
+    state.docs.set(`products/${TARGET_REJECTED_PRODUCT_ID}`, makeBaseProduct(badStockPatch));
     setSingleRejectedProductTestAdapter(makeAdapter(state));
     const preview = await previewSingleRejectedProductCleanup(superAdmin);
-    assert.equal(preview.canDelete, false, `status=${badStatus} must block delete`);
+    assert.equal(preview.canDelete, true, 'rejected + stock 3 should allow gated delete with 2nd checkbox');
+    assert.equal(preview.requiresNonZeroStockAck, true);
+    assert.equal(preview.nonZeroStockValue, 3);
+    // Missing second checkbox -> blocked!
     await assert.rejects(() =>
       executeSingleRejectedProductDelete(superAdmin, { confirmed: true })
+    );
+    await assert.rejects(() =>
+      executeSingleRejectedProductDelete(superAdmin, {
+        confirmed: true,
+        confirmNonZeroStock: false,
+      })
     );
     assert.equal(state.batches.length, 0);
     assert.equal(state.docs.has(`products/${TARGET_REJECTED_PRODUCT_ID}`), true);
   }
 
-  // 3. stock !== 0 (totalStock or variant stock) blocks deletion
-  for (const badStockPatch of [
-    { totalStock: 1 },
-    { totalStock: 0, variants: [{ id: 'v1', stock: 3 }] },
-    { totalStock: -1 },
-  ]) {
+  // 3b. (খ) rejected + stock 3 WITH BOTH checkboxes -> deletes exactly 1 product + owned index docs & records name/SKU/stock 3
+  {
     const state: MockDbState = { docs: new Map(), batches: [], referenceReads: 0 };
     state.docs.set(
       `products/${TARGET_REJECTED_PRODUCT_ID}`,
-      makeBaseProduct(badStockPatch)
+      makeBaseProduct({ totalStock: 3, variants: [{ id: 'v1', variantSku: `${TARGET_REJECTED_PRODUCT_SKU}-BK`, stock: 3 }] })
     );
+    state.docs.set('products/other_product', makeBaseProduct({ status: 'approved', totalStock: 5 }));
+    state.docs.set('productSkuIndex/sku_SAT-MTA-RIL-001', {
+      productId: TARGET_REJECTED_PRODUCT_ID,
+      rawValue: TARGET_REJECTED_PRODUCT_SKU,
+      kind: 'sku',
+    });
+    state.docs.set('dashboard_summary/inventory', { outOfStockCount: 2, skuCount: 33 });
+    state.docs.set('settings/invoiceCounters', { countersByBrand: { GZ: 5, RTX: 2 } });
+    state.docs.set('fin_summary/global', { totalCash: 100000 });
+
     setSingleRejectedProductTestAdapter(makeAdapter(state));
-    const preview = await previewSingleRejectedProductCleanup(superAdmin);
-    assert.equal(preview.canDelete, false);
-    await assert.rejects(() =>
-      executeSingleRejectedProductDelete(superAdmin, { confirmed: true })
+    const res = await executeSingleRejectedProductDelete(superAdmin, {
+      confirmed: true,
+      confirmNonZeroStock: true,
+    });
+    assert.equal(state.batches.length, 1);
+    assert.deepEqual(res.deletedProduct, {
+      id: TARGET_REJECTED_PRODUCT_ID,
+      name: 'RIMLO C01 80W ক্যাবল',
+      sku: TARGET_REJECTED_PRODUCT_SKU,
+      stock: 3,
+      totalStockField: 3,
+      variantStockSum: 3,
+    });
+    assert.deepEqual(
+      res.deletedPaths.sort(),
+      ['productSkuIndex/sku_SAT-MTA-RIL-001', `products/${TARGET_REJECTED_PRODUCT_ID}`].sort()
     );
-    assert.equal(state.batches.length, 0);
+    assert.equal(state.docs.has(`products/${TARGET_REJECTED_PRODUCT_ID}`), false);
+    assert.equal(state.docs.has('productSkuIndex/sku_SAT-MTA-RIL-001'), false);
+    assert.equal(state.docs.has('products/other_product'), true);
+    assert.deepEqual(state.docs.get('dashboard_summary/inventory'), { outOfStockCount: 2, skuCount: 33 });
+    assert.deepEqual(state.docs.get('settings/invoiceCounters'), { countersByBrand: { GZ: 5, RTX: 2 } });
+    assert.deepEqual(state.docs.get('fin_summary/global'), { totalCash: 100000 });
   }
 
-  // 4. Reference in ANY of orders / invoices / stockLogs / preOrders / stockPurchases blocks deletion
+  // 4. (ঘ) Reference in ANY of orders / invoices / stockLogs / preOrders / stockPurchases NEVER deletes (even with rejected + stock 3 + both checkboxes)
   const refCases: Array<[string, Record<string, any>]> = [
     ['orders/o1', { items: [{ productId: TARGET_REJECTED_PRODUCT_ID, qty: 1 }] }],
     ['invoices/i1', { items: [{ productId: TARGET_REJECTED_PRODUCT_ID, qty: 1 }] }],
@@ -169,13 +230,16 @@ async function runTests() {
   ];
   for (const [docPath, docData] of refCases) {
     const state: MockDbState = { docs: new Map(), batches: [], referenceReads: 0 };
-    state.docs.set(`products/${TARGET_REJECTED_PRODUCT_ID}`, makeBaseProduct());
+    state.docs.set(`products/${TARGET_REJECTED_PRODUCT_ID}`, makeBaseProduct({ totalStock: 3 }));
     state.docs.set(docPath, docData);
     setSingleRejectedProductTestAdapter(makeAdapter(state));
     const preview = await previewSingleRejectedProductCleanup(superAdmin);
     assert.equal(preview.canDelete, false, `ref in ${docPath} must block delete`);
     await assert.rejects(() =>
-      executeSingleRejectedProductDelete(superAdmin, { confirmed: true })
+      executeSingleRejectedProductDelete(superAdmin, {
+        confirmed: true,
+        confirmNonZeroStock: true,
+      })
     );
     assert.equal(state.batches.length, 0);
   }
@@ -254,7 +318,7 @@ async function runTests() {
   }
 
   setSingleRejectedProductTestAdapter(null);
-  console.log('PASS: verify-single-rejected-product-cleanup (all 6 safety & batch-delete scenarios passed)');
+  console.log('PASS: verify-single-rejected-product-cleanup (all scenarios including non-zero stock 2nd checkbox passed)');
 }
 
 runTests().catch((err) => {

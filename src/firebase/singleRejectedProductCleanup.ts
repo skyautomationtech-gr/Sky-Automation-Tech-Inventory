@@ -7,12 +7,13 @@
  *  - Super Admin only (assertSuperAdmin).
  *  - Preview is 100% read-only; reference scan is hard-capped at 50 docs across
  *    orders, invoices, stockLogs, preOrders, and stockPurchases.
- *  - Delete is allowed ONLY when ALL gates pass:
+ *  - Delete is allowed ONLY when ALL hard gates pass:
  *      1) Product exists at products/xSlwFuiy9ooNrr2UoPLs
  *      2) status === 'rejected'
- *      3) effective stock === 0 (totalStock === 0 and every variant stock === 0)
- *      4) 0 references found across orders / invoices / stockLogs / preOrders / stockPurchases
+ *      3) 0 references found across orders / invoices / stockLogs / preOrders / stockPurchases
  *         (and 0 scan errors)
+ *  - If status === 'rejected' and stock > 0, deletion additionally requires a second
+ *    explicit confirmation checkbox (`confirmNonZeroStock: true`).
  *  - Delete commits in ONE writeBatch touching ONLY:
  *      - products/xSlwFuiy9ooNrr2UoPLs
  *      - productSkuIndex/* docs owned by xSlwFuiy9ooNrr2UoPLs
@@ -115,6 +116,8 @@ export interface RejectedProductPreviewReport {
   totalReferenceMatches: number;
   hasReferenceScanErrors: boolean;
   totalReadsEstimate: number;
+  requiresNonZeroStockAck: boolean;
+  nonZeroStockValue: number;
   canDelete: boolean;
   blockReasonsBn: string[];
   warningsBn: string[];
@@ -123,6 +126,14 @@ export interface RejectedProductPreviewReport {
 export interface RejectedProductDeleteResult {
   executedAt: number;
   targetProductId: typeof TARGET_REJECTED_PRODUCT_ID;
+  deletedProduct: {
+    id: typeof TARGET_REJECTED_PRODUCT_ID;
+    name: string;
+    sku: string;
+    stock: number;
+    totalStockField: number;
+    variantStockSum: number;
+  };
   deletedPaths: string[];
   skippedForeignIndexPaths: string[];
   batchWriteCount: number;
@@ -160,6 +171,11 @@ function assertSuperAdmin(actor: UserProfile | null | undefined): void {
   if (!allowed) {
     throw new Error('শুধুমাত্র Super Admin এই এককালীন ডিলিট টুল ব্যবহার করতে পারবেন।');
   }
+}
+
+export function formatBengaliNumber(n: number): string {
+  const digits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+  return String(n).replace(/[0-9]/g, (d) => digits[Number(d)] ?? d);
 }
 
 function isPermissionDeniedError(err: any): boolean {
@@ -471,13 +487,20 @@ function evaluateGates(params: {
   references: CollectionReferenceCheck[];
   hasReferenceScanErrors: boolean;
   foreignIndexDocs: ProductIndexDocEntry[];
-}): { blockReasonsBn: string[]; warningsBn: string[] } {
+}): {
+  blockReasonsBn: string[];
+  warningsBn: string[];
+  requiresNonZeroStockAck: boolean;
+  nonZeroStockValue: number;
+} {
   const blockReasonsBn: string[] = [];
   const warningsBn: string[] = [];
+  let requiresNonZeroStockAck = false;
+  let nonZeroStockValue = 0;
 
   if (!params.exists || !params.product) {
     blockReasonsBn.push(`products/${TARGET_REJECTED_PRODUCT_ID} ডকুমেন্টটি Firestore-এ পাওয়া যায়নি (হয়তো আগেই মুছে ফেলা হয়েছে)।`);
-    return { blockReasonsBn, warningsBn };
+    return { blockReasonsBn, warningsBn, requiresNonZeroStockAck, nonZeroStockValue };
   }
 
   const p = params.product;
@@ -485,10 +508,19 @@ function evaluateGates(params: {
     blockReasonsBn.push(`প্রোডাক্টের status '${p.status || '(খালি)'}' — শুধু 'rejected' হলেই মোছা যাবে।`);
   }
 
-  if (p.totalStockField !== 0 || p.variantStockSum !== 0 || p.hasNonZeroVariantStock) {
-    blockReasonsBn.push(
-      `স্টক ০ নয় (totalStock: ${p.totalStockField}, variant stock যোগফল: ${p.variantStockSum})।`
-    );
+  const hasNonZeroStock =
+    p.totalStockField !== 0 || p.variantStockSum !== 0 || p.hasNonZeroVariantStock;
+  if (hasNonZeroStock) {
+    nonZeroStockValue =
+      p.totalStockField > 0 || p.variantStockSum > 0
+        ? Math.max(p.totalStockField, p.variantStockSum)
+        : p.effectiveStock;
+    if (p.status === 'rejected') {
+      requiresNonZeroStockAck = true;
+      warningsBn.push(
+        `স্টক ০ নয় (totalStock: ${p.totalStockField}, variant stock যোগফল: ${p.variantStockSum})। মোছার আগে দ্বিতীয় নিশ্চিতকরণ চেকবক্সে টিক দিতে হবে।`
+      );
+    }
   }
 
   if (params.hasReferenceScanErrors) {
@@ -531,7 +563,7 @@ function evaluateGates(params: {
     );
   }
 
-  return { blockReasonsBn, warningsBn };
+  return { blockReasonsBn, warningsBn, requiresNonZeroStockAck, nonZeroStockValue };
 }
 
 /**
@@ -556,7 +588,12 @@ export async function previewSingleRejectedProductCleanup(
     const foreignIndexDocs = indexDocs.filter((d) => !d.ownedByTarget);
 
     const refScan = await scanReferencesBounded(adapter);
-    const { blockReasonsBn, warningsBn } = evaluateGates({
+    const {
+      blockReasonsBn,
+      warningsBn,
+      requiresNonZeroStockAck,
+      nonZeroStockValue,
+    } = evaluateGates({
       exists,
       product,
       references: refScan.checks,
@@ -578,6 +615,8 @@ export async function previewSingleRejectedProductCleanup(
       totalReferenceMatches: refScan.totalMatches,
       hasReferenceScanErrors: refScan.hasErrors,
       totalReadsEstimate: 1 + indexReads + refScan.totalDocsScanned,
+      requiresNonZeroStockAck,
+      nonZeroStockValue,
       canDelete: blockReasonsBn.length === 0,
       blockReasonsBn,
       warningsBn,
@@ -591,7 +630,7 @@ export async function previewSingleRejectedProductCleanup(
  */
 export async function executeSingleRejectedProductDelete(
   actor: UserProfile | null | undefined,
-  options: { confirmed: boolean }
+  options: { confirmed: boolean; confirmNonZeroStock?: boolean }
 ): Promise<RejectedProductDeleteResult> {
   assertSuperAdmin(actor);
 
@@ -604,9 +643,16 @@ export async function executeSingleRejectedProductDelete(
 
     // Always re-run full read-only verification right before deleting (never trust UI state)
     const freshPreview = await previewSingleRejectedProductCleanup(actor);
-    if (!freshPreview.canDelete) {
+    if (!freshPreview.canDelete || !freshPreview.product) {
       throw new Error(
         freshPreview.blockReasonsBn[0] || 'মোছার শর্ত পূরণ হয়নি — ডিলিট বাতিল করা হয়েছে।'
+      );
+    }
+
+    if (freshPreview.requiresNonZeroStockAck && !options.confirmNonZeroStock) {
+      const stockBn = formatBengaliNumber(freshPreview.nonZeroStockValue);
+      throw new Error(
+        `এই rejected প্রোডাক্টের স্টক (${stockBn}) শূন্য নয় — দ্বিতীয় নিশ্চিতকরণ চেকবক্সে টিক দিতে হবে।`
       );
     }
 
@@ -619,11 +665,26 @@ export async function executeSingleRejectedProductDelete(
       assertPathAllowedForDeletion(p);
     }
 
+    const deletedProduct = {
+      id: TARGET_REJECTED_PRODUCT_ID,
+      name: freshPreview.product.name,
+      sku: freshPreview.product.sku,
+      stock: freshPreview.nonZeroStockValue,
+      totalStockField: freshPreview.product.totalStockField,
+      variantStockSum: freshPreview.product.variantStockSum,
+    };
+
+    console.info(
+      `[Section 9G One-Time Delete] প্রোডাক্ট মোছা হচ্ছে: ${deletedProduct.name} | SKU: ${deletedProduct.sku} | স্টক: ${deletedProduct.stock} | ID: ${deletedProduct.id}`,
+      { deletedPaths: pathsToDelete }
+    );
+
     await adapter.deletePathsInSingleBatch(pathsToDelete);
 
     return {
       executedAt: Date.now(),
       targetProductId: TARGET_REJECTED_PRODUCT_ID,
+      deletedProduct,
       deletedPaths: pathsToDelete,
       skippedForeignIndexPaths: freshPreview.foreignIndexDocs.map((d) => d.path),
       batchWriteCount: pathsToDelete.length,
