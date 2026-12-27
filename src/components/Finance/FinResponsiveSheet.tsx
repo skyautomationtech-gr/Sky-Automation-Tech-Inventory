@@ -66,7 +66,7 @@ export const FinResponsiveSheet: React.FC<FinResponsiveSheetProps> = ({
     >
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-slate-950/55 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-[var(--color-overlay)] backdrop-blur-xs transition-opacity animate-fade-in"
         onClick={() => {
           if (!disableClose) onClose();
         }}
@@ -74,21 +74,21 @@ export const FinResponsiveSheet: React.FC<FinResponsiveSheetProps> = ({
 
       {/* Sheet Container */}
       <div
-        className={`fin-sheet-panel fixed ${panelClasses} z-10 flex flex-col bg-[#fffdf8]/95 dark:bg-slate-900/95 backdrop-blur-xl border-slate-200/90 dark:border-[#D4AF37]/25 shadow-2xl overflow-hidden`}
+        className={`fin-sheet-panel fixed ${panelClasses} z-10 flex flex-col bg-dark-card/95 backdrop-blur-xl border border-gold-500/25 shadow-2xl overflow-hidden`}
       >
         {/* Mobile grab handle */}
         <div className={`${mobileOnlyBottom ? 'flex' : 'flex md:hidden'} justify-center pt-2.5 pb-1 shrink-0`}>
-          <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" aria-hidden="true" />
+          <span className="w-10 h-1 rounded-full bg-white/[0.18]" aria-hidden="true" />
         </div>
 
         {/* Sticky Header */}
-        <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200/75 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 border-b border-[var(--color-border-subtle)] bg-dark-elevated/60 flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <h3 className="text-[16px] font-bold text-slate-900 dark:text-white tracking-tight truncate">
+            <h3 className="text-[16px] font-bold text-[var(--color-text-primary)] tracking-tight truncate">
               {title}
             </h3>
             {subtitle && (
-              <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+              <p className="text-[12px] text-[var(--color-text-muted)] mt-0.5 leading-snug">
                 {subtitle}
               </p>
             )}
@@ -98,7 +98,7 @@ export const FinResponsiveSheet: React.FC<FinResponsiveSheetProps> = ({
             disabled={disableClose}
             onClick={onClose}
             aria-label="বন্ধ করুন"
-            className="fin-btn-motion w-10 h-10 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+            className="sm-btn-press w-10 h-10 rounded-full flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] disabled:opacity-40 cursor-pointer shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500"
           >
             <X size={17} />
           </button>

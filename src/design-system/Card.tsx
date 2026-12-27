@@ -25,10 +25,10 @@ export const Card: React.FC<CardProps> = ({
   };
 
   const variantMap = {
-    flat: 'bg-white dark:bg-[#151f36]/75 dark:backdrop-blur-md border border-slate-200/90 dark:border-white/8 shadow-2xs dark:shadow-[0_6px_22px_rgba(2,6,23,0.32)]',
-    raised: 'bg-white dark:bg-[#1c2944]/85 dark:backdrop-blur-lg border border-slate-200/90 dark:border-white/10 shadow-md dark:shadow-[0_12px_32px_rgba(2,6,23,0.45)]',
-    outlined: 'bg-transparent border border-slate-200 dark:border-white/10',
-    soft: 'bg-slate-50 dark:bg-[#151f36]/90 border border-transparent soft-ui-flat',
+    flat: 'bg-[var(--color-surface-card)] backdrop-blur-md border border-[var(--color-border-primary)] shadow-[var(--shadow-card)]',
+    raised: 'bg-[var(--color-surface-card-hover)] backdrop-blur-lg border border-[var(--color-border-primary)] shadow-[var(--shadow-dropdown)]',
+    outlined: 'bg-transparent border border-[var(--color-border-primary)]',
+    soft: 'bg-[var(--color-surface-card)] border border-transparent soft-ui-flat',
   };
 
   return (
@@ -37,7 +37,7 @@ export const Card: React.FC<CardProps> = ({
       {...props}
     >
       {header && (
-        <div className="px-4 py-3 border-b border-slate-100 dark:border-white/8 flex items-center justify-between">
+        <div className="px-4 py-3 border-b border-[var(--color-border-subtle)] flex items-center justify-between">
           {header}
         </div>
       )}
@@ -45,7 +45,7 @@ export const Card: React.FC<CardProps> = ({
         {children}
       </div>
       {footer && (
-        <div className="px-4 py-2.5 border-t border-slate-100 dark:border-white/8 bg-slate-50/50 dark:bg-[#0f172b]/40 flex items-center justify-between">
+        <div className="px-4 py-2.5 border-t border-[var(--color-border-subtle)] bg-[var(--color-bg-secondary)]/50 flex items-center justify-between">
           {footer}
         </div>
       )}
@@ -75,9 +75,9 @@ export const GlassPanel: React.FC<GlassPanelProps> = ({
     <div
       className={`
         glass-surface rounded-2xl ${blurMap[intensity]}
-        bg-white/82 dark:bg-[#151f36]/75
-        border border-white/60 dark:border-white/8
-        shadow-lg dark:shadow-[0_12px_36px_rgba(2,6,23,0.44)] ${className}
+        bg-[var(--glass-bg)]
+        border border-[var(--glass-border)]
+        shadow-[var(--shadow-dropdown)] ${className}
       `}
       {...props}
     >
@@ -103,17 +103,17 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   className = '',
 }) => {
   return (
-    <div className={`p-6 sm:p-7 text-center flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 dark:border-white/12 bg-slate-50/60 dark:bg-[#151f36]/55 backdrop-blur-sm ${className}`}>
+    <div className={`p-6 sm:p-7 text-center flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--color-border-primary)] bg-[var(--color-surface-card)]/60 backdrop-blur-sm ${className}`}>
       {icon && (
-        <div className="w-11 h-11 rounded-2xl bg-[#d4af37]/12 dark:bg-[#d4af37]/14 text-[#93741e] dark:text-[#e6c35a] flex items-center justify-center mb-2.5 border border-[#d4af37]/20">
+        <div className="w-11 h-11 rounded-2xl bg-[#d4af37]/14 text-[var(--color-gold-accent)] flex items-center justify-center mb-2.5 border border-[#d4af37]/25">
           {icon}
         </div>
       )}
-      <h4 className="text-sm font-bold text-slate-800 dark:text-[#e8ecf5]">
+      <h4 className="text-sm font-bold text-[var(--color-text-primary)]">
         {title}
       </h4>
       {description && (
-        <p className="text-xs text-slate-500 dark:text-[#94a3b8] max-w-sm mt-1 mb-3.5 leading-relaxed">
+        <p className="text-xs text-[var(--color-text-muted)] max-w-sm mt-1 mb-3.5 leading-relaxed">
           {description}
         </p>
       )}
@@ -149,7 +149,7 @@ export const Skeleton: React.FC<SkeletonProps> = ({
 
   if (variant === 'card') {
     return (
-      <div className={`p-4 rounded-2xl border border-slate-200 dark:border-white/8 bg-white dark:bg-[#151f36]/75 space-y-2.5 ${className}`}>
+      <div className={`p-4 rounded-2xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] space-y-2.5 ${className}`}>
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl sm-skeleton" />
           <div className="space-y-1.5 flex-1">
@@ -164,7 +164,7 @@ export const Skeleton: React.FC<SkeletonProps> = ({
 
   if (variant === 'table-row') {
     return (
-      <div className={`flex items-center gap-3.5 py-2.5 px-4 border-b border-slate-100 dark:border-white/6 ${className}`}>
+      <div className={`flex items-center gap-3.5 py-2.5 px-4 border-b border-[var(--color-border-subtle)] ${className}`}>
         <div className="w-4 h-4 sm-skeleton rounded" />
         <div className="w-8 h-8 sm-skeleton rounded-lg shrink-0" />
         <div className="flex-1 space-y-1.5">

@@ -89,20 +89,20 @@ export const WelcomeTour: React.FC<WelcomeTourProps> = ({ userName, onClose }) =
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-md animate-fade-in">
       <div 
-        className="relative w-full max-w-xl bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xl overflow-hidden p-6 sm:p-8 animate-scale-in"
+        className="relative w-full max-w-xl sm-glass-card rounded-3xl border border-[var(--color-border-primary)] shadow-2xl overflow-hidden p-6 sm:p-8 sm-modal-enter"
         role="dialog"
         aria-modal="true"
         aria-labelledby="tour-title"
       >
         {/* Top Header Badge & Close Button */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="flex items-center justify-between pb-4 border-b border-[var(--color-border-subtle)]">
           <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-brand-gold/15 text-brand-gold">
+            <span className="p-1.5 rounded-lg bg-[var(--color-gold-accent)]/15 text-[var(--color-gold-accent)]">
               <Sparkles size={16} />
             </span>
-            <span className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400 uppercase tracking-widest">
+            <span className="text-[11px] font-mono font-bold text-[var(--color-gold-accent)] uppercase tracking-widest">
               {step.badge}
             </span>
           </div>
@@ -110,7 +110,7 @@ export const WelcomeTour: React.FC<WelcomeTourProps> = ({ userName, onClose }) =
           <button
             type="button"
             onClick={handleSkip}
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-surface-card-hover)] transition-colors cursor-pointer"
             title="Skip Tour"
           >
             <X size={18} />
@@ -120,33 +120,33 @@ export const WelcomeTour: React.FC<WelcomeTourProps> = ({ userName, onClose }) =
         {/* Tour Step Content */}
         <div className="py-6 space-y-4">
           <div className="flex items-center gap-3">
-            <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-brand-gold shrink-0">
+            <div className="p-3 rounded-2xl bg-[var(--color-gold-accent)]/10 border border-[var(--color-gold-accent)]/25 text-[var(--color-gold-accent)] shrink-0">
               <StepIcon size={24} />
             </div>
             <div>
-              <h2 id="tour-title" className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+              <h2 id="tour-title" className="text-xl sm:text-2xl font-black text-[var(--color-text-primary)] tracking-tight">
                 {step.title}
               </h2>
               {currentStepIndex === 0 && userName && (
-                <p className="text-xs text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
+                <p className="text-xs text-[var(--color-gold-accent)] font-semibold mt-0.5">
                   Welcome to the platform, {userName}!
                 </p>
               )}
             </div>
           </div>
 
-          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
             {step.description}
           </p>
 
           {/* Quick tips list */}
-          <div className="space-y-2 pt-2 bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-800">
-            <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">
+          <div className="space-y-2 pt-2 cs-sub-surface p-4 rounded-2xl">
+            <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
               Key Features:
             </p>
             {step.tips.map((tip, idx) => (
-              <div key={idx} className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300">
-                <CheckCircle2 size={15} className="text-emerald-500 shrink-0 mt-0.5" />
+              <div key={idx} className="flex items-start gap-2.5 text-xs text-[var(--color-text-secondary)]">
+                <CheckCircle2 size={15} className="text-[var(--color-success-text)] shrink-0 mt-0.5" />
                 <span>{tip}</span>
               </div>
             ))}
@@ -154,7 +154,7 @@ export const WelcomeTour: React.FC<WelcomeTourProps> = ({ userName, onClose }) =
         </div>
 
         {/* Step Progress Indicators */}
-        <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800">
+        <div className="flex items-center justify-between pt-4 border-t border-[var(--color-border-subtle)]">
           <div className="flex items-center gap-1.5">
             {TOUR_STEPS.map((_, idx) => (
               <button
@@ -163,8 +163,8 @@ export const WelcomeTour: React.FC<WelcomeTourProps> = ({ userName, onClose }) =
                 onClick={() => setCurrentStepIndex(idx)}
                 className={`h-2 rounded-full transition-all cursor-pointer ${
                   idx === currentStepIndex
-                    ? 'w-6 bg-brand-gold'
-                    : 'w-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300'
+                    ? 'w-6 bg-[var(--color-gold-accent)]'
+                    : 'w-2 bg-[var(--color-surface-muted)] hover:bg-[var(--color-text-muted)]'
                 }`}
                 aria-label={`Jump to step ${idx + 1}`}
               />
@@ -177,7 +177,7 @@ export const WelcomeTour: React.FC<WelcomeTourProps> = ({ userName, onClose }) =
               <button
                 type="button"
                 onClick={() => setCurrentStepIndex(prev => prev - 1)}
-                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+                className="cs-btn-secondary"
               >
                 <ArrowLeft size={14} />
                 <span>Back</span>
@@ -187,7 +187,7 @@ export const WelcomeTour: React.FC<WelcomeTourProps> = ({ userName, onClose }) =
             <button
               type="button"
               onClick={isLast ? handleFinish : () => setCurrentStepIndex(prev => prev + 1)}
-              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-1.5"
+              className="cs-btn-primary"
             >
               <span>{isLast ? 'Get Started' : 'Next'}</span>
               {!isLast && <ArrowRight size={14} />}
@@ -196,13 +196,13 @@ export const WelcomeTour: React.FC<WelcomeTourProps> = ({ userName, onClose }) =
         </div>
 
         {/* Don't show again toggle */}
-        <div className="mt-3 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+        <div className="mt-3 flex items-center justify-between text-xs text-[var(--color-text-muted)]">
           <label className="flex items-center gap-2 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={dontShowAgain}
               onChange={e => setDontShowAgain(e.target.checked)}
-              className="rounded text-amber-500 focus:ring-brand-gold w-3.5 h-3.5"
+              className="rounded text-[var(--color-gold-accent)] focus:ring-[var(--color-focus-ring)] w-3.5 h-3.5"
             />
             <span>Don't show this welcome tour again</span>
           </label>
@@ -210,7 +210,7 @@ export const WelcomeTour: React.FC<WelcomeTourProps> = ({ userName, onClose }) =
           <button
             type="button"
             onClick={handleSkip}
-            className="hover:underline text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+            className="hover:underline text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
           >
             Skip
           </button>

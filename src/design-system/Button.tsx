@@ -28,7 +28,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   const isDisabled = disabled || isLoading;
 
   // Base layout, font, transition & micro-interaction styles
-  const baseClasses = 'sm-btn-press inline-flex items-center justify-center font-sans font-semibold cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4af37] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0f172b] disabled:cursor-not-allowed disabled:opacity-50';
+  const baseClasses = 'sm-btn-press inline-flex items-center justify-center font-sans font-semibold cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-bg-primary)] disabled:cursor-not-allowed disabled:opacity-50';
 
   // Compact sizing specifications
   const sizeClasses: Record<ButtonSize, string> = {
@@ -39,13 +39,13 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
     xl: 'h-11.5 px-5 text-sm sm:text-base rounded-xl gap-2.5 font-bold',
   };
 
-  // Variant styling with pure hex/rgba colors and dark-mode glass adaptation
+  // Variant styling using semantic CSS variables
   const variantClasses: Record<ButtonVariant, string> = {
-    primary: 'bg-[#d4af37] hover:bg-[#e6c35a] active:bg-[#b89628] text-[#0f172b] shadow-[0_2px_10px_rgba(212,175,55,0.2)] hover:shadow-[0_6px_20px_rgba(212,175,55,0.34)] font-bold',
-    secondary: 'bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 border border-slate-200 shadow-2xs dark:bg-[#151f36]/80 dark:hover:bg-[#1c2944] dark:active:bg-[#1e2d4a] dark:text-[#e8ecf5] dark:border-white/10 dark:backdrop-blur-md',
-    ghost: 'bg-transparent hover:bg-slate-100 active:bg-slate-200 text-slate-700 dark:text-[#94a3b8] dark:hover:text-[#e8ecf5] dark:hover:bg-white/6 dark:active:bg-white/10',
-    danger: 'bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white shadow-[0_2px_10px_rgba(244,63,94,0.22)] hover:shadow-[0_6px_18px_rgba(244,63,94,0.32)]',
-    soft: 'bg-slate-100 hover:bg-slate-200/80 active:bg-slate-200 text-slate-800 soft-ui-flat dark:bg-[#151f36]/90 dark:text-[#e8ecf5] dark:hover:bg-[#1c2944]',
+    primary: 'bg-[var(--color-gold-accent)] hover:bg-[var(--color-gold-hover)] active:bg-[var(--color-gold-active)] text-[var(--color-gold-text-on-accent)] shadow-[0_2px_10px_rgba(212,175,55,0.2)] hover:shadow-[0_6px_20px_rgba(212,175,55,0.34)] font-bold',
+    secondary: 'bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] active:bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] shadow-2xs backdrop-blur-md',
+    ghost: 'bg-transparent hover:bg-[var(--color-surface-card-hover)] active:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]',
+    danger: 'bg-[var(--color-danger-bg)] hover:opacity-90 text-[var(--color-danger-text)] border border-[var(--color-danger-border)] shadow-2xs',
+    soft: 'bg-[var(--color-surface-card-hover)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] border border-[var(--color-border-subtle)]',
   };
 
   const widthClass = fullWidth ? 'w-full' : '';

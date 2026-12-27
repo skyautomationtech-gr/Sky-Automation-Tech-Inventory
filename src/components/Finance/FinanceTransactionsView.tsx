@@ -518,82 +518,82 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
     >
       <div className="space-y-4">
         {toastMsg && (
-          <div className="fin-enter flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/45 border border-emerald-200 dark:border-emerald-800 text-[13px] font-medium text-emerald-800 dark:text-emerald-300">
+          <div className="sm-page-enter flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-[13px] font-medium text-[var(--color-success-text)]">
             <CheckCircle2 size={15} className="shrink-0" />
             <span>{toastMsg}</span>
           </div>
         )}
 
         {errorMsg && (
-          <div className="fin-enter flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-rose-50/90 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800 text-[13px] font-medium text-rose-800 dark:text-rose-300">
+          <div className="sm-page-enter flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[13px] font-medium text-[var(--color-danger-text)]">
             <AlertCircle size={15} className="shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {/* ওপরে ছোট সারসংক্ষেপ-স্ট্রিপ (আয়, ব্যয়, লস, ট্রান্সফার) */}
-        <section className="fin-glass-card fin-enter rounded-2xl p-3 sm:px-5 sm:py-3.5">
+        <section className="sm-glass-card sm-page-enter rounded-2xl p-3 sm:px-5 sm:py-3.5">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
             <div className="space-y-0.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                 আয়
               </div>
               {summaryLoading && !summary ? (
-                <div className="h-6 w-24 rounded-md fin-skeleton" />
+                <div className="h-6 w-24 rounded-md sm-skeleton" />
               ) : (
-                <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-[var(--color-success-text)]">
                   <AnimatedMoney value={summary?.totalIncome ?? 0} format={settings.numberFormat} />
                 </div>
               )}
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              <div className="text-[11px] text-[var(--color-text-muted)] tabular-nums">
                 {formatCountDisplay(summary?.incomeCount ?? 0, settings.numberFormat)}টি এন্ট্রি
               </div>
             </div>
 
             <div className="space-y-0.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                 ব্যয়
               </div>
               {summaryLoading && !summary ? (
-                <div className="h-6 w-24 rounded-md fin-skeleton" />
+                <div className="h-6 w-24 rounded-md sm-skeleton" />
               ) : (
-                <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-orange-700 dark:text-orange-400">
+                <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-[var(--color-warning-text)]">
                   <AnimatedMoney value={summary?.totalExpense ?? 0} format={settings.numberFormat} />
                 </div>
               )}
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              <div className="text-[11px] text-[var(--color-text-muted)] tabular-nums">
                 {formatCountDisplay(summary?.expenseCount ?? 0, settings.numberFormat)}টি এন্ট্রি
               </div>
             </div>
 
             <div className="space-y-0.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                 লস
               </div>
               {summaryLoading && !summary ? (
-                <div className="h-6 w-24 rounded-md fin-skeleton" />
+                <div className="h-6 w-24 rounded-md sm-skeleton" />
               ) : (
-                <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-rose-700 dark:text-rose-400">
+                <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-[var(--color-danger-text)]">
                   <AnimatedMoney value={summary?.totalLoss ?? 0} format={settings.numberFormat} />
                 </div>
               )}
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              <div className="text-[11px] text-[var(--color-text-muted)] tabular-nums">
                 {formatCountDisplay(summary?.lossCount ?? 0, settings.numberFormat)}টি এন্ট্রি
               </div>
             </div>
 
             <div className="space-y-0.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                 ট্রান্সফার
               </div>
               {summaryLoading && !summary ? (
-                <div className="h-6 w-24 rounded-md fin-skeleton" />
+                <div className="h-6 w-24 rounded-md sm-skeleton" />
               ) : (
-                <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-sky-700 dark:text-sky-400">
+                <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-[var(--color-info-text)]">
                   <AnimatedMoney value={summary?.totalTransfer ?? 0} format={settings.numberFormat} />
                 </div>
               )}
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              <div className="text-[11px] text-[var(--color-text-muted)] tabular-nums">
                 {formatCountDisplay(summary?.transferCount ?? 0, settings.numberFormat)}টি ট্রান্সফার
               </div>
             </div>
@@ -601,20 +601,20 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
         </section>
 
         {/* সংকুচিত ফিল্টার চিপ-বার (ডেস্কটপ) ও মোবাইল "ফিল্টার" বোতাম + এক্সপোর্ট */}
-        <section className="fin-glass-card fin-enter fin-enter-d1 rounded-2xl p-3 space-y-2.5">
+        <section className="sm-glass-card sm-stagger-item rounded-2xl p-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {/* Date Preset Capsule + Desktop Chip Bar */}
+            {/* Date Preset Bar + Desktop Filters */}
             <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-              <div className="inline-flex items-center gap-0.5 bg-slate-900/5 dark:bg-slate-950/70 p-1 rounded-full border border-slate-200/70 dark:border-slate-800 overflow-x-auto max-w-full no-scrollbar">
+              <div className="inline-flex items-center gap-0.5 bg-dark-bg/75 p-1 rounded-xl border border-[var(--color-border-primary)] overflow-x-auto max-w-full no-scrollbar">
                 {DATE_PRESET_LABELS.map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     onClick={() => applyDatePreset(p.id)}
-                    className={`fin-btn-motion px-3 py-1 rounded-full text-[12px] font-semibold whitespace-nowrap cursor-pointer ${
+                    className={`sm-btn-press px-3 py-1 rounded-lg text-[12px] font-semibold whitespace-nowrap cursor-pointer ${
                       datePreset === p.id
-                        ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950 shadow-2xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white'
+                        ? 'bg-gold-500 text-dark-bg shadow-2xs'
+                        : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
                     }`}
                   >
                     {p.label}
@@ -622,13 +622,13 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                 ))}
               </div>
 
-              {/* Desktop inline filter chips (ধরন, অ্যাকাউন্ট, ক্যাটাগরি, সার্চ) */}
+              {/* Desktop inline filter controls */}
               <div className="hidden md:flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
                 <select
                   aria-label="ধরন ফিল্টার"
                   value={typeFilter}
                   onChange={(e) => setTypeFilter(e.target.value as FinLedgerEntryType | 'all')}
-                  className="rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-950/75 px-3 py-1 text-[12px] font-medium text-slate-800 dark:text-slate-100 cursor-pointer"
+                  className="rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-3 py-1 text-[12px] font-medium text-[var(--color-input-text)] cursor-pointer focus:outline-hidden focus:border-gold-500"
                 >
                   {ENTRY_TYPE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -641,7 +641,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                   aria-label="অ্যাকাউন্ট ফিল্টার"
                   value={accountFilter}
                   onChange={(e) => setAccountFilter(e.target.value)}
-                  className="rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-950/75 px-3 py-1 text-[12px] font-medium text-slate-800 dark:text-slate-100 cursor-pointer"
+                  className="rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-3 py-1 text-[12px] font-medium text-[var(--color-input-text)] cursor-pointer focus:outline-hidden focus:border-gold-500"
                 >
                   <option value="all">সব অ্যাকাউন্ট</option>
                   {accounts
@@ -658,7 +658,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                   aria-label="ক্যাটাগরি ফিল্টার"
                   value={categoryFilter}
                   onChange={(e) => setCategoryFilter(e.target.value)}
-                  className="rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-950/75 px-3 py-1 text-[12px] font-medium text-slate-800 dark:text-slate-100 cursor-pointer max-w-[160px]"
+                  className="rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-3 py-1 text-[12px] font-medium text-[var(--color-input-text)] cursor-pointer max-w-[160px] focus:outline-hidden focus:border-gold-500"
                 >
                   <option value="all">সব ক্যাটাগরি</option>
                   {allCategoryFilterOptions.map((c) => (
@@ -671,14 +671,14 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                 <div className="relative min-w-[165px] max-w-[240px] flex-1">
                   <Search
                     size={13}
-                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]"
                   />
                   <input
                     type="text"
                     value={searchText}
                     onChange={(e) => setSearchText(e.target.value)}
                     placeholder="খুঁজুন (বিবরণ, গ্রাহক...)"
-                    className="w-full rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-950/75 pl-8 pr-3 py-1 text-[12px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+                    className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] pl-8 pr-3 py-1 text-[12px] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
                   />
                 </div>
               </div>
@@ -689,12 +689,12 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
               <button
                 type="button"
                 onClick={() => setMobileFilterOpen(true)}
-                className="md:hidden fin-btn-motion inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold bg-white/90 dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                className="md:hidden sm-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold bg-[var(--color-surface-card)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] cursor-pointer"
               >
-                <SlidersHorizontal size={13} className="text-[#B89628] dark:text-[#E2C255]" />
+                <SlidersHorizontal size={13} className="text-gold-400" />
                 <span>ফিল্টার</span>
                 {activeFilterCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-[#D4AF37] text-slate-950 tabular-nums">
+                  <span className="px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-gold-500 text-dark-bg tabular-nums">
                     {formatCountDisplay(activeFilterCount, settings.numberFormat)}
                   </span>
                 )}
@@ -705,7 +705,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                   type="button"
                   onClick={clearFilters}
                   title="সব ফিল্টার মুছুন"
-                  className="hidden md:inline-flex fin-btn-motion items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                  className="hidden md:inline-flex sm-btn-press items-center gap-1 px-2.5 py-1 rounded-xl text-[12px] font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)] cursor-pointer"
                 >
                   <X size={12} />
                   <span>রিসেট</span>
@@ -715,7 +715,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
               <Button
                 variant="secondary"
                 size="xs"
-                className="fin-btn-motion whitespace-nowrap"
+                className="sm-btn-press whitespace-nowrap"
                 disabled={visibleEntries.length === 0 || exportingFormat !== null}
                 isLoading={exportingFormat === 'excel'}
                 onClick={() => void handleExport('excel')}
@@ -726,7 +726,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
               <Button
                 variant="secondary"
                 size="xs"
-                className="fin-btn-motion whitespace-nowrap"
+                className="sm-btn-press whitespace-nowrap"
                 disabled={visibleEntries.length === 0 || exportingFormat !== null}
                 isLoading={exportingFormat === 'pdf'}
                 onClick={() => void handleExport('pdf')}
@@ -739,22 +739,22 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
 
           {/* Custom Date Inputs Row on Desktop when 'custom' selected */}
           {datePreset === 'custom' && (
-            <div className="hidden md:flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-200/60 dark:border-slate-800/80 text-[12px]">
-              <span className="text-slate-500 dark:text-slate-400 font-medium">কাস্টম তারিখ:</span>
+            <div className="hidden md:flex flex-wrap items-center gap-2.5 pt-2 border-t border-[var(--color-border-subtle)] text-[12px]">
+              <span className="text-[var(--color-text-muted)] font-medium">কাস্টম তারিখ:</span>
               <input
                 type="date"
                 aria-label="শুরু তারিখ"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1 text-[12px] font-mono text-slate-900 dark:text-slate-100"
+                className="rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-1 text-[12px] font-mono text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               />
-              <span className="text-slate-400">থেকে</span>
+              <span className="text-[var(--color-text-muted)]">থেকে</span>
               <input
                 type="date"
                 aria-label="শেষ তারিখ"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="rounded-lg border border-slate-300/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950 px-2.5 py-1 text-[12px] font-mono text-slate-900 dark:text-slate-100"
+                className="rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-1 text-[12px] font-mono text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               />
             </div>
           )}
@@ -763,14 +763,14 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
           <div className="md:hidden relative">
             <Search
               size={13}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]"
             />
             <input
               type="text"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               placeholder="বিবরণ, গ্রাহক বা রেফারেন্স খুঁজুন..."
-              className="w-full rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/85 dark:bg-slate-950/75 pl-8 pr-3 py-1.5 text-[12.5px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+              className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] pl-8 pr-3 py-1.5 text-[12.5px] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
             />
           </div>
 
@@ -781,7 +781,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                 <button
                   type="button"
                   onClick={() => setTypeFilter('all')}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-900/8 dark:bg-white/10 text-slate-800 dark:text-slate-200 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white/[0.08] text-[var(--color-text-primary)] border border-[var(--color-border-subtle)] cursor-pointer"
                 >
                   <span>ধরন: {FIN_TYPE_LABELS_BN[typeFilter]}</span>
                   <X size={11} />
@@ -791,7 +791,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                 <button
                   type="button"
                   onClick={() => setAccountFilter('all')}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-900/8 dark:bg-white/10 text-slate-800 dark:text-slate-200 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white/[0.08] text-[var(--color-text-primary)] border border-[var(--color-border-subtle)] cursor-pointer"
                 >
                   <span>অ্যাকাউন্ট: {accountNameMap.get(accountFilter) || accountFilter}</span>
                   <X size={11} />
@@ -801,7 +801,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                 <button
                   type="button"
                   onClick={() => setCategoryFilter('all')}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#D4AF37]/20 text-amber-900 dark:text-[#E2C255] cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-gold-500/18 text-gold-300 border border-gold-500/35 cursor-pointer"
                 >
                   <span>ক্যাটাগরি: {categoryFilter}</span>
                   <X size={11} />
@@ -812,7 +812,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
         </section>
 
         {/* টাইমলাইন ফিড */}
-        <div className="fin-enter fin-enter-d2">
+        <div className="sm-page-enter">
           <FinTimelineFeed
             entries={visibleEntries}
             loading={loading}
@@ -826,14 +826,14 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
             onReverse={openReverseModal}
             onViewReceipt={setReceiptTarget}
             emptyState={
-              <div className="fin-glass-card rounded-3xl py-10 px-6 flex flex-col items-center text-center max-w-md mx-auto">
-                <div className="w-14 h-14 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/35 flex items-center justify-center text-[#93741E] dark:text-[#E2C255] mb-3.5">
+              <div className="sm-glass-card rounded-3xl py-10 px-6 flex flex-col items-center text-center max-w-md mx-auto">
+                <div className="w-14 h-14 rounded-2xl bg-gold-500/15 border border-gold-500/35 flex items-center justify-center text-gold-400 mb-3.5">
                   <BookOpenCheck size={26} />
                 </div>
-                <h3 className="text-[15px] font-bold text-slate-900 dark:text-white">
+                <h3 className="text-[15px] font-bold text-[var(--color-text-primary)]">
                   কোনো লেনদেন পাওয়া যায়নি
                 </h3>
-                <p className="mt-1 text-[13px] text-slate-500 dark:text-slate-400">
+                <p className="mt-1 text-[13px] text-[var(--color-text-muted)]">
                   {hasActiveFilters
                     ? 'এই ফিল্টারে কোনো লেনদেন নেই। তারিখ বা শর্ত বদলে আবার দেখুন।'
                     : 'এখনো কোনো লেনদেন লেডজারে যুক্ত হয়নি।'}
@@ -843,7 +843,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                     variant="secondary"
                     size="sm"
                     onClick={clearFilters}
-                    className="mt-4 fin-btn-motion"
+                    className="mt-4 sm-btn-press"
                   >
                     সব ফিল্টার মুছুন
                   </Button>
@@ -854,8 +854,8 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
         </div>
 
         {/* Cursor Pagination Footer */}
-        <div className="fin-glass-card rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
-          <span className="text-slate-600 dark:text-slate-400 tabular-nums">
+        <div className="sm-glass-card rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+          <span className="text-[var(--color-text-muted)] tabular-nums">
             পৃষ্ঠা {formatCountDisplay(pageIndex + 1, settings.numberFormat)} · দেখানো হচ্ছে{' '}
             {formatCountDisplay(visibleEntries.length, settings.numberFormat)}টি
           </span>
@@ -863,7 +863,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
             <Button
               variant="secondary"
               size="xs"
-              className="fin-btn-motion whitespace-nowrap"
+              className="sm-btn-press whitespace-nowrap"
               disabled={pageIndex === 0 || loading}
               onClick={handlePrevPage}
               leftIcon={<ChevronLeft size={13} />}
@@ -873,7 +873,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
             <Button
               variant="secondary"
               size="xs"
-              className="fin-btn-motion whitespace-nowrap"
+              className="sm-btn-press whitespace-nowrap"
               disabled={!hasMore || loading}
               onClick={handleNextPage}
               rightIcon={<ChevronRight size={13} />}
@@ -894,7 +894,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
       >
         <div className="space-y-4 text-[13px]">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-1.5">
               সময়কাল
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -903,10 +903,10 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                   key={p.id}
                   type="button"
                   onClick={() => applyDatePreset(p.id)}
-                  className={`px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-xl text-[12px] font-semibold cursor-pointer ${
                     datePreset === p.id
-                      ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                      ? 'bg-gold-500 text-dark-bg'
+                      : 'bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)] border border-[var(--color-border-primary)]'
                   }`}
                 >
                   {p.label}
@@ -917,7 +917,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
 
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+              <label className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-1">
                 শুরু তারিখ
               </label>
               <input
@@ -927,11 +927,11 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                   setDatePreset('custom');
                   setStartDate(e.target.value);
                 }}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[12px] font-mono"
+                className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-2 text-[12px] font-mono text-[var(--color-input-text)]"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+              <label className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-1">
                 শেষ তারিখ
               </label>
               <input
@@ -941,19 +941,19 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                   setDatePreset('custom');
                   setEndDate(e.target.value);
                 }}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[12px] font-mono"
+                className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-2 text-[12px] font-mono text-[var(--color-input-text)]"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-1">
               ধরন
             </label>
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as FinLedgerEntryType | 'all')}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px]"
+              className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-3 py-2 text-[13px] text-[var(--color-input-text)]"
             >
               {ENTRY_TYPE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -964,13 +964,13 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-1">
               অ্যাকাউন্ট
             </label>
             <select
               value={accountFilter}
               onChange={(e) => setAccountFilter(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px]"
+              className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-3 py-2 text-[13px] text-[var(--color-input-text)]"
             >
               <option value="all">সব অ্যাকাউন্ট</option>
               {accounts
@@ -985,13 +985,13 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-1">
               ক্যাটাগরি
             </label>
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[13px]"
+              className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-3 py-2 text-[13px] text-[var(--color-input-text)]"
             >
               <option value="all">সব ক্যাটাগরি</option>
               {allCategoryFilterOptions.map((c) => (
@@ -1002,7 +1002,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
             </select>
           </div>
 
-          <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-200 dark:border-slate-800">
+          <div className="pt-2 flex items-center justify-between gap-2 border-t border-[var(--color-border-subtle)]">
             <Button
               type="button"
               variant="ghost"
@@ -1036,24 +1036,24 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
       >
         <form onSubmit={handleConfirmReverse} className="space-y-3">
           {reverseError && (
-            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[12px] font-medium text-rose-800 dark:text-rose-300">
+            <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[12px] font-medium text-[var(--color-danger-text)]">
               {reverseError}
             </div>
           )}
 
           {reverseTarget && (
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1 text-[13px]">
-              <div className="font-semibold text-slate-900 dark:text-white">
+            <div className="p-3 rounded-xl bg-dark-bg/70 border border-[var(--color-border-primary)] space-y-1 text-[13px]">
+              <div className="font-semibold text-[var(--color-text-primary)]">
                 {reverseTarget.description}
               </div>
-              <div className="text-[12px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+              <div className="text-[12px] text-[var(--color-text-muted)] font-mono tabular-nums">
                 {formatFinDateLabel(reverseTarget.date, settings.numberFormat)} · {fmt(reverseTarget.totalDebit)}
               </div>
             </div>
           )}
 
           <div>
-            <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+            <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
               রিভার্সের কারণ *
             </label>
             <textarea
@@ -1062,22 +1062,22 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
               value={reverseReason}
               onChange={(e) => setReverseReason(e.target.value)}
               placeholder="কেন রিভার্স করছেন তা সংক্ষেপে লিখুন..."
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[13px] text-slate-900 dark:text-slate-100"
+              className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-2 text-[13px] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
             />
           </div>
 
           {reversePredictedNegativeAccounts.length > 0 && (
-            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-[12px]">
-              <div className="font-semibold text-rose-800 dark:text-rose-300">
+            <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] space-y-2 text-[12px]">
+              <div className="font-semibold text-[var(--color-danger-text)]">
                 সতর্কতা:{' '}
                 {reversePredictedNegativeAccounts.map((a) => `${a.name} → ${fmt(a.after)}`).join(', ')}
               </div>
-              <label className="inline-flex items-center gap-2 font-medium text-rose-900 dark:text-rose-200 cursor-pointer">
+              <label className="inline-flex items-center gap-2 font-medium text-[var(--color-danger-text)] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={reverseAllowOverdraft}
                   onChange={(e) => setReverseAllowOverdraft(e.target.checked)}
-                  className="rounded border-rose-400"
+                  className="rounded border-[var(--color-danger-border)] accent-rose-500"
                 />
                 <span>Super Admin ওভারড্রাফ্ট ওভাররাইড</span>
               </label>
@@ -1088,13 +1088,13 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                   value={reverseOverdraftReason}
                   onChange={(e) => setReverseOverdraftReason(e.target.value)}
                   placeholder="কারণ লিখুন (বাধ্যতামূলক)..."
-                  className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[12px]"
+                  className="w-full rounded-xl border border-[var(--color-danger-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-[12px] text-[var(--color-input-text)]"
                 />
               )}
             </div>
           )}
 
-          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--color-border-subtle)]">
             <Button type="button" variant="ghost" size="sm" onClick={() => setReverseTarget(null)}>
               বাতিল
             </Button>

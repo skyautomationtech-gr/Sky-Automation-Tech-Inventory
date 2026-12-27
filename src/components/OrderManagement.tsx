@@ -86,7 +86,7 @@ import {
   recordOrderPayCourierFeeTransaction,
   recordOrderReturnCourierCostTransaction,
 } from '../finance/salesPosting';
-import { useToast } from '../design-system';
+import { AnimatedNumber, useToast } from '../design-system';
 
 interface OrderManagementProps {
   user: UserProfile | null;
@@ -1394,13 +1394,13 @@ export default function OrderManagement({
     : paginatedOrders;
 
   return (
-    <div className="space-y-6">
+    <div className="sm-page-enter space-y-6">
       {/* Page Title */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="sm-glass-card rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <span className="text-sm font-mono font-bold text-amber-500 uppercase tracking-widest">Courier & Fulfillment Pipeline</span>
-          <h1 className="text-2xl font-black text-slate-950 font-sans uppercase tracking-tight">Order Desk</h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <span className="text-xs font-mono font-bold text-gold-400 uppercase tracking-widest">Courier & Fulfillment Pipeline</span>
+          <h1 className="text-2xl font-black text-[var(--color-text-primary)] font-sans uppercase tracking-tight mt-0.5">Order Desk</h1>
+          <p className="text-sm text-[var(--color-text-muted)] mt-1">
             Track customer sales channels, payments status, courier tracking dispatches, and trigger real-time stock counts.
           </p>
         </div>
@@ -1411,9 +1411,9 @@ export default function OrderManagement({
               resetWizard();
               setShowCreateModal(true);
             }}
-            className="inline-flex items-center gap-2 bg-slate-950 hover:bg-slate-900 text-amber-400 font-bold text-sm uppercase tracking-wider py-2.5 px-4 rounded-xl shadow-md transition-all cursor-pointer"
+            className="sm-btn-press inline-flex items-center justify-center gap-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-black text-sm uppercase tracking-wider py-2.5 px-5 rounded-xl shadow-md transition-all cursor-pointer shrink-0"
           >
-            <Plus size={14} />
+            <Plus size={15} />
             Create Sales Order
           </button>
         )}
@@ -1421,15 +1421,17 @@ export default function OrderManagement({
 
       {/* Notifications */}
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 p-4 rounded-2xl text-sm flex items-center gap-2.5 animate-pulse">
-          <AlertCircle size={16} className="text-red-500 flex-shrink-0" />
-          <span className="font-semibold">{error}</span>
+        <div className="bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] p-4 rounded-2xl text-sm flex items-center gap-2.5 animate-fade-in">
+          <AlertCircle size={16} className="flex-shrink-0" />
+          <span className="font-semibold flex-1">{error}</span>
+          <button type="button" onClick={() => setError('')} className="hover:opacity-70 cursor-pointer"><X size={14} /></button>
         </div>
       )}
       {success && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-2xl text-sm flex items-center gap-2.5 animate-pulse">
-          <CheckCircle size={16} className="text-emerald-500 flex-shrink-0" />
-          <span className="font-semibold">{success}</span>
+        <div className="bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-[var(--color-success-text)] p-4 rounded-2xl text-sm flex items-center gap-2.5 animate-fade-in">
+          <CheckCircle size={16} className="flex-shrink-0" />
+          <span className="font-semibold flex-1">{success}</span>
+          <button type="button" onClick={() => setSuccess('')} className="hover:opacity-70 cursor-pointer"><X size={14} /></button>
         </div>
       )}
 
@@ -1440,22 +1442,22 @@ export default function OrderManagement({
         <div className="lg:col-span-3 space-y-4">
           
           {/* Filtering Drawer / Form Row */}
-          <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-xs space-y-3">
+          <div className="sm-glass-card p-4 rounded-3xl space-y-3">
             <div className="flex flex-col sm:flex-row gap-3 items-center">
               <div className="relative w-full sm:flex-1">
-                <Search className="absolute left-3.5 top-2.5 text-slate-400" size={16} />
+                <Search className="absolute left-3.5 top-2.5 text-[var(--color-text-muted)]" size={16} />
                 <input
                   type="text"
                   placeholder="Search orders by customer name, phone, or Firestore UID..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 pl-10 pr-4 text-sm text-slate-800 focus:outline-hidden"
+                  className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 pl-10 pr-4 text-sm text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500 transition-colors"
                 />
               </div>
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="w-full sm:w-40 bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-700 focus:outline-hidden"
+                className="w-full sm:w-44 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-sm text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500 transition-colors"
               >
                 <option value="">All Statuses</option>
                 <option value="Pending">Pending</option>
@@ -1471,7 +1473,7 @@ export default function OrderManagement({
               <select
                 value={subBrandFilter}
                 onChange={(e) => setSubBrandFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-xl py-1.5 px-3 text-sm text-slate-700"
+                className="bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1.5 px-3 text-sm text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               >
                 <option value="">All Selling Brands</option>
                 {filterBrandOptions.map(sb => (
@@ -1483,7 +1485,7 @@ export default function OrderManagement({
               <select
                 value={salesChannelFilter}
                 onChange={(e) => setSalesChannelFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-xl py-1.5 px-3 text-sm text-slate-700"
+                className="bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1.5 px-3 text-sm text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               >
                 <option value="">Sales Channel</option>
                 <option value="Facebook">Facebook</option>
@@ -1498,7 +1500,7 @@ export default function OrderManagement({
               <select
                 value={courierFilter}
                 onChange={(e) => setCourierFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-xl py-1.5 px-3 text-sm text-slate-700"
+                className="bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1.5 px-3 text-sm text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               >
                 <option value="">Courier Desk</option>
                 <option value="Steadfast (Outside Dhaka)">Steadfast (Outside)</option>
@@ -1510,7 +1512,7 @@ export default function OrderManagement({
               <select
                 value={paymentStatusFilter}
                 onChange={(e) => setPaymentStatusFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-xl py-1.5 px-3 text-sm text-slate-700"
+                className="bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1.5 px-3 text-sm text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               >
                 <option value="">Payment Status</option>
                 <option value="Paid">Paid</option>
@@ -1519,20 +1521,20 @@ export default function OrderManagement({
               </select>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-slate-600">
-              <span className="font-semibold text-slate-500">Date Range:</span>
+            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-[var(--color-text-secondary)]">
+              <span className="font-semibold text-[var(--color-text-muted)]">Date Range:</span>
               <input
                 type="date"
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-xl py-1 px-2.5 text-xs text-slate-700"
+                className="bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1 px-2.5 text-xs text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               />
-              <span className="text-slate-400">to</span>
+              <span className="text-[var(--color-text-muted)]">to</span>
               <input
                 type="date"
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-xl py-1 px-2.5 text-xs text-slate-700"
+                className="bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1 px-2.5 text-xs text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               />
               {(dateFrom || dateTo) && (
                 <button
@@ -1541,7 +1543,7 @@ export default function OrderManagement({
                     setDateFrom('');
                     setDateTo('');
                   }}
-                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)] text-xs font-semibold cursor-pointer transition-colors"
                 >
                   Clear Dates
                 </button>
@@ -1550,17 +1552,20 @@ export default function OrderManagement({
           </div>
 
           {/* Orders List Desk */}
-          <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+          <div className="sm-glass-card rounded-3xl overflow-hidden">
             {loading ? (
-              <div className="p-12 text-center flex flex-col items-center justify-center space-y-3">
-                <div className="w-8 h-8 border-3 border-amber-400 border-t-transparent rounded-full animate-spin" />
-                <span className="text-sm font-mono text-slate-400 uppercase tracking-widest">SYNCING SALES LEDGERS...</span>
+              <div className="p-6 space-y-3">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <div key={n} className="sm-skeleton h-14 w-full rounded-2xl" />
+                ))}
               </div>
             ) : filteredOrders.length === 0 ? (
-              <div className="p-12 text-center text-slate-400 flex flex-col items-center justify-center">
-                <Package size={36} className="text-slate-300 mb-2" />
-                <span className="text-sm font-mono uppercase tracking-wider font-bold">No Invoices Found</span>
-                <p className="text-sm text-slate-400 mt-1">
+              <div className="p-12 text-center text-[var(--color-text-muted)] flex flex-col items-center justify-center">
+                <div className="w-14 h-14 rounded-2xl bg-[var(--color-surface-muted)]/70 border border-[var(--color-border-primary)] flex items-center justify-center mb-3">
+                  <Package size={28} className="text-gold-400/70" />
+                </div>
+                <span className="text-sm font-mono uppercase tracking-wider font-bold text-[var(--color-text-secondary)]">No Orders Found</span>
+                <p className="text-xs text-[var(--color-text-muted)] mt-1">
                   Adjust your search inputs or click "Create Sales Order" to start.
                 </p>
               </div>
@@ -1571,58 +1576,62 @@ export default function OrderManagement({
                 className={`overflow-x-auto ${vOrders.isVirtualized ? 'max-h-[620px] overflow-y-auto' : ''}`}
               >
                 <table className="w-full border-collapse text-left">
-                  <thead className="sticky top-0 z-10 bg-slate-50">
-                    <tr className="bg-slate-50 border-b border-slate-100 text-sm font-black uppercase tracking-wider text-slate-400">
-                      <th className="py-3 px-4">Order UID & Date</th>
-                      <th className="py-3 px-4">Client</th>
-                      <th className="py-3 px-4 text-center">Brand</th>
-                      <th className="py-3 px-4 text-center">Items</th>
-                      <th className="py-3 px-4 text-right">Total (৳)</th>
-                      <th className="py-3 px-4 text-center">Fulfillment</th>
-                      <th className="py-3 px-4 text-center">Payment</th>
-                      <th className="py-3 px-4"></th>
+                  <thead className="sticky top-0 z-10 bg-[var(--color-table-header-bg)]/95 backdrop-blur-md">
+                    <tr className="border-b border-[var(--color-border-primary)] text-xs font-black uppercase tracking-wider text-[var(--color-table-header-text)]">
+                      <th className="py-3.5 px-4">Order UID & Date</th>
+                      <th className="py-3.5 px-4">Client</th>
+                      <th className="py-3.5 px-4 text-center">Brand</th>
+                      <th className="py-3.5 px-4 text-center">Items</th>
+                      <th className="py-3.5 px-4 text-right">Total (৳)</th>
+                      <th className="py-3.5 px-4 text-center">Fulfillment</th>
+                      <th className="py-3.5 px-4 text-center">Payment</th>
+                      <th className="py-3.5 px-4"></th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-50 text-sm">
+                  <tbody className="divide-y divide-[var(--color-border-subtle)] text-sm">
                     {vOrders.isVirtualized && vOrders.topSpacerPx > 0 && (
                       <tr>
                         <td colSpan={8} style={{ height: `${vOrders.topSpacerPx}px`, padding: 0, border: 0 }} />
                       </tr>
                     )}
-                    {renderedOrders.map((order) => {
+                    {renderedOrders.map((order, idx) => {
                       const itemCount = order.items.reduce((acc, i) => acc + i.qty, 0);
                       let totalCost = 0;
                       (order.items || []).forEach(it => {
                         totalCost += resolveOrderItemUnitCost(it) * (Number(it.qty) || 1);
                       });
                       const profit = (Number(order.totalAmount) || 0) - totalCost;
+                      const isSelected = selectedOrder?.id === order.id;
                       return (
                         <tr
                           key={order.id}
+                          style={{ animationDelay: `${Math.min(idx, 10) * 18}ms` }}
                           onClick={() => {
                             setSelectedOrder(order);
                             setTrackingNumberForm(order.courierTrackingNumber || '');
                             setEditingTracking(false);
                           }}
-                          className={`hover:bg-slate-50/50 transition-colors cursor-pointer ${selectedOrder?.id === order.id ? 'bg-amber-50/25 font-semibold' : ''}`}
+                          className={`sm-stagger-item hover:bg-[var(--color-table-row-hover)] transition-colors cursor-pointer ${
+                            isSelected ? 'bg-gold-500/12 border-l-2 border-l-gold-500' : ''
+                          }`}
                         >
                           <td className="py-3 px-4">
                             <div className="flex flex-col gap-0.5">
                               <div className="flex items-center gap-1.5">
-                                <span className="font-mono font-black text-slate-900 uppercase">#{order.id.substring(0, 8)}</span>
+                                <span className={`font-mono font-black uppercase ${isSelected ? 'text-gold-400' : 'text-[var(--color-text-primary)]'}`}>#{order.id.substring(0, 8)}</span>
                                 {profit < 0 && (
-                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-black bg-red-100 text-red-700 border border-red-300 uppercase">
+                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-black bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] uppercase">
                                     Loss
                                   </span>
                                 )}
                               </div>
-                              <span className="text-sm text-slate-400 font-mono">{new Date(order.createdAt).toLocaleDateString()}</span>
+                              <span className="text-xs text-[var(--color-text-muted)] font-mono">{new Date(order.createdAt).toLocaleDateString()}</span>
                             </div>
                           </td>
                           <td className="py-3 px-4">
                             <div className="flex flex-col gap-0.5">
-                              <span className="font-semibold text-slate-800">{order.customerName}</span>
-                              <span className="text-sm text-slate-400 font-mono">{order.customerPhone}</span>
+                              <span className="font-semibold text-[var(--color-text-primary)]">{order.customerName}</span>
+                              <span className="text-xs text-[var(--color-text-muted)] font-mono">{order.customerPhone}</span>
                             </div>
                           </td>
                           <td className="py-3 px-4 text-center">
@@ -1639,22 +1648,22 @@ export default function OrderManagement({
                             })()}
                             {order.source === 'pre_order' && (
                               <div className="mt-1">
-                                <span className="inline-block text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                                <span className="inline-block text-[9px] font-bold px-1.5 py-0.5 rounded bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]">
                                   {order.preOrderNumber || 'PO'}
                                 </span>
                               </div>
                             )}
                           </td>
-                          <td className="py-3 px-4 text-center font-mono font-bold text-slate-600">
+                          <td className="py-3 px-4 text-center font-mono font-bold text-[var(--color-text-secondary)]">
                             {itemCount}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono font-black text-slate-950">
+                          <td className="py-3 px-4 text-right font-mono font-black text-gold-400">
                             <div>৳{order.totalAmount.toLocaleString()}</div>
                             {(() => {
                               const courierCalc = computeStaffCourierDue(order);
                               if (!courierCalc.isOwnDelivery && courierCalc.codAmount > 0 && order.status !== 'Returned/Cancelled') {
                                 return (
-                                  <div className="text-[10px] font-bold text-indigo-700 mt-0.5">
+                                  <div className="text-[10px] font-bold text-[var(--color-info-text)] mt-0.5">
                                     Courier due: ৳{courierCalc.courierRemit.toLocaleString()}
                                   </div>
                                 );
@@ -1663,11 +1672,11 @@ export default function OrderManagement({
                             })()}
                           </td>
                           <td className="py-3 px-4 text-center">
-                            <span className={`inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full ${
-                              order.status === 'Delivered' ? 'bg-emerald-100 text-emerald-800' :
-                              order.status === 'Returned/Cancelled' ? 'bg-red-50 text-red-700 border border-red-100' :
-                              order.status === 'Pending' ? 'bg-amber-100 text-amber-800' :
-                              'bg-slate-100 text-slate-700'
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full border transition-colors ${
+                              order.status === 'Delivered' ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]' :
+                              order.status === 'Returned/Cancelled' ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]' :
+                              order.status === 'Pending' ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border-[var(--color-warning-border)]' :
+                              'bg-[var(--color-info-bg)] text-[var(--color-info-text)] border-[var(--color-info-border)]'
                             }`}>
                               {order.status === 'Pending' && <Clock size={10} />}
                               {order.status === 'Confirmed' && <Check size={10} />}
@@ -1678,10 +1687,10 @@ export default function OrderManagement({
                             </span>
                           </td>
                           <td className="py-3 px-4 text-center">
-                            <span className={`inline-block text-[9px] font-bold px-1.5 py-0.5 rounded-sm ${
-                              order.paymentStatus === 'Paid' ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' :
-                              order.paymentStatus === 'Due' ? 'bg-red-50 text-red-700 border border-red-100' :
-                              'bg-amber-50 text-amber-700 border border-amber-100'
+                            <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border transition-colors ${
+                              order.paymentStatus === 'Paid' ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]' :
+                              order.paymentStatus === 'Due' ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]' :
+                              'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border-[var(--color-warning-border)]'
                             }`}>
                               {order.paymentStatus}
                             </span>
@@ -1695,11 +1704,11 @@ export default function OrderManagement({
                                   handleOpenEditModal(order);
                                 }}
                                 title="Edit Order Details & Prices"
-                                className="p-1.5 hover:bg-amber-100 text-slate-400 hover:text-amber-800 rounded-lg transition-colors cursor-pointer"
+                                className="sm-btn-press p-1.5 hover:bg-gold-500/15 text-[var(--color-text-muted)] hover:text-gold-400 rounded-lg transition-colors cursor-pointer"
                               >
                                 <Edit size={14} />
                               </button>
-                              <ChevronRight size={16} className="text-slate-300" />
+                              <ChevronRight size={16} className={isSelected ? 'text-gold-400' : 'text-[var(--color-text-muted)]'} />
                             </div>
                           </td>
                         </tr>
@@ -1712,7 +1721,7 @@ export default function OrderManagement({
                     )}
                   </tbody>
                 </table>
-                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-slate-100 bg-slate-50/50 text-xs text-slate-600">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-[var(--color-border-primary)] bg-[var(--color-surface-muted)]/50 text-xs text-[var(--color-text-secondary)]">
                   <span>
                     Showing {pageSizeChoice === 'all' ? `1–${filteredOrders.length}` : `${(safePage - 1) * pageSize + 1}–${Math.min(safePage * pageSize, filteredOrders.length)}`} of {filteredOrders.length} loaded
                     {totalOrdersCount > orders.length ? ` (${totalOrdersCount} total)` : ''}
@@ -1724,7 +1733,7 @@ export default function OrderManagement({
                         setPageSizeChoice(e.target.value as '25' | '100' | 'all');
                         setCurrentPage(1);
                       }}
-                      className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-input-bg)] text-[var(--color-input-text)] text-xs font-semibold cursor-pointer"
                     >
                       <option value="25">25 / page</option>
                       <option value="100">100 / page</option>
@@ -1736,16 +1745,16 @@ export default function OrderManagement({
                           type="button"
                           disabled={safePage <= 1}
                           onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+                          className="px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] text-[var(--color-text-primary)] disabled:opacity-40 cursor-pointer font-semibold hover:bg-[var(--color-surface-card-hover)] transition-colors"
                         >
                           Prev
                         </button>
-                        <span className="font-mono font-bold">Page {safePage}/{totalPages}</span>
+                        <span className="font-mono font-bold text-[var(--color-text-primary)]">Page {safePage}/{totalPages}</span>
                         <button
                           type="button"
                           disabled={safePage >= totalPages}
                           onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+                          className="px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] text-[var(--color-text-primary)] disabled:opacity-40 cursor-pointer font-semibold hover:bg-[var(--color-surface-card-hover)] transition-colors"
                         >
                           Next
                         </button>
@@ -1756,7 +1765,7 @@ export default function OrderManagement({
                         type="button"
                         disabled={loadingMore}
                         onClick={handleLoadMoreOrders}
-                        className="px-2.5 py-1 rounded-lg bg-slate-900 text-amber-400 font-bold cursor-pointer disabled:opacity-50"
+                        className="sm-btn-press px-3 py-1 rounded-lg bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold cursor-pointer disabled:opacity-50 transition-colors"
                       >
                         {loadingMore ? 'Loading...' : 'Load Older (+100)'}
                       </button>
@@ -1771,23 +1780,23 @@ export default function OrderManagement({
         {/* Right 1 Column - Order Detail View & Status Machine */}
         <div className="lg:col-span-1">
           {selectedOrder ? (
-            <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden space-y-5">
+            <div className="sm-glass-card rounded-3xl overflow-hidden space-y-5 animate-fade-in">
               
               {/* Header Details Card */}
-              <div className="bg-slate-950 p-6 text-white space-y-4">
-                <div className="flex justify-between items-start">
+              <div className="bg-[var(--color-surface-muted)]/75 border-b border-[var(--color-border-primary)] p-5 sm:p-6 space-y-4">
+                <div className="flex justify-between items-start gap-2">
                   <div>
-                    <span className="text-[9px] font-mono tracking-widest text-slate-400 block uppercase">SALES RECORD</span>
+                    <span className="text-[10px] font-mono tracking-widest text-[var(--color-text-muted)] block uppercase">SALES RECORD</span>
                     <div className="flex items-center gap-2 mt-1 flex-wrap">
-                      <h3 className="font-black font-sans text-base text-amber-400">#{selectedOrder.id.substring(0, 12).toUpperCase()}</h3>
+                      <h3 className="font-black font-sans text-base text-gold-400">#{selectedOrder.id.substring(0, 12).toUpperCase()}</h3>
                       {selectedOrder.source === 'pre_order' && (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]">
                           Pre-Order {selectedOrder.preOrderNumber || ''}
                         </span>
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-col items-end gap-1">
                     {(() => {
                       let totalCost = 0;
                       (selectedOrder.items || []).forEach(it => {
@@ -1795,38 +1804,40 @@ export default function OrderManagement({
                       });
                       const profit = (Number(selectedOrder.totalAmount) || 0) - totalCost;
                       return profit < 0 ? (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-mono font-black bg-red-500/20 text-red-300 border border-red-500/40 uppercase">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-mono font-black bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] uppercase">
                           LOSS: -৳{Math.abs(profit).toLocaleString()}
                         </span>
                       ) : null;
                     })()}
-                    <span className={`text-sm font-mono font-bold px-2 py-0.5 rounded-sm ${
-                      selectedOrder.status === 'Delivered' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' :
-                      selectedOrder.status === 'Returned/Cancelled' ? 'bg-red-500/20 text-red-300 border border-red-500/30' :
-                      'bg-slate-800 text-slate-300'
+                    <span className={`text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border ${
+                      selectedOrder.status === 'Delivered' ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]' :
+                      selectedOrder.status === 'Returned/Cancelled' ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]' :
+                      'bg-[var(--color-info-bg)] text-[var(--color-info-text)] border-[var(--color-info-border)]'
                     }`}>
                       {selectedOrder.status.toUpperCase()}
                     </span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4 border-t border-slate-800 pt-4 font-mono text-sm">
+                <div className="grid grid-cols-2 gap-4 border-t border-[var(--color-border-primary)] pt-4 font-mono text-sm">
                   <div>
-                    <span className="text-[9px] uppercase text-slate-500 font-bold block">Grand Total</span>
-                    <span className="text-sm font-black text-white">৳{selectedOrder.totalAmount.toLocaleString()}</span>
+                    <span className="text-[10px] uppercase text-[var(--color-text-muted)] font-bold block">Grand Total</span>
+                    <AnimatedNumber value={selectedOrder.totalAmount} prefix="৳" className="text-base font-black text-[var(--color-text-primary)]" />
                   </div>
                   <div>
-                    <span className="text-[9px] uppercase text-slate-500 font-bold block">Status Paid</span>
-                    <span className={`text-sm font-black ${selectedOrder.amountDue === 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
-                      ৳{selectedOrder.amountPaid.toLocaleString()}
-                    </span>
+                    <span className="text-[10px] uppercase text-[var(--color-text-muted)] font-bold block">Status Paid</span>
+                    <AnimatedNumber
+                      value={selectedOrder.amountPaid}
+                      prefix="৳"
+                      className={`text-base font-black ${selectedOrder.amountDue === 0 ? 'text-[var(--color-success-text)]' : 'text-gold-400'}`}
+                    />
                   </div>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => handleOpenEditModal(selectedOrder)}
-                  className="w-full py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all mt-2"
+                  className="sm-btn-press w-full py-2.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-black text-xs uppercase tracking-wider rounded-xl shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all mt-2"
                 >
                   <Edit size={14} /> Edit Order (অর্ডার ও প্রাইস এডিট)
                 </button>
@@ -1834,8 +1845,8 @@ export default function OrderManagement({
 
               {/* Status transition Controls */}
               <div className="px-6 space-y-3">
-                <h4 className="text-sm font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5 border-b border-slate-100 pb-1.5">
-                  <Activity size={12} className="text-amber-500" />
+                <h4 className="text-xs font-black uppercase tracking-wider text-[var(--color-text-muted)] flex items-center gap-1.5 border-b border-[var(--color-border-primary)] pb-1.5">
+                  <Activity size={13} className="text-gold-400" />
                   State Control Matrix
                 </h4>
 
@@ -1845,7 +1856,7 @@ export default function OrderManagement({
                     <button
                       onClick={() => handleAdvanceStatus('Confirmed')}
                       disabled={submitting}
-                      className="w-full py-2.5 bg-slate-950 hover:bg-slate-900 text-amber-400 font-bold text-sm uppercase tracking-wider rounded-xl shadow-xs transition-all cursor-pointer"
+                      className="sm-btn-press w-full py-2.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-black text-xs uppercase tracking-wider rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
                     >
                       Deduct Stock & Confirm Order
                     </button>
@@ -1855,7 +1866,7 @@ export default function OrderManagement({
                     <button
                       onClick={() => handleAdvanceStatus('Packed')}
                       disabled={submitting}
-                      className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm uppercase tracking-wider rounded-xl cursor-pointer"
+                      className="sm-btn-press w-full py-2.5 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-gold-500/40 text-gold-400 font-bold text-xs uppercase tracking-wider rounded-xl cursor-pointer transition-colors disabled:opacity-50"
                     >
                       Mark as Packed
                     </button>
@@ -1865,7 +1876,7 @@ export default function OrderManagement({
                     <button
                       onClick={() => handleAdvanceStatus('Shipped')}
                       disabled={submitting}
-                      className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm uppercase tracking-wider rounded-xl cursor-pointer"
+                      className="sm-btn-press w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl cursor-pointer transition-colors disabled:opacity-50"
                     >
                       Ready for Dispatch (Ship)
                     </button>
@@ -1876,7 +1887,7 @@ export default function OrderManagement({
                       <button
                         onClick={() => handleAdvanceStatus('Delivered')}
                         disabled={submitting}
-                        className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm uppercase tracking-wider rounded-xl cursor-pointer"
+                        className="sm-btn-press w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl cursor-pointer transition-colors disabled:opacity-50"
                       >
                         Confirm Successful Delivery
                       </button>
@@ -1888,7 +1899,7 @@ export default function OrderManagement({
                     <button
                       onClick={() => handleAdvanceStatus('Returned/Cancelled')}
                       disabled={submitting}
-                      className="w-full py-2 bg-red-50 hover:bg-red-100 text-red-700 font-bold text-sm uppercase tracking-wide rounded-xl border border-red-200 cursor-pointer"
+                      className="sm-btn-press w-full py-2 bg-[var(--color-danger-bg)] hover:bg-red-500/25 text-[var(--color-danger-text)] font-bold text-xs uppercase tracking-wide rounded-xl border border-[var(--color-danger-border)] cursor-pointer transition-colors disabled:opacity-50"
                     >
                       Cancel Sales Order (Restore Stock)
                     </button>
@@ -1898,7 +1909,7 @@ export default function OrderManagement({
                     <button
                       onClick={() => handleAdvanceStatus('Returned/Cancelled')}
                       disabled={submitting}
-                      className="w-full py-2 bg-orange-50 hover:bg-orange-100 text-orange-700 font-bold text-sm uppercase tracking-wide rounded-xl border border-orange-200 cursor-pointer"
+                      className="sm-btn-press w-full py-2 bg-[var(--color-warning-bg)] hover:bg-amber-500/25 text-[var(--color-warning-text)] font-bold text-xs uppercase tracking-wide rounded-xl border border-[var(--color-warning-border)] cursor-pointer transition-colors disabled:opacity-50"
                     >
                       Return Delivered Goods (Restock)
                     </button>
@@ -1907,8 +1918,8 @@ export default function OrderManagement({
 
                 {/* Tracking Code Editor */}
                 {['Shipped', 'Delivered'].includes(selectedOrder.status) && (
-                  <div className="bg-slate-50 p-3 rounded-2xl border border-slate-100 space-y-2 text-sm">
-                    <span className="font-bold text-slate-500 uppercase tracking-wide text-[9px] block">Courier tracking reference</span>
+                  <div className="bg-[var(--color-surface-muted)]/55 p-3 rounded-2xl border border-[var(--color-border-primary)] space-y-2 text-sm">
+                    <span className="font-bold text-[var(--color-text-muted)] uppercase tracking-wide text-[10px] block">Courier tracking reference</span>
                     {editingTracking ? (
                       <div className="flex gap-2">
                         <input
@@ -1916,32 +1927,32 @@ export default function OrderManagement({
                           value={trackingNumberForm}
                           onChange={(e) => setTrackingNumberForm(e.target.value)}
                           placeholder="Tracking #..."
-                          className="flex-1 bg-white border border-slate-200 rounded-lg px-2 py-1 text-sm"
+                          className="flex-1 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] rounded-lg px-2 py-1 text-sm focus:outline-hidden focus:border-gold-500"
                         />
                         <button
                           onClick={handleSaveTrackingNumber}
                           disabled={submitting}
-                          className="bg-slate-900 text-amber-400 px-3 py-1 rounded-lg font-bold text-sm"
+                          className="bg-gold-500 text-dark-bg px-3 py-1 rounded-lg font-bold text-xs cursor-pointer"
                         >
                           Save
                         </button>
                         <button
                           onClick={() => setEditingTracking(false)}
-                          className="bg-slate-200 text-slate-700 px-2 py-1 rounded-lg text-sm"
+                          className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] px-2 py-1 rounded-lg text-xs cursor-pointer"
                         >
                           X
                         </button>
                       </div>
                     ) : (
                       <div className="flex items-center justify-between">
-                        <span className="font-mono font-black text-slate-800">
-                          {selectedOrder.courierTrackingNumber || <span className="text-slate-300 italic">No Tracking Assigned</span>}
+                        <span className="font-mono font-black text-[var(--color-text-primary)]">
+                          {selectedOrder.courierTrackingNumber || <span className="text-[var(--color-text-muted)] italic">No Tracking Assigned</span>}
                         </span>
                         <button
                           onClick={() => setEditingTracking(true)}
-                          className="text-amber-600 hover:text-amber-700 font-bold text-sm flex items-center gap-0.5"
+                          className="text-gold-400 hover:text-gold-300 font-bold text-xs flex items-center gap-0.5 cursor-pointer"
                         >
-                          <Edit size={10} /> Edit Code
+                          <Edit size={11} /> Edit Code
                         </button>
                       </div>
                     )}
@@ -1951,33 +1962,35 @@ export default function OrderManagement({
 
               {/* Billing, Invoice & Cash Collection */}
               <div className="px-6 space-y-4 text-sm">
-                <div className="space-y-2 border-t border-slate-100 pt-4">
-                  <h5 className="font-bold text-slate-400 uppercase text-[9px] tracking-wider flex items-center gap-1.5">
-                    <DollarSign size={11} className="text-[#D4AF37]" />
+                <div className="space-y-2 border-t border-[var(--color-border-primary)] pt-4">
+                  <h5 className="font-bold text-[var(--color-text-muted)] uppercase text-[10px] tracking-wider flex items-center gap-1.5">
+                    <DollarSign size={12} className="text-gold-400" />
                     Billing & Invoicing
                   </h5>
-                  <div className="p-3 bg-slate-50 border border-slate-100 rounded-2xl space-y-3">
+                  <div className="p-3.5 bg-[var(--color-surface-muted)]/55 border border-[var(--color-border-primary)] rounded-2xl space-y-3">
                     <div className="flex justify-between items-center">
-                      <span className="font-semibold text-slate-700">Payment Status:</span>
-                      <span className={`inline-block text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                      <span className="font-semibold text-[var(--color-text-secondary)]">Payment Status:</span>
+                      <span className={`inline-block text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full border ${
                         selectedOrder.paymentStatus === 'Paid'
-                          ? 'bg-emerald-100 text-emerald-800'
+                          ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]'
                           : selectedOrder.paymentStatus === 'Partial'
-                            ? 'bg-yellow-100 text-yellow-800'
-                            : 'bg-red-100 text-red-800'
+                            ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border-[var(--color-warning-border)]'
+                            : 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]'
                       }`}>
                         {selectedOrder.paymentStatus}
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-sm font-mono border-t border-slate-200/50 pt-2.5">
+                    <div className="grid grid-cols-2 gap-2 text-sm font-mono border-t border-[var(--color-border-subtle)] pt-2.5">
                       <div>
-                        <span className="text-[9px] uppercase text-slate-400 font-bold block">Paid</span>
-                        <span className="font-black text-emerald-600">৳{selectedOrder.amountPaid.toLocaleString()}</span>
+                        <span className="text-[10px] uppercase text-[var(--color-text-muted)] font-bold block">Paid</span>
+                        <span className="font-black text-[var(--color-success-text)]">৳{selectedOrder.amountPaid.toLocaleString()}</span>
                       </div>
                       <div>
-                        <span className="text-[9px] uppercase text-slate-400 font-bold block">Outstanding</span>
-                        <span className="font-black text-red-600">৳{selectedOrder.amountDue.toLocaleString()}</span>
+                        <span className="text-[10px] uppercase text-[var(--color-text-muted)] font-bold block">Outstanding</span>
+                        <span className={`font-black ${selectedOrder.amountDue > 0 ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-secondary)]'}`}>
+                          ৳{selectedOrder.amountDue.toLocaleString()}
+                        </span>
                       </div>
                     </div>
 
@@ -1986,16 +1999,16 @@ export default function OrderManagement({
                       if (selectedOrder.status === 'Returned/Cancelled') return null;
                       if (!calc.isOwnDelivery && calc.codAmount > 0) {
                         return (
-                          <div className="p-2.5 rounded-xl bg-indigo-50/80 border border-indigo-200/80 text-xs space-y-0.5">
-                            <div className="flex items-center justify-between font-bold text-indigo-900">
+                          <div className="p-2.5 rounded-xl bg-[var(--color-info-bg)] border border-[var(--color-info-border)] text-xs space-y-0.5">
+                            <div className="flex items-center justify-between font-bold text-[var(--color-info-text)]">
                               <span>Courier due ({calc.courierName})</span>
                               <span className="font-mono">৳{calc.courierRemit.toLocaleString()}</span>
                             </div>
-                            <div className="text-[10px] text-indigo-700">
+                            <div className="text-[10px] text-[var(--color-text-secondary)]">
                               COD ৳{calc.codAmount.toLocaleString()} − Fee ৳{calc.courierFeeActual.toLocaleString()} (Customer invoice: ৳{calc.invoiceTotal.toLocaleString()})
                             </div>
                             {calc.courierShortfallPayable > 0 && (
-                              <div className="text-[10px] font-bold text-rose-700">
+                              <div className="text-[10px] font-bold text-[var(--color-danger-text)]">
                                 Shortfall owed to courier: ৳{calc.courierShortfallPayable.toLocaleString()}
                               </div>
                             )}
@@ -2004,14 +2017,14 @@ export default function OrderManagement({
                       }
                       if (!calc.isOwnDelivery && calc.codAmount === 0 && (calc.deliveryChargeBilled > 0 || calc.courierFeeActual > 0)) {
                         return (
-                          <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200/80 text-xs text-amber-900">
+                          <div className="p-2.5 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)]">
                             <span className="font-bold">Prepaid Order (COD ৳0)</span> · Billed delivery ৳{calc.deliveryChargeBilled.toLocaleString()}
                           </div>
                         );
                       }
                       if (calc.isOwnDelivery) {
                         return (
-                          <div className="p-2 rounded-xl bg-slate-100 border border-slate-200 text-[11px] text-slate-700">
+                          <div className="p-2 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[11px] text-[var(--color-text-secondary)]">
                             Own Delivery (Sky Express · ৳0 courier fee)
                           </div>
                         );
@@ -2019,17 +2032,17 @@ export default function OrderManagement({
                       return null;
                     })()}
 
-                    <div className="flex flex-col gap-2 pt-2 border-t border-slate-200/50">
+                    <div className="flex flex-col gap-2 pt-2 border-t border-[var(--color-border-subtle)]">
                       {selectedOrder.invoiceId ? (
-                        <div className="bg-amber-50/40 p-2 rounded-xl border border-amber-100/30 flex items-center justify-between">
-                          <span className="font-mono text-sm text-amber-700 font-bold">✓ Invoice Linked</span>
-                          <span className="text-[9px] font-mono text-slate-400">({selectedOrder.invoiceId.substring(0, 8).toUpperCase()})</span>
+                        <div className="bg-gold-500/12 p-2.5 rounded-xl border border-gold-500/35 flex items-center justify-between">
+                          <span className="font-mono text-xs text-gold-400 font-bold">✓ Invoice Linked</span>
+                          <span className="text-[10px] font-mono text-[var(--color-text-muted)]">({selectedOrder.invoiceId.substring(0, 8).toUpperCase()})</span>
                         </div>
                       ) : (
                         <button
                           onClick={handleManualGenerateInvoice}
                           disabled={invoiceGenerating}
-                          className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-[#D4AF37] font-bold rounded-xl transition-all text-center cursor-pointer flex items-center justify-center gap-1"
+                          className="sm-btn-press w-full py-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-black rounded-xl transition-all text-center cursor-pointer flex items-center justify-center gap-1 disabled:opacity-50"
                         >
                           {invoiceGenerating ? 'Generating...' : 'Generate Invoice'}
                         </button>
@@ -2042,7 +2055,7 @@ export default function OrderManagement({
                             setPaymentMethod('Cash');
                             setShowPaymentModal(true);
                           }}
-                          className="w-full py-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold rounded-xl transition-all text-center cursor-pointer flex items-center justify-center gap-1"
+                          className="sm-btn-press w-full py-2 bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] font-bold rounded-xl transition-all text-center cursor-pointer flex items-center justify-center gap-1"
                         >
                           Record Partial Payment
                         </button>
@@ -2064,18 +2077,18 @@ export default function OrderManagement({
                           selectedOrder.status === 'Returned/Cancelled' && (selectedOrder.returnCourierCost || 0) > 0;
 
                         return (
-                          <div className="pt-2 mt-1 border-t border-slate-200/60 space-y-1.5">
+                          <div className="pt-2 mt-1 border-t border-[var(--color-border-subtle)] space-y-1.5">
                             {canPayCourierFee && (
                               <button
                                 type="button"
                                 onClick={openPayCourierModal}
-                                className="w-full py-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-bold rounded-xl text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                                className="sm-btn-press w-full py-2 bg-[var(--color-info-bg)] hover:bg-blue-500/25 border border-[var(--color-info-border)] text-[var(--color-info-text)] font-bold rounded-xl text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
                               >
                                 <Truck size={13} /> Pay courier fee
                               </button>
                             )}
                             {courierFeeAlreadyPaid && (
-                              <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800">
+                              <div className="px-2.5 py-1.5 rounded-lg bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-[11px] font-bold text-[var(--color-success-text)]">
                                 ✓ Courier fee paid: ৳{Number(selectedOrder.courierFeePaid).toLocaleString()}
                               </div>
                             )}
@@ -2084,13 +2097,13 @@ export default function OrderManagement({
                               <button
                                 type="button"
                                 onClick={openReturnCostModal}
-                                className="w-full py-2 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 font-bold rounded-xl text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                                className="sm-btn-press w-full py-2 bg-[var(--color-danger-bg)] hover:bg-red-500/25 border border-[var(--color-danger-border)] text-[var(--color-danger-text)] font-bold rounded-xl text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
                               >
                                 <RotateCcw size={13} /> Return courier cost
                               </button>
                             )}
                             {returnCostAlreadyLogged && (
-                              <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800">
+                              <div className="px-2.5 py-1.5 rounded-lg bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[11px] font-bold text-[var(--color-warning-text)]">
                                 ✓ Return courier cost: ৳{Number(selectedOrder.returnCourierCost).toLocaleString()}
                               </div>
                             )}
@@ -2099,7 +2112,7 @@ export default function OrderManagement({
                               type="button"
                               disabled={manualPostingOrder}
                               onClick={handleManualPostOrderToFinance}
-                              className="w-full py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 font-bold rounded-xl text-[11px] transition-all cursor-pointer disabled:opacity-50"
+                              className="w-full py-1.5 bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] font-bold rounded-xl text-[11px] transition-all cursor-pointer disabled:opacity-50"
                             >
                               {manualPostingOrder ? 'Posting to Finance...' : 'Post / Sync to Finance Ledger'}
                             </button>
@@ -2113,18 +2126,18 @@ export default function OrderManagement({
                 {/* Cash Collections Log */}
                 {selectedOrder.paymentHistory && selectedOrder.paymentHistory.length > 0 && (
                   <div className="space-y-2">
-                    <h5 className="font-bold text-slate-400 uppercase text-[9px] tracking-wider">Payment History log</h5>
-                    <div className="bg-slate-50 border border-slate-100 rounded-2xl p-3 space-y-2 max-h-36 overflow-y-auto">
+                    <h5 className="font-bold text-[var(--color-text-muted)] uppercase text-[10px] tracking-wider">Payment History log</h5>
+                    <div className="bg-[var(--color-surface-muted)]/55 border border-[var(--color-border-primary)] rounded-2xl p-3 space-y-2 max-h-36 overflow-y-auto">
                       {selectedOrder.paymentHistory.map((ph, idx) => (
-                        <div key={idx} className="flex justify-between items-center text-sm border-b border-slate-100 last:border-0 pb-1.5 last:pb-0">
+                        <div key={idx} className="flex justify-between items-center text-sm border-b border-[var(--color-border-subtle)] last:border-0 pb-1.5 last:pb-0">
                           <div>
-                            <p className="font-semibold text-slate-700">৳{ph.amount.toLocaleString()} ({ph.label || ph.method})</p>
-                            <p className="text-[8px] text-slate-400">By {ph.recordedBy}</p>
+                            <p className="font-semibold text-[var(--color-text-primary)]">৳{ph.amount.toLocaleString()} ({ph.label || ph.method})</p>
+                            <p className="text-[10px] text-[var(--color-text-muted)]">By {ph.recordedBy}</p>
                           </div>
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-slate-400">{new Date(ph.date).toLocaleDateString('en-GB')}</span>
+                            <span className="font-mono text-xs text-[var(--color-text-muted)]">{new Date(ph.date).toLocaleDateString('en-GB')}</span>
                             {ph.isPreOrderAdvance ? (
-                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]">
                                 Locked
                               </span>
                             ) : (
@@ -2132,7 +2145,7 @@ export default function OrderManagement({
                                 type="button"
                                 onClick={() => handleDeletePaymentEntry(idx, ph)}
                                 title="Delete payment entry"
-                                className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                                className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-danger-text)] hover:bg-[var(--color-danger-bg)] rounded-md transition-colors cursor-pointer"
                               >
                                 <Trash2 size={12} />
                               </button>
@@ -2140,14 +2153,14 @@ export default function OrderManagement({
                           </div>
                         </div>
                       ))}
-                      <div className="pt-2 mt-2 border-t border-slate-200 text-right">
+                      <div className="pt-2 mt-2 border-t border-[var(--color-border-primary)] text-right">
                         {selectedOrder.amountDue === 0 ? (
-                          <div className="flex items-center justify-end gap-1 text-emerald-600">
+                          <div className="flex items-center justify-end gap-1 text-[var(--color-success-text)]">
                             <Check size={14} />
-                            <span className="font-bold text-sm">Fully Settled</span>
+                            <span className="font-bold text-xs">Fully Settled</span>
                           </div>
                         ) : (
-                          <span className="font-bold text-sm text-red-600 font-mono">
+                          <span className="font-bold text-xs text-[var(--color-danger-text)] font-mono">
                             Remaining Due: ৳{selectedOrder.amountDue.toLocaleString()}
                           </span>
                         )}
@@ -2158,22 +2171,22 @@ export default function OrderManagement({
               </div>
 
               {/* Courier & Client info */}
-              <div className="px-6 space-y-4 text-sm">
+              <div className="px-6 pb-6 space-y-4 text-sm">
                 {/* Client Profile */}
                 <div className="space-y-2">
-                  <h5 className="font-bold text-slate-400 uppercase text-[9px] tracking-wider">Client Recipient</h5>
-                  <div className="p-3 bg-slate-50 border border-slate-100 rounded-2xl space-y-2">
+                  <h5 className="font-bold text-[var(--color-text-muted)] uppercase text-[10px] tracking-wider">Client Recipient</h5>
+                  <div className="p-3 bg-[var(--color-surface-muted)]/55 border border-[var(--color-border-primary)] rounded-2xl space-y-2">
                     <div className="flex items-center gap-2">
-                      <User size={12} className="text-slate-400" />
-                      <span className="font-bold text-slate-800">{selectedOrder.customerName}</span>
+                      <User size={12} className="text-gold-400" />
+                      <span className="font-bold text-[var(--color-text-primary)]">{selectedOrder.customerName}</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Phone size={12} className="text-slate-400" />
-                      <span className="font-mono text-slate-600">{selectedOrder.customerPhone}</span>
+                      <Phone size={12} className="text-[var(--color-text-muted)]" />
+                      <span className="font-mono text-[var(--color-text-secondary)]">{selectedOrder.customerPhone}</span>
                     </div>
                     <div className="flex items-start gap-2">
-                      <MapPin size={12} className="text-slate-400 mt-0.5" />
-                      <span className="text-slate-600 leading-normal">{selectedOrder.deliveryAddress}</span>
+                      <MapPin size={12} className="text-[var(--color-text-muted)] mt-0.5 shrink-0" />
+                      <span className="text-[var(--color-text-secondary)] leading-normal">{selectedOrder.deliveryAddress}</span>
                     </div>
                   </div>
                 </div>
@@ -2181,25 +2194,25 @@ export default function OrderManagement({
                 {/* Items Ordered */}
                 <div className="space-y-2">
                   <div className="flex justify-between items-center">
-                    <h5 className="font-bold text-slate-400 uppercase text-[9px] tracking-wider">Sales Catalog lines</h5>
+                    <h5 className="font-bold text-[var(--color-text-muted)] uppercase text-[10px] tracking-wider">Sales Catalog lines</h5>
                     <button
                       type="button"
                       onClick={() => handleOpenEditModal(selectedOrder)}
-                      className="text-[11px] font-bold text-amber-600 hover:text-amber-700 flex items-center gap-1 cursor-pointer"
+                      className="text-[11px] font-bold text-gold-400 hover:text-gold-300 flex items-center gap-1 cursor-pointer"
                     >
                       <Edit size={11} /> Edit Items & Prices
                     </button>
                   </div>
-                  <div className="p-3 bg-slate-50 border border-slate-100 rounded-2xl divide-y divide-slate-200/55 max-h-[160px] overflow-y-auto space-y-2">
+                  <div className="p-3 bg-[var(--color-surface-muted)]/55 border border-[var(--color-border-primary)] rounded-2xl divide-y divide-[var(--color-border-subtle)] max-h-[160px] overflow-y-auto space-y-2">
                     {selectedOrder.items.map((item, idx) => (
                       <div key={idx} className="flex justify-between items-center text-sm pt-2 first:pt-0">
                         <div className="min-w-0 pr-2">
-                          <p className="font-bold text-slate-800 truncate">{item.productName}</p>
-                          <span className="text-sm text-slate-400 font-mono">Var: {item.variantLabel}</span>
+                          <p className="font-bold text-[var(--color-text-primary)] truncate">{item.productName}</p>
+                          <span className="text-xs text-[var(--color-text-muted)] font-mono">Var: {item.variantLabel}</span>
                         </div>
                         <div className="text-right flex-shrink-0 font-mono">
-                          <span className="text-slate-500 font-semibold">{item.qty} x </span>
-                          <span className="font-black text-slate-900">৳{item.unitPrice.toLocaleString()}</span>
+                          <span className="text-[var(--color-text-muted)] font-semibold">{item.qty} x </span>
+                          <span className="font-black text-gold-400">৳{item.unitPrice.toLocaleString()}</span>
                         </div>
                       </div>
                     ))}
@@ -2231,24 +2244,24 @@ export default function OrderManagement({
                   const isLoss = netProfit < 0;
 
                   return (
-                    <div className={`p-3.5 rounded-2xl border space-y-2.5 ${isLoss ? 'bg-red-50/70 border-red-200' : 'bg-slate-900 text-white border-slate-800'}`}>
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
-                          <span className={`text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded ${isLoss ? 'bg-red-200 text-red-800 font-black' : 'bg-amber-400/20 text-amber-300'}`}>
+                    <div className={`p-3.5 rounded-2xl border space-y-2.5 ${isLoss ? 'bg-[var(--color-danger-bg)] border-[var(--color-danger-border)]' : 'bg-[var(--color-surface-muted)]/70 border-gold-500/30'}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className={`text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded ${isLoss ? 'bg-red-500/25 text-[var(--color-danger-text)] font-black' : 'bg-gold-500/20 text-gold-400'}`}>
                             {isLoss ? '⚠️ LOSS ORDER' : 'PROFIT ANALYSIS'}
                           </span>
-                          <span className={`text-[10px] font-mono ${isLoss ? 'text-red-700' : 'text-slate-400'}`}>
+                          <span className={`text-[10px] font-mono ${isLoss ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-muted)]'}`}>
                             (Super Admin Only)
                           </span>
                         </div>
-                        <span className={`text-xs font-mono font-black ${isLoss ? 'text-red-700' : 'text-emerald-400'}`}>
+                        <span className={`text-xs font-mono font-black ${isLoss ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-success-text)]'}`}>
                           {isLoss ? 'LOSS: -৳' : 'PROFIT: +৳'}{Math.abs(netProfit).toLocaleString()}
                         </span>
                       </div>
 
-                      <div className={`overflow-x-auto rounded-xl border text-[11px] ${isLoss ? 'bg-white border-red-200' : 'bg-slate-950 border-slate-800'}`}>
+                      <div className={`overflow-x-auto rounded-xl border text-[11px] ${isLoss ? 'bg-[var(--color-surface-card)] border-[var(--color-danger-border)]' : 'bg-[var(--color-surface-card)] border-[var(--color-border-primary)]'}`}>
                         <table className="w-full text-left font-mono">
-                          <thead className={`text-[9px] uppercase border-b ${isLoss ? 'bg-red-50 text-red-700 border-red-100' : 'bg-slate-900 text-slate-400 border-slate-800'}`}>
+                          <thead className={`text-[9px] uppercase border-b ${isLoss ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]' : 'bg-[var(--color-table-header-bg)] text-[var(--color-table-header-text)] border-[var(--color-border-primary)]'}`}>
                             <tr>
                               <th className="py-1.5 px-2">Item</th>
                               <th className="py-1.5 px-1.5 text-right">Sell</th>
@@ -2257,16 +2270,16 @@ export default function OrderManagement({
                               <th className="py-1.5 px-2 text-right">Margin</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          <tbody className="divide-y divide-[var(--color-border-subtle)]">
                             {lines.map((l, i) => (
                               <tr key={i}>
-                                <td className={`py-1.5 px-2 font-sans truncate max-w-[110px] ${isLoss ? 'text-slate-800' : 'text-slate-200'}`}>
+                                <td className="py-1.5 px-2 font-sans truncate max-w-[110px] text-[var(--color-text-primary)]">
                                   {l.name}
                                 </td>
-                                <td className={`py-1.5 px-1.5 text-right ${isLoss ? 'text-slate-700' : 'text-slate-300'}`}>৳{l.unitSell}</td>
-                                <td className={`py-1.5 px-1.5 text-right ${isLoss ? 'text-slate-600' : 'text-slate-400'}`}>৳{l.unitCost}</td>
-                                <td className={`py-1.5 px-1.5 text-center ${isLoss ? 'text-slate-600' : 'text-slate-400'}`}>{l.qty}</td>
-                                <td className={`py-1.5 px-2 text-right font-black ${l.lineProfit >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                                <td className="py-1.5 px-1.5 text-right text-[var(--color-text-secondary)]">৳{l.unitSell}</td>
+                                <td className="py-1.5 px-1.5 text-right text-[var(--color-text-muted)]">৳{l.unitCost}</td>
+                                <td className="py-1.5 px-1.5 text-center text-[var(--color-text-muted)]">{l.qty}</td>
+                                <td className={`py-1.5 px-2 text-right font-black ${l.lineProfit >= 0 ? 'text-[var(--color-success-text)]' : 'text-[var(--color-danger-text)]'}`}>
                                   {l.lineProfit >= 0 ? '+' : ''}৳{l.lineProfit}
                                 </td>
                               </tr>
@@ -2275,9 +2288,9 @@ export default function OrderManagement({
                         </table>
                       </div>
 
-                      <div className={`flex items-center justify-between text-[11px] font-mono pt-1 ${isLoss ? 'text-red-800' : 'text-slate-300'}`}>
+                      <div className={`flex items-center justify-between text-[11px] font-mono pt-1 ${isLoss ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-secondary)]'}`}>
                         <span>Total COGS: ৳{totalCOGS.toLocaleString()}</span>
-                        <span>Net Margin: <strong className={isLoss ? 'text-red-700 font-black' : 'text-emerald-400 font-black'}>
+                        <span>Net Margin: <strong className={isLoss ? 'text-[var(--color-danger-text)] font-black' : 'text-[var(--color-success-text)] font-black'}>
                           {isLoss ? '-৳' : '+৳'}{Math.abs(netProfit).toLocaleString()}
                         </strong></span>
                       </div>
@@ -2287,32 +2300,33 @@ export default function OrderManagement({
 
                 {/* Status Timeline History */}
                 <div className="space-y-2">
-                  <h5 className="font-bold text-slate-400 uppercase text-[9px] tracking-wider">Status Transition History</h5>
-                  <div className="space-y-2 max-h-[130px] overflow-y-auto pr-1">
+                  <h5 className="font-bold text-[var(--color-text-muted)] uppercase text-[10px] tracking-wider">Status Transition History</h5>
+                  <div className="space-y-2 max-h-[140px] overflow-y-auto pr-1">
                     {selectedOrder.statusHistory.map((h, idx) => (
-                      <div key={idx} className="flex gap-2 text-sm items-start border-l-2 border-amber-200 pl-3 py-1 ml-1.5">
-                        <div className="flex-1">
-                          <span className="font-bold text-slate-800 uppercase">{h.status}</span>
-                          <p className="text-slate-400 mt-0.5">By {h.changedBy}</p>
+                      <div key={idx} className="relative flex gap-2 text-xs items-start border-l-2 border-gold-500/45 pl-3.5 py-1 ml-2">
+                        <span className="absolute -left-[5px] top-2 w-2 h-2 rounded-full bg-gold-400" />
+                        <div className="flex-1 min-w-0">
+                          <span className="font-bold text-[var(--color-text-primary)] uppercase">{h.status}</span>
+                          <p className="text-[var(--color-text-muted)] mt-0.5 truncate">By {h.changedBy}</p>
                         </div>
-                        <span className="font-mono text-slate-400 whitespace-nowrap">{new Date(h.timestamp).toLocaleTimeString()}</span>
+                        <span className="font-mono text-[var(--color-text-muted)] whitespace-nowrap">{new Date(h.timestamp).toLocaleTimeString()}</span>
                       </div>
                     ))}
                   </div>
                 </div>
 
                 {/* Notes and creator */}
-                <div className="space-y-1 bg-slate-50/50 p-3 rounded-2xl border border-dashed border-slate-200 text-sm text-slate-400">
-                  <p>Channel: <span className="font-bold text-slate-600">{selectedOrder.salesChannel}</span> | Courier: <span className="font-bold text-slate-600">{selectedOrder.courier}</span></p>
-                  <p>Creator: <span className="font-mono text-slate-600">{selectedOrder.createdBy}</span> | Created: <span className="font-mono text-slate-600">{new Date(selectedOrder.createdAt).toLocaleDateString()}</span></p>
-                  {selectedOrder.notes && <p className="mt-1 border-t border-slate-100 pt-1 text-slate-500 italic">" {selectedOrder.notes} "</p>}
+                <div className="space-y-1 bg-[var(--color-surface-muted)]/45 p-3 rounded-2xl border border-dashed border-[var(--color-border-primary)] text-xs text-[var(--color-text-muted)]">
+                  <p>Channel: <span className="font-bold text-[var(--color-text-secondary)]">{selectedOrder.salesChannel}</span> | Courier: <span className="font-bold text-[var(--color-text-secondary)]">{selectedOrder.courier}</span></p>
+                  <p>Creator: <span className="font-mono text-[var(--color-text-secondary)]">{selectedOrder.createdBy}</span> | Created: <span className="font-mono text-[var(--color-text-secondary)]">{new Date(selectedOrder.createdAt).toLocaleDateString()}</span></p>
+                  {selectedOrder.notes && <p className="mt-1 border-t border-[var(--color-border-subtle)] pt-1 text-[var(--color-text-secondary)] italic">" {selectedOrder.notes} "</p>}
                 </div>
 
                 {/* Superadmin Delete Document Option */}
                 {isSuperAdmin && (
                   <button
                     onClick={() => handleDeleteOrderClick(selectedOrder.id)}
-                    className="w-full py-2 bg-red-100/30 hover:bg-red-100/70 border border-red-200/55 text-red-700 font-mono text-sm rounded-xl flex items-center justify-center gap-1 cursor-pointer"
+                    className="sm-btn-press w-full py-2 bg-[var(--color-danger-bg)] hover:bg-red-500/25 border border-[var(--color-danger-border)] text-[var(--color-danger-text)] font-mono text-xs rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-colors"
                   >
                     <Trash2 size={12} /> Permanently Delete Order Document
                   </button>
@@ -2321,10 +2335,12 @@ export default function OrderManagement({
 
             </div>
           ) : (
-            <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm text-center text-slate-400 flex flex-col items-center justify-center py-20">
-              <Eye size={28} className="text-slate-300 mb-2" />
-              <span className="text-sm font-mono uppercase font-bold">No Order Selected</span>
-              <p className="text-sm text-slate-400 mt-1 max-w-xs leading-normal">
+            <div className="sm-glass-card p-8 rounded-3xl text-center text-[var(--color-text-muted)] flex flex-col items-center justify-center py-20">
+              <div className="w-14 h-14 rounded-2xl bg-[var(--color-surface-muted)]/70 border border-[var(--color-border-primary)] flex items-center justify-center mb-3">
+                <Eye size={26} className="text-gold-400/75" />
+              </div>
+              <span className="text-sm font-mono uppercase font-bold text-[var(--color-text-secondary)]">No Order Selected</span>
+              <p className="text-xs text-[var(--color-text-muted)] mt-1 max-w-xs leading-normal">
                 Click on any client invoice row from the order desk list to inspect full item details, status logs, tracking codes, and payment statuses.
               </p>
             </div>
@@ -2335,14 +2351,14 @@ export default function OrderManagement({
 
       {/* CREATE ORDER WIZARD MODAL */}
       {showCreateModal && (
-        <div className="fixed inset-0 bg-slate-950/85 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-xs">
-          <div className={`bg-white rounded-3xl border border-slate-100 w-full shadow-2xl animate-scale-up overflow-hidden flex flex-col max-h-[92vh] transition-all duration-300 ${wizardStep === 3 ? 'max-w-6xl' : 'max-w-2xl'}`}>
+        <div className="fixed inset-0 bg-[var(--color-overlay)] z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm">
+          <div className={`sm-glass-card sm-modal-enter rounded-3xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[92vh] transition-all duration-300 ${wizardStep === 3 ? 'max-w-6xl' : 'max-w-2xl'}`}>
             
             {/* Modal Header */}
-            <div className="bg-slate-950 p-5 text-white flex justify-between items-center flex-shrink-0">
+            <div className="bg-[var(--color-surface-muted)]/85 border-b border-[var(--color-border-primary)] p-5 flex justify-between items-center flex-shrink-0">
               <div>
-                <h3 className="font-black font-sans uppercase tracking-tight text-sm">Create Sales Order</h3>
-                <p className="text-sm text-amber-400 font-mono tracking-widest uppercase mt-0.5">Step {wizardStep} of 5: {
+                <h3 className="font-black font-sans uppercase tracking-tight text-sm text-[var(--color-text-primary)]">Create Sales Order</h3>
+                <p className="text-xs text-gold-400 font-mono tracking-widest uppercase mt-0.5">Step {wizardStep} of 5: {
                   wizardStep === 1 ? 'Customer Recipient' :
                   wizardStep === 2 ? 'Fulfillment & Channels' :
                   wizardStep === 3 ? 'Catalog Items selection' :
@@ -2363,29 +2379,29 @@ export default function OrderManagement({
                     }
                   });
                 }}
-                className="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer"
+                className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] p-1.5 hover:bg-[var(--color-surface-card-hover)] rounded-lg cursor-pointer transition-colors"
               >
                 <X size={18} />
               </button>
             </div>
 
             {/* Wizard Navigation Progress dots */}
-            <div className="bg-slate-50 border-b border-slate-100 px-6 py-3 flex justify-between items-center flex-shrink-0 text-sm font-mono">
+            <div className="bg-[var(--color-surface-muted)]/45 border-b border-[var(--color-border-primary)] px-6 py-3 flex justify-between items-center flex-shrink-0 text-xs font-mono">
               <div className="flex gap-1.5">
                 {[1, 2, 3, 4, 5].map(step => (
                   <div 
                     key={step} 
-                    className={`w-5 h-5 rounded-full flex items-center justify-center font-bold font-sans ${
-                      wizardStep === step ? 'bg-amber-400 text-slate-950 shadow-xs' :
-                      wizardStep > step ? 'bg-slate-950 text-white' :
-                      'bg-slate-200 text-slate-400'
+                    className={`w-6 h-6 rounded-full flex items-center justify-center font-bold font-sans transition-colors ${
+                      wizardStep === step ? 'bg-gold-500 text-dark-bg shadow-xs' :
+                      wizardStep > step ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)]' :
+                      'bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] border border-[var(--color-border-primary)]'
                     }`}
                   >
                     {step}
                   </div>
                 ))}
               </div>
-              <span className="text-slate-400">Order Sub-brand: <strong className="text-slate-700">{orderSubBrand}</strong></span>
+              <span className="text-[var(--color-text-muted)]">Order Sub-brand: <strong className="text-gold-400">{orderSubBrand}</strong></span>
             </div>
 
             {/* Scrollable Form Body */}
@@ -2394,18 +2410,18 @@ export default function OrderManagement({
               {/* STEP 1: CUSTOMER ASSOCIATION */}
               {wizardStep === 1 && (
                 <div className="space-y-4">
-                  <div className="flex gap-4 border-b border-slate-100 pb-3">
+                  <div className="flex gap-3 border-b border-[var(--color-border-primary)] pb-3">
                     <button
                       type="button"
                       onClick={() => setIsNewCustomer(false)}
-                      className={`flex-1 py-2 text-sm font-bold rounded-xl border ${!isNewCustomer ? 'bg-slate-950 text-white border-slate-950' : 'bg-white text-slate-600 border-slate-200'}`}
+                      className={`flex-1 py-2 text-sm font-bold rounded-xl border transition-colors cursor-pointer ${!isNewCustomer ? 'bg-gold-500 text-dark-bg border-gold-500' : 'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)] hover:bg-[var(--color-surface-card-hover)]'}`}
                     >
                       Search Existing Client Database
                     </button>
                     <button
                       type="button"
                       onClick={handleStartNewCustomerForm}
-                      className={`flex-1 py-2 text-sm font-bold rounded-xl border ${isNewCustomer ? 'bg-slate-950 text-white border-slate-950' : 'bg-white text-slate-600 border-slate-200'}`}
+                      className={`flex-1 py-2 text-sm font-bold rounded-xl border transition-colors cursor-pointer ${isNewCustomer ? 'bg-gold-500 text-dark-bg border-gold-500' : 'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)] hover:bg-[var(--color-surface-card-hover)]'}`}
                     >
                       Quick-Add New Customer
                     </button>
@@ -2413,9 +2429,9 @@ export default function OrderManagement({
 
                   {!isNewCustomer ? (
                     <div className="space-y-3">
-                      <label className="block text-sm font-bold uppercase tracking-wider text-slate-500">Search Existing Client *</label>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Search Existing Client *</label>
                       <div className="relative">
-                        <Search className="absolute left-3.5 top-3 text-slate-400" size={16} />
+                        <Search className="absolute left-3.5 top-3 text-[var(--color-text-muted)]" size={16} />
                         <input
                           type="text"
                           placeholder="Type Name or Phone Number..."
@@ -2424,30 +2440,30 @@ export default function OrderManagement({
                             setCustomerSearch(e.target.value);
                             setSelectedCustomerId('');
                           }}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-800 focus:outline-hidden"
+                          className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2.5 pl-10 pr-4 text-sm text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
                         />
                       </div>
 
                       {/* Dropdown Results */}
                       {filteredCustomersSearch.length > 0 && (
-                        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-lg divide-y divide-slate-100">
+                        <div className="sm-glass-card sm-dropdown-enter rounded-xl overflow-hidden shadow-lg divide-y divide-[var(--color-border-subtle)]">
                           {filteredCustomersSearch.map(c => (
                             <button
                               key={c.id}
                               type="button"
                               onClick={() => handleSelectCustomer(c)}
-                              className="w-full text-left px-4 py-2.5 hover:bg-amber-50/40 text-sm flex justify-between items-center"
+                              className="w-full text-left px-4 py-2.5 hover:bg-gold-500/12 text-sm flex justify-between items-center transition-colors cursor-pointer"
                             >
                               <div>
                                 {c.customerId && (
-                                  <span className="font-bold text-amber-700 font-mono text-xs mr-2 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                                  <span className="font-bold text-gold-400 font-mono text-xs mr-2 bg-gold-500/12 border border-gold-500/30 px-1.5 py-0.5 rounded">
                                     {c.customerId}
                                   </span>
                                 )}
-                                <span className="font-bold text-slate-900">{c.name}</span>
-                                <span className="text-slate-500 font-mono ml-2">({c.phone})</span>
+                                <span className="font-bold text-[var(--color-text-primary)]">{c.name}</span>
+                                <span className="text-[var(--color-text-muted)] font-mono ml-2">({c.phone})</span>
                               </div>
-                              <span className="text-[9px] font-mono text-slate-400 bg-slate-100 px-1.5 rounded">Select</span>
+                              <span className="text-[10px] font-mono text-[var(--color-text-secondary)] bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] px-2 py-0.5 rounded">Select</span>
                             </button>
                           ))}
                         </div>
@@ -2455,61 +2471,61 @@ export default function OrderManagement({
 
                       {/* Selected Client Badge */}
                       {selectedCustomerId && (
-                        <div className="bg-emerald-50 border border-emerald-100 p-4 rounded-2xl text-sm flex items-center justify-between">
+                        <div className="bg-[var(--color-success-bg)] border border-[var(--color-success-border)] p-4 rounded-2xl text-sm flex items-center justify-between">
                           <div className="flex items-center gap-3">
-                            <UserCheck className="text-emerald-600" size={18} />
+                            <UserCheck className="text-[var(--color-success-text)]" size={18} />
                             <div>
-                              <p className="font-bold text-slate-900">{custName}</p>
-                              <p className="text-slate-500 font-mono text-sm mt-0.5">{custPhone} | {custAddress || 'No Address'}</p>
+                              <p className="font-bold text-[var(--color-text-primary)]">{custName}</p>
+                              <p className="text-[var(--color-text-secondary)] font-mono text-xs mt-0.5">{custPhone} | {custAddress || 'No Address'}</p>
                             </div>
                           </div>
-                          <span className="text-sm font-black uppercase tracking-wider text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">Linked</span>
+                          <span className="text-xs font-black uppercase tracking-wider text-[var(--color-success-text)] bg-emerald-500/15 border border-[var(--color-success-border)] px-2.5 py-0.5 rounded">Linked</span>
                         </div>
                       )}
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div className="col-span-1">
-                        <label className="block text-sm font-bold uppercase tracking-wider text-slate-500 mb-1">Full Name *</label>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Full Name *</label>
                         <input
                           type="text"
                           value={custName}
                           onChange={(e) => setCustName(e.target.value)}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm"
+                          className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] rounded-xl py-2.5 px-3 text-sm focus:outline-hidden focus:border-gold-500"
                           placeholder="e.g. Shakib Al Hasan"
                           required
                         />
                       </div>
                       <div className="col-span-1">
-                        <label className="block text-sm font-bold uppercase tracking-wider text-slate-500 mb-1">Phone Number * (Bangladesh)</label>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Phone Number * (Bangladesh)</label>
                         <input
                           type="text"
                           value={custPhone}
                           onChange={(e) => setCustPhone(e.target.value)}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm font-mono"
+                          className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] rounded-xl py-2.5 px-3 text-sm font-mono focus:outline-hidden focus:border-gold-500"
                           placeholder="e.g. 01712345678"
                           required
                         />
                       </div>
-                      <div className="col-span-2">
-                        <label className="block text-sm font-bold uppercase tracking-wider text-slate-500 mb-1">Billing / Delivery Address</label>
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Billing / Delivery Address</label>
                         <textarea
                           value={custAddress}
                           onChange={(e) => {
                             setCustAddress(e.target.value);
                             setDeliveryAddress(e.target.value);
                           }}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm"
+                          className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-gold-500"
                           rows={2}
                           placeholder="Full delivery location details..."
                         />
                       </div>
                       <div className="col-span-1">
-                        <label className="block text-sm font-bold uppercase tracking-wider text-slate-500 mb-1">Sub-brand affiliation</label>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Sub-brand affiliation</label>
                         <select
                           value={custSubBrand}
                           onChange={(e) => setCustSubBrand(e.target.value)}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm"
+                          className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] rounded-xl py-2.5 px-3 text-sm focus:outline-hidden focus:border-gold-500"
                         >
                           <option value="">No specific brand (All Selling Brands)</option>
                           {activeAllowedBrands.map((sb) => (
@@ -2518,12 +2534,12 @@ export default function OrderManagement({
                         </select>
                       </div>
                       <div className="col-span-1">
-                        <label className="block text-sm font-bold uppercase tracking-wider text-slate-500 mb-1">Client Notes</label>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Client Notes</label>
                         <input
                           type="text"
                           value={custNotes}
                           onChange={(e) => setCustNotes(e.target.value)}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm"
+                          className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] rounded-xl py-2.5 px-3 text-sm focus:outline-hidden focus:border-gold-500"
                           placeholder="e.g. Prefers red accessories"
                         />
                       </div>
@@ -2536,11 +2552,11 @@ export default function OrderManagement({
               {wizardStep === 2 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-bold uppercase tracking-wider text-slate-500 mb-1">Selling Sub-Brand *</label>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Selling Sub-Brand *</label>
                     <select
                       value={orderSubBrand}
                       onChange={(e) => setOrderSubBrand(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm font-semibold"
+                      className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] rounded-xl py-2.5 px-3 text-sm font-semibold focus:outline-hidden focus:border-gold-500"
                     >
                       {activeAllowedBrands.map((sb) => (
                         <option key={sb.shortCode} value={sb.shortCode}>{sb.name} ({sb.shortCode})</option>
@@ -2549,11 +2565,11 @@ export default function OrderManagement({
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold uppercase tracking-wider text-slate-500 mb-1">Sales Channel *</label>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Sales Channel *</label>
                     <select
                       value={orderSalesChannel}
                       onChange={(e) => setOrderSalesChannel(e.target.value as any)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm text-slate-700 focus:outline-hidden"
+                      className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] rounded-xl py-2.5 px-3 text-sm focus:outline-hidden focus:border-gold-500"
                     >
                       <option value="Direct/WhatsApp">Direct / WhatsApp</option>
                       <option value="Facebook">Facebook Inbox</option>
@@ -2566,11 +2582,11 @@ export default function OrderManagement({
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold uppercase tracking-wider text-slate-500 mb-1">Courier Service Partner *</label>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Courier Service Partner *</label>
                     <select
                       value={orderCourier}
                       onChange={(e) => setOrderCourier(e.target.value as any)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm"
+                      className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] rounded-xl py-2.5 px-3 text-sm focus:outline-hidden focus:border-gold-500"
                     >
                       <option value="CarryBee (Inside Dhaka)">CarryBee (Inside Dhaka)</option>
                       <option value="Steadfast (Outside Dhaka)">Steadfast (Outside Dhaka)</option>
@@ -2579,25 +2595,25 @@ export default function OrderManagement({
                     </select>
                   </div>
 
-                  <div className="col-span-2">
-                    <label className="block text-sm font-bold uppercase tracking-wider text-slate-500 mb-1">Delivery Address *</label>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Delivery Address *</label>
                     <textarea
                       value={deliveryAddress}
                       onChange={(e) => setDeliveryAddress(e.target.value)}
                       rows={2.5}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm"
+                      className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-gold-500"
                       placeholder="Address where courier will dispatch items..."
                       required
                     />
                   </div>
 
-                  <div className="col-span-2">
-                    <label className="block text-sm font-bold uppercase tracking-wider text-slate-500 mb-1">Order Memo / Notes</label>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Order Memo / Notes</label>
                     <input
                       type="text"
                       value={orderNotes}
                       onChange={(e) => setOrderNotes(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm"
+                      className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] rounded-xl py-2.5 px-3 text-sm focus:outline-hidden focus:border-gold-500"
                       placeholder="Add specific delivery deadlines or gift sample logs..."
                     />
                   </div>
@@ -2620,34 +2636,34 @@ export default function OrderManagement({
               {/* STEP 4: PAYMENT OPTIONS */}
               {wizardStep === 4 && (
                 <div className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[var(--color-surface-muted)]/55 p-4 rounded-2xl border border-[var(--color-border-primary)]">
                     <div>
-                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Discount Amount (৳)</label>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Discount Amount (৳)</label>
                       <input
                         type="number"
                         min={0}
                         value={orderDiscount}
                         onChange={(e) => setOrderDiscount(e.target.value)}
                         placeholder="0"
-                        className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm font-mono font-bold text-slate-800 focus:outline-hidden"
+                        className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-sm font-mono font-bold text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Delivery / Shipping Charge (৳)</label>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Delivery / Shipping Charge (৳)</label>
                       <input
                         type="number"
                         min={0}
                         value={orderShippingCharge}
                         onChange={(e) => setOrderShippingCharge(e.target.value)}
                         placeholder="0"
-                        className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm font-mono font-bold text-slate-800 focus:outline-hidden"
+                        className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-sm font-mono font-bold text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
                       />
                     </div>
                   </div>
 
                   {orderCourier !== 'Hand to Hand' && (
-                    <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900 leading-relaxed">
+                    <div className="p-3 rounded-xl bg-[var(--color-info-bg)] border border-[var(--color-info-border)] text-xs text-[var(--color-info-text)] leading-relaxed">
                       <strong>External Courier COD Rule ({orderCourier}):</strong> Keep status as{' '}
                       <strong>Unpaid (Full Due)</strong> unless the customer already paid online via{' '}
                       <strong>bKash / Nagad / Bank Transfer</strong>. Courier COD is collected on delivery and settles later via{' '}
@@ -2657,11 +2673,11 @@ export default function OrderManagement({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm font-bold uppercase tracking-wider text-slate-500 mb-1">Payment Method *</label>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Payment Method *</label>
                       <select
                         value={orderPaymentMethod}
                         onChange={(e) => setOrderPaymentMethod(e.target.value as any)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm"
+                        className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] rounded-xl py-2.5 px-3 text-sm focus:outline-hidden focus:border-gold-500"
                       >
                         <option value="Cash">
                           {orderCourier === 'Hand to Hand'
@@ -2675,11 +2691,11 @@ export default function OrderManagement({
                     </div>
 
                     <div>
-                      <label className="block text-sm font-bold uppercase tracking-wider text-slate-500 mb-1">Payment Status *</label>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Payment Status *</label>
                       <select
                         value={orderPaymentStatus}
                         onChange={(e) => setOrderPaymentStatus(e.target.value as any)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm"
+                        className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] rounded-xl py-2.5 px-3 text-sm focus:outline-hidden focus:border-gold-500"
                       >
                         <option value="Due">Unpaid (Full Due)</option>
                         <option value="Paid">Fully Paid</option>
@@ -2688,47 +2704,47 @@ export default function OrderManagement({
                     </div>
 
                     <div>
-                      <label className="block text-sm font-bold uppercase tracking-wider text-slate-500 mb-1">Amount Received (৳)</label>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">Amount Received (৳)</label>
                       <input
                         type="number"
                         value={orderAmountPaid}
                         disabled={orderPaymentStatus !== 'Partial'}
                         onChange={(e) => setOrderAmountPaid(Math.max(0, parseInt(e.target.value) || 0))}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm font-mono font-bold text-slate-800 focus:outline-hidden disabled:opacity-50"
+                        className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2.5 px-3 text-sm font-mono font-bold text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500 disabled:opacity-50"
                         min={0}
                         max={orderTotal}
                       />
                     </div>
                   </div>
 
-                  <div className="bg-slate-900 text-white p-4 rounded-2xl font-mono text-xs space-y-2">
-                    <div className="flex justify-between text-slate-300">
+                  <div className="bg-[var(--color-surface-muted)]/75 border border-gold-500/30 text-[var(--color-text-primary)] p-4 rounded-2xl font-mono text-xs space-y-2">
+                    <div className="flex justify-between text-[var(--color-text-secondary)]">
                       <span>Items Subtotal:</span>
                       <span>৳{orderSubtotal.toLocaleString()}</span>
                     </div>
                     { (Number(orderDiscount) || 0) > 0 && (
-                      <div className="flex justify-between text-emerald-400">
+                      <div className="flex justify-between text-[var(--color-success-text)]">
                         <span>Discount:</span>
                         <span>-৳{(Number(orderDiscount) || 0).toLocaleString()}</span>
                       </div>
                     )}
                     { (Number(orderShippingCharge) || 0) > 0 && (
-                      <div className="flex justify-between text-amber-300">
+                      <div className="flex justify-between text-gold-400">
                         <span>Shipping Charge:</span>
                         <span>+৳{(Number(orderShippingCharge) || 0).toLocaleString()}</span>
                       </div>
                     )}
-                    <div className="flex justify-between text-white font-black text-sm border-t border-slate-800 pt-2">
+                    <div className="flex justify-between text-[var(--color-text-primary)] font-black text-sm border-t border-[var(--color-border-primary)] pt-2">
                       <span>Grand Total:</span>
-                      <span className="text-[#D4AF37]">৳{orderTotal.toLocaleString()}</span>
+                      <AnimatedNumber value={orderTotal} prefix="৳" className="text-gold-400" />
                     </div>
-                    <div className="flex justify-between text-slate-300 border-t border-slate-800/60 pt-1">
+                    <div className="flex justify-between text-[var(--color-text-secondary)] border-t border-[var(--color-border-subtle)] pt-1">
                       <span>Amount Paid:</span>
-                      <span className="font-bold text-emerald-400">৳{orderAmountPaid.toLocaleString()}</span>
+                      <span className="font-bold text-[var(--color-success-text)]">৳{orderAmountPaid.toLocaleString()}</span>
                     </div>
-                    <div className="flex justify-between text-slate-300">
+                    <div className="flex justify-between text-[var(--color-text-secondary)]">
                       <span>Remaining Balance (Due):</span>
-                      <span className="font-bold text-red-400">৳{Math.max(0, orderTotal - orderAmountPaid).toLocaleString()}</span>
+                      <span className="font-bold text-[var(--color-danger-text)]">৳{Math.max(0, orderTotal - orderAmountPaid).toLocaleString()}</span>
                     </div>
                   </div>
                 </div>
@@ -2737,69 +2753,69 @@ export default function OrderManagement({
               {/* STEP 5: REVIEW & CONFIRM */}
               {wizardStep === 5 && (
                 <div className="space-y-4">
-                  <div className="bg-amber-50/35 border border-amber-200/40 p-4 rounded-2xl flex items-start gap-2.5 text-sm text-amber-900 leading-normal">
-                    <AlertCircle className="text-amber-500 flex-shrink-0 mt-0.5" size={16} />
+                  <div className="bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] p-4 rounded-2xl flex items-start gap-2.5 text-sm text-[var(--color-warning-text)] leading-normal">
+                    <AlertCircle className="text-[var(--color-warning-text)] flex-shrink-0 mt-0.5" size={16} />
                     <div>
                       <p className="font-bold">Important Confirmation Warning</p>
-                      <p className="text-sm mt-0.5 text-slate-600">
+                      <p className="text-xs mt-0.5 text-[var(--color-text-secondary)]">
                         A newly submitted order starts in the <strong>Pending</strong> state. Stock quantities will <strong>NOT</strong> be deducted from the inventory catalog until this order is explicitly confirmed in the dashboard.
                       </p>
                     </div>
                   </div>
 
                   {/* Summary Card */}
-                  <div className="bg-slate-50 border border-slate-100 p-5 rounded-2xl space-y-4 text-sm">
+                  <div className="bg-[var(--color-surface-muted)]/60 border border-[var(--color-border-primary)] p-5 rounded-2xl space-y-4 text-sm">
                     <div className="grid grid-cols-2 gap-4">
                       <div>
-                        <span className="font-bold text-slate-400 uppercase text-[9px] block">Client Name</span>
-                        <span className="font-bold text-slate-800">{custName} ({custPhone})</span>
+                        <span className="font-bold text-[var(--color-text-muted)] uppercase text-[10px] block">Client Name</span>
+                        <span className="font-bold text-[var(--color-text-primary)]">{custName} ({custPhone})</span>
                       </div>
                       <div>
-                        <span className="font-bold text-slate-400 uppercase text-[9px] block">Selling Sub-Brand</span>
-                        <span className="font-bold text-slate-800">{formatBrandBadgeMeta(orderSubBrand, subBrands, companySettings).label} ({orderSubBrand})</span>
+                        <span className="font-bold text-[var(--color-text-muted)] uppercase text-[10px] block">Selling Sub-Brand</span>
+                        <span className="font-bold text-[var(--color-text-primary)]">{formatBrandBadgeMeta(orderSubBrand, subBrands, companySettings).label} ({orderSubBrand})</span>
                       </div>
                       <div>
-                        <span className="font-bold text-slate-400 uppercase text-[9px] block">Sales Channel & Courier</span>
-                        <span className="font-semibold text-slate-700">{orderSalesChannel} via {orderCourier}</span>
+                        <span className="font-bold text-[var(--color-text-muted)] uppercase text-[10px] block">Sales Channel & Courier</span>
+                        <span className="font-semibold text-[var(--color-text-secondary)]">{orderSalesChannel} via {orderCourier}</span>
                       </div>
                       <div>
-                        <span className="font-bold text-slate-400 uppercase text-[9px] block">Payment Ledger</span>
-                        <span className="font-semibold text-slate-700">{orderPaymentMethod} ({orderPaymentStatus})</span>
+                        <span className="font-bold text-[var(--color-text-muted)] uppercase text-[10px] block">Payment Ledger</span>
+                        <span className="font-semibold text-[var(--color-text-secondary)]">{orderPaymentMethod} ({orderPaymentStatus})</span>
                       </div>
                     </div>
 
-                    <div className="border-t border-slate-200/60 pt-3">
-                      <span className="font-bold text-slate-400 uppercase text-[9px] block mb-2">Item invoice list</span>
+                    <div className="border-t border-[var(--color-border-primary)] pt-3">
+                      <span className="font-bold text-[var(--color-text-muted)] uppercase text-[10px] block mb-2">Item invoice list</span>
                       <div className="space-y-1.5 font-mono max-h-[120px] overflow-y-auto">
                         {orderItems.map((item, idx) => (
                           <div key={idx} className="flex justify-between items-center text-sm">
-                            <span className="text-slate-700 truncate max-w-[200px]">{item.productName} ({item.variantLabel})</span>
-                            <span className="font-bold text-slate-900">{item.qty} x ৳{item.unitPrice.toLocaleString()}</span>
+                            <span className="text-[var(--color-text-secondary)] truncate max-w-[200px]">{item.productName} ({item.variantLabel})</span>
+                            <span className="font-bold text-[var(--color-text-primary)]">{item.qty} x ৳{item.unitPrice.toLocaleString()}</span>
                           </div>
                         ))}
                       </div>
                     </div>
 
-                    <div className="border-t border-slate-200/60 pt-3 space-y-1 font-mono text-xs text-slate-600">
+                    <div className="border-t border-[var(--color-border-primary)] pt-3 space-y-1 font-mono text-xs text-[var(--color-text-secondary)]">
                       <div className="flex justify-between">
                         <span>Subtotal:</span>
                         <span>৳{orderSubtotal.toLocaleString()}</span>
                       </div>
                       { (Number(orderDiscount) || 0) > 0 && (
-                        <div className="flex justify-between text-emerald-600 font-semibold">
+                        <div className="flex justify-between text-[var(--color-success-text)] font-semibold">
                           <span>Discount:</span>
                           <span>-৳{(Number(orderDiscount) || 0).toLocaleString()}</span>
                         </div>
                       )}
                       { (Number(orderShippingCharge) || 0) > 0 && (
-                        <div className="flex justify-between text-amber-700 font-semibold">
+                        <div className="flex justify-between text-gold-400 font-semibold">
                           <span>Delivery / Shipping Charge:</span>
                           <span>+৳{(Number(orderShippingCharge) || 0).toLocaleString()}</span>
                         </div>
                       )}
-                      <div className="flex justify-between items-center font-mono font-black text-sm pt-2 border-t border-slate-200">
-                        <span className="text-slate-900">GRAND TOTAL</span>
-                        <span className="text-[#D4AF37] bg-slate-950 px-3 py-1 rounded-md text-sm">৳{orderTotal.toLocaleString()}</span>
+                      <div className="flex justify-between items-center font-mono font-black text-sm pt-2 border-t border-[var(--color-border-primary)]">
+                        <span className="text-[var(--color-text-primary)]">GRAND TOTAL</span>
+                        <AnimatedNumber value={orderTotal} prefix="৳" className="text-dark-bg bg-gold-500 px-3 py-1 rounded-md text-sm" />
                       </div>
                     </div>
                   </div>
@@ -2809,18 +2825,18 @@ export default function OrderManagement({
             </div>
 
             {/* Modal Footer (Wizard Buttons) */}
-            <div className="bg-slate-50 border-t border-slate-100 p-5 flex justify-between items-center flex-shrink-0">
+            <div className="bg-[var(--color-surface-muted)]/75 border-t border-[var(--color-border-primary)] p-5 flex justify-between items-center flex-shrink-0">
               <button
                 type="button"
                 disabled={wizardStep === 1 || submitting}
                 onClick={() => setWizardStep(prev => prev - 1)}
-                className="inline-flex items-center gap-1 px-4 py-2 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-sm uppercase rounded-xl cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1 px-4 py-2 bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)] font-bold text-sm uppercase rounded-xl cursor-pointer disabled:opacity-50 transition-colors"
               >
                 <ChevronLeft size={14} /> Back
               </button>
 
               {wizardStep === 3 ? (
-                 <div className="text-xs text-slate-400 font-bold uppercase tracking-wider">Use 'Proceed to Checkout' in Cart</div>
+                 <div className="text-xs text-[var(--color-text-muted)] font-bold uppercase tracking-wider">Use 'Proceed to Checkout' in Cart</div>
               ) : wizardStep < 5 ? (
                 <button
                   type="button"
@@ -2856,7 +2872,7 @@ export default function OrderManagement({
                     }
                     setWizardStep(prev => prev + 1);
                   }}
-                  className="inline-flex items-center gap-1 px-5 py-2 bg-slate-950 hover:bg-slate-900 text-amber-400 font-bold text-sm uppercase rounded-xl shadow-md cursor-pointer"
+                  className="sm-btn-press inline-flex items-center gap-1 px-5 py-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-black text-sm uppercase rounded-xl shadow-md cursor-pointer transition-colors"
                 >
                   Next <ChevronRight size={14} />
                 </button>
@@ -2865,7 +2881,7 @@ export default function OrderManagement({
                   type="button"
                   disabled={submitting}
                   onClick={handlePlaceOrderSubmit}
-                  className="inline-flex items-center gap-1.5 px-6 py-2.5 bg-[#D4AF37] hover:bg-amber-500 text-slate-950 font-black text-sm uppercase tracking-wider rounded-xl shadow-lg cursor-pointer"
+                  className="sm-btn-press inline-flex items-center gap-1.5 px-6 py-2.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-black text-sm uppercase tracking-wider rounded-xl shadow-lg cursor-pointer transition-colors disabled:opacity-50"
                 >
                   {submitting ? 'Placing Order...' : 'Submit & Place Order'}
                 </button>
@@ -2878,32 +2894,32 @@ export default function OrderManagement({
 
       {/* EDIT ORDER FULL MODAL */}
       {showEditModal && editingOrder && (
-        <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl border border-slate-100 w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-scale-up">
+        <div className="fixed inset-0 bg-[var(--color-overlay)] z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm">
+          <div className="sm-glass-card sm-modal-enter rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
             
             {/* Modal Header */}
-            <div className="bg-slate-950 text-white p-5 sm:p-6 flex justify-between items-center flex-shrink-0">
+            <div className="bg-[var(--color-surface-muted)]/85 border-b border-[var(--color-border-primary)] p-5 sm:p-6 flex justify-between items-center flex-shrink-0">
               <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-amber-400 text-slate-950 rounded-xl font-bold">
+                <div className="p-2.5 bg-gold-500 text-dark-bg rounded-xl font-bold">
                   <Edit size={20} />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-lg font-black font-sans uppercase tracking-tight text-white">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-lg font-black font-sans uppercase tracking-tight text-[var(--color-text-primary)]">
                       Edit Sales Order
                     </h3>
-                    <span className="font-mono text-xs font-bold text-amber-400 bg-amber-400/10 border border-amber-400/20 px-2 py-0.5 rounded-md">
+                    <span className="font-mono text-xs font-bold text-gold-400 bg-gold-500/12 border border-gold-500/30 px-2 py-0.5 rounded-md">
                       #{editingOrder.id.substring(0, 8).toUpperCase()}
                     </span>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      editingOrder.status === 'Delivered' ? 'bg-emerald-500/20 text-emerald-300' :
-                      editingOrder.status === 'Returned/Cancelled' ? 'bg-red-500/20 text-red-300' :
-                      'bg-slate-800 text-slate-300'
+                    <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                      editingOrder.status === 'Delivered' ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]' :
+                      editingOrder.status === 'Returned/Cancelled' ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]' :
+                      'bg-[var(--color-info-bg)] text-[var(--color-info-text)] border-[var(--color-info-border)]'
                     }`}>
                       {editingOrder.status}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-400 mt-0.5">
+                  <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
                     Modify line items, selling prices, quantities, delivery charges, discounts, and customer details.
                   </p>
                 </div>
@@ -2915,7 +2931,7 @@ export default function OrderManagement({
                   setShowEditModal(false);
                   setEditingOrder(null);
                 }}
-                className="p-2 hover:bg-slate-800 text-slate-400 hover:text-white rounded-xl transition-colors cursor-pointer"
+                className="p-2 hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-xl transition-colors cursor-pointer"
               >
                 <X size={20} />
               </button>
@@ -2924,8 +2940,8 @@ export default function OrderManagement({
             {/* Modal Body */}
             <form onSubmit={handleSaveEditedOrder} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
               {error && (
-                <div className="p-3.5 bg-red-50 border border-red-200 text-red-700 rounded-2xl text-xs flex items-center gap-2 font-medium">
-                  <AlertCircle size={16} className="shrink-0 text-red-600" />
+                <div className="p-3.5 bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] rounded-2xl text-xs flex items-center gap-2 font-medium">
+                  <AlertCircle size={16} className="shrink-0" />
                   <span>{error}</span>
                 </div>
               )}
@@ -2933,74 +2949,74 @@ export default function OrderManagement({
               {/* SECTION 1: Customer & Fulfillment Details */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Customer Details Card */}
-                <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 space-y-3">
-                  <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-600 pb-1 border-b border-slate-200/60">
-                    <User size={13} className="text-amber-500" />
+                <div className="bg-[var(--color-surface-muted)]/55 p-4 rounded-2xl border border-[var(--color-border-primary)] space-y-3">
+                  <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-[var(--color-text-secondary)] pb-1 border-b border-[var(--color-border-primary)]">
+                    <User size={13} className="text-gold-400" />
                     Customer Recipient Info
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Customer Name *</label>
+                    <label className="block text-[11px] font-bold uppercase text-[var(--color-text-muted)] mb-1">Customer Name *</label>
                     <input
                       type="text"
                       required
                       value={editCustomerName}
                       onChange={(e) => setEditCustomerName(e.target.value)}
-                      className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-amber-400 font-semibold text-slate-800"
+                      className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-gold-500 font-semibold text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)]"
                       placeholder="e.g. Shakib Al Hasan"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Phone Number *</label>
+                    <label className="block text-[11px] font-bold uppercase text-[var(--color-text-muted)] mb-1">Phone Number *</label>
                     <input
                       type="text"
                       required
                       value={editCustomerPhone}
                       onChange={(e) => setEditCustomerPhone(e.target.value)}
-                      className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-amber-400 font-mono font-bold text-slate-800"
+                      className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-gold-500 font-mono font-bold text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)]"
                       placeholder="01XXXXXXXXX"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Delivery Address *</label>
+                    <label className="block text-[11px] font-bold uppercase text-[var(--color-text-muted)] mb-1">Delivery Address *</label>
                     <textarea
                       required
                       rows={2}
                       value={editDeliveryAddress}
                       onChange={(e) => setEditDeliveryAddress(e.target.value)}
-                      className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-amber-400 text-slate-800 leading-normal"
+                      className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-gold-500 text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] leading-normal"
                       placeholder="House, Road, Area, District"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Order Notes / Instructions</label>
+                    <label className="block text-[11px] font-bold uppercase text-[var(--color-text-muted)] mb-1">Order Notes / Instructions</label>
                     <input
                       type="text"
                       value={editOrderNotes}
                       onChange={(e) => setEditOrderNotes(e.target.value)}
-                      className="w-full bg-white border border-slate-200 rounded-xl py-1.5 px-3 text-xs focus:outline-hidden focus:border-amber-400 text-slate-600"
+                      className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1.5 px-3 text-xs focus:outline-hidden focus:border-gold-500 text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)]"
                       placeholder="e.g. Call before delivery"
                     />
                   </div>
                 </div>
 
                 {/* Logistics & Fulfillment Card */}
-                <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 space-y-3">
-                  <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-600 pb-1 border-b border-slate-200/60">
-                    <Truck size={13} className="text-amber-500" />
+                <div className="bg-[var(--color-surface-muted)]/55 p-4 rounded-2xl border border-[var(--color-border-primary)] space-y-3">
+                  <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-[var(--color-text-secondary)] pb-1 border-b border-[var(--color-border-primary)]">
+                    <Truck size={13} className="text-gold-400" />
                     Logistics & Channel Info
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Selling Sub-Brand *</label>
+                      <label className="block text-[11px] font-bold uppercase text-[var(--color-text-muted)] mb-1">Selling Sub-Brand *</label>
                       <select
                         value={editSubBrand}
                         onChange={(e) => setEditSubBrand(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-amber-400 font-bold text-slate-800"
+                        className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-gold-500 font-bold text-[var(--color-input-text)]"
                       >
                         {isLegacySatCode(editSubBrand) && (
                           <option value={editSubBrand} disabled>Legacy (SAT) — Historical Record</option>
@@ -3012,11 +3028,11 @@ export default function OrderManagement({
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Sales Channel *</label>
+                      <label className="block text-[11px] font-bold uppercase text-[var(--color-text-muted)] mb-1">Sales Channel *</label>
                       <select
                         value={editSalesChannel}
                         onChange={(e) => setEditSalesChannel(e.target.value as any)}
-                        className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-amber-400 font-semibold text-slate-800"
+                        className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-gold-500 font-semibold text-[var(--color-input-text)]"
                       >
                         <option value="Facebook">Facebook</option>
                         <option value="TikTok">TikTok</option>
@@ -3030,11 +3046,11 @@ export default function OrderManagement({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Courier Partner *</label>
+                    <label className="block text-[11px] font-bold uppercase text-[var(--color-text-muted)] mb-1">Courier Partner *</label>
                     <select
                       value={editCourier}
                       onChange={(e) => setEditCourier(e.target.value as any)}
-                      className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-amber-400 font-semibold text-slate-800"
+                      className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-gold-500 font-semibold text-[var(--color-input-text)]"
                     >
                       <option value="CarryBee (Inside Dhaka)">CarryBee (Inside Dhaka)</option>
                       <option value="Steadfast (Outside Dhaka)">Steadfast (Outside Dhaka)</option>
@@ -3044,12 +3060,12 @@ export default function OrderManagement({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Courier Tracking Code</label>
+                    <label className="block text-[11px] font-bold uppercase text-[var(--color-text-muted)] mb-1">Courier Tracking Code</label>
                     <input
                       type="text"
                       value={editCourierTrackingNumber}
                       onChange={(e) => setEditCourierTrackingNumber(e.target.value)}
-                      className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-amber-400 font-mono font-bold text-slate-800"
+                      className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-gold-500 font-mono font-bold text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)]"
                       placeholder="e.g. CB-893420 / STF-1934"
                     />
                   </div>
@@ -3057,7 +3073,7 @@ export default function OrderManagement({
               </div>
 
               {editingOrder.source === 'pre_order' && (
-                <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl text-xs font-medium">
+                <div className="p-3.5 bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[var(--color-warning-text)] rounded-2xl text-xs font-medium">
                   <strong>Pre-Order Sale ({editingOrder.preOrderNumber || 'Converted'}):</strong> Item quantities, unit prices, discount, shipping charge, and verified advance totals are locked after conversion. You can update delivery address, courier, tracking code, and notes. Collect remaining balance via <strong>Due Payments</strong>.
                 </div>
               )}
@@ -3066,21 +3082,21 @@ export default function OrderManagement({
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Package size={16} className="text-amber-500" />
-                    <h4 className="font-black text-sm text-slate-900 uppercase tracking-tight">
+                    <Package size={16} className="text-gold-400" />
+                    <h4 className="font-black text-sm text-[var(--color-text-primary)] uppercase tracking-tight">
                       Order Items & Price Customization
                     </h4>
                   </div>
-                  <span className="text-xs font-mono font-bold text-slate-500">
+                  <span className="text-xs font-mono font-bold text-[var(--color-text-muted)]">
                     {editItems.length} {editItems.length === 1 ? 'item' : 'items'} in order
                   </span>
                 </div>
 
                 {/* Items List Table */}
-                <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+                <div className="border border-[var(--color-border-primary)] rounded-2xl overflow-hidden bg-[var(--color-surface-card)]">
                   <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-slate-100 text-[11px] font-mono font-black uppercase text-slate-600 tracking-wider border-b border-slate-200">
+                    <thead className="bg-[var(--color-table-header-bg)]/95 backdrop-blur-md">
+                      <tr className="text-[11px] font-mono font-black uppercase text-[var(--color-table-header-text)] tracking-wider border-b border-[var(--color-border-primary)]">
                         <th className="py-2.5 px-3">Product & Variant</th>
                         <th className="py-2.5 px-3 text-center w-36">Unit Price (৳)</th>
                         <th className="py-2.5 px-3 text-center w-32">Qty</th>
@@ -3088,20 +3104,20 @@ export default function OrderManagement({
                         <th className="py-2.5 px-2 text-center w-12"></th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 text-sm">
+                    <tbody className="divide-y divide-[var(--color-border-subtle)] text-sm">
                       {editItems.map((item, idx) => {
                         const lineTotal = Number(item.unitPrice || 0) * Number(item.qty || 1);
                         return (
-                          <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
+                          <tr key={idx} className="hover:bg-[var(--color-table-row-hover)] transition-colors">
                             <td className="py-2.5 px-3">
-                              <p className="font-bold text-slate-900 leading-tight">{item.productName}</p>
-                              <span className="text-xs text-slate-500 font-mono">
-                                Variant: <span className="text-amber-700 font-semibold">{item.variantLabel}</span>
+                              <p className="font-bold text-[var(--color-text-primary)] leading-tight">{item.productName}</p>
+                              <span className="text-xs text-[var(--color-text-muted)] font-mono">
+                                Variant: <span className="text-gold-400 font-semibold">{item.variantLabel}</span>
                               </span>
                             </td>
                             <td className="py-2.5 px-3 text-center">
                               <div className="relative">
-                                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">৳</span>
+                                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] font-bold text-xs">৳</span>
                                 <input
                                   type="number"
                                   min="0"
@@ -3109,18 +3125,18 @@ export default function OrderManagement({
                                   disabled={editingOrder.source === 'pre_order'}
                                   value={item.unitPrice}
                                   onChange={(e) => handleUpdateEditItemPrice(idx, parseFloat(e.target.value) || 0)}
-                                  className="w-full bg-white border border-slate-200 rounded-lg py-1 pl-6 pr-2 text-right text-xs font-mono font-black text-slate-900 focus:outline-hidden focus:border-amber-400 disabled:bg-slate-100 disabled:text-slate-500"
+                                  className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-lg py-1 pl-6 pr-2 text-right text-xs font-mono font-black text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500 disabled:opacity-50"
                                   title="Edit unit selling price"
                                 />
                               </div>
                             </td>
                             <td className="py-2.5 px-3 text-center">
-                              <div className="inline-flex items-center border border-slate-200 rounded-lg overflow-hidden bg-white">
+                              <div className="inline-flex items-center border border-[var(--color-border-primary)] rounded-lg overflow-hidden bg-[var(--color-input-bg)]">
                                 <button
                                   type="button"
                                   onClick={() => handleUpdateEditItemQty(idx, item.qty - 1)}
                                   disabled={item.qty <= 1 || editingOrder.source === 'pre_order'}
-                                  className="px-2 py-1 hover:bg-slate-100 text-slate-600 disabled:opacity-30 cursor-pointer font-bold text-xs"
+                                  className="px-2 py-1 hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)] disabled:opacity-30 cursor-pointer font-bold text-xs"
                                 >
                                   -
                                 </button>
@@ -3130,19 +3146,19 @@ export default function OrderManagement({
                                   disabled={editingOrder.source === 'pre_order'}
                                   value={item.qty}
                                   onChange={(e) => handleUpdateEditItemQty(idx, parseInt(e.target.value) || 1)}
-                                  className="w-10 text-center py-1 text-xs font-mono font-bold text-slate-900 border-x border-slate-200 focus:outline-hidden disabled:bg-slate-100"
+                                  className="w-10 text-center py-1 text-xs font-mono font-bold text-[var(--color-input-text)] bg-transparent border-x border-[var(--color-border-primary)] focus:outline-hidden disabled:opacity-50"
                                 />
                                 <button
                                   type="button"
                                   disabled={editingOrder.source === 'pre_order'}
                                   onClick={() => handleUpdateEditItemQty(idx, item.qty + 1)}
-                                  className="px-2 py-1 hover:bg-slate-100 text-slate-600 disabled:opacity-30 cursor-pointer font-bold text-xs"
+                                  className="px-2 py-1 hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)] disabled:opacity-30 cursor-pointer font-bold text-xs"
                                 >
                                   +
                                 </button>
                               </div>
                             </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-black text-slate-900">
+                            <td className="py-2.5 px-3 text-right font-mono font-black text-gold-400">
                               ৳{lineTotal.toLocaleString()}
                             </td>
                             <td className="py-2.5 px-2 text-center">
@@ -3151,7 +3167,7 @@ export default function OrderManagement({
                                 disabled={editingOrder.source === 'pre_order'}
                                 onClick={() => handleRemoveEditItem(idx)}
                                 title="Remove line item"
-                                className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer disabled:opacity-30"
+                                className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-danger-text)] hover:bg-[var(--color-danger-bg)] rounded-lg transition-colors cursor-pointer disabled:opacity-30"
                               >
                                 <Trash2 size={14} />
                               </button>
@@ -3165,17 +3181,17 @@ export default function OrderManagement({
 
                 {/* Quick Add Extra Products to Order */}
                 {editingOrder.source !== 'pre_order' && (
-                <div className="bg-slate-50 p-3.5 rounded-2xl border border-dashed border-slate-200 space-y-2">
+                <div className="bg-[var(--color-surface-muted)]/45 p-3.5 rounded-2xl border border-dashed border-[var(--color-border-primary)] space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-700 uppercase tracking-wide flex items-center gap-1">
-                      <Plus size={13} className="text-amber-600" />
+                    <span className="text-xs font-bold text-[var(--color-text-primary)] uppercase tracking-wide flex items-center gap-1">
+                      <Plus size={13} className="text-gold-400" />
                       Add Product to Order (অর্ডারে নতুন পণ্য যোগ করুন)
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
                     <div className="sm:col-span-4">
-                      <label className="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">Select Product</label>
+                      <label className="block text-[10px] font-bold uppercase text-[var(--color-text-muted)] mb-0.5">Select Product</label>
                       <select
                         value={editAddItemProductId}
                         onChange={(e) => {
@@ -3196,7 +3212,7 @@ export default function OrderManagement({
                             setEditAddItemPrice(0);
                           }
                         }}
-                        className="w-full bg-white border border-slate-200 rounded-xl py-1.5 px-2.5 text-xs focus:outline-hidden focus:border-amber-400 text-slate-800"
+                        className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1.5 px-2.5 text-xs focus:outline-hidden focus:border-gold-500 text-[var(--color-input-text)]"
                       >
                         <option value="">-- Choose Product --</option>
                         {products.map((p) => (
@@ -3208,7 +3224,7 @@ export default function OrderManagement({
                     </div>
 
                     <div className="sm:col-span-3">
-                      <label className="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">Variant</label>
+                      <label className="block text-[10px] font-bold uppercase text-[var(--color-text-muted)] mb-0.5">Variant</label>
                       <select
                         value={editAddItemVariantId}
                         onChange={(e) => {
@@ -3221,7 +3237,7 @@ export default function OrderManagement({
                           }
                         }}
                         disabled={!editAddItemProductId}
-                        className="w-full bg-white border border-slate-200 rounded-xl py-1.5 px-2.5 text-xs focus:outline-hidden focus:border-amber-400 text-slate-800 disabled:opacity-50"
+                        className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1.5 px-2.5 text-xs focus:outline-hidden focus:border-gold-500 text-[var(--color-input-text)] disabled:opacity-50"
                       >
                         <option value="">-- Choose Variant --</option>
                         {getActiveVariants(products.find(p => p.id === editAddItemProductId)).map((v) => {
@@ -3236,7 +3252,7 @@ export default function OrderManagement({
                     </div>
 
                     <div className="sm:col-span-2">
-                      <label className="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">Unit Price (৳)</label>
+                      <label className="block text-[10px] font-bold uppercase text-[var(--color-text-muted)] mb-0.5">Unit Price (৳)</label>
                       <input
                         type="number"
                         min="0"
@@ -3244,18 +3260,18 @@ export default function OrderManagement({
                         value={editAddItemPrice}
                         onChange={(e) => setEditAddItemPrice(parseFloat(e.target.value) || 0)}
                         placeholder="৳ Price"
-                        className="w-full bg-white border border-slate-200 rounded-xl py-1.5 px-2.5 text-xs font-mono font-bold text-slate-900 focus:outline-hidden focus:border-amber-400"
+                        className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1.5 px-2.5 text-xs font-mono font-bold text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
                       />
                     </div>
 
                     <div className="sm:col-span-1">
-                      <label className="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">Qty</label>
+                      <label className="block text-[10px] font-bold uppercase text-[var(--color-text-muted)] mb-0.5">Qty</label>
                       <input
                         type="number"
                         min="1"
                         value={editAddItemQty}
                         onChange={(e) => setEditAddItemQty(parseInt(e.target.value) || 1)}
-                        className="w-full bg-white border border-slate-200 rounded-xl py-1.5 px-2 text-xs font-mono font-bold text-slate-900 text-center focus:outline-hidden focus:border-amber-400"
+                        className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1.5 px-2 text-xs font-mono font-bold text-[var(--color-input-text)] text-center focus:outline-hidden focus:border-gold-500"
                       />
                     </div>
 
@@ -3264,7 +3280,7 @@ export default function OrderManagement({
                         type="button"
                         onClick={handleAddEditItemToOrder}
                         disabled={!editAddItemProductId || !editAddItemVariantId}
-                        className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-[#D4AF37] disabled:opacity-40 font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1"
+                        className="sm-btn-press w-full py-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg disabled:opacity-40 font-black text-xs rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1"
                       >
                         <Plus size={13} /> Add Line
                       </button>
@@ -3275,12 +3291,12 @@ export default function OrderManagement({
               </div>
 
               {/* SECTION 3: Financial & Payment Recalculations */}
-              <div className="bg-slate-950 text-white p-5 rounded-2xl space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                  <span className="text-xs font-mono font-black uppercase text-amber-400 tracking-wider flex items-center gap-1.5">
+              <div className="bg-[var(--color-surface-muted)]/80 border border-gold-500/35 text-[var(--color-text-primary)] p-5 rounded-2xl space-y-4">
+                <div className="flex items-center justify-between border-b border-[var(--color-border-primary)] pb-2">
+                  <span className="text-xs font-mono font-black uppercase text-gold-400 tracking-wider flex items-center gap-1.5">
                     <DollarSign size={14} /> Financial Summary & Billing
                   </span>
-                  <span className="text-xs font-mono text-slate-400">All amounts in BDT (৳)</span>
+                  <span className="text-xs font-mono text-[var(--color-text-muted)]">All amounts in BDT (৳)</span>
                 </div>
 
                 {(() => {
@@ -3295,13 +3311,13 @@ export default function OrderManagement({
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                       {/* Left: Calculation inputs */}
                       <div className="space-y-2.5 font-mono text-xs">
-                        <div className="flex justify-between items-center text-slate-300">
+                        <div className="flex justify-between items-center text-[var(--color-text-secondary)]">
                           <span>Items Subtotal:</span>
-                          <strong className="text-white text-sm">৳{subtotal.toLocaleString()}</strong>
+                          <strong className="text-[var(--color-text-primary)] text-sm">৳{subtotal.toLocaleString()}</strong>
                         </div>
 
                         <div className="flex justify-between items-center gap-2">
-                          <label className="text-slate-300">Delivery / Shipping Charge (৳):</label>
+                          <label className="text-[var(--color-text-secondary)]">Delivery / Shipping Charge (৳):</label>
                           <input
                             type="number"
                             min="0"
@@ -3309,12 +3325,12 @@ export default function OrderManagement({
                             disabled={editingOrder.source === 'pre_order'}
                             value={editShippingCharge}
                             onChange={(e) => setEditShippingCharge(e.target.value)}
-                            className="w-28 bg-slate-900 border border-slate-800 rounded-lg py-1 px-2 text-right text-white font-mono font-bold focus:outline-hidden focus:border-amber-400 text-xs disabled:opacity-50"
+                            className="w-28 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-lg py-1 px-2 text-right text-[var(--color-input-text)] font-mono font-bold focus:outline-hidden focus:border-gold-500 text-xs disabled:opacity-50"
                           />
                         </div>
 
                         <div className="flex justify-between items-center gap-2">
-                          <label className="text-slate-300">Special Discount (৳):</label>
+                          <label className="text-[var(--color-text-secondary)]">Special Discount (৳):</label>
                           <input
                             type="number"
                             min="0"
@@ -3322,22 +3338,20 @@ export default function OrderManagement({
                             disabled={editingOrder.source === 'pre_order'}
                             value={editDiscountAmount}
                             onChange={(e) => setEditDiscountAmount(e.target.value)}
-                            className="w-28 bg-slate-900 border border-slate-800 rounded-lg py-1 px-2 text-right text-emerald-400 font-mono font-bold focus:outline-hidden focus:border-emerald-400 text-xs disabled:opacity-50"
+                            className="w-28 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-lg py-1 px-2 text-right text-[var(--color-success-text)] font-mono font-bold focus:outline-hidden focus:border-emerald-400 text-xs disabled:opacity-50"
                           />
                         </div>
 
-                        <div className="flex justify-between items-center pt-2 border-t border-slate-800 font-sans">
-                          <span className="text-xs uppercase font-bold text-slate-300">Grand Total Amount:</span>
-                          <span className="text-base font-black text-amber-400 font-mono">
-                            ৳{grandTotal.toLocaleString()}
-                          </span>
+                        <div className="flex justify-between items-center pt-2 border-t border-[var(--color-border-primary)] font-sans">
+                          <span className="text-xs uppercase font-bold text-[var(--color-text-secondary)]">Grand Total Amount:</span>
+                          <AnimatedNumber value={grandTotal} prefix="৳" className="text-base font-black text-gold-400 font-mono" />
                         </div>
                       </div>
 
                       {/* Right: Payment status and collection */}
-                      <div className="space-y-2.5 font-mono text-xs border-t md:border-t-0 md:border-l border-slate-800 md:pl-5 pt-3 md:pt-0">
+                      <div className="space-y-2.5 font-mono text-xs border-t md:border-t-0 md:border-l border-[var(--color-border-primary)] md:pl-5 pt-3 md:pt-0">
                         <div className="flex justify-between items-center gap-2">
-                          <label className="text-slate-300">Amount Paid (৳):</label>
+                          <label className="text-[var(--color-text-secondary)]">Amount Paid (৳):</label>
                           <input
                             type="number"
                             min="0"
@@ -3345,24 +3359,24 @@ export default function OrderManagement({
                             disabled={editingOrder.source === 'pre_order'}
                             value={editAmountPaid}
                             onChange={(e) => setEditAmountPaid(e.target.value)}
-                            className="w-28 bg-slate-900 border border-slate-800 rounded-lg py-1 px-2 text-right text-emerald-400 font-mono font-bold focus:outline-hidden focus:border-emerald-400 text-xs disabled:opacity-50"
+                            className="w-28 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-lg py-1 px-2 text-right text-[var(--color-success-text)] font-mono font-bold focus:outline-hidden focus:border-emerald-400 text-xs disabled:opacity-50"
                           />
                         </div>
 
-                        <div className="flex justify-between items-center text-slate-300">
+                        <div className="flex justify-between items-center text-[var(--color-text-secondary)]">
                           <span>Outstanding Due (৳):</span>
-                          <strong className={`text-sm font-mono font-black ${due === 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                          <strong className={`text-sm font-mono font-black ${due === 0 ? 'text-[var(--color-success-text)]' : 'text-[var(--color-danger-text)]'}`}>
                             ৳{due.toLocaleString()}
                           </strong>
                         </div>
 
                         <div className="grid grid-cols-2 gap-2 pt-1">
                           <div>
-                            <label className="block text-[10px] uppercase text-slate-400 font-sans font-bold mb-1">Payment Method</label>
+                            <label className="block text-[10px] uppercase text-[var(--color-text-muted)] font-sans font-bold mb-1">Payment Method</label>
                             <select
                               value={editPaymentMethod}
                               onChange={(e) => setEditPaymentMethod(e.target.value as any)}
-                              className="w-full bg-slate-900 border border-slate-800 rounded-lg py-1.5 px-2 text-xs text-slate-200 font-sans focus:outline-hidden focus:border-amber-400"
+                              className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-lg py-1.5 px-2 text-xs text-[var(--color-input-text)] font-sans focus:outline-hidden focus:border-gold-500"
                             >
                               <option value="Cash">Cash received (deposited to City Bank)</option>
                               <option value="bKash">bKash (MFS)</option>
@@ -3372,11 +3386,11 @@ export default function OrderManagement({
                           </div>
 
                           <div>
-                            <label className="block text-[10px] uppercase text-slate-400 font-sans font-bold mb-1">Payment Status</label>
+                            <label className="block text-[10px] uppercase text-[var(--color-text-muted)] font-sans font-bold mb-1">Payment Status</label>
                             <select
                               value={editPaymentStatus}
                               onChange={(e) => setEditPaymentStatus(e.target.value as any)}
-                              className="w-full bg-slate-900 border border-slate-800 rounded-lg py-1.5 px-2 text-xs font-sans font-bold text-amber-400 focus:outline-hidden focus:border-amber-400"
+                              className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-lg py-1.5 px-2 text-xs font-sans font-bold text-gold-400 focus:outline-hidden focus:border-gold-500"
                             >
                               <option value="Paid">Paid (পরিশোধিত)</option>
                               <option value="Partial">Partial (আংশিক)</option>
@@ -3391,21 +3405,21 @@ export default function OrderManagement({
               </div>
 
               {/* Modal Footer Controls */}
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[var(--color-border-primary)]">
                 <button
                   type="button"
                   onClick={() => {
                     setShowEditModal(false);
                     setEditingOrder(null);
                   }}
-                  className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold uppercase rounded-xl transition-colors cursor-pointer"
+                  className="px-5 py-2.5 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] text-xs font-bold uppercase rounded-xl transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-6 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black uppercase tracking-wider rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                  className="sm-btn-press px-6 py-2.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg text-xs font-black uppercase tracking-wider rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                 >
                   {submitting ? (
                     <>Saving Changes...</>
@@ -3424,11 +3438,11 @@ export default function OrderManagement({
 
     {/* Payment Record Modal */}
     {showPaymentModal && selectedOrder && (
-      <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-        <div className="bg-white rounded-3xl w-full max-w-md p-6 shadow-2xl border border-slate-100 space-y-4">
-          <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-            <h3 className="text-sm font-bold text-slate-900 uppercase tracking-tight flex items-center gap-1.5">
-              <DollarSign size={16} className="text-[#D4AF37]" />
+      <div className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="sm-glass-card sm-modal-enter rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-4">
+          <div className="flex justify-between items-center pb-3 border-b border-[var(--color-border-primary)]">
+            <h3 className="text-sm font-bold text-[var(--color-text-primary)] uppercase tracking-tight flex items-center gap-1.5">
+              <DollarSign size={16} className="text-gold-400" />
               Record Cash Collection
             </h3>
             <button 
@@ -3436,26 +3450,26 @@ export default function OrderManagement({
                 setShowPaymentModal(false);
                 setPaymentAmount('');
               }} 
-              className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
             >
               <X size={16} />
             </button>
           </div>
 
           <form onSubmit={handleRecordPaymentSubmit} className="space-y-4">
-            <div className="bg-slate-50 p-4 rounded-2xl space-y-1.5 text-sm text-slate-600 border border-slate-100">
+            <div className="bg-[var(--color-surface-muted)]/60 p-4 rounded-2xl space-y-1.5 text-sm text-[var(--color-text-secondary)] border border-[var(--color-border-primary)]">
               <div className="flex justify-between">
                 <span>Customer:</span>
-                <strong className="text-slate-800">{selectedOrder.customerName}</strong>
+                <strong className="text-[var(--color-text-primary)]">{selectedOrder.customerName}</strong>
               </div>
               <div className="flex justify-between">
                 <span>Outstanding Due:</span>
-                <strong className="text-red-600 font-mono">৳{selectedOrder.amountDue.toLocaleString()}</strong>
+                <strong className="text-[var(--color-danger-text)] font-mono">৳{selectedOrder.amountDue.toLocaleString()}</strong>
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-sm font-semibold text-slate-600">Collection Amount (৳) *</label>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Collection Amount (৳) *</label>
               <input
                 type="number"
                 step="any"
@@ -3465,16 +3479,16 @@ export default function OrderManagement({
                 max={selectedOrder.amountDue}
                 min="1"
                 placeholder={`Max ৳${selectedOrder.amountDue}`}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm focus:outline-hidden focus:border-amber-400 text-slate-800 font-mono font-bold"
+                className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2.5 px-3 text-sm focus:outline-hidden focus:border-gold-500 text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] font-mono font-bold"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-sm font-semibold text-slate-600">Payment Gateway / Method *</label>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Payment Gateway / Method *</label>
               <select
                 value={paymentMethod}
                 onChange={(e) => setPaymentMethod(e.target.value as any)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-sm focus:outline-hidden focus:border-amber-400 text-slate-700 font-semibold"
+                className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2.5 px-3 text-sm focus:outline-hidden focus:border-gold-500 text-[var(--color-input-text)] font-semibold"
               >
                 <option value="Cash">Cash received (deposited to City Bank)</option>
                 <option value="bKash">bKash (MFS)</option>
@@ -3482,7 +3496,7 @@ export default function OrderManagement({
                 <option value="Bank">Direct Bank Transfer</option>
               </select>
               {!computeStaffCourierDue(selectedOrder).isOwnDelivery && (
-                <p className="text-[11px] text-amber-700">
+                <p className="text-[11px] text-[var(--color-warning-text)]">
                   For external courier COD collected by rider, use <strong>Finance → Courier Settlement</strong> instead of Cash here.
                 </p>
               )}
@@ -3495,14 +3509,14 @@ export default function OrderManagement({
                   setShowPaymentModal(false);
                   setPaymentAmount('');
                 }}
-                className="py-2.5 px-4 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 text-sm font-bold rounded-xl cursor-pointer"
+                className="py-2.5 px-4 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] text-sm font-bold rounded-xl cursor-pointer transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={paymentSubmitting}
-                className="py-2.5 px-5 bg-slate-900 hover:bg-slate-800 text-[#D4AF37] hover:text-white text-sm font-bold rounded-xl shadow-md cursor-pointer flex items-center gap-1.5"
+                className="sm-btn-press py-2.5 px-5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg text-sm font-black rounded-xl shadow-md cursor-pointer flex items-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 {paymentSubmitting ? 'Recording...' : 'Submit Payment'}
                 <ChevronRight size={13} />
@@ -3514,17 +3528,17 @@ export default function OrderManagement({
     )}
 
     {confirmDialog?.isOpen && (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-fade-in">
-        <div className="bg-white rounded-2xl border border-slate-150 p-6 max-w-sm w-full space-y-4 shadow-xl">
+      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-sm">
+        <div className="sm-glass-card sm-modal-enter rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-xl">
           <div className="space-y-1.5">
-            <h3 className="text-sm font-black text-slate-950 font-sans uppercase tracking-wide">{confirmDialog.title}</h3>
-            <p className="text-sm text-slate-500 leading-relaxed font-sans">{confirmDialog.message}</p>
+            <h3 className="text-sm font-black text-[var(--color-text-primary)] font-sans uppercase tracking-wide">{confirmDialog.title}</h3>
+            <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed font-sans">{confirmDialog.message}</p>
           </div>
           <div className="flex gap-2.5 justify-end">
             <button
               type="button"
               onClick={() => setConfirmDialog(null)}
-              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-sm font-bold transition-all cursor-pointer"
+              className="px-4 py-2 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] rounded-xl text-sm font-bold transition-all cursor-pointer"
             >
               Cancel
             </button>
@@ -3533,7 +3547,7 @@ export default function OrderManagement({
               onClick={() => {
                 confirmDialog.onConfirm();
               }}
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-950 text-white rounded-xl text-sm font-bold transition-all shadow-md cursor-pointer"
+              className="sm-btn-press px-4 py-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg rounded-xl text-sm font-black transition-all shadow-md cursor-pointer"
             >
               Confirm
             </button>
@@ -3544,24 +3558,24 @@ export default function OrderManagement({
 
     {/* Delete Payment Entry Confirmation Modal */}
     {paymentToDelete && (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-fade-in">
-        <div className="bg-white rounded-2xl border border-slate-150 p-6 max-w-sm w-full space-y-4 shadow-xl">
+      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-sm">
+        <div className="sm-glass-card sm-modal-enter rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-xl">
           <div className="flex items-start gap-3">
-            <div className="p-2.5 bg-rose-50 text-rose-600 rounded-xl shrink-0">
+            <div className="p-2.5 bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] rounded-xl shrink-0">
               <AlertCircle size={20} />
             </div>
             <div className="space-y-1">
-              <h3 className="text-sm font-black text-slate-900 uppercase tracking-wide">
+              <h3 className="text-sm font-black text-[var(--color-text-primary)] uppercase tracking-wide">
                 Delete Payment Entry
               </h3>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                Are you sure you want to delete this payment record of <strong className="text-slate-900">৳{paymentToDelete.amount.toLocaleString()}</strong> ({paymentToDelete.method})? The customer's due balance will be restored automatically.
+              <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
+                Are you sure you want to delete this payment record of <strong className="text-[var(--color-text-primary)]">৳{paymentToDelete.amount.toLocaleString()}</strong> ({paymentToDelete.method})? The customer's due balance will be restored automatically.
               </p>
             </div>
           </div>
           {isSuperAdmin && (
             <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+              <label className="block text-[10px] font-bold uppercase text-[var(--color-text-muted)] mb-1">
                 Super Admin Overdraft Override Reason (only if reversal drops account &lt; ৳0)
               </label>
               <input
@@ -3569,22 +3583,22 @@ export default function OrderManagement({
                 value={deletePaymentOverdraftReason}
                 onChange={(e) => setDeletePaymentOverdraftReason(e.target.value)}
                 placeholder="Leave blank unless forcing negative balance..."
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-1.5 px-3 text-xs text-slate-800"
+                className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1.5 px-3 text-xs text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
               />
             </div>
           )}
-          <div className="flex gap-2.5 justify-end pt-2 border-t border-slate-100">
+          <div className="flex gap-2.5 justify-end pt-2 border-t border-[var(--color-border-primary)]">
             <button
               type="button"
               onClick={() => setPaymentToDelete(null)}
-              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-xs font-bold transition-all cursor-pointer"
+              className="px-4 py-2 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] rounded-xl text-xs font-bold transition-all cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={handleConfirmDeletePaymentEntry}
-              className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer flex items-center gap-1.5"
+              className="sm-btn-press px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer flex items-center gap-1.5"
             >
               <Trash2 size={12} />
               Delete Entry
@@ -3596,31 +3610,31 @@ export default function OrderManagement({
 
     {/* Admin Delivery Override Modal for Pre-Orders with Remaining Due */}
     {deliveryOverrideModal.open && selectedOrder && (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-fade-in">
-        <div className="bg-white rounded-2xl border border-slate-150 p-6 max-w-md w-full space-y-4 shadow-xl">
+      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-sm">
+        <div className="sm-glass-card sm-modal-enter rounded-2xl p-6 max-w-md w-full space-y-4 shadow-xl">
           <div className="space-y-1.5">
-            <h3 className="text-sm font-black text-slate-950 uppercase tracking-wide">
+            <h3 className="text-sm font-black text-[var(--color-text-primary)] uppercase tracking-wide">
               Admin Override: Deliver with Remaining Due
             </h3>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Pre-Order <strong>{selectedOrder.preOrderNumber || selectedOrder.id}</strong> still has <strong className="text-rose-600">৳{Number(selectedOrder.amountDue || 0).toLocaleString()}</strong> unpaid balance. Provide a mandatory audit reason to mark it Delivered anyway.
+            <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
+              Pre-Order <strong className="text-[var(--color-text-primary)]">{selectedOrder.preOrderNumber || selectedOrder.id}</strong> still has <strong className="text-[var(--color-danger-text)]">৳{Number(selectedOrder.amountDue || 0).toLocaleString()}</strong> unpaid balance. Provide a mandatory audit reason to mark it Delivered anyway.
             </p>
           </div>
           <div>
-            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Override Reason *</label>
+            <label className="block text-[11px] font-bold uppercase text-[var(--color-text-muted)] mb-1">Override Reason *</label>
             <textarea
               rows={2}
               value={deliveryOverrideModal.reason}
               onChange={(e) => setDeliveryOverrideModal((prev) => ({ ...prev, reason: e.target.value }))}
               placeholder="e.g., Corporate credit approved by Director / COD hand-over confirmation pending"
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-hidden focus:border-amber-400"
+              className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-3 py-2 text-xs text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
             />
           </div>
           <div className="flex gap-2.5 justify-end">
             <button
               type="button"
               onClick={() => setDeliveryOverrideModal({ open: false, reason: '' })}
-              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-xs font-bold cursor-pointer"
+              className="px-4 py-2 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] rounded-xl text-xs font-bold cursor-pointer transition-colors"
             >
               Cancel
             </button>
@@ -3668,7 +3682,7 @@ export default function OrderManagement({
                   setSubmitting(false);
                 }
               }}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-xl text-xs font-bold cursor-pointer"
+              className="sm-btn-press px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-xl text-xs font-bold cursor-pointer transition-colors"
             >
               Confirm Delivery Override
             </button>
@@ -3679,36 +3693,36 @@ export default function OrderManagement({
 
     {/* Super Admin: Pay Courier Fee Modal */}
     {payCourierModalOpen && selectedOrder && (
-      <div className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-        <div className="bg-white rounded-3xl w-full max-w-md p-6 shadow-2xl border border-slate-100 space-y-4">
-          <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-            <h3 className="text-sm font-bold text-slate-900 uppercase tracking-tight flex items-center gap-1.5">
-              <Truck size={16} className="text-indigo-600" />
+      <div className="fixed inset-0 z-[100] bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="sm-glass-card sm-modal-enter rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-4">
+          <div className="flex justify-between items-center pb-3 border-b border-[var(--color-border-primary)]">
+            <h3 className="text-sm font-bold text-[var(--color-text-primary)] uppercase tracking-tight flex items-center gap-1.5">
+              <Truck size={16} className="text-[var(--color-info-text)]" />
               Pay Courier Fee
             </h3>
             <button
               type="button"
               onClick={() => setPayCourierModalOpen(false)}
-              className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
             >
               <X size={16} />
             </button>
           </div>
 
           <form onSubmit={handleSubmitPayCourierFee} className="space-y-3.5 text-xs">
-            <div className="bg-slate-50 p-3 rounded-2xl border border-slate-100 space-y-1 text-slate-600">
+            <div className="bg-[var(--color-surface-muted)]/60 p-3 rounded-2xl border border-[var(--color-border-primary)] space-y-1 text-[var(--color-text-secondary)]">
               <div className="flex justify-between">
                 <span>Order:</span>
-                <strong className="font-mono text-slate-900">#{selectedOrder.id.substring(0, 8).toUpperCase()}</strong>
+                <strong className="font-mono text-gold-400">#{selectedOrder.id.substring(0, 8).toUpperCase()}</strong>
               </div>
               <div className="flex justify-between">
                 <span>Customer / Courier:</span>
-                <strong className="text-slate-900">{selectedOrder.customerName} ({selectedOrder.courier})</strong>
+                <strong className="text-[var(--color-text-primary)]">{selectedOrder.customerName} ({selectedOrder.courier})</strong>
               </div>
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Actual Courier Fee (৳) *</label>
+              <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">Actual Courier Fee (৳) *</label>
               <input
                 type="number"
                 step="any"
@@ -3716,16 +3730,16 @@ export default function OrderManagement({
                 required
                 value={payCourierFeeInput}
                 onChange={(e) => setPayCourierFeeInput(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm font-mono font-bold text-slate-900"
+                className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-sm font-mono font-bold text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               />
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Pay From Account *</label>
+              <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">Pay From Account *</label>
               <select
                 value={payCourierAccountId}
                 onChange={(e) => setPayCourierAccountId(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-semibold text-slate-800"
+                className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-xs font-semibold text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               >
                 {finAccounts.length > 0 ? (
                   finAccounts.map((acc) => (
@@ -3744,29 +3758,29 @@ export default function OrderManagement({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Payment Date *</label>
+              <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">Payment Date *</label>
               <input
                 type="date"
                 required
                 value={payCourierDate}
                 onChange={(e) => setPayCourierDate(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-mono text-slate-900"
+                className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-xs font-mono text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               />
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Note (Optional)</label>
+              <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">Note (Optional)</label>
               <input
                 type="text"
                 value={payCourierNote}
                 onChange={(e) => setPayCourierNote(e.target.value)}
                 placeholder="e.g., Paid Carrybee fee from City Bank"
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs text-slate-800"
+                className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-xs text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
               />
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">
                 Super Admin Overdraft Override (only if balance drops &lt; ৳0)
               </label>
               <input
@@ -3774,22 +3788,22 @@ export default function OrderManagement({
                 value={payCourierOverdraftReason}
                 onChange={(e) => setPayCourierOverdraftReason(e.target.value)}
                 placeholder="Leave blank unless intentionally forcing negative balance..."
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-1.5 px-3 text-xs text-slate-800"
+                className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1.5 px-3 text-xs text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--color-border-primary)]">
               <button
                 type="button"
                 onClick={() => setPayCourierModalOpen(false)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer"
+                className="px-4 py-2 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] rounded-xl font-bold cursor-pointer transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={payCourierSubmitting}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl font-bold cursor-pointer"
+                className="sm-btn-press px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl font-bold cursor-pointer transition-colors"
               >
                 {payCourierSubmitting ? 'Posting...' : 'Confirm & Post Fee'}
               </button>
@@ -3801,35 +3815,35 @@ export default function OrderManagement({
 
     {/* Super Admin: Return Courier Cost Modal */}
     {returnCostModalOpen && selectedOrder && (
-      <div className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-        <div className="bg-white rounded-3xl w-full max-w-md p-6 shadow-2xl border border-slate-100 space-y-4">
-          <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-            <h3 className="text-sm font-bold text-slate-900 uppercase tracking-tight flex items-center gap-1.5">
-              <RotateCcw size={16} className="text-rose-600" />
+      <div className="fixed inset-0 z-[100] bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="sm-glass-card sm-modal-enter rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-4">
+          <div className="flex justify-between items-center pb-3 border-b border-[var(--color-border-primary)]">
+            <h3 className="text-sm font-bold text-[var(--color-text-primary)] uppercase tracking-tight flex items-center gap-1.5">
+              <RotateCcw size={16} className="text-[var(--color-danger-text)]" />
               Return Courier Cost
             </h3>
             <button
               type="button"
               onClick={() => setReturnCostModalOpen(false)}
-              className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
             >
               <X size={16} />
             </button>
           </div>
 
           <form onSubmit={handleSubmitReturnCost} className="space-y-3.5 text-xs">
-            <div className="bg-slate-50 p-3 rounded-2xl border border-slate-100 space-y-1 text-slate-600">
+            <div className="bg-[var(--color-surface-muted)]/60 p-3 rounded-2xl border border-[var(--color-border-primary)] space-y-1 text-[var(--color-text-secondary)]">
               <div className="flex justify-between">
                 <span>Order:</span>
-                <strong className="font-mono text-slate-900">#{selectedOrder.id.substring(0, 8).toUpperCase()}</strong>
+                <strong className="font-mono text-gold-400">#{selectedOrder.id.substring(0, 8).toUpperCase()}</strong>
               </div>
-              <div className="text-[11px] text-slate-500">
+              <div className="text-[11px] text-[var(--color-text-muted)]">
                 Debits <strong>Return Courier Cost (5260)</strong> and credits either your paying account or <strong>Courier Payable (2300)</strong>.
               </div>
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Return Courier Cost (৳) *</label>
+              <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">Return Courier Cost (৳) *</label>
               <input
                 type="number"
                 step="any"
@@ -3837,16 +3851,16 @@ export default function OrderManagement({
                 required
                 value={returnCostAmount}
                 onChange={(e) => setReturnCostAmount(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm font-mono font-bold text-slate-900"
+                className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-sm font-mono font-bold text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               />
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Settlement Source *</label>
+              <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">Settlement Source *</label>
               <select
                 value={returnCostAccountId}
                 onChange={(e) => setReturnCostAccountId(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-semibold text-slate-800"
+                className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-xs font-semibold text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               >
                 <option value="courier_payable">Owed to Courier (Credit Courier Payable 2300)</option>
                 {finAccounts.map((acc) => (
@@ -3858,30 +3872,30 @@ export default function OrderManagement({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Date *</label>
+              <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">Date *</label>
               <input
                 type="date"
                 required
                 value={returnCostDate}
                 onChange={(e) => setReturnCostDate(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-mono text-slate-900"
+                className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-xs font-mono text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               />
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Note (Optional)</label>
+              <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">Note (Optional)</label>
               <input
                 type="text"
                 value={returnCostNote}
                 onChange={(e) => setReturnCostNote(e.target.value)}
                 placeholder="e.g., Carrybee return charge"
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs text-slate-800"
+                className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-xs text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
               />
             </div>
 
             {returnCostAccountId !== 'courier_payable' && (
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
+                <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">
                   Super Admin Overdraft Override (only if balance drops &lt; ৳0)
                 </label>
                 <input
@@ -3889,23 +3903,23 @@ export default function OrderManagement({
                   value={returnCostOverdraftReason}
                   onChange={(e) => setReturnCostOverdraftReason(e.target.value)}
                   placeholder="Leave blank unless intentionally forcing negative balance..."
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-1.5 px-3 text-xs text-slate-800"
+                  className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1.5 px-3 text-xs text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
                 />
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--color-border-primary)]">
               <button
                 type="button"
                 onClick={() => setReturnCostModalOpen(false)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer"
+                className="px-4 py-2 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] rounded-xl font-bold cursor-pointer transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={returnCostSubmitting}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl font-bold cursor-pointer"
+                className="sm-btn-press px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl font-bold cursor-pointer transition-colors"
               >
                 {returnCostSubmitting ? 'Posting...' : 'Record Return Cost'}
               </button>

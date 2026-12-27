@@ -341,299 +341,300 @@ export default function StockOperations({
   };
 
   return (
-    <div className="space-y-6">
-
-
+    <div className="space-y-4">
       {/* SUCCESS / ERROR NOTIFICATIONS */}
       {success && (
-        <div className="bg-teal-50 border border-teal-200 text-teal-700 p-4 rounded-xl text-sm flex items-center gap-2 animate-in fade-in slide-in-from-top-1 duration-200">
-          <CheckCircle2Icon className="text-teal-500" />
+        <div className="animate-fadeIn bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-[var(--color-success-text)] px-3.5 py-2.5 rounded-xl text-xs flex items-center gap-2">
+          <CheckCircle2Icon className="shrink-0" />
           <p className="font-semibold">{success}</p>
         </div>
       )}
 
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-600 p-4 rounded-xl text-sm flex items-start gap-2 animate-in fade-in slide-in-from-top-1 duration-200">
-          <AlertCircle size={16} className="text-red-500 flex-shrink-0" />
-          <p>{error}</p>
+        <div className="animate-fadeIn bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] px-3.5 py-2.5 rounded-xl text-xs flex items-start gap-2">
+          <AlertCircle size={15} className="shrink-0 mt-0.5" />
+          <p className="font-medium">{error}</p>
         </div>
       )}
 
       {/* TRANSACTION FORMS */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          
-          {/* Main Entry form card */}
-          <div className="lg:col-span-7 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
-            <h3 className="text-sm font-bold text-slate-950 font-sans uppercase tracking-wider flex items-center gap-2">
-              {activeAction === 'in' && <ArrowUpRight className="text-teal-500" />}
-              {activeAction === 'out' && <ArrowDownRight className="text-red-500" />}
-              {activeAction === 'adjust' && <SlidersHorizontal className="text-amber-500" />}
-              Create {activeAction === 'in' ? 'Stock IN (Purchase)' : activeAction === 'out' ? 'Stock OUT (Loss/Sale)' : 'Stock Adjustment'} Transaction
-            </h3>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* Main Entry form card */}
+        <div className="sm-stagger-item sm-glass-card lg:col-span-7 p-4 sm:p-5 rounded-2xl space-y-4 relative overflow-hidden">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-gold-500/60 to-transparent"
+          />
+          <h3 className="text-[13px] font-bold text-[var(--color-text-primary)] font-display flex items-center gap-2 pb-2 border-b border-[var(--color-border-subtle)]">
+            {activeAction === 'in' && <ArrowUpRight size={16} className="text-[var(--color-success-text)]" />}
+            {activeAction === 'out' && <ArrowDownRight size={16} className="text-[var(--color-danger-text)]" />}
+            {activeAction === 'adjust' && <SlidersHorizontal size={15} className="text-[var(--color-warning-text)]" />}
+            Create {activeAction === 'in' ? 'Stock IN (Purchase)' : activeAction === 'out' ? 'Stock OUT (Loss/Sale)' : 'Stock Adjustment'} Transaction
+          </h3>
 
-            <form onSubmit={handleTransaction} className="space-y-4">
-              
-              {/* Product selector */}
-              <div>
-                <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">
-                  Select Product
-                </label>
-                <div className="flex gap-2">
-                  <select
-                    value={selectedProductId}
-                    onChange={(e) => setSelectedProductId(e.target.value)}
-                    className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-2.5 text-sm text-slate-700 focus:outline-hidden"
-                    required
-                  >
-                    <option value="">-- Choose Gadget --</option>
-                    {visibleProducts.map(p => (
-                      <option key={p.id} value={p.id}>{p.name} [{p.sku}]</option>
-                    ))}
-                  </select>
-                </div>
+          <form onSubmit={handleTransaction} className="space-y-3.5">
+            {/* Product selector */}
+            <div>
+              <label className="block text-[11.5px] font-semibold text-[var(--color-text-secondary)]">
+                Select Product
+              </label>
+              <div className="flex gap-2">
+                <select
+                  value={selectedProductId}
+                  onChange={(e) => setSelectedProductId(e.target.value)}
+                  className="mt-1 w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-2.5 text-xs text-[var(--color-input-text)] focus:outline-hidden focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 focus:border-[var(--color-focus-ring)] transition-colors"
+                  required
+                >
+                  <option value="">-- Choose Gadget --</option>
+                  {visibleProducts.map(p => (
+                    <option key={p.id} value={p.id}>{p.name} [{p.sku}]</option>
+                  ))}
+                </select>
               </div>
+            </div>
 
-              {/* Variant selector */}
-              {selectedProduct && (
+            {/* Variant selector */}
+            {selectedProduct && (
+              <div>
+                <label className="block text-[11.5px] font-semibold text-[var(--color-text-secondary)]">
+                  Product Variant Color & Model
+                </label>
+                <select
+                  value={selectedVariantId}
+                  onChange={(e) => setSelectedVariantId(e.target.value)}
+                  className="mt-1 w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-2.5 text-xs text-[var(--color-input-text)] focus:outline-hidden focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 focus:border-[var(--color-focus-ring)] transition-colors"
+                  required
+                >
+                  <option value="">-- Choose Variant --</option>
+                  {availableVariants.map(v => {
+                    const avail = getVariantAvailableStock(v);
+                    const res = Number(v.reservedQty) || 0;
+                    const label = formatVariantLabel(v);
+                    return (
+                      <option key={v.id} value={v.id}>
+                        {label}{v.variantSku ? ` [${v.variantSku}]` : ''} (Avail: {avail} / Total: {v.stock}{res > 0 ? ` / Reserved: ${res}` : ''}{v.inactive ? ' • Inactive' : ''})
+                      </option>
+                    );
+                  })}
+                </select>
+                {selectedVariant && (Number(selectedVariant.reservedQty) || 0) > 0 && (
+                  <p className="mt-1.5 text-[11px] font-semibold text-[var(--color-warning-text)] bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] rounded-lg px-2.5 py-1.5 tabular-nums">
+                    Total: {selectedVariant.stock} • Reserved for Pre-Orders: {selectedVariant.reservedQty} • Available for Stock OUT: {getVariantAvailableStock(selectedVariant)}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Input for STOCK IN & OUT */}
+            {activeAction !== 'adjust' ? (
+              <div className={`grid gap-3 ${canViewCost ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
                 <div>
-                  <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">
-                    Product Variant Color & Model
-                  </label>
-                  <select
-                    value={selectedVariantId}
-                    onChange={(e) => setSelectedVariantId(e.target.value)}
-                    className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-2.5 text-sm text-slate-700 focus:outline-hidden"
-                    required
-                  >
-                    <option value="">-- Choose Variant --</option>
-                    {availableVariants.map(v => {
-                      const avail = getVariantAvailableStock(v);
-                      const res = Number(v.reservedQty) || 0;
-                      const label = formatVariantLabel(v);
-                      return (
-                        <option key={v.id} value={v.id}>
-                          {label}{v.variantSku ? ` [${v.variantSku}]` : ''} (Avail: {avail} / Total: {v.stock}{res > 0 ? ` / Reserved: ${res}` : ''}{v.inactive ? ' • Inactive' : ''})
-                        </option>
-                      );
-                    })}
-                  </select>
-                  {selectedVariant && (Number(selectedVariant.reservedQty) || 0) > 0 && (
-                    <p className="mt-1.5 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                      Total: {selectedVariant.stock} • Reserved for Pre-Orders: {selectedVariant.reservedQty} • Available for Stock OUT: {getVariantAvailableStock(selectedVariant)}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* Input for STOCK IN & OUT */}
-              {activeAction !== 'adjust' ? (
-                <div className={`grid gap-3 ${canViewCost ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                  <div>
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">
-                      Quantity (Units)
-                    </label>
-                    <input
-                      type="number"
-                      value={qty}
-                      onChange={(e) => setQty(e.target.value === '' ? '' : Number(e.target.value))}
-                      className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-800 focus:outline-hidden"
-                      required
-                    />
-                  </div>
-                  {canViewCost && (
-                    <div>
-                      <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">
-                        Purchase Cost Price (৳)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        value={costPrice}
-                        onChange={(e) => setCostPrice(e.target.value === '' ? '' : Number(e.target.value))}
-                        className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-800 focus:outline-hidden"
-                        required
-                      />
-                      {activeAction === 'in' && (
-                        <p className="text-[11px] text-slate-400 mt-1">
-                          Updates this variant&apos;s purchase price when changed.
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                /* Input for ADJUSTMENT */
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center font-mono">
-                    <p className="text-sm text-slate-400">Current Stock</p>
-                    <p className="text-sm font-bold text-slate-800 mt-1">
-                      {selectedVariant ? `${selectedVariant.stock} units` : 'N/A'}
-                    </p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">
-                      Actual Physical Count
-                    </label>
-                    <input
-                      type="number"
-                      value={physicalCount}
-                      onChange={(e) => setPhysicalCount(e.target.value === '' ? '' : Number(e.target.value))}
-                      className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-800 focus:outline-hidden"
-                      required
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Specific fields depending on Action type */}
-              {activeAction === 'in' && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">
-                      Supplier Name
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Anker BD Importers"
-                      value={supplierName}
-                      onChange={(e) => setSupplierName(e.target.value)}
-                      className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-800 focus:outline-hidden"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">
-                      Reference Number (Invoice)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. PUR-789"
-                      value={refNo}
-                      onChange={(e) => setRefNo(e.target.value)}
-                      className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-800 focus:outline-hidden"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {activeAction === 'out' && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">
-                      Reason for Stock OUT
-                    </label>
-                    <select
-                      value={outReason}
-                      onChange={(e) => setOutReason(e.target.value as any)}
-                      className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-2.5 text-sm text-slate-600 focus:outline-hidden"
-                      required
-                    >
-                      <option value="Sale">Sale (Standard retail)</option>
-                      <option value="Damage">Damage (Faulty unit)</option>
-                      <option value="Return">Return to Manufacturer</option>
-                      <option value="Gift/Sample">Gift / Sample Distribution</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">
-                      Sales / Reference #
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. GZ-INV-204"
-                      value={refNo}
-                      onChange={(e) => setRefNo(e.target.value)}
-                      className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-800 focus:outline-hidden"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {activeAction === 'adjust' && (
-                <div>
-                  <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">
-                    Audit Note / Reason
+                  <label className="block text-[11.5px] font-semibold text-[var(--color-text-secondary)]">
+                    Quantity (Units)
                   </label>
                   <input
-                    type="text"
-                    placeholder="e.g. Discrepancy from June physical audit"
-                    value={adjustNote}
-                    onChange={(e) => setAdjustNote(e.target.value)}
-                    className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-800 focus:outline-hidden"
+                    type="number"
+                    value={qty}
+                    onChange={(e) => setQty(e.target.value === '' ? '' : Number(e.target.value))}
+                    className="mt-1 w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-3 text-xs tabular-nums text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 focus:border-[var(--color-focus-ring)]"
                     required
                   />
                 </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold py-3 rounded-xl text-sm transition-all shadow-md flex justify-center items-center gap-2"
-              >
-                {submitting ? 'Updating Inventory Records...' : 'Execute Transaction Log'}
-              </button>
-            </form>
-          </div>
-
-          {/* Interactive Info card column */}
-          <div className="lg:col-span-5 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4 sticky top-4">
-            <h4 className="text-sm font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <Clock size={14} className="text-amber-500" />
-              Dynamic Context Check
-            </h4>
-            {selectedProduct && selectedVariant ? (
-              <div className="space-y-4">
-                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 space-y-2">
-                  <span className="text-sm font-mono bg-amber-400/20 text-amber-700 px-2 py-0.5 rounded font-bold uppercase">
-                    Active Target Selected
-                  </span>
-                  <h5 className="text-sm font-extrabold text-slate-900 font-sans mt-1">{selectedProduct.name}</h5>
-                  <p className="text-sm font-mono text-slate-500">
-                    Variant: {formatVariantLabel(selectedVariant)}
-                    {selectedVariant.variantSku ? ` • ${selectedVariant.variantSku}` : ''}
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 text-center">
-                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                    <p className="text-sm text-slate-400">Live Stock</p>
-                    <p className="text-base font-black text-slate-900 mt-1 font-mono">{selectedVariant.stock} pcs</p>
-                  </div>
-                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                    <p className="text-sm text-slate-400">Reorder Alert</p>
-                    <p className="text-base font-black text-slate-900 mt-1 font-mono">{resolveVariantReorderThreshold(selectedProduct, selectedVariant)} pcs</p>
-                  </div>
-                </div>
-
-                {activeAction === 'in' && typeof qty === 'number' && qty > 0 && (
-                  <div className="p-4 bg-teal-50 border border-teal-100 rounded-2xl space-y-1 text-teal-800 text-sm">
-                    <p className="font-bold">Summary of proposed transaction:</p>
-                    <p>• Stock will increase from <span className="font-bold">{selectedVariant.stock}</span> to <span className="font-bold">{selectedVariant.stock + qty}</span> units.</p>
-                    {canViewCost && typeof costPrice === 'number' && (
-                      <p>• Total investment cost of ৳<span className="font-bold">{(costPrice * qty).toLocaleString()}</span> will be recorded.</p>
+                {canViewCost && (
+                  <div>
+                    <label className="block text-[11.5px] font-semibold text-[var(--color-text-secondary)]">
+                      Purchase Cost Price (৳)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={costPrice}
+                      onChange={(e) => setCostPrice(e.target.value === '' ? '' : Number(e.target.value))}
+                      className="mt-1 w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-3 text-xs tabular-nums text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 focus:border-[var(--color-focus-ring)]"
+                      required
+                    />
+                    {activeAction === 'in' && (
+                      <p className="text-[10.5px] text-[var(--color-text-muted)] mt-1">
+                        Updates this variant&apos;s purchase price when changed.
+                      </p>
                     )}
                   </div>
                 )}
-
-                {activeAction === 'out' && qty > 0 && (
-                  <div className="p-4 bg-red-50 border border-red-100 rounded-2xl space-y-1 text-red-800 text-sm">
-                    <p className="font-bold">Summary of proposed transaction:</p>
-                    <p>• Stock will decrease from <span className="font-bold">{selectedVariant.stock}</span> to <span className="font-bold">{selectedVariant.stock - qty}</span> units.</p>
-                    <p>• Reason logged as: <span className="font-bold uppercase font-mono">{outReason}</span></p>
-                  </div>
-                )}
-
               </div>
             ) : (
-              <div className="text-center py-10 text-slate-400 italic">
-                <p className="text-sm max-w-xs mx-auto">
-                  Select a target gadget product and variant to display dynamic pre-transaction calculations and safety constraints.
-                </p>
+              /* Input for ADJUSTMENT */
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-[var(--color-surface-muted)]/55 p-2.5 rounded-xl border border-[var(--color-border-subtle)] text-center font-mono">
+                  <p className="text-[10.5px] text-[var(--color-text-muted)]">Current Stock</p>
+                  <p className="text-sm font-bold text-[var(--color-text-primary)] mt-0.5 tabular-nums">
+                    {selectedVariant ? `${selectedVariant.stock} units` : 'N/A'}
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-[11.5px] font-semibold text-[var(--color-text-secondary)]">
+                    Actual Physical Count
+                  </label>
+                  <input
+                    type="number"
+                    value={physicalCount}
+                    onChange={(e) => setPhysicalCount(e.target.value === '' ? '' : Number(e.target.value))}
+                    className="mt-1 w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-3 text-xs tabular-nums text-[var(--color-input-text)] focus:outline-hidden focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 focus:border-[var(--color-focus-ring)]"
+                    required
+                  />
+                </div>
               </div>
             )}
-          </div>
 
+            {/* Specific fields depending on Action type */}
+            {activeAction === 'in' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11.5px] font-semibold text-[var(--color-text-secondary)]">
+                    Supplier Name
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Anker BD Importers"
+                    value={supplierName}
+                    onChange={(e) => setSupplierName(e.target.value)}
+                    className="mt-1 w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-3 text-xs text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 focus:border-[var(--color-focus-ring)]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11.5px] font-semibold text-[var(--color-text-secondary)]">
+                    Reference Number (Invoice)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. PUR-789"
+                    value={refNo}
+                    onChange={(e) => setRefNo(e.target.value)}
+                    className="mt-1 w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-3 text-xs text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 focus:border-[var(--color-focus-ring)]"
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeAction === 'out' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11.5px] font-semibold text-[var(--color-text-secondary)]">
+                    Reason for Stock OUT
+                  </label>
+                  <select
+                    value={outReason}
+                    onChange={(e) => setOutReason(e.target.value as any)}
+                    className="mt-1 w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-2.5 text-xs text-[var(--color-input-text)] focus:outline-hidden focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 focus:border-[var(--color-focus-ring)]"
+                    required
+                  >
+                    <option value="Sale">Sale (Standard retail)</option>
+                    <option value="Damage">Damage (Faulty unit)</option>
+                    <option value="Return">Return to Manufacturer</option>
+                    <option value="Gift/Sample">Gift / Sample Distribution</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11.5px] font-semibold text-[var(--color-text-secondary)]">
+                    Sales / Reference #
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. GZ-INV-204"
+                    value={refNo}
+                    onChange={(e) => setRefNo(e.target.value)}
+                    className="mt-1 w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-3 text-xs text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 focus:border-[var(--color-focus-ring)]"
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeAction === 'adjust' && (
+              <div>
+                <label className="block text-[11.5px] font-semibold text-[var(--color-text-secondary)]">
+                  Audit Note / Reason
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Discrepancy from June physical audit"
+                  value={adjustNote}
+                  onChange={(e) => setAdjustNote(e.target.value)}
+                  className="mt-1 w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-3 text-xs text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 focus:border-[var(--color-focus-ring)]"
+                  required
+                />
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="sm-btn-press w-full bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold py-2.5 rounded-xl text-xs shadow-[0_8px_22px_-8px_rgba(212,175,55,0.55)] flex justify-center items-center gap-2 cursor-pointer disabled:opacity-60"
+            >
+              {submitting ? 'Updating Inventory Records...' : 'Execute Transaction Log'}
+            </button>
+          </form>
         </div>
+
+        {/* Interactive Info card column */}
+        <div
+          style={{ '--sm-delay': '60ms' } as React.CSSProperties}
+          className="sm-stagger-item sm-glass-card lg:col-span-5 p-4 sm:p-5 rounded-2xl space-y-3.5 sticky top-4"
+        >
+          <h4 className="text-[12px] font-bold text-[var(--color-text-secondary)] flex items-center gap-1.5 pb-2 border-b border-[var(--color-border-subtle)]">
+            <Clock size={14} className="text-gold-500" />
+            Dynamic Context Check
+          </h4>
+          {selectedProduct && selectedVariant ? (
+            <div className="space-y-3">
+              <div className="p-3.5 bg-[var(--color-surface-muted)]/45 rounded-xl border border-[var(--color-border-subtle)] space-y-1.5">
+                <span className="text-[10.5px] font-semibold text-[var(--color-app-gold-hover)]">
+                  Active Target Selected
+                </span>
+                <h5 className="text-sm font-bold text-[var(--color-text-primary)] font-display">{selectedProduct.name}</h5>
+                <p className="text-[11px] font-mono text-[var(--color-text-muted)]">
+                  Variant: {formatVariantLabel(selectedVariant)}
+                  {selectedVariant.variantSku ? ` • ${selectedVariant.variantSku}` : ''}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 text-center">
+                <div className="p-3 bg-[var(--color-surface-muted)]/45 rounded-xl border border-[var(--color-border-subtle)]">
+                  <p className="text-[10.5px] text-[var(--color-text-muted)]">Live Stock</p>
+                  <p className="text-base font-black text-[var(--color-text-primary)] mt-0.5 font-mono tabular-nums">{selectedVariant.stock} pcs</p>
+                </div>
+                <div className="p-3 bg-[var(--color-surface-muted)]/45 rounded-xl border border-[var(--color-border-subtle)]">
+                  <p className="text-[10.5px] text-[var(--color-text-muted)]">Reorder Alert</p>
+                  <p className="text-base font-black text-[var(--color-text-primary)] mt-0.5 font-mono tabular-nums">{resolveVariantReorderThreshold(selectedProduct, selectedVariant)} pcs</p>
+                </div>
+              </div>
+
+              {activeAction === 'in' && typeof qty === 'number' && qty > 0 && (
+                <div className="p-3.5 bg-[var(--color-success-bg)] border border-[var(--color-success-border)] rounded-xl space-y-1 text-[var(--color-success-text)] text-xs">
+                  <p className="font-bold">Summary of proposed transaction:</p>
+                  <p className="tabular-nums">• Stock will increase from <span className="font-bold">{selectedVariant.stock}</span> to <span className="font-bold">{selectedVariant.stock + qty}</span> units.</p>
+                  {canViewCost && typeof costPrice === 'number' && (
+                    <p className="tabular-nums">• Total investment cost of ৳<span className="font-bold">{(costPrice * qty).toLocaleString()}</span> will be recorded.</p>
+                  )}
+                </div>
+              )}
+
+              {activeAction === 'out' && qty > 0 && (
+                <div className="p-3.5 bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] rounded-xl space-y-1 text-[var(--color-danger-text)] text-xs">
+                  <p className="font-bold">Summary of proposed transaction:</p>
+                  <p className="tabular-nums">• Stock will decrease from <span className="font-bold">{selectedVariant.stock}</span> to <span className="font-bold">{selectedVariant.stock - qty}</span> units.</p>
+                  <p>• Reason logged as: <span className="font-bold font-mono">{outReason}</span></p>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="text-center py-8 text-[var(--color-text-muted)]">
+              <p className="text-xs max-w-xs mx-auto leading-relaxed">
+                Select a target gadget product and variant to display dynamic pre-transaction calculations and safety constraints.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -644,15 +645,15 @@ function CheckCircle2Icon(props: any) {
     <svg
       {...props}
       xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
+      width="18"
+      height="18"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
       strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="text-teal-600 flex-shrink-0"
+      className="text-[var(--color-success-text)] shrink-0"
     >
       <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" />
       <path d="m9 12 2 2 4-4" />

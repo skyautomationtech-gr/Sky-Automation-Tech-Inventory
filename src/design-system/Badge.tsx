@@ -29,23 +29,23 @@ export const Badge: React.FC<BadgeProps> = ({
   };
 
   const variantClasses: Record<BadgeVariant, string> = {
-    gold: 'bg-[#d4af37]/15 text-[#93741e] dark:text-[#e6c35a] border border-[#d4af37]/32 font-bold',
-    success: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/14 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-400/30 font-semibold',
-    warning: 'bg-amber-50 text-amber-800 dark:bg-amber-500/14 dark:text-amber-300 border border-amber-200/80 dark:border-amber-400/30 font-semibold',
-    danger: 'bg-rose-50 text-rose-800 dark:bg-rose-500/14 dark:text-rose-300 border border-rose-200/80 dark:border-rose-400/30 font-semibold',
-    info: 'bg-sky-50 text-sky-800 dark:bg-sky-500/14 dark:text-sky-300 border border-sky-200/80 dark:border-sky-400/30 font-semibold',
-    neutral: 'bg-slate-100 text-slate-700 dark:bg-white/6 dark:text-[#cbd5e1] border border-slate-200 dark:border-white/10',
-    subBrand: 'bg-[#0f172b] text-[#e6c35a] border border-[#d4af37]/38 font-mono font-bold shadow-3xs',
+    gold: 'bg-[var(--color-gold-accent)]/15 text-[var(--color-gold-accent)] border border-[var(--color-gold-accent)]/35 font-bold',
+    success: 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)] font-semibold',
+    warning: 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] font-semibold',
+    danger: 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] font-semibold',
+    info: 'bg-[var(--color-info-bg)] text-[var(--color-info-text)] border border-[var(--color-info-border)] font-semibold',
+    neutral: 'bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)] border border-[var(--color-border-primary)]',
+    subBrand: 'bg-[var(--color-bg-primary)] text-[var(--color-gold-hover)] border border-[var(--color-gold-accent)]/40 font-mono font-bold shadow-3xs',
   };
 
   const dotColorClasses: Record<BadgeVariant, string> = {
-    gold: 'bg-[#d4af37]',
-    success: 'bg-emerald-400',
-    warning: 'bg-amber-400',
-    danger: 'bg-rose-400',
-    info: 'bg-sky-400',
-    neutral: 'bg-slate-400',
-    subBrand: 'bg-[#d4af37]',
+    gold: 'bg-[var(--color-gold-accent)]',
+    success: 'bg-[var(--color-success-text)]',
+    warning: 'bg-[var(--color-warning-text)]',
+    danger: 'bg-[var(--color-danger-text)]',
+    info: 'bg-[var(--color-info-text)]',
+    neutral: 'bg-[var(--color-text-muted)]',
+    subBrand: 'bg-[var(--color-gold-accent)]',
   };
 
   return (

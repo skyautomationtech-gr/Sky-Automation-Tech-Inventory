@@ -141,33 +141,33 @@ export default function AttributeCombobox({
         type="button"
         disabled={disabled}
         onClick={() => !disabled && setIsOpen((prev) => !prev)}
-        className={`mt-1 w-full flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800 border rounded-xl py-2 px-3 text-sm text-left transition-colors cursor-pointer disabled:opacity-50 ${
+        className={`mt-1 w-full h-9 flex items-center justify-between gap-2 bg-[var(--color-input-bg)] border rounded-xl px-3 text-xs text-left transition-colors cursor-pointer disabled:opacity-50 ${
           hasError
-            ? 'border-rose-400 focus:ring-2 focus:ring-rose-400/20'
+            ? 'border-[var(--color-danger-border)] focus:ring-2 focus:ring-rose-400/25'
             : isOpen
-            ? 'border-amber-400 ring-2 ring-amber-400/20'
-            : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+            ? 'border-[var(--color-focus-ring)] ring-2 ring-[var(--color-focus-ring)]/25'
+            : 'border-[var(--color-input-border)] hover:border-gold-500/45'
         }`}
       >
         <span
           className={
             value
-              ? 'text-slate-900 dark:text-slate-100 font-medium truncate'
-              : 'text-slate-400 truncate'
+              ? 'text-[var(--color-input-text)] font-medium truncate'
+              : 'text-[var(--color-placeholder)] truncate'
           }
         >
           {value || placeholder}
         </span>
         <ChevronDown
           size={14}
-          className={`shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+          className={`shrink-0 text-[var(--color-text-muted)] transition-transform ${isOpen ? 'rotate-180' : ''}`}
         />
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 right-0 mt-1 z-40 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl overflow-hidden">
-          <div className="p-2 border-b border-slate-100 dark:border-slate-800 flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950/50">
-            <Search size={13} className="text-slate-400 shrink-0 ml-1" />
+        <div className="sm-dropdown-enter absolute left-0 right-0 mt-1 z-40 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)]/95 backdrop-blur-xl shadow-2xl overflow-hidden">
+          <div className="p-2 border-b border-[var(--color-border-subtle)] flex items-center gap-1.5 bg-[var(--color-surface-muted)]/45">
+            <Search size={13} className="text-[var(--color-text-muted)] shrink-0 ml-1" />
             <input
               ref={inputRef}
               type="text"
@@ -195,11 +195,11 @@ export default function AttributeCombobox({
                 }
               }}
               placeholder={searchPlaceholder}
-              className="w-full bg-transparent text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none py-1"
+              className="w-full bg-transparent text-xs text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-none py-0.5"
             />
           </div>
 
-          <div className="max-h-48 overflow-y-auto divide-y divide-slate-100/70 dark:divide-slate-800/70">
+          <div className="max-h-48 overflow-y-auto divide-y divide-[var(--color-border-subtle)]">
             {filteredOptions.map((opt) => {
               const isSelected =
                 normalizeAttributeCompareKey(opt.name) === normalizeAttributeCompareKey(value);
@@ -210,18 +210,18 @@ export default function AttributeCombobox({
                   onClick={() => handleSelect(opt.name)}
                   className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                     isSelected
-                      ? 'bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 font-bold'
-                      : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                      ? 'bg-[var(--color-warning-bg)] text-[var(--color-app-gold-hover)] font-bold'
+                      : 'text-[var(--color-text-primary)] hover:bg-[var(--color-table-row-hover)]'
                   }`}
                 >
                   <span className="truncate">{opt.name}</span>
-                  {isSelected && <Check size={13} className="shrink-0 text-amber-500" />}
+                  {isSelected && <Check size={13} className="shrink-0 text-gold-500" />}
                 </button>
               );
             })}
 
             {filteredOptions.length === 0 && !canCreateNew && (
-              <div className="px-3 py-3 text-center text-xs text-slate-400">
+              <div className="px-3 py-3 text-center text-xs text-[var(--color-text-muted)]">
                 No matching values
               </div>
             )}
@@ -231,7 +231,7 @@ export default function AttributeCombobox({
                 type="button"
                 disabled={creating}
                 onClick={() => void handleCreate()}
-                className="w-full px-3 py-2.5 text-left text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/20 hover:bg-amber-100/80 dark:hover:bg-amber-950/40 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="w-full px-3 py-2.5 text-left text-xs font-bold text-[var(--color-warning-text)] bg-[var(--color-warning-bg)] hover:opacity-90 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {creating ? (
                   <Loader2 size={13} className="animate-spin shrink-0" />
@@ -246,7 +246,7 @@ export default function AttributeCombobox({
           </div>
 
           {createError && (
-            <div className="px-3 py-1.5 bg-rose-50 dark:bg-rose-950/40 text-[11px] font-semibold text-rose-600 dark:text-rose-300 border-t border-rose-200 dark:border-rose-900">
+            <div className="px-3 py-1.5 bg-[var(--color-danger-bg)] text-[11px] font-semibold text-[var(--color-danger-text)] border-t border-[var(--color-danger-border)]">
               {createError}
             </div>
           )}

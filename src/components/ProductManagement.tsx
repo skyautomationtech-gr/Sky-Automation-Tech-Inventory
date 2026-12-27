@@ -177,8 +177,8 @@ interface ProductManagementProps {
 function ProductThumbnail({
   product,
   alt,
-  className = 'w-10 h-10 object-cover rounded-lg border border-slate-200 dark:border-slate-700',
-  fallbackClassName = 'w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-500',
+  className = 'w-10 h-10 object-cover rounded-xl border border-[var(--color-border-primary)]',
+  fallbackClassName = 'w-10 h-10 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]',
   wrapperClassName = 'relative inline-block shrink-0',
   showCountBadge = false,
 }: {
@@ -231,7 +231,7 @@ function ProductThumbnail({
         className={className}
       />
       {showCountBadge && images.length > 1 && (
-        <span className="absolute -bottom-1 -right-1 px-1 py-0.2 rounded bg-slate-900 text-white text-[9px] font-mono font-bold border border-white dark:border-slate-900 shadow-2xs">
+        <span className="absolute -bottom-1 -right-1 px-1 py-0.2 rounded bg-gold-500 text-dark-bg text-[9px] font-mono font-bold border border-white shadow-2xs">
           +{images.length - 1}
         </span>
       )}
@@ -2169,17 +2169,17 @@ export default function ProductManagement({
             <button
               type="button"
               onClick={() => setIsExportDropdownOpen(!isExportDropdownOpen)}
-              className="flex items-center gap-1.5 py-1.5 px-3 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-sm font-bold text-emerald-800 rounded-xl cursor-pointer transition-colors shadow-2xs"
+              className="flex items-center gap-1.5 py-1.5 px-3 bg-[var(--color-success-bg)] hover:bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-sm font-bold text-[var(--color-success-text)] rounded-xl cursor-pointer transition-colors shadow-2xs"
               title="Bulk Export Products to CSV or Excel"
             >
-              <Download size={14} className="text-emerald-600" />
+              <Download size={14} className="text-[var(--color-success-text)]" />
               Bulk CSV Export
-              <ChevronDown size={13} className={`text-emerald-600 transition-transform ${isExportDropdownOpen ? 'rotate-180' : ''}`} />
+              <ChevronDown size={13} className={`text-[var(--color-success-text)] transition-transform ${isExportDropdownOpen ? 'rotate-180' : ''}`} />
             </button>
 
             {isExportDropdownOpen && (
-              <div className="absolute right-0 mt-1.5 w-64 bg-white rounded-2xl shadow-xl border border-slate-200 py-1.5 z-30 animate-in fade-in zoom-in-95 duration-150">
-                <div className="px-3.5 py-1.5 border-b border-slate-100 text-[10px] font-black uppercase tracking-wider text-slate-400">
+              <div className="sm-dropdown-enter absolute right-0 mt-1.5 w-64 sm-glass-card rounded-2xl shadow-xl border border-[var(--glass-border)] py-1.5 z-30">
+                <div className="px-3.5 py-1.5 border-b border-[var(--color-border-subtle)] text-[10px] font-black uppercase tracking-wider text-[var(--color-text-muted)]">
                   Export Catalog Options
                 </div>
 
@@ -2193,13 +2193,13 @@ export default function ProductManagement({
                       { includeCost: canViewCost }
                     );
                   }}
-                  className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-900 flex items-center justify-between cursor-pointer transition-colors"
+                  className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-success-bg)] hover:text-[var(--color-success-text)] flex items-center justify-between cursor-pointer transition-colors"
                 >
                   <div className="flex items-center gap-2">
-                    <Download size={13} className="text-emerald-600" />
+                    <Download size={13} className="text-[var(--color-success-text)]" />
                     <span>Export Filtered ({filteredProducts.length})</span>
                   </div>
-                  <span className="text-[10px] font-mono text-emerald-700 font-bold bg-emerald-100/70 px-1.5 py-0.5 rounded">.CSV</span>
+                  <span className="text-[10px] font-mono text-[var(--color-success-text)] font-bold bg-[var(--color-success-bg)] px-1.5 py-0.5 rounded">.CSV</span>
                 </button>
 
                 <button
@@ -2230,10 +2230,10 @@ export default function ProductManagement({
                       setExportingAllCatalog(false);
                     }
                   }}
-                  className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-900 flex items-center justify-between cursor-pointer transition-colors disabled:opacity-50"
+                  className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-success-bg)] hover:text-[var(--color-success-text)] flex items-center justify-between cursor-pointer transition-colors disabled:opacity-50"
                 >
                   <div className="flex items-center gap-2">
-                    <Download size={13} className="text-emerald-600" />
+                    <Download size={13} className="text-[var(--color-success-text)]" />
                     <span>
                       {exportingAllCatalog
                         ? 'Exporting Catalog...'
@@ -2242,7 +2242,7 @@ export default function ProductManagement({
                           : 'Export All Catalog (On-Demand)'}
                     </span>
                   </div>
-                  <span className="text-[10px] font-mono text-emerald-700 font-bold bg-emerald-100/70 px-1.5 py-0.5 rounded">.CSV</span>
+                  <span className="text-[10px] font-mono text-[var(--color-success-text)] font-bold bg-[var(--color-success-bg)] px-1.5 py-0.5 rounded">.CSV</span>
                 </button>
 
                 <button
@@ -2251,24 +2251,24 @@ export default function ProductManagement({
                     setIsExportDropdownOpen(false);
                     exportProductsToExcel(filteredProducts, { includeCost: canViewCost });
                   }}
-                  className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center justify-between cursor-pointer transition-colors border-t border-slate-100"
+                  className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text-primary)] flex items-center justify-between cursor-pointer transition-colors border-t border-[var(--color-border-subtle)]"
                 >
                   <div className="flex items-center gap-2">
-                    <FileSpreadsheet size={13} className="text-teal-600" />
+                    <FileSpreadsheet size={13} className="text-[var(--color-success-text)]" />
                     <span>Export to Excel Workbook</span>
                   </div>
-                  <span className="text-[10px] font-mono text-teal-700 font-bold bg-teal-100/70 px-1.5 py-0.5 rounded">.XLSX</span>
+                  <span className="text-[10px] font-mono text-[var(--color-success-text)] font-bold bg-[var(--color-success-bg)] px-1.5 py-0.5 rounded">.XLSX</span>
                 </button>
               </div>
             )}
           </div>
 
-          <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+          <div className="flex bg-[var(--color-surface-muted)] p-1 rounded-xl border border-[var(--color-border-primary)]">
             <button
               type="button"
               onClick={() => setViewMode('table')}
               className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                viewMode === 'table' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                viewMode === 'table' ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-xs' : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
               }`}
               title="Table View"
             >
@@ -2279,7 +2279,7 @@ export default function ProductManagement({
               type="button"
               onClick={() => setViewMode('grid')}
               className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                viewMode === 'grid' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                viewMode === 'grid' ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-xs' : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
               }`}
               title="Grid View"
             >
@@ -2290,20 +2290,20 @@ export default function ProductManagement({
 
           <button
             onClick={() => setIsResellerSyncModalOpen(true)}
-            className="flex items-center gap-1.5 py-1.5 px-3 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-bold text-indigo-700 rounded-xl cursor-pointer transition-colors"
+            className="flex items-center gap-1.5 py-1.5 px-3 bg-[var(--color-info-bg)] hover:bg-[var(--color-info-bg)] border border-[var(--color-info-border)] text-xs font-bold text-[var(--color-info-text)] rounded-xl cursor-pointer transition-colors"
           >
             Sky Inventory Sync
           </button>
           <button
             onClick={() => setIsCsvModalOpen(true)}
-            className="flex items-center gap-1.5 py-1.5 px-3 bg-white hover:bg-slate-50 border border-slate-200 text-sm sm:text-sm font-semibold text-slate-700 rounded-xl cursor-pointer"
+            className="flex items-center gap-1.5 py-1.5 px-3 bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] text-sm sm:text-sm font-semibold text-[var(--color-text-primary)] rounded-xl cursor-pointer"
           >
-            <FileSpreadsheet size={14} className="text-emerald-600" />
+            <FileSpreadsheet size={14} className="text-[var(--color-success-text)]" />
             Bulk CSV Import
           </button>
           <button
             onClick={openAddDrawer}
-            className="flex items-center gap-1.5 py-1.5 px-4 bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold text-sm sm:text-sm rounded-xl cursor-pointer"
+            className="flex items-center gap-1.5 py-1.5 px-4 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold text-sm sm:text-sm rounded-xl cursor-pointer"
           >
             <Plus size={14} />
             Add Product
@@ -2315,13 +2315,13 @@ export default function ProductManagement({
       {(formError || formSuccess) && (
         <div className="space-y-2">
           {formError && (
-            <div className="bg-red-50 border border-red-200 text-red-600 p-4 rounded-2xl text-sm flex items-start gap-2 animate-in fade-in slide-in-from-top-1 duration-200">
+            <div className="bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] p-4 rounded-2xl text-sm flex items-start gap-2 animate-in fade-in slide-in-from-top-1 duration-200">
               <AlertCircle size={16} className="text-red-500 flex-shrink-0" />
               <p className="font-semibold">{formError}</p>
             </div>
           )}
           {formSuccess && (
-            <div className="bg-teal-50 border border-teal-200 text-teal-700 p-4 rounded-2xl text-sm flex items-center gap-2 animate-in fade-in slide-in-from-top-1 duration-200">
+            <div className="bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-[var(--color-success-text)] p-4 rounded-2xl text-sm flex items-center gap-2 animate-in fade-in slide-in-from-top-1 duration-200">
               <Check size={16} className="text-teal-500" />
               <p className="font-semibold">{formSuccess}</p>
             </div>
@@ -2343,17 +2343,17 @@ export default function ProductManagement({
             );
             if (mySubmissions.length === 0) return null;
             return (
-              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-amber-200 dark:border-amber-900/60 p-4 sm:p-5 space-y-3 shadow-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-warning-border)] p-4 sm:p-5 space-y-3 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border-subtle)] pb-3">
                   <div className="flex items-center gap-2.5">
-                    <div className="p-2 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300">
+                    <div className="p-2 rounded-xl bg-[var(--color-warning-bg)] text-[var(--color-warning-text)]">
                       <Clock size={16} />
                     </div>
                     <div>
-                      <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                      <h3 className="text-sm font-black text-[var(--color-text-primary)]">
                         My Submitted Products ({mySubmissions.length})
                       </h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-[var(--color-text-muted)]">
                         You can review and edit your own pending submissions before approval.
                       </p>
                     </div>
@@ -2363,7 +2363,7 @@ export default function ProductManagement({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs sm:text-sm">
                     <thead>
-                      <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <tr className="bg-[var(--color-surface-muted)] border-b border-[var(--color-border-primary)] text-[11px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
                         <th className="py-2.5 px-3 font-bold">Image</th>
                         <th className="py-2.5 px-3 font-bold">Product & SKU</th>
                         <th className="py-2.5 px-3 font-bold">Category / Brand</th>
@@ -2373,7 +2373,7 @@ export default function ProductManagement({
                         <th className="py-2.5 px-3 font-bold text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    <tbody className="divide-y divide-[var(--color-border-subtle)]">
                       {mySubmissions.map((item) => {
                         const totalQty = getActiveVariants(item).reduce((s, v) => s + (v.stock || 0), 0);
                         const sellRange = getProductSellingPriceRange(item);
@@ -2382,43 +2382,43 @@ export default function ProductManagement({
                           <tr
                             key={item.id}
                             onClick={() => setReviewProductId(item.id)}
-                            className="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer transition-colors"
+                            className="hover:bg-[var(--color-surface-muted)] cursor-pointer transition-colors"
                           >
                             <td className="py-2.5 px-3">
                               <ProductThumbnail product={item} showCountBadge />
                             </td>
                             <td className="py-2.5 px-3">
-                              <p className="font-bold text-slate-900 dark:text-white leading-tight">
+                              <p className="font-bold text-[var(--color-text-primary)] leading-tight">
                                 {item.name}
                               </p>
-                              <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                              <p className="text-[11px] font-mono text-[var(--color-text-muted)] mt-0.5">
                                 {item.sku}
                               </p>
                             </td>
-                            <td className="py-2.5 px-3 text-xs text-slate-600 dark:text-slate-300">
+                            <td className="py-2.5 px-3 text-xs text-[var(--color-text-secondary)]">
                               <span className="block font-medium">{buildCategoryPathLabel(item)}</span>
-                              <span className="text-[11px] text-slate-400">{item.brand}</span>
+                              <span className="text-[11px] text-[var(--color-text-muted)]">{item.brand}</span>
                             </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                            <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-[var(--color-text-primary)]">
                               {formatPriceRange(sellRange)}
                             </td>
-                            <td className="py-2.5 px-3 text-center font-mono font-bold tabular-nums text-slate-700 dark:text-slate-200">
+                            <td className="py-2.5 px-3 text-center font-mono font-bold tabular-nums text-[var(--color-text-primary)]">
                               {totalQty} pcs
                             </td>
                             <td className="py-2.5 px-3">
                               {item.status === 'rejected' ? (
                                 <div className="space-y-0.5">
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 text-[10px] font-bold">
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/15 text-[var(--color-danger-text)] border border-rose-500/30 text-[10px] font-bold">
                                     <XCircle size={11} /> Rejected
                                   </span>
                                   {item.rejectionReason && (
-                                    <p className="text-[11px] text-rose-600 dark:text-rose-400 line-clamp-1">
+                                    <p className="text-[11px] text-[var(--color-danger-text)] line-clamp-1">
                                       {item.rejectionReason}
                                     </p>
                                   )}
                                 </div>
                               ) : (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-[var(--color-warning-text)] border border-amber-500/30 text-[10px] font-bold">
                                   <Clock size={11} /> Pending Review
                                 </span>
                               )}
@@ -2431,7 +2431,7 @@ export default function ProductManagement({
                                 <button
                                   type="button"
                                   onClick={() => setReviewProductId(item.id)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                                  className="px-2.5 py-1.5 rounded-lg bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                                 >
                                   <Eye size={13} /> View
                                 </button>
@@ -2439,7 +2439,7 @@ export default function ProductManagement({
                                   <button
                                     type="button"
                                     onClick={() => openEditDrawer(item, true)}
-                                    className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                                    className="px-2.5 py-1.5 rounded-lg bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                                   >
                                     <Edit3 size={13} /> Edit
                                   </button>
@@ -2460,15 +2460,15 @@ export default function ProductManagement({
           <div className="space-y-4">
             
             {/* Filters Bar */}
-            <div className="bg-gradient-to-br from-white via-slate-50/60 to-teal-50/10 p-5 rounded-3xl shadow-xs border border-slate-200/80 space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200/60">
+            <div className="bg-gradient-to-br from-white via-slate-50/60 to-teal-50/10 p-5 rounded-3xl shadow-xs border border-[var(--color-border-primary)] space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-[var(--color-border-primary)]">
                 <div className="flex items-center gap-2">
-                  <div className="p-2 bg-teal-100/60 text-teal-800 rounded-xl">
+                  <div className="p-2 bg-[var(--color-success-bg)] text-[var(--color-success-text)] rounded-xl">
                     <Filter size={16} />
                   </div>
                   <div>
-                    <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">Advanced Product Filters</h3>
-                    <p className="text-[11px] text-slate-500 font-medium">Filter catalog by category, brand, division, or stock status</p>
+                    <h3 className="text-xs font-black uppercase tracking-wider text-[var(--color-text-primary)]">Advanced Product Filters</h3>
+                    <p className="text-[11px] text-[var(--color-text-muted)] font-medium">Filter catalog by category, brand, division, or stock status</p>
                   </div>
                 </div>
                 {(search || filterCategory || filterBrand || filterSubBrand || filterStockStatus !== 'all') && (
@@ -2480,7 +2480,7 @@ export default function ProductManagement({
                       setFilterSubBrand('');
                       setFilterStockStatus('all');
                     }}
-                    className="text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-3 py-1.5 rounded-xl transition-all cursor-pointer border border-rose-200/60 shadow-2xs"
+                    className="text-xs font-bold text-[var(--color-danger-text)] hover:text-[var(--color-danger-text)] hover:bg-[var(--color-danger-bg)] px-3 py-1.5 rounded-xl transition-all cursor-pointer border border-[var(--color-danger-border)] shadow-2xs"
                   >
                     Reset Filters
                   </button>
@@ -2488,13 +2488,13 @@ export default function ProductManagement({
               </div>
 
               <div className="relative">
-                <Search className="absolute top-3.5 left-4 text-slate-400" size={18} />
+                <Search className="absolute top-3.5 left-4 text-[var(--color-text-muted)]" size={18} />
                 <input
                   type="text"
                   placeholder="Search products by name, SKU, variant SKU, color, model, note, barcode, or brand..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="pl-11 w-full bg-white border border-slate-200 rounded-2xl py-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 font-medium shadow-2xs transition-all"
+                  className="pl-11 w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl py-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 font-medium shadow-2xs transition-all"
                 />
               </div>
 
@@ -2504,7 +2504,7 @@ export default function ProductManagement({
                 <select
                   value={filterCategory}
                   onChange={(e) => setFilterCategory(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-2xl py-2.5 px-3.5 text-sm text-slate-700 font-semibold focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 shadow-2xs transition-all"
+                  className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl py-2.5 px-3.5 text-sm text-[var(--color-text-primary)] font-semibold focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 shadow-2xs transition-all"
                 >
                   <option value="">📁 All Categories</option>
                   {categories.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
@@ -2514,7 +2514,7 @@ export default function ProductManagement({
                 <select
                   value={filterBrand}
                   onChange={(e) => setFilterBrand(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-2xl py-2.5 px-3.5 text-sm text-slate-700 font-semibold focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 shadow-2xs transition-all"
+                  className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl py-2.5 px-3.5 text-sm text-[var(--color-text-primary)] font-semibold focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 shadow-2xs transition-all"
                 >
                   <option value="">🏷️ All Brands</option>
                   {brands.map(b => <option key={b.id} value={b.name}>{b.name}</option>)}
@@ -2524,7 +2524,7 @@ export default function ProductManagement({
                 <select
                   value={filterSubBrand}
                   onChange={(e) => setFilterSubBrand(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-2xl py-2.5 px-3.5 text-sm text-slate-700 font-semibold focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 shadow-2xs transition-all"
+                  className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl py-2.5 px-3.5 text-sm text-[var(--color-text-primary)] font-semibold focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 shadow-2xs transition-all"
                 >
                   <option value="">🏪 All Selling Sub-Brands</option>
                   {allSellingSubBrands.map((sb) => (
@@ -2540,7 +2540,7 @@ export default function ProductManagement({
                 <select
                   value={filterStockStatus}
                   onChange={(e) => setFilterStockStatus(e.target.value as any)}
-                  className="bg-white border border-slate-200 rounded-2xl py-2.5 px-3.5 text-sm text-slate-700 font-semibold focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 shadow-2xs transition-all"
+                  className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl py-2.5 px-3.5 text-sm text-[var(--color-text-primary)] font-semibold focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 shadow-2xs transition-all"
                 >
                   <option value="all">📦 All Stock States</option>
                   <option value="instock">🟢 Adequate Stock</option>
@@ -2551,12 +2551,12 @@ export default function ProductManagement({
               </div>
 
               {/* Quick stock pill filters */}
-              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/60 text-xs">
-                <span className="text-slate-500 font-bold uppercase tracking-wider text-[11px] mr-1">Quick Stock Filter:</span>
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--color-border-primary)] text-xs">
+                <span className="text-[var(--color-text-muted)] font-bold uppercase tracking-wider text-[11px] mr-1">Quick Stock Filter:</span>
                 <button
                   onClick={() => setFilterStockStatus('all')}
                   className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer shadow-2xs ${
-                    filterStockStatus === 'all' ? 'bg-slate-900 text-white shadow-xs' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                    filterStockStatus === 'all' ? 'bg-gold-500 text-dark-bg shadow-xs' : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border border-[var(--color-border-primary)] hover:bg-[var(--color-surface-muted)]'
                   }`}
                 >
                   All Items ({products.length > 0 ? products.filter(p => !p.archived && p.status === 'approved').length : `${pageProducts.filter(p => !p.archived && p.status === 'approved').length}${hasMorePage ? '+' : ''}`})
@@ -2564,7 +2564,7 @@ export default function ProductManagement({
                 <button
                   onClick={() => setFilterStockStatus('instock')}
                   className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer shadow-2xs ${
-                    filterStockStatus === 'instock' ? 'bg-teal-700 text-white shadow-xs' : 'bg-teal-50 text-teal-800 border border-teal-200/60 hover:bg-teal-100'
+                    filterStockStatus === 'instock' ? 'bg-teal-700 text-white shadow-xs' : 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)] hover:bg-[var(--color-success-bg)]'
                   }`}
                 >
                   🟢 In Stock
@@ -2572,7 +2572,7 @@ export default function ProductManagement({
                 <button
                   onClick={() => setFilterStockStatus('lowstock')}
                   className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer shadow-2xs ${
-                    filterStockStatus === 'lowstock' ? 'bg-amber-600 text-white shadow-xs' : 'bg-amber-50 text-amber-800 border border-amber-200/60 hover:bg-amber-100'
+                    filterStockStatus === 'lowstock' ? 'bg-amber-600 text-white shadow-xs' : 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] hover:bg-[var(--color-warning-bg)]'
                   }`}
                 >
                   🟡 Low Stock
@@ -2580,7 +2580,7 @@ export default function ProductManagement({
                 <button
                   onClick={() => setFilterStockStatus('out')}
                   className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer shadow-2xs ${
-                    filterStockStatus === 'out' ? 'bg-rose-600 text-white shadow-xs' : 'bg-rose-50 text-rose-800 border border-rose-200/60 hover:bg-rose-100'
+                    filterStockStatus === 'out' ? 'bg-rose-600 text-white shadow-xs' : 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] hover:bg-[var(--color-danger-bg)]'
                   }`}
                 >
                   🔴 Out of Stock
@@ -2589,17 +2589,17 @@ export default function ProductManagement({
             </div>
 
             {/* Products Table Card / Mobile Card View */}
-            <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
+            <div className="sm-glass-card rounded-2xl border border-[var(--glass-border)] overflow-hidden">
               {/* Desktop View (Table vs Grid depending on viewMode) */}
               {viewMode === 'table' ? (
                 <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-slate-100/70 border-b border-slate-200 text-xs font-mono tracking-wider text-slate-500 uppercase">
+                      <tr className="sticky top-0 z-10 bg-[var(--color-table-header-bg)]/95 backdrop-blur-md border-b border-[var(--color-border-primary)] text-[11px] font-mono tracking-wider text-[var(--color-table-header-text)] uppercase">
                         <th className="py-4 px-4 text-center font-black w-12">
                           <input
                             type="checkbox"
-                            className="rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer size-4"
+                            className="rounded border-[var(--color-border-primary)] text-[var(--color-success-text)] focus:ring-teal-500 cursor-pointer size-4"
                             checked={sortedProducts.length > 0 && selectedProductIds.length === sortedProducts.length}
                             onChange={(e) => {
                               if (e.target.checked) {
@@ -2611,23 +2611,23 @@ export default function ProductManagement({
                           />
                         </th>
                         <th className="py-4 px-4 font-black">Image</th>
-                        <th className="py-4 px-4 font-black cursor-pointer hover:text-slate-950" onClick={() => toggleSort('name')}>
-                          Product Info <ArrowUpDown size={12} className="inline ml-1 text-slate-400" />
+                        <th className="py-4 px-4 font-black cursor-pointer hover:text-[var(--color-text-primary)]" onClick={() => toggleSort('name')}>
+                          Product Info <ArrowUpDown size={12} className="inline ml-1 text-[var(--color-text-muted)]" />
                         </th>
                         <th className="py-4 px-4 font-black text-center">Division</th>
-                        <th className="py-4 px-4 font-black cursor-pointer hover:text-slate-950" onClick={() => toggleSort('stock')}>
-                          Stock Status <ArrowUpDown size={12} className="inline ml-1 text-slate-400" />
+                        <th className="py-4 px-4 font-black cursor-pointer hover:text-[var(--color-text-primary)]" onClick={() => toggleSort('stock')}>
+                          Stock Status <ArrowUpDown size={12} className="inline ml-1 text-[var(--color-text-muted)]" />
                         </th>
-                        <th className="py-4 px-4 font-black cursor-pointer hover:text-slate-950 text-right" onClick={() => toggleSort('price')}>
-                          Pricing (৳) <ArrowUpDown size={12} className="inline ml-1 text-slate-400" />
+                        <th className="py-4 px-4 font-black cursor-pointer hover:text-[var(--color-text-primary)] text-right" onClick={() => toggleSort('price')}>
+                          Pricing (৳) <ArrowUpDown size={12} className="inline ml-1 text-[var(--color-text-muted)]" />
                         </th>
                         <th className="py-4 px-4 text-center font-black">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 text-sm text-slate-600">
+                    <tbody className="divide-y divide-[var(--color-border-subtle)] text-sm text-[var(--color-text-secondary)]">
                       {paginatedProducts.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-10 text-center text-slate-400 italic">
+                          <td colSpan={7} className="py-10 text-center text-[var(--color-text-muted)] italic">
                             No active gadget catalog records found.
                           </td>
                         </tr>
@@ -2645,14 +2645,14 @@ export default function ProductManagement({
                             <tr 
                               key={product.id} 
                               onClick={() => setSelectedProduct(product)}
-                              className={`hover:bg-amber-500/5 transition-colors cursor-pointer ${
-                                selectedProduct?.id === product.id ? 'bg-amber-500/10' : ''
+                              className={`hover:bg-[var(--color-app-gold-hover)]/5 transition-colors cursor-pointer ${
+                                selectedProduct?.id === product.id ? 'bg-gold-500/10' : ''
                               }`}
                             >
                               <td className="py-3 px-4 w-10 text-center" onClick={(e) => e.stopPropagation()}>
                                 <input
                                   type="checkbox"
-                                  className="rounded border-slate-300 text-amber-500 focus:ring-amber-500 cursor-pointer size-3.5"
+                                  className="rounded border-[var(--color-border-primary)] text-amber-500 focus:ring-amber-500 cursor-pointer size-3.5"
                                   checked={selectedProductIds.includes(product.id)}
                                   onChange={(e) => {
                                     if (e.target.checked) {
@@ -2667,20 +2667,20 @@ export default function ProductManagement({
                                 <ProductThumbnail product={product} />
                               </td>
                               <td className="py-3 px-3 min-w-[150px]">
-                                <p className="font-bold text-slate-900 leading-tight">{product.name}</p>
-                                <p className="text-sm text-slate-400 font-mono mt-0.5">{product.sku}</p>
+                                <p className="font-bold text-[var(--color-text-primary)] leading-tight">{product.name}</p>
+                                <p className="text-sm text-[var(--color-text-muted)] font-mono mt-0.5">{product.sku}</p>
                                 <div className="flex flex-wrap gap-1.5 mt-1">
-                                  <span className="bg-slate-100 text-slate-500 text-[9px] font-mono font-bold px-1 rounded">
+                                  <span className="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] text-[9px] font-mono font-bold px-1 rounded">
                                     {product.brand}
                                   </span>
-                                  <span className="bg-slate-100 text-slate-500 text-[9px] font-mono font-bold px-1 rounded">
+                                  <span className="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] text-[9px] font-mono font-bold px-1 rounded">
                                     {product.category}
                                   </span>
-                                  <span className="bg-amber-50 text-amber-800 border border-amber-200/70 text-[9px] font-mono font-bold px-1.5 rounded">
+                                  <span className="bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] text-[9px] font-mono font-bold px-1.5 rounded">
                                     {activeVars.length} {activeVars.length === 1 ? 'var' : 'vars'}
                                   </span>
                                   {product.deletionStatus === 'pending_approval' && (
-                                    <span className="bg-rose-100 text-rose-700 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded animate-pulse">
+                                    <span className="bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] text-[9px] font-mono font-bold px-1.5 py-0.5 rounded animate-pulse">
                                       Deletion Pending
                                     </span>
                                   )}
@@ -2696,29 +2696,29 @@ export default function ProductManagement({
                                       type="number"
                                       value={inlineStock}
                                       onChange={(e) => setInlineStock(Number(e.target.value))}
-                                      className="w-16 bg-white border border-amber-400 rounded px-1 py-0.5 text-xs font-mono font-bold"
+                                      className="w-16 bg-[var(--color-surface-card)] border border-amber-400 rounded px-1 py-0.5 text-xs font-mono font-bold"
                                       placeholder="Stock"
                                     />
-                                    <span className="text-xs text-slate-500 font-mono">pcs</span>
+                                    <span className="text-xs text-[var(--color-text-muted)] font-mono">pcs</span>
                                   </div>
                                 ) : (
                                   <>
                                     <span className={`inline-block font-mono font-black px-2 py-0.5 rounded-full ${
                                       availQty <= 0 
-                                        ? 'bg-red-100 text-red-700' 
+                                        ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]' 
                                         : isLow 
-                                        ? 'bg-amber-100 text-amber-800' 
-                                        : 'bg-teal-50 text-teal-700'
+                                        ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)]' 
+                                        : 'bg-[var(--color-success-bg)] text-[var(--color-success-text)]'
                                     }`}>
                                       {reservedQty > 0 ? `${availQty} avail` : `${totalQty} pcs`}
                                     </span>
                                     {reservedQty > 0 && (
-                                      <p className="text-[10px] text-amber-700 mt-1 font-mono font-bold" title={(product.reservedForPreOrders || []).map(r => `${r.preOrderNumber}: ${r.qty}`).join(', ')}>
+                                      <p className="text-[10px] text-[var(--color-warning-text)] mt-1 font-mono font-bold" title={(product.reservedForPreOrders || []).map(r => `${r.preOrderNumber}: ${r.qty}`).join(', ')}>
                                         Total: {totalQty} • Reserved: {reservedQty}
                                       </p>
                                     )}
                                     {isLow && availQty > 0 && (
-                                      <p className="text-[9px] text-amber-600 mt-1 font-sans italic font-medium">Reorder Alert</p>
+                                      <p className="text-[9px] text-[var(--color-warning-text)] mt-1 font-sans italic font-medium">Reorder Alert</p>
                                     )}
                                   </>
                                 )}
@@ -2726,20 +2726,20 @@ export default function ProductManagement({
                               <td className="py-3 px-3 text-right">
                                 {inlineEditProductId === product.id ? (
                                   <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                                    <span className="text-xs font-mono text-slate-400">৳</span>
+                                    <span className="text-xs font-mono text-[var(--color-text-muted)]">৳</span>
                                     <input
                                       type="number"
                                       value={inlinePrice}
                                       onChange={(e) => setInlinePrice(Number(e.target.value))}
-                                      className="w-24 bg-white border border-amber-400 rounded px-1.5 py-0.5 text-xs font-mono font-bold text-right"
+                                      className="w-24 bg-[var(--color-surface-card)] border border-amber-400 rounded px-1.5 py-0.5 text-xs font-mono font-bold text-right"
                                       placeholder="Price"
                                     />
                                   </div>
                                 ) : (
                                   <>
-                                    <p className="font-bold text-slate-900 font-mono">{formatPriceRange(sellRange)}</p>
+                                    <p className="font-bold text-[var(--color-text-primary)] font-mono">{formatPriceRange(sellRange)}</p>
                                     {canViewCost && (
-                                      <p className="text-[9px] text-slate-400 font-mono">Cost: {formatPriceRange(costRange)}</p>
+                                      <p className="text-[9px] text-[var(--color-text-muted)] font-mono">Cost: {formatPriceRange(costRange)}</p>
                                     )}
                                   </>
                                 )}
@@ -2757,7 +2757,7 @@ export default function ProductManagement({
                                       </button>
                                       <button
                                         onClick={() => setInlineEditProductId(null)}
-                                        className="p-1.5 bg-slate-200 text-slate-700 rounded hover:bg-slate-300 cursor-pointer transition-colors"
+                                        className="p-1.5 bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] rounded hover:bg-[var(--color-border-primary)] cursor-pointer transition-colors"
                                         title="Cancel"
                                       >
                                         <X size={14} />
@@ -2767,21 +2767,21 @@ export default function ProductManagement({
                                     <>
                                       <button
                                         onClick={(e) => handleStartInlineEdit(product, e)}
-                                        className="p-1 text-teal-600 hover:text-teal-800 hover:bg-teal-50 rounded cursor-pointer transition-colors"
+                                        className="p-1 text-[var(--color-success-text)] hover:text-[var(--color-success-text)] hover:bg-[var(--color-success-bg)] rounded cursor-pointer transition-colors"
                                         title={(product.variants || []).length > 1 && isAdminOrOwner ? 'Set Variant Prices' : 'Quick Price & Stock Edit (Inline)'}
                                       >
                                         <Coins size={14} />
                                       </button>
                                       <button
                                         onClick={() => openEditDrawer(product)}
-                                        className="p-1 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded cursor-pointer transition-colors"
+                                        className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-muted)] rounded cursor-pointer transition-colors"
                                         title="Edit Product"
                                       >
                                         <Edit3 size={14} />
                                       </button>
                                       <button
                                         onClick={() => handleArchiveProduct(product)}
-                                        className="p-1 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded cursor-pointer transition-colors"
+                                        className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-warning-text)] hover:bg-[var(--color-warning-bg)] rounded cursor-pointer transition-colors"
                                         title="Archive Product"
                                       >
                                         <Archive size={14} />
@@ -2789,7 +2789,7 @@ export default function ProductManagement({
                                       {(user?.role === 'admin' || user?.role === 'superadmin') && (
                                         <button
                                           onClick={() => handleDeleteClick(product)}
-                                          className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded cursor-pointer transition-colors"
+                                          className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-danger-text)] hover:bg-[var(--color-danger-bg)] rounded cursor-pointer transition-colors"
                                           title={user?.role === 'superadmin' ? "Permanently Delete Product" : "Submit Deletion Request"}
                                         >
                                           <Trash2 size={14} />
@@ -2810,7 +2810,7 @@ export default function ProductManagement({
                 /* Desktop Grid View */
                 <div className="hidden md:grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 p-4">
                   {paginatedProducts.length === 0 ? (
-                    <div className="col-span-full py-10 text-center text-slate-400 italic text-xs">
+                    <div className="col-span-full py-10 text-center text-[var(--color-text-muted)] italic text-xs">
                       No active gadget catalog records found.
                     </div>
                   ) : (
@@ -2827,23 +2827,23 @@ export default function ProductManagement({
                       return (
                         <div 
                           key={product.id} 
-                          className={`bg-white border border-slate-200 rounded-2xl p-3 flex flex-col justify-between shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer ${
+                          className={`sm-glass-card rounded-2xl p-3 flex flex-col justify-between hover:-translate-y-0.5 hover:border-gold-500/45 transition-all cursor-pointer ${
                             selectedProduct?.id === product.id ? 'border-amber-400 ring-2 ring-amber-300' : ''
                           }`}
                           onClick={() => setSelectedProduct(product)}
                         >
                           <div>
-                            <div className="aspect-square w-full rounded-xl overflow-hidden bg-slate-50 relative flex items-center justify-center mb-3">
+                            <div className="aspect-square w-full rounded-xl overflow-hidden bg-[var(--color-surface-muted)] relative flex items-center justify-center mb-3">
                               <ProductThumbnail
                                 product={product}
                                 wrapperClassName="relative w-full h-full block"
                                 className="w-full h-full object-cover"
-                                fallbackClassName="w-full h-full bg-slate-100 flex items-center justify-center text-slate-400"
+                                fallbackClassName="w-full h-full bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]"
                               />
                               <div className="absolute top-2 left-2" onClick={(e) => e.stopPropagation()}>
                                 <input
                                   type="checkbox"
-                                  className="rounded border-slate-300 text-amber-500 focus:ring-amber-500 cursor-pointer size-4 bg-white/90"
+                                  className="rounded border-[var(--color-border-primary)] text-amber-500 focus:ring-amber-500 cursor-pointer size-4 bg-[var(--color-surface-card)]/90"
                                   checked={selectedProductIds.includes(product.id)}
                                   onChange={(e) => {
                                     if (e.target.checked) {
@@ -2859,39 +2859,39 @@ export default function ProductManagement({
                               </div>
                               <div className="absolute bottom-2 left-2 flex flex-wrap gap-1">
                                 <span className={`text-xs font-bold px-2 py-0.5 rounded-md shadow-xs ${
-                                  availQty <= 0 ? 'bg-rose-500 text-white' : isLow ? 'bg-amber-500 text-slate-950' : 'bg-emerald-600 text-white'
+                                  availQty <= 0 ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] backdrop-blur-md' : isLow ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] backdrop-blur-md' : 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)] backdrop-blur-md'
                                 }`}>
                                   {availQty <= 0 ? (reservedQty > 0 ? '0 Avail (Reserved)' : 'Out of Stock') : reservedQty > 0 ? `${availQty} avail / ${totalQty}` : `${totalQty} in stock`}
                                 </span>
-                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-900/80 text-white shadow-xs">
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-[var(--color-overlay)] text-white shadow-xs">
                                   {activeVars.length} var
                                 </span>
                                 {reservedQty > 0 && (
-                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-400 text-slate-950 shadow-xs">
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-gold-500 text-dark-bg shadow-xs">
                                     Res: {reservedQty}
                                   </span>
                                 )}
                               </div>
                             </div>
 
-                            <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+                            <div className="flex items-center justify-between text-xs text-[var(--color-text-muted)] mb-1">
                               <span className="truncate">{product.brand || product.category || 'Gadget'}</span>
-                              <span className="font-mono text-xs text-slate-400">{product.sku}</span>
+                              <span className="font-mono text-xs text-[var(--color-text-muted)]">{product.sku}</span>
                             </div>
 
                             <h4 
-                              className="text-sm font-bold text-slate-900 line-clamp-2 leading-tight mb-2 hover:text-amber-600 transition-colors min-h-[40px]"
+                              className="text-sm font-bold text-[var(--color-text-primary)] line-clamp-2 leading-tight mb-2 hover:text-[var(--color-warning-text)] transition-colors min-h-[40px]"
                               title={product.name}
                             >
                               {product.name}
                             </h4>
 
                             <div className="flex items-baseline justify-between mb-3">
-                              <span className="text-base font-black text-amber-600 font-mono">
+                              <span className="text-base font-black text-[var(--color-warning-text)] font-mono">
                                 {formatPriceRange(sellRange)}
                               </span>
                               {canViewCost && (
-                                <span className="text-xs text-slate-400 font-mono">
+                                <span className="text-xs text-[var(--color-text-muted)] font-mono">
                                   {sellRange.isRange || costRange.isRange
                                     ? `Cost: ${formatPriceRange(costRange)}`
                                     : `Profit: ৳${baseProfit.toLocaleString()}`}
@@ -2900,18 +2900,18 @@ export default function ProductManagement({
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
+                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--color-border-subtle)]" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
                               onClick={() => openEditDrawer(product)}
-                              className="py-1.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
+                              className="py-1.5 px-2 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
                             >
                               <Edit3 size={13} /> Edit
                             </button>
                             <button
                               type="button"
                               onClick={() => setSelectedProduct(product)}
-                              className="py-1.5 px-2 bg-slate-950 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
+                              className="py-1.5 px-2 bg-[var(--color-surface-card)] border border-gold-500/35 hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
                             >
                               Overview
                             </button>
@@ -2926,7 +2926,7 @@ export default function ProductManagement({
               {/* Mobile Compact 2-Column Card Grid (8-10px gaps, 8px padding, 1:1 square cover image, 34-36px buttons) */}
               <div className="md:hidden grid grid-cols-2 gap-2 p-2">
                 {paginatedProducts.length === 0 ? (
-                  <div className="col-span-full py-10 text-center text-slate-400 italic text-xs">
+                  <div className="col-span-full py-10 text-center text-[var(--color-text-muted)] italic text-xs">
                     No active gadget catalog records found.
                   </div>
                 ) : (
@@ -2941,7 +2941,7 @@ export default function ProductManagement({
                     return (
                       <div 
                         key={product.id} 
-                        className={`bg-white border border-slate-200/80 rounded-xl p-2 flex flex-col justify-between shadow-xs hover:shadow-sm transition-all ${
+                        className={`bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl p-2 flex flex-col justify-between shadow-xs hover:shadow-sm transition-all ${
                           selectedProduct?.id === product.id ? 'border-amber-400 ring-1 ring-amber-300' : ''
                         }`}
                       >
@@ -2949,20 +2949,20 @@ export default function ProductManagement({
                           {/* Image area: 1:1 square ratio, object-fit: cover, corner radius 10-12px */}
                           <div 
                             onClick={() => setSelectedProduct(product)}
-                            className="aspect-square w-full rounded-lg overflow-hidden bg-slate-50 relative flex items-center justify-center cursor-pointer mb-1.5"
+                            className="aspect-square w-full rounded-lg overflow-hidden bg-[var(--color-surface-muted)] relative flex items-center justify-center cursor-pointer mb-1.5"
                           >
                             <ProductThumbnail
                               product={product}
                               wrapperClassName="relative w-full h-full block"
                               className="w-full h-full object-cover"
-                              fallbackClassName="w-full h-full bg-slate-100 flex items-center justify-center text-slate-400"
+                              fallbackClassName="w-full h-full bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]"
                             />
 
                             {/* Checkbox overlay */}
                             <div className="absolute top-1.5 left-1.5" onClick={(e) => e.stopPropagation()}>
                               <input
                                 type="checkbox"
-                                className="rounded border-slate-300 text-amber-500 focus:ring-amber-500 cursor-pointer size-3.5 bg-white/90"
+                                className="rounded border-[var(--color-border-primary)] text-amber-500 focus:ring-amber-500 cursor-pointer size-3.5 bg-[var(--color-surface-card)]/90"
                                 checked={selectedProductIds.includes(product.id)}
                                 onChange={(e) => {
                                   if (e.target.checked) {
@@ -2982,7 +2982,7 @@ export default function ProductManagement({
                             {/* Stock Badge */}
                             <div className="absolute bottom-1.5 left-1.5 flex gap-1 flex-wrap">
                               <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded shadow-xs ${
-                                availQty <= 0 ? 'bg-rose-500 text-white' : isLow ? 'bg-amber-500 text-slate-950' : 'bg-emerald-600/90 text-white'
+                                availQty <= 0 ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] backdrop-blur-md' : isLow ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] backdrop-blur-md' : 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)] backdrop-blur-md'
                               }`}>
                                 {availQty <= 0 ? (reservedQty > 0 ? 'Out (Res)' : 'Out') : reservedQty > 0 ? `${availQty} avail` : `${totalQty} in stock`}
                               </span>
@@ -2990,39 +2990,39 @@ export default function ProductManagement({
                           </div>
 
                           {/* Secondary info (Brand, SKU) - 11-12px */}
-                          <div className="flex items-center justify-between text-[11px] text-slate-500 mb-0.5">
+                          <div className="flex items-center justify-between text-[11px] text-[var(--color-text-muted)] mb-0.5">
                             <span className="truncate">{product.brand || product.category || 'Gadget'}</span>
-                            <span className="font-mono text-[10px] text-slate-400 truncate">{product.sku}</span>
+                            <span className="font-mono text-[10px] text-[var(--color-text-muted)] truncate">{product.sku}</span>
                           </div>
 
                           {/* Product Title - 13-14px, max 2 lines, ellipsis */}
                           <h4 
                             onClick={() => setSelectedProduct(product)}
-                            className="text-[13px] font-semibold text-slate-900 line-clamp-2 leading-tight cursor-pointer hover:text-amber-600 transition-colors mb-1 min-h-[32px]"
+                            className="text-[13px] font-semibold text-[var(--color-text-primary)] line-clamp-2 leading-tight cursor-pointer hover:text-[var(--color-warning-text)] transition-colors mb-1 min-h-[32px]"
                             title={product.name}
                           >
                             {product.name}
                           </h4>
 
                           {/* Price - 14-15px bold */}
-                          <div className="text-[14px] font-bold text-amber-600 font-mono tracking-tight mb-2">
+                          <div className="text-[14px] font-bold text-[var(--color-warning-text)] font-mono tracking-tight mb-2">
                             {formatPriceRange(sellRange)}
                           </div>
                         </div>
 
                         {/* Action buttons: Height 34-36px, text 12-13px, icon 16px */}
-                        <div className="grid grid-cols-2 gap-1 pt-1.5 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
+                        <div className="grid grid-cols-2 gap-1 pt-1.5 border-t border-[var(--color-border-subtle)]" onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
                             onClick={() => openEditDrawer(product)}
-                            className="h-[34px] flex items-center justify-center gap-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition cursor-pointer"
+                            className="h-[34px] flex items-center justify-center gap-1 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] rounded-lg text-xs font-bold transition cursor-pointer"
                           >
                             <Edit3 size={14} /> Edit
                           </button>
                           <button
                             type="button"
                             onClick={() => setSelectedProduct(product)}
-                            className="h-[34px] flex items-center justify-center gap-1 bg-slate-950 hover:bg-slate-900 text-white rounded-lg text-xs font-bold transition cursor-pointer"
+                            className="h-[34px] flex items-center justify-center gap-1 bg-[var(--color-surface-card)] border border-gold-500/35 hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] rounded-lg text-xs font-bold transition cursor-pointer"
                           >
                             Overview
                           </button>
@@ -3034,7 +3034,7 @@ export default function ProductManagement({
               </div>
 
               {(pageIndex > 0 || hasMorePage || sortedProducts.length > pageSize || pageLoading) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-slate-100 bg-slate-50/70 text-xs text-slate-600">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-muted)] text-xs text-[var(--color-text-secondary)]">
                   <span>
                     {pageLoading
                       ? 'Loading products page...'
@@ -3054,7 +3054,7 @@ export default function ProductManagement({
                           void loadPagedTab(pageIndex - 1, cursorHistory[pageIndex - 1] ?? null);
                         }
                       }}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+                      className="px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] disabled:opacity-40 cursor-pointer font-semibold"
                     >
                       Prev
                     </button>
@@ -3073,7 +3073,7 @@ export default function ProductManagement({
                           void loadPagedTab(pageIndex + 1, nextCursor);
                         }
                       }}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+                      className="px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] disabled:opacity-40 cursor-pointer font-semibold"
                     >
                       Next
                     </button>
@@ -3084,16 +3084,16 @@ export default function ProductManagement({
 
             {/* Bulk Barcode Printing, CSV Export & Brand Assignment Floating Action Bar */}
             {selectedProductIds.length > 0 && (
-              <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900 text-white py-3.5 px-5 rounded-2xl shadow-xl flex flex-wrap items-center gap-3 border border-slate-800 animate-in fade-in slide-in-from-bottom-4 duration-300 w-[94%] max-w-2xl">
+              <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 sm-glass-card text-[var(--color-text-primary)] py-3 px-4 sm:px-5 rounded-2xl shadow-2xl flex flex-wrap items-center gap-3 border border-gold-500/40 sm-modal-enter w-[94%] max-w-2xl">
                 <div className="flex-1 min-w-[140px]">
-                  <span className="text-sm font-bold font-mono text-amber-400 block">
+                  <span className="text-sm font-bold font-mono text-gold-500 block">
                     {selectedProductIds.length} {selectedProductIds.length === 1 ? 'Product' : 'Products'} Selected
                   </span>
-                  <span className="text-[10px] text-slate-400 block mt-0.5 truncate">
+                  <span className="text-[10px] text-[var(--color-text-muted)] block mt-0.5 truncate">
                     Assign selling brand, export CSV, or print labels
                   </span>
                 </div>
-                <div className="h-6 w-px bg-slate-700 hidden sm:block" />
+                <div className="h-6 w-px bg-[var(--color-border-primary)] hidden sm:block" />
                 <div className="flex flex-wrap items-center gap-2">
                   {isAdminOrOwner && (
                     <button
@@ -3102,7 +3102,7 @@ export default function ProductManagement({
                         setBulkTargetBrand(defaultSellingSubBrand);
                         setIsBulkBrandModalOpen(true);
                       }}
-                      className="px-3 py-1.5 bg-indigo-500 hover:bg-indigo-600 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                      className="px-3 py-1.5 bg-indigo-500 hover:bg-indigo-600 text-dark-bg font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
                       title="Assign selling sub-brand without modifying SKU or barcode"
                     >
                       <Tag size={12} />
@@ -3119,7 +3119,7 @@ export default function ProductManagement({
                         { includeCost: canViewCost }
                       );
                     }}
-                    className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                    className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-dark-bg font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
                     title="Export selected products to CSV"
                   >
                     <Download size={12} />
@@ -3128,7 +3128,7 @@ export default function ProductManagement({
                   <button
                     type="button"
                     onClick={handleBulkBarcodeDownload}
-                    className="px-3 py-1.5 bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
+                    className="px-3 py-1.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
                   >
                     <Tag size={12} />
                     Barcodes
@@ -3136,7 +3136,7 @@ export default function ProductManagement({
                   <button
                     type="button"
                     onClick={() => setSelectedProductIds([])}
-                    className="text-slate-400 hover:text-white text-xs font-bold px-2 py-1 cursor-pointer"
+                    className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] text-xs font-bold px-2 py-1 cursor-pointer"
                   >
                     Clear
                   </button>
@@ -3147,19 +3147,19 @@ export default function ProductManagement({
             {/* BULK BRAND ASSIGNMENT MODAL */}
             {isBulkBrandModalOpen && isAdminOrOwner && typeof document !== 'undefined' && createPortal(
               <div
-                className="fixed inset-0 z-[95] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4"
+                className="fixed inset-0 z-[95] bg-[var(--color-overlay)] backdrop-blur-xs flex items-center justify-center p-4"
                 onClick={() => !bulkAssigning && setIsBulkBrandModalOpen(false)}
               >
                 <div
-                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+                  className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h3 className="text-base font-black text-slate-900 dark:text-white">
+                      <h3 className="text-base font-black text-[var(--color-text-primary)]">
                         Assign Selling Sub-Brand
                       </h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
                         Update {selectedProductIds.length} selected product(s). Existing SKUs &amp; printed barcodes will NOT be altered.
                       </p>
                     </div>
@@ -3167,20 +3167,20 @@ export default function ProductManagement({
                       type="button"
                       disabled={bulkAssigning}
                       onClick={() => setIsBulkBrandModalOpen(false)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                      className="p-1.5 rounded-lg text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
                     >
                       <X size={16} />
                     </button>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1.5">
                       Target Selling Sub-Brand
                     </label>
                     <select
                       value={bulkTargetBrand}
                       onChange={(e) => setBulkTargetBrand(e.target.value)}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-900 dark:text-white"
+                      className="w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl px-3 py-2.5 text-sm font-semibold text-[var(--color-text-primary)]"
                     >
                       {activeSellingSubBrands.map((sb) => (
                         <option key={sb.shortCode} value={sb.shortCode}>
@@ -3195,7 +3195,7 @@ export default function ProductManagement({
                       type="button"
                       disabled={bulkAssigning}
                       onClick={() => setIsBulkBrandModalOpen(false)}
-                      className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] text-xs font-bold cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -3254,25 +3254,25 @@ export default function ProductManagement({
               const overviewSellRange = getProductSellingPriceRange(liveSelectedProduct);
               const overviewCostRange = getProductCostPriceRange(liveSelectedProduct);
               return (
-              <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
-                <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[92vh] overflow-y-auto flex flex-col">
+              <div className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-md flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
+                <div className="bg-[var(--color-surface-card)] rounded-3xl shadow-2xl border border-[var(--color-border-primary)] w-full max-w-5xl max-h-[92vh] overflow-y-auto flex flex-col">
                   
                   {/* Modal Header */}
-                  <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200 px-6 py-4 space-y-3">
+                  <div className="sticky top-0 z-20 bg-[var(--color-surface-card)]/90 backdrop-blur-md border-b border-[var(--color-border-primary)] px-6 py-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="text-[10px] font-mono tracking-widest font-extrabold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-full uppercase">
+                        <span className="text-[10px] font-mono tracking-widest font-extrabold text-[var(--color-success-text)] bg-[var(--color-success-bg)] px-2.5 py-1 rounded-full uppercase">
                           {formatBrandBadgeMeta(liveSelectedProduct.subBrand, subBrands, companySettings).shortLabel} Product Overview
                         </span>
-                        <h2 className="text-xl sm:text-2xl font-black text-slate-900 mt-1 truncate">{liveSelectedProduct.name}</h2>
-                        <p className="text-xs font-mono text-slate-500">SKU: {liveSelectedProduct.sku}</p>
+                        <h2 className="text-xl sm:text-2xl font-black text-[var(--color-text-primary)] mt-1 truncate">{liveSelectedProduct.name}</h2>
+                        <p className="text-xs font-mono text-[var(--color-text-muted)]">SKU: {liveSelectedProduct.sku}</p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         {isAdminOrOwner && (liveSelectedProduct.variants || []).length > 0 && (
                           <button
                             type="button"
                             onClick={(e) => handleOpenVariantPriceEditor(liveSelectedProduct, e)}
-                            className="px-3.5 py-2 bg-amber-400 hover:bg-amber-500 text-slate-950 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                            className="px-3.5 py-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
                           >
                             <Coins size={14} /> <span className="hidden sm:inline">Set Variant Prices</span>
                           </button>
@@ -3284,13 +3284,13 @@ export default function ProductManagement({
                             setSelectedProduct(null);
                             openEditDrawer(prod);
                           }}
-                          className="px-3.5 sm:px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                          className="px-3.5 sm:px-4 py-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
                         >
                           <Edit3 size={14} /> <span className="hidden sm:inline">Edit Product</span>
                         </button>
                         <button
                           onClick={() => setSelectedProduct(null)}
-                          className="p-2 bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200 rounded-full transition-colors cursor-pointer flex items-center justify-center"
+                          className="p-2 bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] rounded-full transition-colors cursor-pointer flex items-center justify-center"
                           title="Close Full Screen View"
                         >
                           <X size={20} />
@@ -3300,14 +3300,14 @@ export default function ProductManagement({
 
                     {/* Super Admin-only tab bar (completely hidden for all other roles) */}
                     {isSuperAdmin && (
-                      <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200/70">
+                      <div className="inline-flex bg-[var(--color-surface-muted)] p-1 rounded-xl border border-[var(--color-border-primary)]">
                         <button
                           type="button"
                           onClick={() => setDetailModalTab('overview')}
                           className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                             detailModalTab === 'overview'
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-500 hover:text-slate-800'
+                              ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-xs'
+                              : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
                           }`}
                         >
                           Overview
@@ -3317,11 +3317,11 @@ export default function ProductManagement({
                           onClick={() => setDetailModalTab('stock_history')}
                           className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                             detailModalTab === 'stock_history'
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-500 hover:text-slate-800'
+                              ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-xs'
+                              : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
                           }`}
                         >
-                          <History size={13} className="text-teal-600" />
+                          <History size={13} className="text-[var(--color-success-text)]" />
                           Stock History
                         </button>
                       </div>
@@ -3338,21 +3338,21 @@ export default function ProductManagement({
                     
                     {/* Left Column: Barcode & Label Station */}
                     <div className="md:col-span-1 space-y-5">
-                      <div className="bg-slate-50 rounded-2xl border border-slate-200 p-5 space-y-4 shadow-2xs">
-                        <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                          <span className="text-xs font-bold uppercase tracking-wider text-slate-600">Scan & Barcode Station</span>
-                          <div className="flex bg-slate-200 p-1 rounded-xl text-xs font-bold">
+                      <div className="bg-[var(--color-surface-muted)] rounded-2xl border border-[var(--color-border-primary)] p-5 space-y-4 shadow-2xs">
+                        <div className="flex items-center justify-between border-b border-[var(--color-border-primary)] pb-3">
+                          <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Scan & Barcode Station</span>
+                          <div className="flex bg-[var(--color-surface-card-hover)] p-1 rounded-xl text-xs font-bold">
                             <button 
                               type="button"
                               onClick={() => setSelectedBarcodeTab('sku')}
-                              className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${selectedBarcodeTab === 'sku' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+                              className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${selectedBarcodeTab === 'sku' ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-xs' : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'}`}
                             >
                               SKU
                             </button>
                             <button 
                               type="button"
                               onClick={() => setSelectedBarcodeTab('variants')}
-                              className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${selectedBarcodeTab === 'variants' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+                              className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${selectedBarcodeTab === 'variants' ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-xs' : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'}`}
                             >
                               Variants ({selectedProduct.variants?.length || 0})
                             </button>
@@ -3361,8 +3361,8 @@ export default function ProductManagement({
 
                         {selectedBarcodeTab === 'sku' ? (
                           <div className="space-y-4 flex flex-col items-center">
-                            <div className="bg-white p-5 rounded-2xl border border-slate-200 flex flex-col items-center w-full shadow-3xs">
-                              <div className="bg-white py-3 px-2 rounded-xl border border-slate-100 w-full flex justify-center">
+                            <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-primary)] flex flex-col items-center w-full shadow-3xs">
+                              <div className="py-3 px-2 rounded-xl border border-[var(--color-border-primary)] w-full flex justify-center" style={{ backgroundColor: '#f8fafc' }}>
                                 <Barcode 
                                   value={selectedProduct.barcodeValue || selectedProduct.sku} 
                                   height={80} 
@@ -3371,14 +3371,14 @@ export default function ProductManagement({
                                   margin={5}
                                 />
                               </div>
-                              <p className="text-[10px] text-slate-500 font-mono tracking-wider mt-2 uppercase text-center font-bold">{selectedProduct.barcodeValue || selectedProduct.sku}</p>
+                              <p className="text-[10px] text-[var(--color-text-muted)] font-mono tracking-wider mt-2 uppercase text-center font-bold">{selectedProduct.barcodeValue || selectedProduct.sku}</p>
                             </div>
 
                             <div className="flex gap-2 w-full">
                               <button
                                 type="button"
                                 onClick={() => downloadBarcodePng(selectedProduct.barcodeValue || selectedProduct.sku, selectedProduct.name, 'Primary SKU Code')}
-                                className="flex-1 py-2.5 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-700 flex items-center justify-center gap-1.5 transition-colors shadow-3xs cursor-pointer"
+                                className="flex-1 py-2.5 bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl text-xs font-bold text-[var(--color-text-primary)] flex items-center justify-center gap-1.5 transition-colors shadow-3xs cursor-pointer"
                               >
                                 <Upload size={14} className="rotate-180 text-amber-500" />
                                 Download PNG
@@ -3386,19 +3386,19 @@ export default function ProductManagement({
                               <button
                                 type="button"
                                 onClick={() => printProductLabelSheet(selectedProduct, 'primary')}
-                                className="flex-1 py-2.5 bg-amber-400 hover:bg-amber-500 rounded-xl text-xs font-bold text-slate-950 flex items-center justify-center gap-1.5 transition-colors shadow-3xs cursor-pointer"
+                                className="flex-1 py-2.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] rounded-xl text-xs font-bold text-dark-bg flex items-center justify-center gap-1.5 transition-colors shadow-3xs cursor-pointer"
                               >
                                 <Tag size={14} />
                                 Print Labels
                               </button>
                             </div>
 
-                            <div className="w-full border-t border-dashed border-slate-200 pt-3 flex items-center justify-between">
+                            <div className="w-full border-t border-dashed border-[var(--color-border-primary)] pt-3 flex items-center justify-between">
                               <div>
-                                <p className="text-xs font-bold text-slate-800">QR Code</p>
-                                <p className="text-[10px] text-slate-500">Scan via phone camera</p>
+                                <p className="text-xs font-bold text-[var(--color-text-primary)]">QR Code</p>
+                                <p className="text-[10px] text-[var(--color-text-muted)]">Scan via phone camera</p>
                               </div>
-                              <div className="bg-white p-2 rounded-xl border border-slate-200 shadow-3xs">
+                              <div className="bg-[var(--color-surface-card)] p-2 rounded-xl border border-[var(--color-border-primary)] shadow-3xs">
                                 <LazyQRCodeSVG 
                                   value={selectedProduct.sku} 
                                   size={56} 
@@ -3413,12 +3413,12 @@ export default function ProductManagement({
                           <div className="space-y-3">
                             {selectedProduct.variants && selectedProduct.variants.length > 0 ? (
                               <>
-                                <div className="flex justify-between items-center bg-amber-50 border border-amber-200 p-3 rounded-xl">
-                                  <span className="text-xs font-bold text-amber-900">All Variants Barcodes</span>
+                                <div className="flex justify-between items-center bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] p-3 rounded-xl">
+                                  <span className="text-xs font-bold text-[var(--color-warning-text)]">All Variants Barcodes</span>
                                   <button
                                     type="button"
                                     onClick={() => printProductLabelSheet(selectedProduct, 'variants')}
-                                    className="px-3 py-1.5 bg-amber-400 hover:bg-amber-500 rounded-lg text-xs font-bold text-slate-950 flex items-center gap-1 transition-all cursor-pointer shadow-3xs"
+                                    className="px-3 py-1.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] rounded-lg text-xs font-bold text-dark-bg flex items-center gap-1 transition-all cursor-pointer shadow-3xs"
                                   >
                                     <Tag size={12} />
                                     Print Sheet
@@ -3435,21 +3435,21 @@ export default function ProductManagement({
                                     const val = v.barcodeValue || fallbackBarcode;
 
                                     return (
-                                      <div key={v.id} className="bg-white p-3.5 rounded-xl border border-slate-200 space-y-2 shadow-3xs">
+                                      <div key={v.id} className="bg-[var(--color-surface-card)] p-3.5 rounded-xl border border-[var(--color-border-primary)] space-y-2 shadow-3xs">
                                         <div className="flex justify-between items-start">
                                           <div className="min-w-0 flex-1 pr-1">
-                                            <h5 className="text-xs font-bold text-slate-800 truncate">{v.color} • {v.model}</h5>
-                                            <p className="text-[9px] font-mono text-slate-500 uppercase tracking-tight truncate">{val}</p>
+                                            <h5 className="text-xs font-bold text-[var(--color-text-primary)] truncate">{v.color} • {v.model}</h5>
+                                            <p className="text-[9px] font-mono text-[var(--color-text-muted)] uppercase tracking-tight truncate">{val}</p>
                                           </div>
                                           <button
                                             type="button"
                                             onClick={() => downloadBarcodePng(val, selectedProduct.name, `${v.color} / ${v.model}`)}
-                                            className="p-1.5 bg-slate-100 hover:bg-amber-100 text-slate-600 hover:text-amber-800 rounded-lg transition-colors border border-slate-200 cursor-pointer"
+                                            className="p-1.5 bg-[var(--color-surface-muted)] hover:bg-[var(--color-warning-bg)] text-[var(--color-text-secondary)] hover:text-[var(--color-warning-text)] rounded-lg transition-colors border border-[var(--color-border-primary)] cursor-pointer"
                                           >
                                             <Upload size={12} className="rotate-180" />
                                           </button>
                                         </div>
-                                        <div className="bg-slate-50 p-2 rounded-lg border border-slate-200 flex justify-center">
+                                        <div className="bg-[var(--color-surface-muted)] p-2 rounded-lg border border-[var(--color-border-primary)] flex justify-center">
                                           <Barcode 
                                             value={val} 
                                             height={60} 
@@ -3464,7 +3464,7 @@ export default function ProductManagement({
                                 </div>
                               </>
                             ) : (
-                              <p className="text-sm text-slate-400 italic text-center py-6">No variants configured.</p>
+                              <p className="text-sm text-[var(--color-text-muted)] italic text-center py-6">No variants configured.</p>
                             )}
                           </div>
                         )}
@@ -3477,16 +3477,16 @@ export default function ProductManagement({
                       {/* Financial Summary Box */}
                       <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-teal-950 text-white rounded-2xl p-5 shadow-md grid grid-cols-2 sm:grid-cols-4 gap-4">
                         <div>
-                          <span className="text-xs text-slate-400 uppercase tracking-wider font-bold">Category</span>
+                          <span className="text-xs text-[var(--color-text-muted)] uppercase tracking-wider font-bold">Category</span>
                           <p className="text-sm font-bold mt-0.5 truncate">{liveSelectedProduct.category}</p>
                         </div>
                         <div>
-                          <span className="text-xs text-slate-400 uppercase tracking-wider font-bold">Brand</span>
+                          <span className="text-xs text-[var(--color-text-muted)] uppercase tracking-wider font-bold">Brand</span>
                           <p className="text-sm font-bold mt-0.5 truncate">{liveSelectedProduct.brand}</p>
                         </div>
                         {canViewCost && (
                           <div>
-                            <span className="text-xs text-slate-400 uppercase tracking-wider font-bold">Cost Price</span>
+                            <span className="text-xs text-[var(--color-text-muted)] uppercase tracking-wider font-bold">Cost Price</span>
                             <p className="text-base font-mono font-bold mt-0.5 text-amber-400">{formatPriceRange(overviewCostRange)}</p>
                           </div>
                         )}
@@ -3499,8 +3499,8 @@ export default function ProductManagement({
                       {/* Variants Stock Distribution */}
                       <div className="space-y-3">
                         <div className="flex justify-between items-center">
-                          <h4 className="text-sm font-bold text-slate-900">Variants Stock &amp; Price Distribution</h4>
-                          <span className="text-xs font-mono font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full">
+                          <h4 className="text-sm font-bold text-[var(--color-text-primary)]">Variants Stock &amp; Price Distribution</h4>
+                          <span className="text-xs font-mono font-bold bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] px-2 py-0.5 rounded-full">
                             Default Reorder: {liveSelectedProduct.reorderThreshold ?? 5} pcs
                           </span>
                         </div>
@@ -3513,7 +3513,7 @@ export default function ProductManagement({
                             const vThresh = resolveVariantReorderThreshold(liveSelectedProduct, v);
                             const active = isVariantActive(v);
                             return (
-                              <div key={v.id || vIdx} className={`p-3 rounded-xl border text-center font-mono relative shadow-3xs ${active ? 'bg-slate-50 border-slate-200' : 'bg-slate-100/70 border-slate-200 opacity-65'}`}>
+                              <div key={v.id || vIdx} className={`p-3 rounded-xl border text-center font-mono relative shadow-3xs ${active ? 'bg-[var(--color-surface-muted)] border-[var(--color-border-primary)]' : 'bg-[var(--color-surface-muted)] border-[var(--color-border-primary)] opacity-65'}`}>
                                 {!active ? (
                                   <span className="absolute -top-1.5 -right-1.5 bg-slate-500 text-white text-[9px] font-black uppercase px-2 py-0.5 rounded-full shadow-xs z-10">
                                     Archived
@@ -3523,21 +3523,21 @@ export default function ProductManagement({
                                     {res > 0 ? 'Reserved' : 'Out'}
                                   </span>
                                 ) : null}
-                                <p className="text-xs font-bold text-slate-700 truncate" title={formatVariantLabel(v)}>{formatVariantLabel(v)}</p>
-                                <p className="text-[10px] text-slate-400 truncate mt-0.5">
+                                <p className="text-xs font-bold text-[var(--color-text-primary)] truncate" title={formatVariantLabel(v)}>{formatVariantLabel(v)}</p>
+                                <p className="text-[10px] text-[var(--color-text-muted)] truncate mt-0.5">
                                   {v.variantSku || `${liveSelectedProduct.sku}-V${vIdx + 1}`} • Thresh: {vThresh}
                                 </p>
-                                <p className={`text-base font-black mt-1 ${avail <= 0 ? 'text-rose-600' : 'text-slate-900'}`}>
+                                <p className={`text-base font-black mt-1 ${avail <= 0 ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-primary)]'}`}>
                                   {res > 0 ? `${avail} avail` : `${v.stock} pcs`}
                                 </p>
-                                <div className="mt-1 pt-1 border-t border-slate-200/80 flex items-center justify-center gap-2 text-[11px]">
-                                  <span className="font-bold text-teal-700">৳{vSell.toLocaleString()}</span>
+                                <div className="mt-1 pt-1 border-t border-[var(--color-border-primary)] flex items-center justify-center gap-2 text-[11px]">
+                                  <span className="font-bold text-[var(--color-success-text)]">৳{vSell.toLocaleString()}</span>
                                   {canViewCost && (
-                                    <span className="text-slate-400">Cost: ৳{vCost.toLocaleString()}</span>
+                                    <span className="text-[var(--color-text-muted)]">Cost: ৳{vCost.toLocaleString()}</span>
                                   )}
                                 </div>
                                 {res > 0 && (
-                                  <p className="text-[10px] font-bold text-amber-700 mt-0.5">
+                                  <p className="text-[10px] font-bold text-[var(--color-warning-text)] mt-0.5">
                                     Total: {v.stock} • Res: {res}
                                   </p>
                                 )}
@@ -3553,7 +3553,7 @@ export default function ProductManagement({
                   )}
 
                   {/* Modal Footer Actions */}
-                  <div className="bg-slate-50 border-t border-slate-200 px-6 py-4 flex items-center justify-between">
+                  <div className="bg-[var(--color-surface-muted)] border-t border-[var(--color-border-primary)] px-6 py-4 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
@@ -3562,7 +3562,7 @@ export default function ProductManagement({
                           setSelectedProduct(null);
                           openEditDrawer(prod);
                         }}
-                        className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                        className="px-4 py-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
                       >
                         <Edit3 size={14} /> Edit Full Product Details
                       </button>
@@ -3573,7 +3573,7 @@ export default function ProductManagement({
                           setSelectedProduct(null);
                           handleArchiveProduct(prod);
                         }}
-                        className="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-3xs"
+                        className="px-4 py-2 bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-3xs"
                       >
                         <Archive size={14} /> Archive
                       </button>
@@ -3601,21 +3601,21 @@ export default function ProductManagement({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
           
           {/* Add form */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
-            <h3 className="text-sm font-bold text-slate-950 font-sans">Add Category Record</h3>
+          <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-subtle)] shadow-sm space-y-4">
+            <h3 className="text-sm font-bold text-[var(--color-text-primary)] font-sans">Add Category Record</h3>
             <form onSubmit={handleAddCategory} className="space-y-4">
               <div>
-                <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">Category Hierarchy Level</label>
+                <label className="block text-sm font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Category Hierarchy Level</label>
                 <div className="grid grid-cols-3 gap-2 mt-1">
                   {(['main', 'sub', 'child'] as const).map((level) => (
                     <button
                       key={level}
                       type="button"
                       onClick={() => { setNewCatLevel(level); setNewCatParentMainId(''); setNewCatParentSubId(''); }}
-                      className={`py-1.5 px-3 text-sm font-bold rounded-xl transition-all border ${
-                        newCatLevel === level 
-                          ? 'bg-slate-900 text-amber-400 border-slate-900' 
-                          : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'
+                      className={`py-1.5 px-3 text-sm font-bold rounded-xl transition-all border cursor-pointer ${
+                        newCatLevel === level
+                          ? 'bg-gold-500 text-dark-bg border-gold-500 shadow-sm shadow-gold-500/20'
+                          : 'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)] hover:bg-[var(--color-surface-card-hover)]'
                       }`}
                     >
                       {level === 'main' ? 'Main' : level === 'sub' ? 'Sub' : 'Child'}
@@ -3626,11 +3626,11 @@ export default function ProductManagement({
 
               {newCatLevel === 'sub' && (
                 <div>
-                  <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">Parent Main Category</label>
+                  <label className="block text-sm font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Parent Main Category</label>
                   <select
                     value={newCatParentMainId}
                     onChange={(e) => setNewCatParentMainId(e.target.value)}
-                    className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-800"
+                    className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-sm text-[var(--color-text-primary)]"
                     required
                   >
                     <option value="">-- Select Main Category Parent --</option>
@@ -3644,11 +3644,11 @@ export default function ProductManagement({
               {newCatLevel === 'child' && (
                 <>
                   <div>
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">Filter Parent by Main Category</label>
+                    <label className="block text-sm font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Filter Parent by Main Category</label>
                     <select
                       value={newCatParentMainId}
                       onChange={(e) => { setNewCatParentMainId(e.target.value); setNewCatParentSubId(''); }}
-                      className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-800"
+                      className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-sm text-[var(--color-text-primary)]"
                     >
                       <option value="">-- All Main Categories --</option>
                       {categories.filter(c => c.level === 'main' || !c.level).map(c => (
@@ -3657,11 +3657,11 @@ export default function ProductManagement({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">Parent Sub Category</label>
+                    <label className="block text-sm font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Parent Sub Category</label>
                     <select
                       value={newCatParentSubId}
                       onChange={(e) => setNewCatParentSubId(e.target.value)}
-                      className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-800"
+                      className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-sm text-[var(--color-text-primary)]"
                       required
                     >
                       <option value="">-- Select Sub Category Parent --</option>
@@ -3683,7 +3683,7 @@ export default function ProductManagement({
               )}
 
               <div>
-                <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">
+                <label className="block text-sm font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                   Category Name
                 </label>
                 <input
@@ -3691,14 +3691,14 @@ export default function ProductManagement({
                   placeholder={newCatLevel === 'main' ? "e.g. Audio" : newCatLevel === 'sub' ? "e.g. Earbuds" : "e.g. TWS"}
                   value={newCatName}
                   onChange={(e) => setNewCatName(e.target.value)}
-                  className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-800 focus:outline-hidden"
+                  className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-sm text-[var(--color-text-primary)] focus:outline-hidden"
                   required
                 />
               </div>
 
               <button
                 type="submit"
-                className="w-full bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold py-2.5 rounded-xl text-sm transition-all shadow-md cursor-pointer"
+                className="w-full bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold py-2.5 rounded-xl text-sm transition-all shadow-md cursor-pointer"
               >
                 Create {newCatLevel === 'main' ? 'Main' : newCatLevel === 'sub' ? 'Sub' : 'Child'} Category
               </button>
@@ -3706,56 +3706,56 @@ export default function ProductManagement({
           </div>
 
           {/* List categories tree */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
+          <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-subtle)] shadow-sm space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold text-slate-950 font-sans">Active Product Categories Tree</h3>
-                <p className="text-[11px] text-slate-500 font-medium">{categories.length} Categories in hierarchical tree</p>
+                <h3 className="text-sm font-bold text-[var(--color-text-primary)] font-sans">Active Product Categories Tree</h3>
+                <p className="text-[11px] text-[var(--color-text-muted)] font-medium">{categories.length} Categories in hierarchical tree</p>
               </div>
               <button
                 type="button"
                 onClick={() => exportCategoriesToCSV(categories, products)}
-                className="flex items-center gap-1.5 py-1.5 px-3 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold text-emerald-800 rounded-xl cursor-pointer transition-colors shadow-2xs"
+                className="flex items-center gap-1.5 py-1.5 px-3 bg-[var(--color-success-bg)] hover:bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-xs font-bold text-[var(--color-success-text)] rounded-xl cursor-pointer transition-colors shadow-2xs"
                 title="Bulk Export all Categories to CSV"
               >
-                <Download size={13} className="text-emerald-600" />
+                <Download size={13} className="text-[var(--color-success-text)]" />
                 Bulk CSV Export
               </button>
             </div>
             <div className="space-y-3 max-h-[450px] overflow-y-auto pr-1">
               {categories.filter(c => c.level === 'main' || !c.level).length === 0 ? (
-                <p className="text-sm text-slate-400 italic text-center py-8">No categories seeded or created yet.</p>
+                <p className="text-sm text-[var(--color-text-muted)] italic text-center py-8">No categories seeded or created yet.</p>
               ) : (
                 categories.filter(c => c.level === 'main' || !c.level).map((mainCat) => {
                   const subCats = categories.filter(c => c.level === 'sub' && c.parentId === mainCat.id);
                   
                   return (
-                    <div key={mainCat.id} className="border border-slate-100 rounded-xl p-3 bg-slate-50/50 space-y-2">
-                      <div className="flex justify-between items-center bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
+                    <div key={mainCat.id} className="border border-[var(--color-border-subtle)] rounded-xl p-3 bg-[var(--color-surface-muted)] space-y-2">
+                      <div className="flex justify-between items-center bg-[var(--color-surface-muted)] px-3 py-1.5 rounded-lg border border-[var(--color-border-primary)]">
                         {editingCatId === mainCat.id ? (
                           <div className="flex items-center gap-1.5 flex-grow">
                             <input
                               type="text"
                               value={editingCatName}
                               onChange={(e) => setEditingCatName(e.target.value)}
-                              className="bg-white border border-slate-300 rounded-md px-1.5 py-0.5 text-sm font-semibold text-slate-800 focus:outline-hidden"
+                              className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-md px-1.5 py-0.5 text-sm font-semibold text-[var(--color-text-primary)] focus:outline-hidden"
                             />
                             <button
                               onClick={() => handleUpdateCategory(mainCat.id, editingCatName, 'main', null)}
-                              className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-md cursor-pointer"
+                              className="p-1 text-[var(--color-success-text)] hover:bg-[var(--color-success-bg)] rounded-md cursor-pointer"
                             >
                               <Check size={12} />
                             </button>
                             <button
                               onClick={() => setEditingCatId(null)}
-                              className="p-1 text-slate-400 hover:bg-slate-50 rounded-md cursor-pointer"
+                              className="p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-muted)] rounded-md cursor-pointer"
                             >
                               <X size={12} />
                             </button>
                           </div>
                         ) : (
                           <>
-                            <span className="text-sm font-black text-slate-900 uppercase tracking-tight">📁 {mainCat.name}</span>
+                            <span className="text-sm font-black text-[var(--color-text-primary)] uppercase tracking-tight">📁 {mainCat.name}</span>
                             {!isStaff && (
                               <div className="flex items-center gap-1">
                                 <button
@@ -3763,7 +3763,7 @@ export default function ProductManagement({
                                     setEditingCatId(mainCat.id);
                                     setEditingCatName(mainCat.name);
                                   }}
-                                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-200/50 transition-all cursor-pointer"
+                                  className="p-1 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)] transition-all cursor-pointer"
                                   title="Rename Category"
                                 >
                                   <Edit3 size={12} />
@@ -3771,7 +3771,7 @@ export default function ProductManagement({
                                 <button
                                   onClick={() => handleDeleteCategory(mainCat.id, mainCat.name)}
                                   disabled={deletingCatId === mainCat.id}
-                                  className="p-1 rounded-md text-slate-400 hover:text-red-500 hover:bg-red-50 transition-all cursor-pointer"
+                                  className="p-1 rounded-md text-[var(--color-text-muted)] hover:text-red-500 hover:bg-[var(--color-danger-bg)] transition-all cursor-pointer"
                                 >
                                   <Trash2 size={12} />
                                 </button>
@@ -3784,13 +3784,13 @@ export default function ProductManagement({
                       {/* Render Sub categories */}
                       <div className="pl-4 space-y-2">
                         {subCats.length === 0 ? (
-                          <p className="text-sm text-slate-400 italic pl-3">No nested sub-categories.</p>
+                          <p className="text-sm text-[var(--color-text-muted)] italic pl-3">No nested sub-categories.</p>
                         ) : (
                           subCats.map((subCat) => {
                             const childCats = categories.filter(c => c.level === 'child' && c.parentId === subCat.id);
                             
                             return (
-                              <div key={subCat.id} className="border-l-2 border-amber-200 pl-3 py-1 space-y-1">
+                              <div key={subCat.id} className="border-l-2 border-[var(--color-warning-border)] pl-3 py-1 space-y-1">
                                 <div className="flex justify-between items-center group">
                                   {editingCatId === subCat.id ? (
                                     <div className="flex items-center gap-1.5 flex-grow">
@@ -3798,24 +3798,24 @@ export default function ProductManagement({
                                         type="text"
                                         value={editingCatName}
                                         onChange={(e) => setEditingCatName(e.target.value)}
-                                        className="bg-white border border-slate-300 rounded-md px-1.5 py-0.5 text-sm font-semibold text-slate-800 focus:outline-hidden"
+                                        className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-md px-1.5 py-0.5 text-sm font-semibold text-[var(--color-text-primary)] focus:outline-hidden"
                                       />
                                       <button
                                         onClick={() => handleUpdateCategory(subCat.id, editingCatName, 'sub', mainCat.id)}
-                                        className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-md cursor-pointer"
+                                        className="p-1 text-[var(--color-success-text)] hover:bg-[var(--color-success-bg)] rounded-md cursor-pointer"
                                       >
                                         <Check size={12} />
                                       </button>
                                       <button
                                         onClick={() => setEditingCatId(null)}
-                                        className="p-1 text-slate-400 hover:bg-slate-50 rounded-md cursor-pointer"
+                                        className="p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-muted)] rounded-md cursor-pointer"
                                       >
                                         <X size={12} />
                                       </button>
                                     </div>
                                   ) : (
                                     <>
-                                      <span className="text-sm font-bold text-slate-800">↳ 📂 {subCat.name}</span>
+                                      <span className="text-sm font-bold text-[var(--color-text-primary)]">↳ 📂 {subCat.name}</span>
                                       {!isStaff && (
                                         <div className="flex items-center gap-1">
                                           <button
@@ -3823,7 +3823,7 @@ export default function ProductManagement({
                                               setEditingCatId(subCat.id);
                                               setEditingCatName(subCat.name);
                                             }}
-                                            className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-200/50 transition-all cursor-pointer opacity-0 group-hover:opacity-100"
+                                            className="p-1 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)] transition-all cursor-pointer opacity-0 group-hover:opacity-100"
                                             title="Rename Subcategory"
                                           >
                                             <Edit3 size={11} />
@@ -3831,7 +3831,7 @@ export default function ProductManagement({
                                           <button
                                             onClick={() => handleDeleteCategory(subCat.id, subCat.name)}
                                             disabled={deletingCatId === subCat.id}
-                                            className="p-1 rounded-md text-slate-400 hover:text-red-500 hover:bg-red-50 transition-all cursor-pointer"
+                                            className="p-1 rounded-md text-[var(--color-text-muted)] hover:text-red-500 hover:bg-[var(--color-danger-bg)] transition-all cursor-pointer"
                                           >
                                             <Trash2 size={10} />
                                           </button>
@@ -3844,34 +3844,34 @@ export default function ProductManagement({
                                 {/* Render Child categories */}
                                 <div className="pl-4 space-y-1">
                                   {childCats.length === 0 ? (
-                                    <p className="text-[9px] text-slate-400 italic pl-3">No nested child-categories.</p>
+                                    <p className="text-[9px] text-[var(--color-text-muted)] italic pl-3">No nested child-categories.</p>
                                   ) : (
                                     childCats.map((childCat) => (
-                                      <div key={childCat.id} className="flex justify-between items-center bg-white border border-slate-100 px-2 py-1 rounded-md group">
+                                      <div key={childCat.id} className="flex justify-between items-center bg-[var(--color-surface-card)] border border-[var(--color-border-subtle)] px-2 py-1 rounded-md group">
                                         {editingCatId === childCat.id ? (
                                           <div className="flex items-center gap-1.5 flex-grow">
                                             <input
                                               type="text"
                                               value={editingCatName}
                                               onChange={(e) => setEditingCatName(e.target.value)}
-                                              className="bg-white border border-slate-300 rounded-md px-1.5 py-0.5 text-sm font-semibold text-slate-800 focus:outline-hidden"
+                                              className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-md px-1.5 py-0.5 text-sm font-semibold text-[var(--color-text-primary)] focus:outline-hidden"
                                             />
                                             <button
                                               onClick={() => handleUpdateCategory(childCat.id, editingCatName, 'child', subCat.id)}
-                                              className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-md cursor-pointer"
+                                              className="p-1 text-[var(--color-success-text)] hover:bg-[var(--color-success-bg)] rounded-md cursor-pointer"
                                             >
                                               <Check size={12} />
                                             </button>
                                             <button
                                               onClick={() => setEditingCatId(null)}
-                                              className="p-1 text-slate-400 hover:bg-slate-50 rounded-md cursor-pointer"
+                                              className="p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-muted)] rounded-md cursor-pointer"
                                             >
                                               <X size={12} />
                                             </button>
                                           </div>
                                         ) : (
                                           <>
-                                            <span className="text-sm font-medium text-slate-600">▪ {childCat.name}</span>
+                                            <span className="text-sm font-medium text-[var(--color-text-secondary)]">▪ {childCat.name}</span>
                                             {!isStaff && (
                                               <div className="flex items-center gap-1">
                                                 <button
@@ -3879,7 +3879,7 @@ export default function ProductManagement({
                                                     setEditingCatId(childCat.id);
                                                     setEditingCatName(childCat.name);
                                                   }}
-                                                  className="p-0.5 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-200/50 transition-all cursor-pointer opacity-0 group-hover:opacity-100"
+                                                  className="p-0.5 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)] transition-all cursor-pointer opacity-0 group-hover:opacity-100"
                                                   title="Rename Child Category"
                                                 >
                                                   <Edit3 size={11} />
@@ -3887,7 +3887,7 @@ export default function ProductManagement({
                                                 <button
                                                   onClick={() => handleDeleteCategory(childCat.id, childCat.name)}
                                                   disabled={deletingCatId === childCat.id}
-                                                  className="p-0.5 text-slate-400 hover:text-red-500 hover:bg-red-50 transition-all cursor-pointer"
+                                                  className="p-0.5 text-[var(--color-text-muted)] hover:text-red-500 hover:bg-[var(--color-danger-bg)] transition-all cursor-pointer"
                                                 >
                                                   <Trash2 size={10} />
                                                 </button>
@@ -3919,20 +3919,20 @@ export default function ProductManagement({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           
           {/* Add Brand Form */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4 lg:col-span-1">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-primary)] shadow-xs space-y-4 lg:col-span-1">
+            <div className="flex items-center justify-between border-b border-[var(--color-border-subtle)] pb-3">
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900">Add Brand Record</h3>
-                <p className="text-[11px] text-slate-500 font-medium">Create a new brand or sub-brand division</p>
+                <h3 className="text-sm font-extrabold text-[var(--color-text-primary)]">Add Brand Record</h3>
+                <p className="text-[11px] text-[var(--color-text-muted)] font-medium">Create a new brand or sub-brand division</p>
               </div>
-              <span className="p-2 bg-amber-50 text-amber-600 rounded-xl">
+              <span className="p-2 bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] rounded-xl">
                 <Tag size={16} />
               </span>
             </div>
 
             <form onSubmit={handleAddBrand} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
+                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">
                   Brand Name <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -3940,13 +3940,13 @@ export default function ProductManagement({
                   placeholder="e.g. Sky Automation Tech"
                   value={newBrandName}
                   onChange={(e) => setNewBrandName(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-800 focus:bg-white focus:border-amber-400 focus:outline-hidden font-medium"
+                  className="w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-sm text-[var(--color-text-primary)] focus:bg-[var(--color-surface-card)] focus:border-amber-400 focus:outline-hidden font-medium"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
+                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">
                   Logo Image URL (Optional)
                 </label>
                 <input
@@ -3954,15 +3954,15 @@ export default function ProductManagement({
                   placeholder="https://example.com/logo.png"
                   value={newBrandLogoUrl}
                   onChange={(e) => setNewBrandLogoUrl(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-800 focus:bg-white focus:border-amber-400 focus:outline-hidden text-xs font-mono"
+                  className="w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-sm text-[var(--color-text-primary)] focus:bg-[var(--color-surface-card)] focus:border-amber-400 focus:outline-hidden text-xs font-mono"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1.5">
                   Associated Selling Sub-Brands
                 </label>
-                <div className="flex flex-wrap gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                <div className="flex flex-wrap gap-2 bg-[var(--color-surface-muted)] p-2.5 rounded-xl border border-[var(--color-border-primary)]">
                   {activeSellingSubBrands.map((brandMeta) => {
                     const sb = brandMeta.shortCode;
                     const isChecked = newBrandSubBrands.includes(sb);
@@ -3970,7 +3970,7 @@ export default function ProductManagement({
                       <label 
                         key={sb} 
                         className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all border ${
-                          isChecked ? 'bg-amber-100 border-amber-300 text-amber-900' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                          isChecked ? 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)]' : 'bg-[var(--color-surface-card)] border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)]'
                         }`}
                       >
                         <input
@@ -3986,7 +3986,7 @@ export default function ProductManagement({
                           className="sr-only"
                         />
                         <span>{brandMeta.name} ({sb})</span>
-                        {isChecked && <Check size={12} className="text-amber-700" />}
+                        {isChecked && <Check size={12} className="text-[var(--color-warning-text)]" />}
                       </label>
                     );
                   })}
@@ -3994,16 +3994,16 @@ export default function ProductManagement({
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1.5">
                   Associated Categories
                 </label>
-                <div className="max-h-36 overflow-y-auto space-y-1 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                <div className="max-h-36 overflow-y-auto space-y-1 bg-[var(--color-surface-muted)] p-2.5 rounded-xl border border-[var(--color-border-primary)]">
                   {categories.filter(c => c.level === 'main' || !c.level).map((cat) => {
                     const isChecked = newBrandCategories.includes(cat.name);
                     return (
                       <label 
                         key={cat.id} 
-                        className="flex items-center justify-between p-1.5 rounded-lg hover:bg-white text-xs font-medium text-slate-700 cursor-pointer"
+                        className="flex items-center justify-between p-1.5 rounded-lg hover:bg-[var(--color-surface-card)] text-xs font-medium text-[var(--color-text-primary)] cursor-pointer"
                       >
                         <span>{cat.name}</span>
                         <input
@@ -4026,7 +4026,7 @@ export default function ProductManagement({
 
               <button
                 type="submit"
-                className="w-full bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold py-2.5 rounded-xl text-sm transition-all shadow-md cursor-pointer flex items-center justify-center gap-2"
+                className="w-full bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold py-2.5 rounded-xl text-sm transition-all shadow-md cursor-pointer flex items-center justify-center gap-2"
               >
                 <Plus size={16} />
                 Create Brand
@@ -4035,26 +4035,26 @@ export default function ProductManagement({
           </div>
 
           {/* List Brands & Computed Metrics */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4 lg:col-span-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-primary)] shadow-xs space-y-4 lg:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border-subtle)] pb-3">
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900">Brand Management & Metrics</h3>
-                <p className="text-[11px] text-slate-500 font-medium">{brands.length} Brands registered in SkyMart catalog</p>
+                <h3 className="text-sm font-extrabold text-[var(--color-text-primary)]">Brand Management & Metrics</h3>
+                <p className="text-[11px] text-[var(--color-text-muted)] font-medium">{brands.length} Brands registered in SkyMart catalog</p>
               </div>
               <button
                 type="button"
                 onClick={() => exportBrandsToCSV(brands, products)}
-                className="flex items-center gap-1.5 py-1.5 px-3 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold text-emerald-800 rounded-xl cursor-pointer transition-colors shadow-2xs"
+                className="flex items-center gap-1.5 py-1.5 px-3 bg-[var(--color-success-bg)] hover:bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-xs font-bold text-[var(--color-success-text)] rounded-xl cursor-pointer transition-colors shadow-2xs"
                 title="Bulk Export all Brands to CSV with stock metrics"
               >
-                <Download size={13} className="text-emerald-600" />
+                <Download size={13} className="text-[var(--color-success-text)]" />
                 Bulk CSV Export
               </button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[600px] overflow-y-auto pr-1">
               {brands.length === 0 ? (
-                <div className="col-span-2 py-12 text-center text-slate-400 text-xs font-medium">
+                <div className="col-span-2 py-12 text-center text-[var(--color-text-muted)] text-xs font-medium">
                   No brands registered yet. Create your first brand on the left.
                 </div>
               ) : (
@@ -4076,27 +4076,27 @@ export default function ProductManagement({
                   const isEditing = editingBrandId === brand.id;
 
                   return (
-                    <div key={brand.id} className="p-4 bg-slate-50/70 hover:bg-slate-50 rounded-2xl border border-slate-200/80 shadow-2xs space-y-3 transition-all group">
+                    <div key={brand.id} className="p-4 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-muted)] rounded-2xl border border-[var(--color-border-primary)] shadow-2xs space-y-3 transition-all group">
                       
                       {isEditing ? (
                         <div className="space-y-3">
                           <div>
-                            <label className="block text-[10px] font-bold uppercase text-slate-500">Name</label>
+                            <label className="block text-[10px] font-bold uppercase text-[var(--color-text-muted)]">Name</label>
                             <input
                               type="text"
                               value={editingBrandName}
                               onChange={(e) => setEditingBrandName(e.target.value)}
-                              className="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-1 text-xs font-bold text-slate-800"
+                              className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl px-2.5 py-1 text-xs font-bold text-[var(--color-text-primary)]"
                             />
                           </div>
                           <div>
-                            <label className="block text-[10px] font-bold uppercase text-slate-500">Logo URL</label>
+                            <label className="block text-[10px] font-bold uppercase text-[var(--color-text-muted)]">Logo URL</label>
                             <input
                               type="text"
                               value={editingBrandLogoUrl}
                               onChange={(e) => setEditingBrandLogoUrl(e.target.value)}
                               placeholder="https://..."
-                              className="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-1 text-xs font-mono text-slate-800"
+                              className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl px-2.5 py-1 text-xs font-mono text-[var(--color-text-primary)]"
                             />
                           </div>
                           <div className="flex items-center gap-2 pt-1">
@@ -4114,7 +4114,7 @@ export default function ProductManagement({
                             </button>
                             <button
                               onClick={() => setEditingBrandId(null)}
-                              className="px-3 py-1 bg-slate-200 text-slate-700 rounded-lg text-xs font-bold hover:bg-slate-300 cursor-pointer flex items-center gap-1"
+                              className="px-3 py-1 bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] rounded-lg text-xs font-bold hover:bg-[var(--color-border-primary)] cursor-pointer flex items-center gap-1"
                             >
                               <X size={12} /> Cancel
                             </button>
@@ -4126,18 +4126,18 @@ export default function ProductManagement({
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-2.5">
                               {brand.logoUrl ? (
-                                <img src={imgUrl(brand.logoUrl, 'thumb')} alt={brand.name} loading="lazy" className="w-8 h-8 rounded-lg object-contain bg-white border border-slate-200 p-0.5" />
+                                <img src={imgUrl(brand.logoUrl, 'thumb')} alt={brand.name} loading="lazy" className="w-8 h-8 rounded-lg object-contain border border-[var(--color-border-primary)] p-0.5" style={{ backgroundColor: '#f8fafc' }} />
                               ) : (
-                                <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 border border-amber-200 font-extrabold text-xs flex items-center justify-center shrink-0">
+                                <div className="w-8 h-8 rounded-lg bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] font-extrabold text-xs flex items-center justify-center shrink-0">
                                   {brand.name.substring(0, 2).toUpperCase()}
                                 </div>
                               )}
                               <div>
-                                <h4 className="text-sm font-extrabold text-slate-900 leading-tight">{brand.name}</h4>
+                                <h4 className="text-sm font-extrabold text-[var(--color-text-primary)] leading-tight">{brand.name}</h4>
                                 {brand.associatedSubBrands && brand.associatedSubBrands.length > 0 && (
                                   <div className="flex items-center gap-1 mt-0.5">
                                     {brand.associatedSubBrands.map(sb => (
-                                      <span key={sb} className="text-[9px] font-bold uppercase tracking-wider bg-slate-200/80 text-slate-700 px-1.5 py-0.2 rounded">
+                                      <span key={sb} className="text-[9px] font-bold uppercase tracking-wider bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] px-1.5 py-0.2 rounded">
                                         {sb}
                                       </span>
                                     ))}
@@ -4156,7 +4156,7 @@ export default function ProductManagement({
                                     setEditingBrandSubBrands(brand.associatedSubBrands || []);
                                     setEditingBrandCategories(brand.associatedCategories || []);
                                   }}
-                                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-200/50 transition-all cursor-pointer opacity-80 group-hover:opacity-100"
+                                  className="p-1 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)] transition-all cursor-pointer opacity-80 group-hover:opacity-100"
                                   title="Edit Brand"
                                 >
                                   <Edit3 size={13} />
@@ -4164,7 +4164,7 @@ export default function ProductManagement({
                                 <button
                                   onClick={() => handleDeleteBrand(brand.id, brand.name)}
                                   disabled={deletingBrandId === brand.id}
-                                  className={`p-1 rounded-lg ${deletingBrandId === brand.id ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:text-red-500 hover:bg-red-50'}`}
+                                  className={`p-1 rounded-lg ${deletingBrandId === brand.id ? 'text-[var(--color-text-secondary)] cursor-not-allowed' : 'text-[var(--color-text-muted)] hover:text-red-500 hover:bg-[var(--color-danger-bg)]'}`}
                                   title="Delete Brand"
                                 >
                                   {deletingBrandId === brand.id ? <div className="w-3.5 h-3.5 border-2 border-red-400 border-t-transparent rounded-full animate-spin" /> : <Trash2 size={13} />}
@@ -4177,7 +4177,7 @@ export default function ProductManagement({
                           {brand.associatedCategories && brand.associatedCategories.length > 0 && (
                             <div className="flex flex-wrap gap-1">
                               {brand.associatedCategories.map(cat => (
-                                <span key={cat} className="text-[10px] font-medium bg-amber-50 text-amber-800 border border-amber-200/60 px-1.5 py-0.2 rounded-md">
+                                <span key={cat} className="text-[10px] font-medium bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] px-1.5 py-0.2 rounded-md">
                                   {cat}
                                 </span>
                               ))}
@@ -4185,22 +4185,22 @@ export default function ProductManagement({
                           )}
 
                           {/* Auto-computed Metrics Grid */}
-                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/60 text-xs">
-                            <div className="bg-white p-2 rounded-xl border border-slate-100 flex flex-col">
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Products</span>
-                              <span className="text-sm font-black text-slate-900 mt-0.5">{totalProds} items</span>
+                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--color-border-primary)] text-xs">
+                            <div className="bg-[var(--color-surface-card)] p-2 rounded-xl border border-[var(--color-border-subtle)] flex flex-col">
+                              <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Total Products</span>
+                              <span className="text-sm font-black text-[var(--color-text-primary)] mt-0.5">{totalProds} items</span>
                             </div>
-                            <div className="bg-white p-2 rounded-xl border border-slate-100 flex flex-col">
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Inventory</span>
-                              <span className="text-sm font-black text-indigo-700 mt-0.5">{totalUnits} units</span>
+                            <div className="bg-[var(--color-surface-card)] p-2 rounded-xl border border-[var(--color-border-subtle)] flex flex-col">
+                              <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Total Inventory</span>
+                              <span className="text-sm font-black text-[var(--color-info-text)] mt-0.5">{totalUnits} units</span>
                             </div>
-                            <div className="bg-emerald-50/60 p-2 rounded-xl border border-emerald-100 flex flex-col">
-                              <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider">In Stock</span>
-                              <span className="text-sm font-black text-emerald-800 mt-0.5">{inStockCount} items</span>
+                            <div className="bg-[var(--color-success-bg)] p-2 rounded-xl border border-[var(--color-success-border)] flex flex-col">
+                              <span className="text-[10px] font-bold text-[var(--color-success-text)] uppercase tracking-wider">In Stock</span>
+                              <span className="text-sm font-black text-[var(--color-success-text)] mt-0.5">{inStockCount} items</span>
                             </div>
-                            <div className="bg-rose-50/60 p-2 rounded-xl border border-rose-100 flex flex-col">
+                            <div className="bg-[var(--color-danger-bg)] p-2 rounded-xl border border-[var(--color-danger-border)] flex flex-col">
                               <span className="text-[10px] font-bold text-rose-500 uppercase tracking-wider">Out of Stock</span>
-                              <span className="text-sm font-black text-rose-800 mt-0.5">{outOfStockCount} items</span>
+                              <span className="text-sm font-black text-[var(--color-danger-text)] mt-0.5">{outOfStockCount} items</span>
                             </div>
                           </div>
                         </>
@@ -4222,43 +4222,43 @@ export default function ProductManagement({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
           {/* Colors Management */}
           <div className="space-y-6">
-            <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-slate-950 font-sans">Add Color Record</h3>
+            <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-subtle)] shadow-sm space-y-4">
+              <h3 className="text-sm font-bold text-[var(--color-text-primary)] font-sans">Add Color Record</h3>
               <form onSubmit={handleAddColor} className="space-y-4">
                 <div>
-                  <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">Color Name</label>
+                  <label className="block text-sm font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Color Name</label>
                   <input
                     type="text"
                     required
                     value={newColorName}
                     onChange={(e) => setNewColorName(e.target.value)}
                     placeholder="e.g. Space Black"
-                    className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37] transition-all"
+                    className="mt-1 w-full p-2.5 bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg text-sm focus:bg-[var(--color-surface-card)] focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37] transition-all"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={!newColorName.trim()}
-                  className="w-full flex items-center justify-center gap-2 bg-[#16161b] hover:bg-black text-[#D4AF37] p-2.5 rounded-lg text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full flex items-center justify-center gap-2 bg-[#16161b] hover:bg-[var(--color-app-gold-hover)] text-[#D4AF37] p-2.5 rounded-lg text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Plus size={16} /> Add Color
                 </button>
               </form>
             </div>
-            <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-slate-950 font-sans">Active Product Colors</h3>
+            <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-subtle)] shadow-sm space-y-4">
+              <h3 className="text-sm font-bold text-[var(--color-text-primary)] font-sans">Active Product Colors</h3>
               {productColors.length === 0 ? (
-                <div className="text-center py-6 text-slate-400 text-sm">No colors added yet.</div>
+                <div className="text-center py-6 text-[var(--color-text-muted)] text-sm">No colors added yet.</div>
               ) : (
                 <div className="space-y-2">
                   {[...productColors].sort((a, b) => a.name.localeCompare(b.name)).map((c) => (
-                    <div key={c.id} className="flex items-center justify-between p-3 border border-slate-100 rounded-lg hover:border-slate-300 transition-colors bg-white">
-                      <span className="text-sm font-bold text-slate-700">{c.name}</span>
+                    <div key={c.id} className="flex items-center justify-between p-3 border border-[var(--color-border-subtle)] rounded-lg hover:border-[var(--color-border-primary)] transition-colors bg-[var(--color-surface-card)]">
+                      <span className="text-sm font-bold text-[var(--color-text-primary)]">{c.name}</span>
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => handleDeleteColor(c.id, c.name)}
                           disabled={deletingColorId === c.id}
-                          className="p-1.5 text-slate-400 hover:text-red-500 transition-colors disabled:opacity-50"
+                          className="p-1.5 text-[var(--color-text-muted)] hover:text-red-500 transition-colors disabled:opacity-50"
                           title="Delete Color"
                         >
                           <Trash2 size={16} />
@@ -4272,45 +4272,45 @@ export default function ProductManagement({
           </div>
           {/* Models Management */}
           <div className="space-y-6">
-            <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-slate-950 font-sans">Add Model/Size Record</h3>
+            <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-subtle)] shadow-sm space-y-4">
+              <h3 className="text-sm font-bold text-[var(--color-text-primary)] font-sans">Add Model/Size Record</h3>
               <form onSubmit={handleAddModel} className="space-y-4">
                 <div>
-                  <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">Model/Size Name</label>
+                  <label className="block text-sm font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Model/Size Name</label>
                   <input
                     type="text"
                     required
                     value={newModelName}
                     onChange={(e) => setNewModelName(e.target.value)}
                     placeholder="e.g. 256GB / XL / Standard"
-                    className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37] transition-all"
+                    className="mt-1 w-full p-2.5 bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg text-sm focus:bg-[var(--color-surface-card)] focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37] transition-all"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={!newModelName.trim()}
-                  className="w-full flex items-center justify-center gap-2 bg-[#16161b] hover:bg-black text-[#D4AF37] p-2.5 rounded-lg text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full flex items-center justify-center gap-2 bg-[#16161b] hover:bg-[var(--color-app-gold-hover)] text-[#D4AF37] p-2.5 rounded-lg text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Plus size={16} /> Add Model/Size
                 </button>
               </form>
             </div>
-            <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-slate-950 font-sans">Active Product Models & Sizes</h3>
+            <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-subtle)] shadow-sm space-y-4">
+              <h3 className="text-sm font-bold text-[var(--color-text-primary)] font-sans">Active Product Models & Sizes</h3>
               {productModels.length === 0 ? (
-                <div className="text-center py-6 text-slate-400 text-sm">No models/sizes added yet.</div>
+                <div className="text-center py-6 text-[var(--color-text-muted)] text-sm">No models/sizes added yet.</div>
               ) : (
                 <div className="space-y-2">
                   {productModels.sort((a,b) => a.name.localeCompare(b.name)).map((m) => (
-                    <div key={m.id} className="flex items-center justify-between p-3 border border-slate-100 rounded-lg hover:border-slate-300 transition-colors bg-white">
+                    <div key={m.id} className="flex items-center justify-between p-3 border border-[var(--color-border-subtle)] rounded-lg hover:border-[var(--color-border-primary)] transition-colors bg-[var(--color-surface-card)]">
                       <div className="flex items-center gap-3">
-                        <span className="text-sm font-bold text-slate-700">{m.name}</span>
+                        <span className="text-sm font-bold text-[var(--color-text-primary)]">{m.name}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => handleDeleteModel(m.id, m.name)}
                           disabled={deletingModelId === m.id}
-                          className="p-1.5 text-slate-400 hover:text-red-500 transition-colors disabled:opacity-50"
+                          className="p-1.5 text-[var(--color-text-muted)] hover:text-red-500 transition-colors disabled:opacity-50"
                           title="Delete Model/Size"
                         >
                           <Trash2 size={16} />
@@ -4379,24 +4379,24 @@ export default function ProductManagement({
         const skippedFilteredDupes = filteredPendingProducts.length - approvableFilteredCount;
 
         return (
-          <div className="w-full bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+          <div className="w-full bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border-primary)] shadow-xs overflow-hidden">
             {/* Queue Header */}
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 dark:bg-slate-950/60">
+            <div className="px-5 py-4 border-b border-[var(--color-border-primary)] flex flex-wrap items-center justify-between gap-3 bg-[var(--color-surface-muted)]">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  <h3 className="text-base font-black text-[var(--color-text-primary)]">
                     Pending Products Approval Queue
                   </h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-xs font-mono font-bold tabular-nums">
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-[var(--color-warning-text)] border border-amber-500/30 text-xs font-mono font-bold tabular-nums">
                     {allPendingProducts.length}{pendingHasMore ? '+' : ''} Pending
                   </span>
                   {pendingDuplicateGroups.length > 0 && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-xs font-mono font-bold tabular-nums">
+                    <span className="px-2.5 py-0.5 rounded-full bg-rose-500/15 text-[var(--color-danger-text)] border border-rose-500/30 text-xs font-mono font-bold tabular-nums">
                       {pendingDuplicateGroups.length} Duplicate Group{pendingDuplicateGroups.length > 1 ? 's' : ''}
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
                   Loaded fresh from server{pendingLastLoadedAt ? ` at ${formatShortDateTime(pendingLastLoadedAt)}` : ''}.
                   {pendingReconcileNote ? ` • ${pendingReconcileNote}` : ''}
                 </p>
@@ -4408,8 +4408,8 @@ export default function ProductManagement({
                   onClick={() => setShowDuplicatesPanel((v) => !v)}
                   className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                     pendingDuplicateGroups.length > 0
-                      ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-100'
-                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                      ? 'bg-[var(--color-danger-bg)] border-[var(--color-danger-border)] text-[var(--color-danger-text)] hover:bg-[var(--color-danger-bg)]'
+                      : 'bg-[var(--color-surface-card)] border-[var(--color-border-primary)] text-[var(--color-text-primary)] hover:bg-[var(--color-surface-muted)]'
                   }`}
                 >
                   <Copy size={13} />
@@ -4422,7 +4422,7 @@ export default function ProductManagement({
                   type="button"
                   onClick={refreshQueueWithState}
                   disabled={pendingLoading}
-                  className="px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-3 py-2 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] hover:bg-[var(--color-surface-muted)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw size={13} className={pendingLoading ? 'animate-spin' : ''} />
                   <span>Refresh</span>
@@ -4452,7 +4452,7 @@ export default function ProductManagement({
 
             {/* Active Filter Visibility Banner (never silently hide pending docs) */}
             {hasActiveFilters && (
-              <div className="px-5 py-2.5 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900/50 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-200 font-semibold">
+              <div className="px-5 py-2.5 bg-[var(--color-warning-bg)] border-b border-[var(--color-warning-border)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-warning-text)] font-semibold">
                 <div className="flex items-center gap-2">
                   <AlertTriangle size={14} className="shrink-0 text-amber-500" />
                   <span>
@@ -4476,21 +4476,21 @@ export default function ProductManagement({
 
             {/* Duplicate Cleanup Tool Panel (Super Admin only, 0 extra reads) */}
             {showDuplicatesPanel && (
-              <div className="px-5 py-4 bg-rose-50/50 dark:bg-rose-950/20 border-b border-rose-200 dark:border-rose-900/50 space-y-4">
+              <div className="px-5 py-4 bg-[var(--color-danger-bg)] border-b border-[var(--color-danger-border)] space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                    <h4 className="text-sm font-black text-[var(--color-text-primary)] flex items-center gap-2">
                       <Copy size={15} className="text-rose-500" />
                       <span>Duplicate Detection (Loaded List — 0 extra reads)</span>
                     </h4>
-                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                    <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">
                       Groups pending items sharing the same SKU, barcode, or normalized name + brand + category.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowDuplicatesPanel(false)}
-                    className="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
+                    className="p-1.5 rounded-lg hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-muted)] cursor-pointer"
                     aria-label="Close duplicate panel"
                   >
                     <X size={16} />
@@ -4498,7 +4498,7 @@ export default function ProductManagement({
                 </div>
 
                 {pendingDuplicateGroups.length === 0 ? (
-                  <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900/50 text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                  <div className="p-4 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-success-border)] text-xs font-semibold text-[var(--color-success-text)] flex items-center gap-2">
                     <CheckCircle2 size={15} />
                     <span>No duplicates found among the {allPendingProducts.length} loaded pending products.</span>
                   </div>
@@ -4516,14 +4516,14 @@ export default function ProductManagement({
                       return (
                         <div
                           key={group.groupKey}
-                          className="rounded-xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/60 p-4 space-y-3"
+                          className="rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-danger-border)] p-4 space-y-3"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[11px] font-bold">
+                              <span className="px-2 py-0.5 rounded bg-rose-500/15 text-[var(--color-danger-text)] text-[11px] font-bold">
                                 {group.products.length} items · {reasonLabels}
                               </span>
-                              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                              <span className="text-[11px] font-mono text-[var(--color-text-muted)]">
                                 {group.matchValues.join(', ')}
                               </span>
                             </div>
@@ -4532,7 +4532,7 @@ export default function ProductManagement({
                                 type="button"
                                 disabled={isGroupDeleting}
                                 onClick={() => handleCleanupDuplicateGroup(group, 'newest')}
-                                className="px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                className="px-2.5 py-1.5 rounded-lg bg-gold-500 dark:bg-[var(--color-surface-muted)] text-dark-bg text-[11px] font-bold cursor-pointer disabled:opacity-50"
                               >
                                 Keep newest
                               </button>
@@ -4540,7 +4540,7 @@ export default function ProductManagement({
                                 type="button"
                                 disabled={isGroupDeleting}
                                 onClick={() => handleCleanupDuplicateGroup(group, 'oldest')}
-                                className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                className="px-2.5 py-1.5 rounded-lg bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] text-[11px] font-bold cursor-pointer disabled:opacity-50"
                               >
                                 Keep oldest
                               </button>
@@ -4571,8 +4571,8 @@ export default function ProductManagement({
                                   key={p.id}
                                   className={`flex flex-col gap-2 p-3 rounded-xl border cursor-pointer transition-colors ${
                                     isKeep
-                                      ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20'
-                                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30'
+                                      ? 'border-emerald-500 bg-[var(--color-success-bg)]'
+                                      : 'border-[var(--color-border-primary)] bg-[var(--color-surface-muted)]'
                                   }`}
                                 >
                                   <div className="flex items-start justify-between gap-2">
@@ -4589,18 +4589,18 @@ export default function ProductManagement({
                                         }
                                         className="accent-emerald-600"
                                       />
-                                      <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                                      <span className="text-[11px] font-bold text-[var(--color-text-primary)]">
                                         {isKeep ? 'Keep this' : 'Delete'}
                                       </span>
                                     </div>
                                     <div className="flex items-center gap-1">
                                       {isNewest && (
-                                        <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[10px] font-bold">
+                                        <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-[var(--color-info-text)] text-[10px] font-bold">
                                           Newest
                                         </span>
                                       )}
                                       {isOldest && !isNewest && (
-                                        <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold">
+                                        <span className="px-1.5 py-0.5 rounded bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] text-[10px] font-bold">
                                           Oldest
                                         </span>
                                       )}
@@ -4609,25 +4609,25 @@ export default function ProductManagement({
                                   <div className="flex items-start gap-2.5">
                                     <ProductThumbnail
                                       product={p}
-                                      className="w-10 h-10 object-cover rounded-lg border border-slate-200 dark:border-slate-700 shrink-0"
-                                      fallbackClassName="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 shrink-0"
+                                      className="w-10 h-10 object-cover rounded-lg border border-[var(--color-border-primary)] shrink-0"
+                                      fallbackClassName="w-10 h-10 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)] shrink-0"
                                     />
                                     <div className="min-w-0 text-xs">
-                                      <p className="font-bold text-slate-900 dark:text-white truncate">{p.name}</p>
-                                      <p className="font-mono text-[11px] text-slate-500 truncate">
+                                      <p className="font-bold text-[var(--color-text-primary)] truncate">{p.name}</p>
+                                      <p className="font-mono text-[11px] text-[var(--color-text-muted)] truncate">
                                         SKU: {p.sku || '—'} · Stock: {totalQty}
                                       </p>
                                       {p.barcodeValue && (
-                                        <p className="font-mono text-[10px] text-slate-400 truncate">
+                                        <p className="font-mono text-[10px] text-[var(--color-text-muted)] truncate">
                                           BC: {p.barcodeValue}
                                         </p>
                                       )}
                                     </div>
                                   </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-200/70 dark:border-slate-800 pt-1.5 space-y-0.5">
-                                    <p>Submitted by: <strong className="text-slate-700 dark:text-slate-200">{submitter}</strong></p>
+                                  <div className="text-[11px] text-[var(--color-text-muted)] border-t border-[var(--color-border-primary)] pt-1.5 space-y-0.5">
+                                    <p>Submitted by: <strong className="text-[var(--color-text-primary)]">{submitter}</strong></p>
                                     <p className="font-mono">At: {formatShortDateTime(p.submittedAt || p.createdAt)}</p>
-                                    <p className="font-mono text-[10px] text-slate-400 truncate">ID: {p.id}</p>
+                                    <p className="font-mono text-[10px] text-[var(--color-text-muted)] truncate">ID: {p.id}</p>
                                   </div>
                                 </label>
                               );
@@ -4642,18 +4642,18 @@ export default function ProductManagement({
             )}
 
             {/* Search & Filters Row */}
-            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+            <div className="px-5 py-3.5 border-b border-[var(--color-border-primary)] bg-[var(--color-surface-card)] grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
               <div className="md:col-span-6 relative">
                 <Search
                   size={15}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]"
                 />
                 <input
                   type="text"
                   value={pendingSearch}
                   onChange={(e) => setPendingSearch(e.target.value)}
                   placeholder="Search by product name, SKU, category, brand, or submitter..."
-                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-400/30"
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-amber-400/30"
                 />
               </div>
 
@@ -4662,7 +4662,7 @@ export default function ProductManagement({
                   value={pendingSubBrandFilter}
                   onChange={(e) => setPendingSubBrandFilter(e.target.value)}
                   aria-label="Filter by Sub-Brand"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 font-semibold cursor-pointer"
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] text-sm text-[var(--color-text-primary)] font-semibold cursor-pointer"
                 >
                   <option value="">All Selling Sub-Brands</option>
                   {allSellingSubBrands.map((sb) => (
@@ -4680,7 +4680,7 @@ export default function ProductManagement({
                   value={pendingSubmitterFilter}
                   onChange={(e) => setPendingSubmitterFilter(e.target.value)}
                   aria-label="Filter by Submitter"
-                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 font-semibold cursor-pointer"
+                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] text-sm text-[var(--color-text-primary)] font-semibold cursor-pointer"
                 >
                   <option value="">Submitted by: Everyone</option>
                   {submitterOptions.map(([key, label]) => (
@@ -4698,7 +4698,7 @@ export default function ProductManagement({
                       setPendingSubBrandFilter('');
                       setPendingSubmitterFilter('');
                     }}
-                    className="px-2.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 text-xs font-bold cursor-pointer shrink-0"
+                    className="px-2.5 py-2 rounded-xl bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] text-xs font-bold cursor-pointer shrink-0"
                     title="Reset filters"
                   >
                     Reset
@@ -4714,10 +4714,10 @@ export default function ProductManagement({
                   <AlertCircle size={22} />
                 </div>
                 <div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                  <p className="text-sm font-bold text-[var(--color-text-primary)]">
                     Unable to Load Pending Queue
                   </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  <p className="text-xs text-[var(--color-text-muted)] mt-1">
                     {pendingError}
                   </p>
                 </div>
@@ -4735,35 +4735,35 @@ export default function ProductManagement({
                 {[0, 1, 2, 3].map((idx) => (
                   <div
                     key={idx}
-                    className="flex items-center gap-4 p-3 rounded-xl bg-slate-100/70 dark:bg-slate-800/50 animate-pulse"
+                    className="flex items-center gap-4 p-3 rounded-xl bg-[var(--color-surface-muted)] animate-pulse"
                   >
-                    <div className="w-11 h-11 rounded-xl bg-slate-200 dark:bg-slate-700 shrink-0" />
+                    <div className="w-11 h-11 rounded-xl bg-[var(--color-surface-card-hover)] shrink-0" />
                     <div className="flex-1 grid grid-cols-4 gap-3">
-                      <div className="h-4 rounded bg-slate-200 dark:bg-slate-700" />
-                      <div className="h-4 rounded bg-slate-200 dark:bg-slate-700" />
-                      <div className="h-4 rounded bg-slate-200 dark:bg-slate-700" />
-                      <div className="h-4 rounded bg-slate-200 dark:bg-slate-700" />
+                      <div className="h-4 rounded bg-[var(--color-surface-card-hover)]" />
+                      <div className="h-4 rounded bg-[var(--color-surface-card-hover)]" />
+                      <div className="h-4 rounded bg-[var(--color-surface-card-hover)]" />
+                      <div className="h-4 rounded bg-[var(--color-surface-card-hover)]" />
                     </div>
                   </div>
                 ))}
               </div>
             ) : allPendingProducts.length === 0 ? (
               <div className="py-16 px-6 text-center flex flex-col items-center justify-center space-y-3">
-                <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center">
+                <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 text-[var(--color-success-text)] border border-emerald-500/20 flex items-center justify-center">
                   <Inbox size={26} />
                 </div>
                 <div>
-                  <p className="text-sm font-black text-slate-900 dark:text-white">
+                  <p className="text-sm font-black text-[var(--color-text-primary)]">
                     No products waiting for approval
                   </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  <p className="text-xs text-[var(--color-text-muted)] mt-1">
                     New or edited items submitted by Staff & Admin operators will appear here.
                   </p>
                 </div>
               </div>
             ) : filteredPendingProducts.length === 0 ? (
               <div className="py-12 px-6 text-center flex flex-col items-center justify-center space-y-3">
-                <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                <p className="text-sm font-bold text-[var(--color-text-primary)]">
                   No pending products match your current search or filters.
                 </p>
                 <button
@@ -4773,7 +4773,7 @@ export default function ProductManagement({
                     setPendingSubBrandFilter('');
                     setPendingSubmitterFilter('');
                   }}
-                  className="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-xs font-bold text-[var(--color-text-primary)] cursor-pointer"
                 >
                   Clear Filters
                 </button>
@@ -4784,7 +4784,7 @@ export default function ProductManagement({
                 <div className="hidden md:block w-full overflow-x-auto">
                   <table className="w-full text-left border-collapse text-sm">
                     <thead>
-                      <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <tr className="bg-[var(--color-surface-muted)] border-b border-[var(--color-border-primary)] text-[11px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
                         <th className="py-3.5 px-4 font-bold">Image</th>
                         <th className="py-3.5 px-3 font-bold">Product Name & SKU</th>
                         <th className="py-3.5 px-3 font-bold text-center">Sub-Brand</th>
@@ -4799,7 +4799,7 @@ export default function ProductManagement({
                         <th className="py-3.5 px-4 font-bold text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">
+                    <tbody className="divide-y divide-[var(--color-border-subtle)] text-[var(--color-text-primary)]">
                       {filteredPendingProducts.map((product) => {
                         const totalQty = getActiveVariants(product).reduce(
                           (s, v) => s + (Number(v.stock) || 0),
@@ -4820,34 +4820,34 @@ export default function ProductManagement({
                             onClick={() => setReviewProductId(product.id)}
                             className={`transition-colors cursor-pointer group ${
                               isDup
-                                ? 'bg-rose-50/40 dark:bg-rose-950/15 hover:bg-rose-50/70'
-                                : 'hover:bg-amber-50/40 dark:hover:bg-slate-800/60'
+                                ? 'bg-[var(--color-danger-bg)] hover:bg-[var(--color-danger-bg)]'
+                                : 'hover:bg-[var(--color-warning-bg)]'
                             }`}
                           >
                             <td className="py-3 px-4">
                               <ProductThumbnail
                                 product={product}
                                 showCountBadge
-                                className="w-11 h-11 object-cover rounded-xl border border-slate-200 dark:border-slate-700"
-                                fallbackClassName="w-11 h-11 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400"
+                                className="w-11 h-11 object-cover rounded-xl border border-[var(--color-border-primary)]"
+                                fallbackClassName="w-11 h-11 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]"
                               />
                             </td>
                             <td className="py-3 px-3 min-w-[210px] max-w-[300px]">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <p className="font-bold text-slate-900 dark:text-white leading-snug group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+                                <p className="font-bold text-[var(--color-text-primary)] leading-snug group-hover:text-[var(--color-warning-text)] dark:group-hover:text-amber-400 transition-colors">
                                   {product.name}
                                 </p>
                                 {isDup && (
-                                  <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-[10px] font-bold uppercase">
+                                  <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-[var(--color-danger-text)] border border-rose-500/30 text-[10px] font-bold uppercase">
                                     Duplicate
                                   </span>
                                 )}
                               </div>
                               <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                                <span className="text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400">
+                                <span className="text-[11px] font-mono font-semibold text-[var(--color-text-muted)]">
                                   {product.sku}
                                 </span>
-                                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]">
                                   {getActiveVariants(product).length} var
                                 </span>
                               </div>
@@ -4857,42 +4857,42 @@ export default function ProductManagement({
                             </td>
                             <td className="py-3 px-3 min-w-[160px] max-w-[240px]">
                               <p
-                                className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate"
+                                className="text-xs font-semibold text-[var(--color-text-primary)] truncate"
                                 title={buildCategoryPathLabel(product)}
                               >
                                 {buildCategoryPathLabel(product)}
                               </p>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                              <p className="text-[11px] text-[var(--color-text-muted)] truncate mt-0.5">
                                 {product.brand || 'Generic'}
                               </p>
                             </td>
                             {canViewCost && (
-                              <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                              <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-[var(--color-text-primary)] whitespace-nowrap">
                                 {formatPriceRange(costRange)}
                               </td>
                             )}
-                            <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
+                            <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-[var(--color-text-primary)] whitespace-nowrap">
                               {formatPriceRange(sellRange)}
                             </td>
-                            <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                            <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-[var(--color-text-primary)] whitespace-nowrap">
                               {totalQty} pcs
                             </td>
                             <td className="py-3 px-3 min-w-[140px]">
                               <div className="flex items-center gap-2">
-                                <span className="w-7 h-7 rounded-lg bg-amber-400/20 text-amber-800 dark:text-amber-300 border border-amber-400/30 flex items-center justify-center text-[10px] font-black shrink-0">
+                                <span className="w-7 h-7 rounded-lg bg-gold-500/20 text-[var(--color-warning-text)] border border-amber-400/30 flex items-center justify-center text-[10px] font-black shrink-0">
                                   <User size={13} />
                                 </span>
                                 <div className="min-w-0">
-                                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                  <p className="text-xs font-bold text-[var(--color-text-primary)] truncate">
                                     {submitterName}
                                   </p>
-                                  <p className="text-[10px] font-mono uppercase text-slate-500 dark:text-slate-400">
+                                  <p className="text-[10px] font-mono uppercase text-[var(--color-text-muted)]">
                                     {submitterRole}
                                   </p>
                                 </div>
                               </div>
                             </td>
-                            <td className="py-3 px-3 text-xs font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                            <td className="py-3 px-3 text-xs font-mono text-[var(--color-text-muted)] whitespace-nowrap">
                               {formatShortDateTime(submittedAt)}
                             </td>
                             <td
@@ -4904,7 +4904,7 @@ export default function ProductManagement({
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() => setReviewProductId(product.id)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  className="px-2.5 py-1.5 rounded-lg bg-gold-500 hover:bg-[var(--color-app-gold-hover)] dark:bg-[var(--color-surface-muted)] dark:hover:bg-[var(--color-surface-card)] text-dark-bg text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                                 >
                                   <Eye size={13} />
                                   <span>Review</span>
@@ -4914,7 +4914,7 @@ export default function ProductManagement({
                                   disabled={isBusy}
                                   onClick={() => openEditDrawer(product, true)}
                                   title="Edit pending product"
-                                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer disabled:opacity-50"
+                                  className="p-1.5 rounded-lg bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] cursor-pointer disabled:opacity-50"
                                 >
                                   <Edit3 size={13} />
                                 </button>
@@ -4941,7 +4941,7 @@ export default function ProductManagement({
                                     setRejectModalError('');
                                   }}
                                   title="Reject product"
-                                  className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  className="px-2.5 py-1.5 rounded-lg bg-[var(--color-danger-bg)] hover:bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                                 >
                                   <X size={13} />
                                   <span>Reject</span>
@@ -4956,7 +4956,7 @@ export default function ProductManagement({
                 </div>
 
                 {/* Mobile Compact Card List */}
-                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="md:hidden divide-y divide-[var(--color-border-subtle)]">
                   {filteredPendingProducts.map((product) => {
                     const totalQty = getActiveVariants(product).reduce(
                       (s, v) => s + (Number(v.stock) || 0),
@@ -4973,58 +4973,58 @@ export default function ProductManagement({
                       <div
                         key={product.id}
                         onClick={() => setReviewProductId(product.id)}
-                        className="p-4 space-y-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+                        className="p-4 space-y-3 hover:bg-[var(--color-surface-muted)] cursor-pointer"
                       >
                         <div className="flex items-start gap-3">
                           <ProductThumbnail
                             product={product}
                             showCountBadge
-                            className="w-12 h-12 object-cover rounded-xl border border-slate-200 dark:border-slate-700"
-                            fallbackClassName="w-12 h-12 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400"
+                            className="w-12 h-12 object-cover rounded-xl border border-[var(--color-border-primary)]"
+                            fallbackClassName="w-12 h-12 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]"
                           />
                           <div className="flex-1 min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                               {renderSubBrandBadge(product.subBrand)}
-                              <span className="text-[11px] font-mono text-slate-500 truncate">
+                              <span className="text-[11px] font-mono text-[var(--color-text-muted)] truncate">
                                 {product.sku}
                               </span>
                               {pendingDuplicateIds.has(product.id) && (
-                                <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-[10px] font-bold uppercase">
+                                <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-[var(--color-danger-text)] border border-rose-500/30 text-[10px] font-bold uppercase">
                                   Duplicate
                                 </span>
                               )}
                             </div>
-                            <h4 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                            <h4 className="text-sm font-bold text-[var(--color-text-primary)] mt-0.5">
                               {product.name}
                             </h4>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            <p className="text-xs text-[var(--color-text-muted)] truncate">
                               {buildCategoryPathLabel(product)} • {product.brand}
                             </p>
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-2 text-xs bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl">
+                        <div className="grid grid-cols-3 gap-2 text-xs bg-[var(--color-surface-muted)] p-2.5 rounded-xl">
                           {canViewCost && (
                             <div>
-                              <span className="text-[10px] text-slate-400 block">Cost</span>
+                              <span className="text-[10px] text-[var(--color-text-muted)] block">Cost</span>
                               <span className="font-mono font-bold">
                                 {formatPriceRange(costRange)}
                               </span>
                             </div>
                           )}
                           <div>
-                            <span className="text-[10px] text-slate-400 block">Selling</span>
+                            <span className="text-[10px] text-[var(--color-text-muted)] block">Selling</span>
                             <span className="font-mono font-bold">
                               {formatPriceRange(sellRange)}
                             </span>
                           </div>
                           <div>
-                            <span className="text-[10px] text-slate-400 block">Stock</span>
+                            <span className="text-[10px] text-[var(--color-text-muted)] block">Stock</span>
                             <span className="font-mono font-bold">{totalQty} pcs</span>
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                        <div className="flex items-center justify-between text-[11px] text-[var(--color-text-muted)]">
                           <span>By {submitterName}</span>
                           <span className="font-mono">{formatShortDateTime(submittedAt)}</span>
                         </div>
@@ -5036,14 +5036,14 @@ export default function ProductManagement({
                           <button
                             type="button"
                             onClick={() => setReviewProductId(product.id)}
-                            className="py-2 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 text-xs font-bold cursor-pointer"
+                            className="py-2 rounded-lg bg-gold-500 dark:bg-[var(--color-surface-muted)] text-dark-bg text-xs font-bold cursor-pointer"
                           >
                             Review
                           </button>
                           <button
                             type="button"
                             onClick={() => openEditDrawer(product, true)}
-                            className="py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                            className="py-2 rounded-lg bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] text-xs font-bold cursor-pointer"
                           >
                             Edit
                           </button>
@@ -5075,15 +5075,15 @@ export default function ProductManagement({
 
                 {/* Cursor Pagination Footer (100 docs/page from server) */}
                 {pendingHasMore && (
-                  <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <div className="px-5 py-3.5 border-t border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-[var(--color-text-muted)]">
                       Showing {allPendingProducts.length} pending products from server. More exist.
                     </p>
                     <button
                       type="button"
                       disabled={pendingLoadingMore}
                       onClick={() => void loadPendingFresh(true)}
-                      className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="px-4 py-2 rounded-xl bg-gold-500 dark:bg-[var(--color-surface-muted)] text-dark-bg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       {pendingLoadingMore && <Loader2 size={13} className="animate-spin" />}
                       <span>{pendingLoadingMore ? 'Loading more...' : 'Load more'}</span>
@@ -5098,18 +5098,18 @@ export default function ProductManagement({
 
       {/* SUB TAB: OUT OF STOCK */}
       {activeSubTab === 'out_of_stock' && (
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden p-6 space-y-4">
+        <div className="bg-[var(--color-surface-card)] rounded-2xl shadow-sm border border-[var(--color-border-subtle)] overflow-hidden p-6 space-y-4">
           <div className="flex justify-between items-center">
             <div>
-              <h3 className="text-sm font-black text-slate-900">Out of Stock</h3>
-              <p className="text-sm text-slate-500">Products with 0 inventory remaining. Restock to move them back to the active catalog.</p>
+              <h3 className="text-sm font-black text-[var(--color-text-primary)]">Out of Stock</h3>
+              <p className="text-sm text-[var(--color-text-muted)]">Products with 0 inventory remaining. Restock to move them back to the active catalog.</p>
             </div>
           </div>
           
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm text-slate-600">
+            <table className="w-full text-left border-collapse text-sm text-[var(--color-text-secondary)]">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-100 text-sm font-mono tracking-wider text-slate-400 uppercase">
+                <tr className="bg-[var(--color-surface-muted)] border-b border-[var(--color-border-subtle)] text-sm font-mono tracking-wider text-[var(--color-text-muted)] uppercase">
                   <th className="py-3 px-4 font-bold">Image</th>
                   <th className="py-3 px-3 font-bold">Product Info</th>
                   <th className="py-3 px-3 font-bold text-center">Division</th>
@@ -5118,10 +5118,10 @@ export default function ProductManagement({
                   <th className="py-3 px-4 text-center font-bold">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[var(--color-border-subtle)]">
                 {effectiveProducts.filter(p => (p.stockStatus === 'out_of_stock' || getProductAvailableStock(p) <= 0) && !p.archived).length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-slate-400 italic">
+                    <td colSpan={6} className="py-10 text-center text-[var(--color-text-muted)] italic">
                       {pageLoading ? 'Loading out of stock products...' : 'No out of stock products found.'}
                     </td>
                   </tr>
@@ -5131,22 +5131,22 @@ export default function ProductManagement({
                     const reservedQty = Number(product.reservedQty) || 0;
                     const sellRange = getProductSellingPriceRange(product);
                     return (
-                      <tr key={product.id} className="hover:bg-slate-50/50 transition-colors">
+                      <tr key={product.id} className="hover:bg-[var(--color-surface-muted)] transition-colors">
                         <td className="py-3 px-4">
                           <ProductThumbnail product={product} />
                         </td>
                         <td className="py-3 px-3">
-                          <p className="font-bold text-slate-900 leading-tight">{product.name}</p>
-                          <p className="text-sm text-slate-400 font-mono mt-0.5">{product.sku}</p>
+                          <p className="font-bold text-[var(--color-text-primary)] leading-tight">{product.name}</p>
+                          <p className="text-sm text-[var(--color-text-muted)] font-mono mt-0.5">{product.sku}</p>
                           <div className="flex flex-wrap gap-1.5 mt-1">
-                            <span className="bg-slate-100 text-slate-500 text-[9px] font-mono font-bold px-1 rounded">
+                            <span className="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] text-[9px] font-mono font-bold px-1 rounded">
                               {product.brand}
                             </span>
-                            <span className="bg-slate-100 text-slate-500 text-[9px] font-mono font-bold px-1 rounded">
+                            <span className="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] text-[9px] font-mono font-bold px-1 rounded">
                               {product.category}
                             </span>
                             {reservedQty > 0 && (
-                              <span className="bg-amber-100 text-amber-800 text-[9px] font-mono font-bold px-1.5 rounded">
+                              <span className="bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] text-[9px] font-mono font-bold px-1.5 rounded">
                                 {(product.reservedForPreOrders || []).map(r => r.preOrderNumber).join(', ') || 'Pre-Order Reserved'}
                               </span>
                             )}
@@ -5156,15 +5156,15 @@ export default function ProductManagement({
                           {renderSubBrandBadge(product.subBrand)}
                         </td>
                         <td className="py-3 px-3 text-right">
-                          <p className="font-bold text-slate-900 font-mono">{formatPriceRange(sellRange)}</p>
+                          <p className="font-bold text-[var(--color-text-primary)] font-mono">{formatPriceRange(sellRange)}</p>
                         </td>
                         <td className="py-3 px-3 text-center">
                            {reservedQty > 0 && totalQty > 0 ? (
-                             <span className="text-amber-700 font-black text-xs bg-amber-50 border border-amber-200 px-2 py-1 rounded-md">
+                             <span className="text-[var(--color-warning-text)] font-black text-xs bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] px-2 py-1 rounded-md">
                                0 avail (Res: {reservedQty} / {totalQty})
                              </span>
                            ) : (
-                             <span className="text-rose-600 font-black text-sm bg-rose-50 px-2 py-1 rounded-md">0 pcs</span>
+                             <span className="text-[var(--color-danger-text)] font-black text-sm bg-[var(--color-danger-bg)] px-2 py-1 rounded-md">0 pcs</span>
                            )}
                         </td>
                         <td className="py-3 px-4 text-center">
@@ -5177,7 +5177,7 @@ export default function ProductManagement({
                                 handleSelectSubTab('catalog');
                               }
                             }}
-                            className="bg-amber-400 hover:bg-amber-500 text-slate-900 px-3 py-1.5 font-bold text-sm rounded-lg cursor-pointer flex items-center justify-center gap-1.5 shadow-xs transition-colors mx-auto"
+                            className="bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg px-3 py-1.5 font-bold text-sm rounded-lg cursor-pointer flex items-center justify-center gap-1.5 shadow-xs transition-colors mx-auto"
                           >
                             <PackagePlus size={14} /> Restock
                           </button>
@@ -5194,18 +5194,18 @@ export default function ProductManagement({
 
       {/* SUB TAB: ARCHIVE */}
       {activeSubTab === 'archive' && isSuperAdmin && (
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden p-6 space-y-4">
+        <div className="bg-[var(--color-surface-card)] rounded-2xl shadow-sm border border-[var(--color-border-subtle)] overflow-hidden p-6 space-y-4">
           <div className="flex justify-between items-center">
             <div>
-              <h3 className="text-sm font-black text-slate-900">Archived Products</h3>
-              <p className="text-sm text-slate-500">Soft-deleted products that have been hidden from the active catalog.</p>
+              <h3 className="text-sm font-black text-[var(--color-text-primary)]">Archived Products</h3>
+              <p className="text-sm text-[var(--color-text-muted)]">Soft-deleted products that have been hidden from the active catalog.</p>
             </div>
           </div>
           
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm text-slate-600">
+            <table className="w-full text-left border-collapse text-sm text-[var(--color-text-secondary)]">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-100 text-sm font-mono tracking-wider text-slate-400 uppercase">
+                <tr className="bg-[var(--color-surface-muted)] border-b border-[var(--color-border-subtle)] text-sm font-mono tracking-wider text-[var(--color-text-muted)] uppercase">
                   <th className="py-3 px-4 font-bold">Image</th>
                   <th className="py-3 px-3 font-bold">Product Info</th>
                   <th className="py-3 px-3 font-bold text-center">Division</th>
@@ -5213,32 +5213,32 @@ export default function ProductManagement({
                   <th className="py-3 px-4 text-center font-bold">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[var(--color-border-subtle)]">
                 {effectiveProducts.filter(p => p.archived).length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-10 text-center text-slate-400 italic">
+                    <td colSpan={5} className="py-10 text-center text-[var(--color-text-muted)] italic">
                       {pageLoading ? 'Loading archived products...' : 'No archived products found.'}
                     </td>
                   </tr>
                 ) : (
                   effectiveProducts.filter(p => p.archived).map((product) => {
                     return (
-                      <tr key={product.id} className="hover:bg-slate-50/50 transition-colors">
+                      <tr key={product.id} className="hover:bg-[var(--color-surface-muted)] transition-colors">
                         <td className="py-3 px-4">
                           <ProductThumbnail product={product} />
                         </td>
                         <td className="py-3 px-3">
-                          <p className="font-bold text-slate-900 leading-tight">{product.name}</p>
-                          <p className="text-sm text-slate-400 font-mono mt-0.5">{product.sku}</p>
+                          <p className="font-bold text-[var(--color-text-primary)] leading-tight">{product.name}</p>
+                          <p className="text-sm text-[var(--color-text-muted)] font-mono mt-0.5">{product.sku}</p>
                           <div className="flex flex-wrap gap-1.5 mt-1">
-                            <span className="bg-slate-100 text-slate-500 text-[9px] font-mono font-bold px-1 rounded">
+                            <span className="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] text-[9px] font-mono font-bold px-1 rounded">
                               {product.brand}
                             </span>
-                            <span className="bg-slate-100 text-slate-500 text-[9px] font-mono font-bold px-1 rounded">
+                            <span className="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] text-[9px] font-mono font-bold px-1 rounded">
                               {product.category}
                             </span>
                             {product.deletionStatus === 'pending_approval' && (
-                              <span className="bg-rose-100 text-rose-700 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded animate-pulse">
+                              <span className="bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] text-[9px] font-mono font-bold px-1.5 py-0.5 rounded animate-pulse">
                                 Deletion Pending
                               </span>
                             )}
@@ -5248,7 +5248,7 @@ export default function ProductManagement({
                           {renderSubBrandBadge(product.subBrand)}
                         </td>
                         <td className="py-3 px-3 text-right">
-                          <p className="font-bold text-slate-900 font-mono">{formatPriceRange(getProductSellingPriceRange(product))}</p>
+                          <p className="font-bold text-[var(--color-text-primary)] font-mono">{formatPriceRange(getProductSellingPriceRange(product))}</p>
                         </td>
                         <td className="py-3 px-4 text-center">
                           <div className="flex items-center justify-center gap-2">
@@ -5257,8 +5257,8 @@ export default function ProductManagement({
                               disabled={product.deletionStatus === 'pending_approval'}
                               className={`px-3 py-1.5 font-bold text-sm rounded-lg cursor-pointer flex items-center justify-center gap-1.5 transition-all ${
                                 product.deletionStatus === 'pending_approval'
-                                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-50'
-                                  : 'bg-amber-400 hover:bg-amber-500 text-slate-950'
+                                  ? 'bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] cursor-not-allowed opacity-50'
+                                  : 'bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg'
                               }`}
                               title={product.deletionStatus === 'pending_approval' ? "Cannot restore a product with pending deletion." : "Restore to Catalog"}
                             >
@@ -5267,7 +5267,7 @@ export default function ProductManagement({
                             {(user?.role === 'admin' || user?.role === 'superadmin') && (
                               <button
                                 onClick={() => handleDeleteClick(product)}
-                                className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 rounded-lg cursor-pointer transition-colors flex items-center justify-center"
+                                className="p-1.5 bg-[var(--color-danger-bg)] hover:bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] hover:text-[var(--color-danger-text)] rounded-lg cursor-pointer transition-colors flex items-center justify-center"
                                 title={user?.role === 'superadmin' ? "Permanently Delete Product" : "Submit Deletion Request"}
                               >
                                 <Trash2 size={14} />
@@ -5287,54 +5287,54 @@ export default function ProductManagement({
 
       {/* SUB TAB: DELETION REQUESTS */}
       {activeSubTab === 'deletion_requests' && user?.role === 'superadmin' && (
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden p-6 space-y-4">
+        <div className="bg-[var(--color-surface-card)] rounded-2xl shadow-sm border border-[var(--color-border-subtle)] overflow-hidden p-6 space-y-4">
           <div>
-            <h3 className="text-sm font-black text-slate-900">Pending Deletion Requests</h3>
-            <p className="text-sm text-slate-500">Products flagged for deletion by administrators. Super Admin review required.</p>
+            <h3 className="text-sm font-black text-[var(--color-text-primary)]">Pending Deletion Requests</h3>
+            <p className="text-sm text-[var(--color-text-muted)]">Products flagged for deletion by administrators. Super Admin review required.</p>
           </div>
           
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {effectiveProducts.filter(p => p.deletionStatus === 'pending_approval').length === 0 ? (
-              <div className="col-span-full py-10 text-center text-slate-400 italic text-sm">
+              <div className="col-span-full py-10 text-center text-[var(--color-text-muted)] italic text-sm">
                 {pageLoading ? 'Loading deletion requests...' : 'No pending deletion requests found.'}
               </div>
             ) : (
               effectiveProducts.filter(p => p.deletionStatus === 'pending_approval').map((product) => {
                 return (
-                  <div key={product.id} className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3 flex flex-col justify-between animate-in fade-in zoom-in-95 duration-200">
+                  <div key={product.id} className="bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-2xl p-4 space-y-3 flex flex-col justify-between sm-modal-enter">
                     <div className="space-y-3">
                       <div className="flex justify-between items-start gap-2">
                         <div>
                           {renderSubBrandBadge(product.subBrand)}
-                          <h4 className="text-sm font-black text-slate-900 mt-1.5">{product.name}</h4>
-                          <p className="text-[9px] font-mono font-bold text-slate-400 uppercase mt-0.5">SKU: {product.sku}</p>
+                          <h4 className="text-sm font-black text-[var(--color-text-primary)] mt-1.5">{product.name}</h4>
+                          <p className="text-[9px] font-mono font-bold text-[var(--color-text-muted)] uppercase mt-0.5">SKU: {product.sku}</p>
                         </div>
                         <ProductThumbnail
                           product={product}
-                          className="w-12 h-12 object-cover rounded-xl border border-slate-200"
-                          fallbackClassName="w-12 h-12 rounded-xl border border-slate-200 bg-slate-100 flex items-center justify-center text-slate-400"
+                          className="w-12 h-12 object-cover rounded-xl border border-[var(--color-border-primary)]"
+                          fallbackClassName="w-12 h-12 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]"
                         />
                       </div>
                       
-                      <div className="grid grid-cols-2 gap-y-2 gap-x-4 border-t border-slate-100 pt-2 text-sm">
+                      <div className="grid grid-cols-2 gap-y-2 gap-x-4 border-t border-[var(--color-border-subtle)] pt-2 text-sm">
                         <div>
-                          <span className="text-slate-400 font-medium block">Category:</span>
-                          <span className="font-semibold text-slate-700 truncate block">{product.category}</span>
+                          <span className="text-[var(--color-text-muted)] font-medium block">Category:</span>
+                          <span className="font-semibold text-[var(--color-text-primary)] truncate block">{product.category}</span>
                         </div>
                         <div>
-                          <span className="text-slate-400 font-medium block">Brand:</span>
-                          <span className="font-semibold text-slate-700 truncate block">{product.brand}</span>
+                          <span className="text-[var(--color-text-muted)] font-medium block">Brand:</span>
+                          <span className="font-semibold text-[var(--color-text-primary)] truncate block">{product.brand}</span>
                         </div>
                       </div>
                     </div>
                     
                     {!isSuperAdmin ? (
-                      <div className="border-t border-slate-200 pt-3 p-2.5 bg-amber-50 border border-amber-200/80 rounded-xl text-center text-xs text-amber-800 font-bold flex items-center justify-center gap-1.5">
-                        <Clock size={13} className="text-amber-600" />
+                      <div className="border-t border-[var(--color-border-primary)] pt-3 p-2.5 bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] rounded-xl text-center text-xs text-[var(--color-warning-text)] font-bold flex items-center justify-center gap-1.5">
+                        <Clock size={13} className="text-[var(--color-warning-text)]" />
                         Awaiting Super Admin Approval
                       </div>
                     ) : (
-                      <div className="border-t border-slate-200 pt-3 flex gap-2">
+                      <div className="border-t border-[var(--color-border-primary)] pt-3 flex gap-2">
                         <button
                           onClick={() => {
                             showConfirm(
@@ -5349,7 +5349,7 @@ export default function ProductManagement({
                               }
                             );
                           }}
-                          className="flex-grow py-1.5 bg-rose-500 hover:bg-rose-600 text-white font-bold text-sm rounded-lg shadow-3xs cursor-pointer flex items-center justify-center gap-1 transition-all"
+                          className="flex-grow py-1.5 bg-rose-500 hover:bg-rose-600 text-dark-bg font-bold text-sm rounded-lg shadow-3xs cursor-pointer flex items-center justify-center gap-1 transition-all"
                         >
                           <Check size={12} /> Approve (Delete)
                         </button>
@@ -5373,7 +5373,7 @@ export default function ProductManagement({
                               }
                             );
                           }}
-                          className="flex-grow py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-sm rounded-lg cursor-pointer flex items-center justify-center gap-1 transition-all"
+                          className="flex-grow py-1.5 bg-[var(--color-surface-card-hover)] hover:bg-[var(--color-border-primary)] text-[var(--color-text-primary)] font-bold text-sm rounded-lg cursor-pointer flex items-center justify-center gap-1 transition-all"
                         >
                           <X size={12} /> Reject
                         </button>
@@ -5462,19 +5462,19 @@ export default function ProductManagement({
             role="dialog"
             aria-modal="true"
             aria-label="Set Variant Prices"
-            className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+            className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-xs"
             onClick={() => !priceEditorSaving && setPriceEditorProduct(null)}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden"
+              className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden"
             >
-              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div className="px-5 py-4 border-b border-[var(--color-border-primary)] flex items-center justify-between">
                 <div>
-                  <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  <h3 className="text-base font-black text-[var(--color-text-primary)]">
                     Set Variant Prices — {priceEditorProduct.name}
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
                     SKU: {priceEditorProduct.sku} • Base Sell: ৳{Number(priceEditorProduct.sellingPrice || 0).toLocaleString()}
                     {canViewCost && ` • Base Cost: ৳${Number(priceEditorProduct.costPrice || 0).toLocaleString()}`}
                   </p>
@@ -5483,7 +5483,7 @@ export default function ProductManagement({
                   type="button"
                   disabled={priceEditorSaving}
                   onClick={() => setPriceEditorProduct(null)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                  className="p-1.5 rounded-lg text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
                 >
                   <X size={18} />
                 </button>
@@ -5491,15 +5491,15 @@ export default function ProductManagement({
 
               <div className="p-5 overflow-y-auto space-y-3">
                 {priceEditorError && (
-                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                  <div className="p-3 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] text-xs font-semibold">
                     {priceEditorError}
                   </div>
                 )}
 
-                <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+                <div className="overflow-x-auto border border-[var(--color-border-primary)] rounded-xl">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-[10px] font-mono uppercase tracking-wider text-slate-500">
+                      <tr className="bg-[var(--color-surface-muted)] border-b border-[var(--color-border-primary)] text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
                         <th className="py-2.5 px-3">Variant</th>
                         <th className="py-2.5 px-3">Follow Base</th>
                         {canViewCost && <th className="py-2.5 px-3">Purchase (৳)</th>}
@@ -5509,7 +5509,7 @@ export default function ProductManagement({
                         <th className="py-2.5 px-3 text-right">Stock</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    <tbody className="divide-y divide-[var(--color-border-subtle)]">
                       {priceEditorVariants.map((v, idx) => {
                         const followBase = v.sameAsProductPrice !== false;
                         const effSell = followBase
@@ -5522,8 +5522,8 @@ export default function ProductManagement({
                         return (
                           <tr key={v.id || idx} className={!isVariantActive(v) ? 'opacity-55' : ''}>
                             <td className="py-2.5 px-3">
-                              <div className="font-bold text-slate-800 dark:text-slate-100">{formatVariantLabel(v)}</div>
-                              <div className="text-[10px] font-mono text-slate-400">{v.variantSku || `${priceEditorProduct.sku}-V${idx + 1}`}</div>
+                              <div className="font-bold text-[var(--color-text-primary)]">{formatVariantLabel(v)}</div>
+                              <div className="text-[10px] font-mono text-[var(--color-text-muted)]">{v.variantSku || `${priceEditorProduct.sku}-V${idx + 1}`}</div>
                             </td>
                             <td className="py-2.5 px-3">
                               <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -5550,7 +5550,7 @@ export default function ProductManagement({
                                     );
                                   }}
                                 />
-                                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Same as base</span>
+                                <span className="text-[11px] font-semibold text-[var(--color-text-secondary)]">Same as base</span>
                               </label>
                             </td>
                             {canViewCost && (
@@ -5568,7 +5568,7 @@ export default function ProductManagement({
                                       )
                                     );
                                   }}
-                                  className="w-24 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 font-mono font-bold disabled:opacity-50"
+                                  className="w-24 bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg px-2 py-1 font-mono font-bold disabled:opacity-50"
                                 />
                               </td>
                             )}
@@ -5586,11 +5586,11 @@ export default function ProductManagement({
                                     )
                                   );
                                 }}
-                                className="w-24 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 font-mono font-bold disabled:opacity-50"
+                                className="w-24 bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg px-2 py-1 font-mono font-bold disabled:opacity-50"
                               />
                             </td>
                             {canViewCost && (
-                              <td className={`py-2.5 px-3 text-right font-mono font-bold ${isBelowCost ? 'text-rose-600' : 'text-emerald-600'}`}>
+                              <td className={`py-2.5 px-3 text-right font-mono font-bold ${isBelowCost ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-success-text)]'}`}>
                                 ৳{profit.toLocaleString()} ({marginPct}%)
                               </td>
                             )}
@@ -5605,10 +5605,10 @@ export default function ProductManagement({
                                     prev.map((item, i) => (i === idx ? { ...item, reorderThreshold: val } : item))
                                   );
                                 }}
-                                className="w-16 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 font-mono text-right"
+                                className="w-16 bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg px-2 py-1 font-mono text-right"
                               />
                             </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-700 dark:text-slate-200">
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-[var(--color-text-primary)]">
                               {Number(v.stock) || 0} pcs
                             </td>
                           </tr>
@@ -5619,12 +5619,12 @@ export default function ProductManagement({
                 </div>
               </div>
 
-              <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2 bg-slate-50 dark:bg-slate-950/60">
+              <div className="px-5 py-3.5 border-t border-[var(--color-border-primary)] flex items-center justify-end gap-2 bg-[var(--color-surface-muted)]">
                 <button
                   type="button"
                   disabled={priceEditorSaving}
                   onClick={() => setPriceEditorProduct(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] text-xs font-bold cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -5632,7 +5632,7 @@ export default function ProductManagement({
                   type="button"
                   disabled={priceEditorSaving}
                   onClick={handleSaveVariantPrices}
-                  className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-black text-amber-400 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 sm-btn-press"
                 >
                   {priceEditorSaving && <Loader2 size={13} className="animate-spin" />}
                   <span>Save Variant Prices</span>
@@ -5652,7 +5652,7 @@ export default function ProductManagement({
             role="dialog"
             aria-modal="true"
             aria-label="Reject Pending Product"
-            className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+            className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-xs"
             onClick={() => !submittingReject && setRejectModalProduct(null)}
           >
             <form
@@ -5676,14 +5676,14 @@ export default function ProductManagement({
                 }
               }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl"
+              className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                  <h3 className="text-sm font-black text-[var(--color-text-primary)]">
                     Reject Pending Product
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
                     Rejecting &ldquo;{rejectModalProduct.name}&rdquo; — reason will be sent to{' '}
                     {rejectModalProduct.submittedBy?.name ||
                       rejectModalProduct.createdBy ||
@@ -5695,14 +5695,14 @@ export default function ProductManagement({
                   type="button"
                   disabled={submittingReject}
                   onClick={() => setRejectModalProduct(null)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                  className="p-1.5 rounded-lg text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
                 >
                   <X size={16} />
                 </button>
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
+                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1.5">
                   Rejection Reason <span className="text-rose-500">*</span>
                 </label>
                 <textarea
@@ -5715,10 +5715,10 @@ export default function ProductManagement({
                     if (rejectModalError) setRejectModalError('');
                   }}
                   placeholder="e.g. Incorrect price, incomplete variants, or low-quality product image..."
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500"
+                  className="w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl p-3 text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500"
                 />
                 {rejectModalError && (
-                  <p className="text-xs font-semibold text-rose-600 dark:text-rose-400 mt-1">
+                  <p className="text-xs font-semibold text-[var(--color-danger-text)] mt-1">
                     {rejectModalError}
                   </p>
                 )}
@@ -5729,7 +5729,7 @@ export default function ProductManagement({
                   type="button"
                   disabled={submittingReject}
                   onClick={() => setRejectModalProduct(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] text-xs font-bold cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -5749,44 +5749,44 @@ export default function ProductManagement({
 
       {/* BULK CSV IMPORT MODAL */}
       {isCsvModalOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white text-slate-900 rounded-3xl max-w-md w-full border border-slate-200 shadow-2xl p-6 relative">
+        <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-sm">
+          <div className="sm-modal-enter sm-glass-card text-[var(--color-text-primary)] rounded-2xl max-w-md w-full border border-[var(--glass-border)] shadow-2xl p-6 relative">
             <button
               onClick={() => setIsCsvModalOpen(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-900"
+              className="absolute top-4 right-4 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
             >
               <X size={18} />
             </button>
 
-            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <FileSpreadsheet className="text-emerald-600" />
+            <h3 className="text-base font-bold text-[var(--color-text-primary)] flex items-center gap-2">
+              <FileSpreadsheet className="text-[var(--color-success-text)]" />
               Bulk Product CSV Upload
             </h3>
-            
-            <p className="text-sm text-slate-400 mt-2 leading-relaxed">
-              Import a CSV dataset containing inventory records. Required base headers (plus optional variant columns <span className="font-mono text-xs text-slate-600">Color, Model, VariantNote, VariantSKU, VariantCostPrice, VariantSellingPrice, VariantStock, VariantReorderThreshold</span>):
+
+            <p className="text-sm text-[var(--color-text-muted)] mt-2 leading-relaxed">
+              Import a CSV dataset containing inventory records. Required base headers (plus optional variant columns <span className="font-mono text-xs text-[var(--color-text-secondary)]">Color, Model, VariantNote, VariantSKU, VariantCostPrice, VariantSellingPrice, VariantStock, VariantReorderThreshold</span>):
             </p>
-            <div className="mt-2 bg-slate-900 text-amber-400 p-3 rounded-xl font-mono text-sm select-all overflow-x-auto border border-slate-800">
+            <div className="mt-2 bg-[var(--color-surface-muted)] text-gold-500 p-3 rounded-xl font-mono text-xs select-all overflow-x-auto border border-[var(--color-border-primary)]">
               Name, SKU, Category, Brand, SubBrand, CostPrice, SellingPrice, ReorderThreshold
             </div>
 
             {csvError && (
-              <div className="mt-4 bg-red-50 border border-red-200 text-red-600 p-3 rounded-xl text-sm flex items-start gap-2">
+              <div className="mt-4 bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] p-3 rounded-xl text-sm flex items-start gap-2">
                 <AlertCircle size={16} className="text-red-500 flex-shrink-0" />
                 <p>{csvError}</p>
               </div>
             )}
 
             {csvSuccess && (
-              <div className="mt-4 bg-teal-50 border border-teal-200 text-teal-600 p-3 rounded-xl text-sm flex items-start gap-2">
+              <div className="mt-4 bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-[var(--color-success-text)] p-3 rounded-xl text-sm flex items-start gap-2">
                 <p className="font-bold">{csvSuccess}</p>
               </div>
             )}
 
-            <div className="mt-6 flex flex-col items-center justify-center border-2 border-dashed border-slate-200 rounded-2xl p-6 hover:border-emerald-500 transition-colors cursor-pointer" onClick={() => fileInputRef.current?.click()}>
-              <Upload size={32} className="text-slate-400 mb-2" />
-              <p className="text-sm font-bold text-slate-700">Click to upload CSV spreadsheet</p>
-              <p className="text-sm text-slate-400 mt-1">Only .csv extensions supported</p>
+            <div className="mt-6 flex flex-col items-center justify-center border-2 border-dashed border-[var(--color-border-primary)] rounded-2xl p-6 hover:border-emerald-500 transition-colors cursor-pointer" onClick={() => fileInputRef.current?.click()}>
+              <Upload size={32} className="text-[var(--color-text-muted)] mb-2" />
+              <p className="text-sm font-bold text-[var(--color-text-primary)]">Click to upload CSV spreadsheet</p>
+              <p className="text-sm text-[var(--color-text-muted)] mt-1">Only .csv extensions supported</p>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -5799,7 +5799,7 @@ export default function ProductManagement({
             <div className="mt-6 flex justify-end gap-2">
               <button
                 onClick={() => setIsCsvModalOpen(false)}
-                className="py-2 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm rounded-xl transition-all cursor-pointer"
+                className="py-2 px-4 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] font-bold text-sm rounded-xl transition-all cursor-pointer"
               >
                 Done
               </button>
@@ -5815,22 +5815,22 @@ export default function ProductManagement({
             data-confirm-dialog="true"
             role="dialog"
             aria-modal="true"
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-xs"
             onClick={() => setConfirmDialog(null)}
           >
             <div
-              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 max-w-sm w-full space-y-4 shadow-xl"
+              className="sm-modal-enter sm-glass-card rounded-2xl border border-[var(--glass-border)] p-6 max-w-sm w-full space-y-4 shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="space-y-1.5">
-                <h3 className="text-sm font-black text-slate-950 dark:text-white font-sans">{confirmDialog.title}</h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed font-sans">{confirmDialog.message}</p>
+                <h3 className="text-sm font-black text-[var(--color-text-primary)] font-sans">{confirmDialog.title}</h3>
+                <p className="text-sm text-[var(--color-text-muted)] leading-relaxed font-sans">{confirmDialog.message}</p>
               </div>
               <div className="flex gap-2.5 justify-end">
                 <button
                   type="button"
                   onClick={() => setConfirmDialog(null)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 rounded-xl text-sm font-bold transition-all cursor-pointer"
+                  className="px-4 py-2 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] rounded-xl text-sm font-bold transition-all cursor-pointer sm-btn-press"
                 >
                   Cancel
                 </button>
@@ -5839,7 +5839,7 @@ export default function ProductManagement({
                   onClick={() => {
                     confirmDialog.onConfirm();
                   }}
-                  className="px-4 py-2 bg-slate-900 hover:bg-slate-950 dark:bg-amber-400 dark:hover:bg-amber-500 text-white dark:text-slate-950 rounded-xl text-sm font-bold transition-all shadow-md cursor-pointer"
+                  className="px-4 py-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg rounded-xl text-sm font-bold transition-all shadow-md shadow-gold-500/20 cursor-pointer sm-btn-press"
                 >
                   Confirm
                 </button>

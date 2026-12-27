@@ -3055,23 +3055,33 @@ export default function CompanySettingsView({
       {/* ADD / EDIT SELLING SUB-BRAND MODAL */}
       {/* ========================================================================= */}
       {brandModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-950/60">
+        <div
+          className="fixed inset-0 z-50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          style={{ backgroundColor: 'var(--color-overlay)' }}
+        >
+          <div className="sm-glass-card sm-modal-enter rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div
+              className="px-5 py-4 border-b flex items-center justify-between"
+              style={{
+                borderColor: 'var(--color-border-subtle)',
+                backgroundColor: 'var(--color-surface-muted)',
+              }}
+            >
               <div>
-                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                <h3 className="text-base font-black" style={{ color: 'var(--color-text-primary)' }}>
                   {brandForm.mode === 'create'
                     ? 'Add New Selling Sub-Brand'
                     : `Edit Selling Sub-Brand (${brandForm.shortCode})`}
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
                   Customer-facing identity, invoice prefix, SKU prefix, and hex accent color.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setBrandModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+                className="p-1.5 rounded-lg transition-colors cursor-pointer hover:opacity-80"
+                style={{ color: 'var(--color-text-muted)' }}
               >
                 <X size={18} />
               </button>
@@ -3079,7 +3089,14 @@ export default function CompanySettingsView({
 
             <form onSubmit={handleSaveSubBrandModal} className="flex-1 overflow-y-auto p-5 space-y-4">
               {brandModalError && (
-                <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-semibold flex items-center gap-2">
+                <div
+                  className="p-3 border rounded-xl text-xs font-semibold flex items-center gap-2"
+                  style={{
+                    backgroundColor: 'var(--color-danger-bg)',
+                    borderColor: 'var(--color-danger-border)',
+                    color: 'var(--color-danger-text)',
+                  }}
+                >
                   <AlertCircle size={14} className="shrink-0" />
                   <span>{brandModalError}</span>
                 </div>
@@ -3087,7 +3104,7 @@ export default function CompanySettingsView({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-300 mb-1">
+                  <label className="cs-label">
                     Brand Name *
                   </label>
                   <input
@@ -3115,12 +3132,12 @@ export default function CompanySettingsView({
                       });
                     }}
                     placeholder="e.g. Nova Gear"
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white"
+                    className="cs-input font-bold"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-300 mb-1">
+                  <label className="cs-label">
                     Short Code * {brandForm.mode === 'edit' && '(Locked)'}
                   </label>
                   <input
@@ -3146,12 +3163,12 @@ export default function CompanySettingsView({
                       }));
                     }}
                     placeholder="e.g. NOVA"
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono font-bold uppercase text-slate-900 dark:text-white disabled:opacity-60"
+                    className="cs-input font-mono font-bold uppercase"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-300 mb-1">
+                  <label className="cs-label">
                     Invoice Prefix *
                   </label>
                   <input
@@ -3165,12 +3182,12 @@ export default function CompanySettingsView({
                       }))
                     }
                     placeholder="e.g. NOVA-INV"
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white"
+                    className="cs-input font-mono font-bold"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-300 mb-1">
+                  <label className="cs-label">
                     SKU Prefix (New Products)
                   </label>
                   <input
@@ -3183,14 +3200,14 @@ export default function CompanySettingsView({
                       }))
                     }
                     placeholder="e.g. NOVA"
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white"
+                    className="cs-input font-mono font-bold"
                   />
                 </div>
               </div>
 
               {/* Hex Accent Color Picker */}
-              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-xl space-y-2">
-                <label className="block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-300">
+              <div className="p-3.5 cs-sub-surface rounded-xl space-y-2">
+                <label className="cs-label">
                   Accent Color (#RRGGBB — Print &amp; PDF Safe) *
                 </label>
                 <div className="flex flex-wrap items-center gap-2">
@@ -3202,10 +3219,20 @@ export default function CompanySettingsView({
                       title={swatch.label}
                       className={`w-7 h-7 rounded-lg border-2 cursor-pointer transition-transform ${
                         brandForm.accentColor.toUpperCase() === swatch.hex
-                          ? 'scale-110 border-slate-950 ring-2 ring-amber-400'
-                          : 'border-white'
+                          ? 'scale-110 ring-2'
+                          : ''
                       }`}
-                      style={{ backgroundColor: swatch.hex }}
+                      style={{
+                        backgroundColor: swatch.hex,
+                        borderColor:
+                          brandForm.accentColor.toUpperCase() === swatch.hex
+                            ? 'var(--color-gold-accent)'
+                            : 'var(--color-border-primary)',
+                        boxShadow:
+                          brandForm.accentColor.toUpperCase() === swatch.hex
+                            ? '0 0 0 2px var(--color-gold-accent)'
+                            : undefined,
+                      }}
                     />
                   ))}
                   <input
@@ -3217,7 +3244,11 @@ export default function CompanySettingsView({
                         accentColor: e.target.value.toUpperCase(),
                       }))
                     }
-                    className="w-8 h-7 rounded border border-slate-300 cursor-pointer"
+                    className="w-8 h-7 rounded border cursor-pointer"
+                    style={{
+                      borderColor: 'var(--color-border-primary)',
+                      backgroundColor: 'var(--color-input-bg)',
+                    }}
                   />
                   <input
                     type="text"
@@ -3226,19 +3257,25 @@ export default function CompanySettingsView({
                       setBrandForm((prev) => ({ ...prev, accentColor: e.target.value.toUpperCase() }))
                     }
                     placeholder="#0F766E"
-                    className="w-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-mono font-bold"
+                    className="cs-input w-24! min-h-[30px]! py-1! px-2! font-mono font-bold"
                   />
                 </div>
               </div>
 
               {/* Logo Upload + URL */}
-              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-xl flex flex-col sm:flex-row items-center gap-3">
-                <div className="w-14 h-14 rounded-xl bg-slate-950 p-1.5 flex items-center justify-center shrink-0">
+              <div className="p-3.5 cs-sub-surface rounded-xl flex flex-col sm:flex-row items-center gap-3">
+                <div
+                  className="w-14 h-14 rounded-xl border p-1.5 flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: 'var(--color-surface-card)',
+                    borderColor: 'var(--color-border-primary)',
+                  }}
+                >
                   {(brandLogoPreview || brandForm.logoUrl) ? (
                     <img
                       src={brandLogoPreview || imgUrl(brandForm.logoUrl, 'thumb')}
                       alt="Brand Logo"
-                      className="w-full h-full object-contain bg-white rounded"
+                      className="w-full h-full object-contain rounded"
                     />
                   ) : (
                     <span className="text-xs font-black" style={{ color: brandForm.accentColor }}>
@@ -3248,7 +3285,7 @@ export default function CompanySettingsView({
                 </div>
                 <div className="flex-1 w-full space-y-2">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <label className="cursor-pointer bg-slate-900 text-amber-400 font-bold text-xs px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5">
+                    <label className="cs-btn-primary min-h-[32px]! py-1! px-3! text-xs!">
                       <Upload size={12} />
                       <span>Upload Logo</span>
                       <input
@@ -3271,19 +3308,26 @@ export default function CompanySettingsView({
                           setBrandLogoBytes(undefined);
                           setBrandForm((p) => ({ ...p, logoUrl: '' }));
                         }}
-                        className="text-xs text-rose-500 font-semibold cursor-pointer"
+                        className="text-xs font-semibold cursor-pointer hover:underline"
+                        style={{ color: 'var(--color-danger-text)' }}
                       >
                         Clear
                       </button>
                     )}
                     {(brandLogoStatus === 'preparing' || brandLogoStatus === 'uploading') && (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 font-semibold">
+                      <span
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold font-mono tabular-nums"
+                        style={{ color: 'var(--color-warning-text)' }}
+                      >
                         <Loader2 size={11} className="animate-spin" />
                         {brandLogoStatus === 'preparing' ? 'Compressing...' : `${brandLogoProgress}%`}
                       </span>
                     )}
                     {brandLogoStatus === 'done' && brandLogoBytes && (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 font-semibold">
+                      <span
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold font-mono tabular-nums"
+                        style={{ color: 'var(--color-success-text)' }}
+                      >
                         <CheckCircle2 size={11} /> {formatBytesCompact(brandLogoBytes)}
                       </span>
                     )}
@@ -3291,21 +3335,26 @@ export default function CompanySettingsView({
                       <button
                         type="button"
                         onClick={() => void startBrandLogoUpload(brandLogoFile)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-bold cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-bold cursor-pointer"
+                        style={{
+                          backgroundColor: 'var(--color-warning-bg)',
+                          borderColor: 'var(--color-warning-border)',
+                          color: 'var(--color-warning-text)',
+                        }}
                       >
                         <RotateCcw size={10} /> Retry
                       </button>
                     )}
                   </div>
                   {brandLogoError && (
-                    <p className="text-[11px] text-rose-600">{brandLogoError}</p>
+                    <p className="text-[11px]" style={{ color: 'var(--color-danger-text)' }}>{brandLogoError}</p>
                   )}
                   <input
                     type="text"
                     value={brandForm.logoUrl}
                     onChange={(e) => setBrandForm((p) => ({ ...p, logoUrl: e.target.value }))}
                     placeholder="Or paste /logo_url.jpg or https://..."
-                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-[11px] font-mono"
+                    className="cs-input min-h-[30px]! py-1! px-2.5! text-[11px]! font-mono"
                   />
                 </div>
               </div>
@@ -3313,43 +3362,43 @@ export default function CompanySettingsView({
               {/* Contact & Details */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="cs-label">
                     Phone
                   </label>
                   <input
                     type="text"
                     value={brandForm.phone}
                     onChange={(e) => setBrandForm((p) => ({ ...p, phone: e.target.value }))}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-mono"
+                    className="cs-input font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="cs-label">
                     WhatsApp
                   </label>
                   <input
                     type="text"
                     value={brandForm.whatsapp}
                     onChange={(e) => setBrandForm((p) => ({ ...p, whatsapp: e.target.value }))}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-mono"
+                    className="cs-input font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="cs-label">
                     Support Email
                   </label>
                   <input
                     type="email"
                     value={brandForm.email}
                     onChange={(e) => setBrandForm((p) => ({ ...p, email: e.target.value }))}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs"
+                    className="cs-input"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="cs-label">
                     Tagline
                   </label>
                   <input
@@ -3357,11 +3406,11 @@ export default function CompanySettingsView({
                     value={brandForm.tagline}
                     onChange={(e) => setBrandForm((p) => ({ ...p, tagline: e.target.value }))}
                     placeholder="Smart Gadgets & Accessories"
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs"
+                    className="cs-input"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="cs-label">
                     Website
                   </label>
                   <input
@@ -3369,65 +3418,65 @@ export default function CompanySettingsView({
                     value={brandForm.website}
                     onChange={(e) => setBrandForm((p) => ({ ...p, website: e.target.value }))}
                     placeholder="https://..."
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs"
+                    className="cs-input"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <label className="cs-label">
                   Address
                 </label>
                 <input
                   type="text"
                   value={brandForm.address}
                   onChange={(e) => setBrandForm((p) => ({ ...p, address: e.target.value }))}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs"
+                  className="cs-input"
                 />
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Facebook</label>
+                  <label className="cs-label text-[10px]!">Facebook</label>
                   <input
                     type="text"
                     value={brandForm.facebook}
                     onChange={(e) => setBrandForm((p) => ({ ...p, facebook: e.target.value }))}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px]"
+                    className="cs-input min-h-[30px]! py-1! px-2! text-[11px]!"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">Instagram</label>
+                  <label className="cs-label text-[10px]!">Instagram</label>
                   <input
                     type="text"
                     value={brandForm.instagram}
                     onChange={(e) => setBrandForm((p) => ({ ...p, instagram: e.target.value }))}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px]"
+                    className="cs-input min-h-[30px]! py-1! px-2! text-[11px]!"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">TikTok</label>
+                  <label className="cs-label text-[10px]!">TikTok</label>
                   <input
                     type="text"
                     value={brandForm.tiktok}
                     onChange={(e) => setBrandForm((p) => ({ ...p, tiktok: e.target.value }))}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px]"
+                    className="cs-input min-h-[30px]! py-1! px-2! text-[11px]!"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">YouTube</label>
+                  <label className="cs-label text-[10px]!">YouTube</label>
                   <input
                     type="text"
                     value={brandForm.youtube}
                     onChange={(e) => setBrandForm((p) => ({ ...p, youtube: e.target.value }))}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px]"
+                    className="cs-input min-h-[30px]! py-1! px-2! text-[11px]!"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="cs-label">
                     Invoice Footer Note
                   </label>
                   <input
@@ -3435,11 +3484,11 @@ export default function CompanySettingsView({
                     value={brandForm.invoiceFooterNote}
                     onChange={(e) => setBrandForm((p) => ({ ...p, invoiceFooterNote: e.target.value }))}
                     placeholder="Thank you for shopping with us!"
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs"
+                    className="cs-input"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="cs-label">
                     Warranty Policy Text
                   </label>
                   <input
@@ -3447,20 +3496,20 @@ export default function CompanySettingsView({
                     value={brandForm.warrantyPolicyText}
                     onChange={(e) => setBrandForm((p) => ({ ...p, warrantyPolicyText: e.target.value }))}
                     placeholder="Standard warranty applies."
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs"
+                    className="cs-input"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <label className="cs-label">
                   Invoice Terms &amp; Conditions
                 </label>
                 <textarea
                   rows={2}
                   value={brandForm.invoiceTerms}
                   onChange={(e) => setBrandForm((p) => ({ ...p, invoiceTerms: e.target.value }))}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 text-xs font-mono"
+                  className="cs-input font-mono"
                 />
               </div>
 
@@ -3500,18 +3549,21 @@ export default function CompanySettingsView({
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <div
+                className="flex justify-end gap-2 pt-3 border-t"
+                style={{ borderColor: 'var(--color-border-subtle)' }}
+              >
                 <button
                   type="button"
                   onClick={() => setBrandModalOpen(false)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+                  className="cs-btn-secondary"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingBrand}
-                  className="px-5 py-2 text-xs font-bold bg-slate-950 hover:bg-slate-900 text-amber-400 rounded-xl cursor-pointer disabled:opacity-50"
+                  className="cs-btn-primary"
                 >
                   {savingBrand
                     ? 'Saving...'
@@ -3529,21 +3581,31 @@ export default function CompanySettingsView({
       {/* REASSIGN LEGACY SAT RECORDS MODAL */}
       {/* ========================================================================= */}
       {reassignModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-950/60">
+        <div
+          className="fixed inset-0 z-50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          style={{ backgroundColor: 'var(--color-overlay)' }}
+        >
+          <div className="sm-glass-card sm-modal-enter rounded-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
+            <div
+              className="px-5 py-4 border-b flex items-center justify-between"
+              style={{
+                borderColor: 'var(--color-border-subtle)',
+                backgroundColor: 'var(--color-surface-muted)',
+              }}
+            >
               <div>
-                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                <h3 className="text-base font-black" style={{ color: 'var(--color-text-primary)' }}>
                   Reassign Legacy SAT &amp; Unassigned Records
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
                   Tags reporting subBrand only — printed invoice/PO numbers, SKUs &amp; barcodes never change.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setReassignModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="p-1.5 rounded-lg transition-colors cursor-pointer hover:opacity-80"
+                style={{ color: 'var(--color-text-muted)' }}
               >
                 <X size={18} />
               </button>
@@ -3551,22 +3613,24 @@ export default function CompanySettingsView({
 
             <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
               {loadingReassignPreview ? (
-                <div className="py-10 text-center text-slate-500">Scanning Firestore collections...</div>
+                <div className="py-10 text-center" style={{ color: 'var(--color-text-muted)' }}>
+                  Scanning Firestore collections...
+                </div>
               ) : reassignPreview ? (
                 <>
-                  <div className="p-3 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="p-3 cs-sub-surface rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <span className="font-bold text-slate-800 dark:text-slate-200 block">
+                      <span className="font-bold block" style={{ color: 'var(--color-text-primary)' }}>
                         Target Selling Sub-Brand
                       </span>
-                      <span className="text-[11px] text-slate-500">
+                      <span className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
                         Selected records will be tagged to this selling brand.
                       </span>
                     </div>
                     <select
                       value={reassignTargetBrand}
                       onChange={(e) => setReassignTargetBrand(e.target.value)}
-                      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold"
+                      className="cs-input w-auto! min-w-[200px] font-bold"
                     >
                       {activeSellingBrands.map((sb) => (
                         <option key={sb.shortCode} value={sb.shortCode}>
@@ -3577,27 +3641,59 @@ export default function CompanySettingsView({
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
-                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
-                      <span className="text-[10px] font-bold text-amber-700 block">Products</span>
-                      <span className="text-base font-black text-amber-900 font-mono">
+                    <div
+                      className="p-2.5 rounded-xl border"
+                      style={{
+                        backgroundColor: 'var(--color-warning-bg)',
+                        borderColor: 'var(--color-warning-border)',
+                      }}
+                    >
+                      <span className="text-[10px] font-bold block" style={{ color: 'var(--color-warning-text)' }}>
+                        Products
+                      </span>
+                      <span className="text-base font-black font-mono tabular-nums" style={{ color: 'var(--color-text-primary)' }}>
                         {selectedProdIds.length}/{reassignPreview.products.length}
                       </span>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200">
-                      <span className="text-[10px] font-bold text-blue-700 block">Orders</span>
-                      <span className="text-base font-black text-blue-900 font-mono">
+                    <div
+                      className="p-2.5 rounded-xl border"
+                      style={{
+                        backgroundColor: 'var(--color-info-bg)',
+                        borderColor: 'var(--color-info-border)',
+                      }}
+                    >
+                      <span className="text-[10px] font-bold block" style={{ color: 'var(--color-info-text)' }}>
+                        Orders
+                      </span>
+                      <span className="text-base font-black font-mono tabular-nums" style={{ color: 'var(--color-text-primary)' }}>
                         {selectedOrderIds.length}/{reassignPreview.orders.length}
                       </span>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-200">
-                      <span className="text-[10px] font-bold text-purple-700 block">Invoices</span>
-                      <span className="text-base font-black text-purple-900 font-mono">
+                    <div
+                      className="p-2.5 rounded-xl border"
+                      style={{
+                        backgroundColor: 'var(--color-surface-muted)',
+                        borderColor: 'var(--color-border-primary)',
+                      }}
+                    >
+                      <span className="text-[10px] font-bold block" style={{ color: 'var(--color-gold-accent)' }}>
+                        Invoices
+                      </span>
+                      <span className="text-base font-black font-mono tabular-nums" style={{ color: 'var(--color-text-primary)' }}>
                         {selectedInvoiceIds.length}/{reassignPreview.invoices.length}
                       </span>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-teal-50 border border-teal-200">
-                      <span className="text-[10px] font-bold text-teal-700 block">Pre-Orders</span>
-                      <span className="text-base font-black text-teal-900 font-mono">
+                    <div
+                      className="p-2.5 rounded-xl border"
+                      style={{
+                        backgroundColor: 'var(--color-success-bg)',
+                        borderColor: 'var(--color-success-border)',
+                      }}
+                    >
+                      <span className="text-[10px] font-bold block" style={{ color: 'var(--color-success-text)' }}>
+                        Pre-Orders
+                      </span>
+                      <span className="text-base font-black font-mono tabular-nums" style={{ color: 'var(--color-text-primary)' }}>
                         {selectedPreOrderIds.length}/{reassignPreview.preOrders.length}
                       </span>
                     </div>
@@ -3608,14 +3704,21 @@ export default function CompanySettingsView({
                     reassignPreview.invoices.length +
                     reassignPreview.preOrders.length ===
                   0 ? (
-                    <div className="p-6 text-center bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 font-semibold">
+                    <div
+                      className="p-6 text-center border rounded-xl font-semibold"
+                      style={{
+                        backgroundColor: 'var(--color-success-bg)',
+                        borderColor: 'var(--color-success-border)',
+                        color: 'var(--color-success-text)',
+                      }}
+                    >
                       No legacy SAT or unassigned records found! Everything is already assigned to selling sub-brands.
                     </div>
                   ) : (
                     <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
                       {reassignPreview.products.length > 0 && (
-                        <div className="border border-slate-200 rounded-xl p-2.5 space-y-1">
-                          <div className="flex justify-between font-bold text-slate-700">
+                        <div className="cs-sub-surface rounded-xl p-2.5 space-y-1">
+                          <div className="flex justify-between font-bold" style={{ color: 'var(--color-text-primary)' }}>
                             <span>Products ({reassignPreview.products.length})</span>
                             <button
                               type="button"
@@ -3626,7 +3729,8 @@ export default function CompanySettingsView({
                                     : reassignPreview.products.map((p) => p.id)
                                 )
                               }
-                              className="text-amber-600 cursor-pointer"
+                              className="cursor-pointer hover:underline"
+                              style={{ color: 'var(--color-gold-accent)' }}
                             >
                               {selectedProdIds.length === reassignPreview.products.length
                                 ? 'Unselect All'
@@ -3634,7 +3738,7 @@ export default function CompanySettingsView({
                             </button>
                           </div>
                           {reassignPreview.products.slice(0, 30).map((p) => (
-                            <label key={p.id} className="flex items-center gap-2 text-[11px] cursor-pointer">
+                            <label key={p.id} className="flex items-center gap-2 text-[11px] cursor-pointer" style={{ color: 'var(--color-text-secondary)' }}>
                               <input
                                 type="checkbox"
                                 checked={selectedProdIds.includes(p.id)}
@@ -3646,16 +3750,16 @@ export default function CompanySettingsView({
                                   )
                                 }
                               />
-                              <span className="truncate font-semibold">{p.name}</span>
-                              <span className="font-mono text-slate-400 ml-auto">{p.sku}</span>
+                              <span className="truncate font-semibold" style={{ color: 'var(--color-text-primary)' }}>{p.name}</span>
+                              <span className="font-mono ml-auto" style={{ color: 'var(--color-text-muted)' }}>{p.sku}</span>
                             </label>
                           ))}
                         </div>
                       )}
 
                       {reassignPreview.orders.length > 0 && (
-                        <div className="border border-slate-200 rounded-xl p-2.5 space-y-1">
-                          <div className="flex justify-between font-bold text-slate-700">
+                        <div className="cs-sub-surface rounded-xl p-2.5 space-y-1">
+                          <div className="flex justify-between font-bold" style={{ color: 'var(--color-text-primary)' }}>
                             <span>Legacy SAT Orders ({reassignPreview.orders.length})</span>
                             <button
                               type="button"
@@ -3666,7 +3770,8 @@ export default function CompanySettingsView({
                                     : reassignPreview.orders.map((o) => o.id)
                                 )
                               }
-                              className="text-amber-600 cursor-pointer"
+                              className="cursor-pointer hover:underline"
+                              style={{ color: 'var(--color-gold-accent)' }}
                             >
                               {selectedOrderIds.length === reassignPreview.orders.length
                                 ? 'Unselect All'
@@ -3674,7 +3779,7 @@ export default function CompanySettingsView({
                             </button>
                           </div>
                           {reassignPreview.orders.slice(0, 30).map((o) => (
-                            <label key={o.id} className="flex items-center gap-2 text-[11px] cursor-pointer">
+                            <label key={o.id} className="flex items-center gap-2 text-[11px] cursor-pointer" style={{ color: 'var(--color-text-secondary)' }}>
                               <input
                                 type="checkbox"
                                 checked={selectedOrderIds.includes(o.id)}
@@ -3686,9 +3791,9 @@ export default function CompanySettingsView({
                                   )
                                 }
                               />
-                              <span className="font-mono font-bold">#{o.id.slice(-6)}</span>
-                              <span className="truncate">{o.customerName}</span>
-                              <span className="font-mono text-slate-400 ml-auto">
+                              <span className="font-mono font-bold" style={{ color: 'var(--color-text-primary)' }}>#{o.id.slice(-6)}</span>
+                              <span className="truncate" style={{ color: 'var(--color-text-primary)' }}>{o.customerName}</span>
+                              <span className="font-mono tabular-nums ml-auto" style={{ color: 'var(--color-text-muted)' }}>
                                 ৳{Number(o.totalAmount || 0).toLocaleString()}
                               </span>
                             </label>
@@ -3697,8 +3802,8 @@ export default function CompanySettingsView({
                       )}
 
                       {reassignPreview.invoices.length > 0 && (
-                        <div className="border border-slate-200 rounded-xl p-2.5 space-y-1">
-                          <div className="flex justify-between font-bold text-slate-700">
+                        <div className="cs-sub-surface rounded-xl p-2.5 space-y-1">
+                          <div className="flex justify-between font-bold" style={{ color: 'var(--color-text-primary)' }}>
                             <span>Legacy SAT Invoices ({reassignPreview.invoices.length})</span>
                             <button
                               type="button"
@@ -3709,7 +3814,8 @@ export default function CompanySettingsView({
                                     : reassignPreview.invoices.map((i) => i.id)
                                 )
                               }
-                              className="text-amber-600 cursor-pointer"
+                              className="cursor-pointer hover:underline"
+                              style={{ color: 'var(--color-gold-accent)' }}
                             >
                               {selectedInvoiceIds.length === reassignPreview.invoices.length
                                 ? 'Unselect All'
@@ -3717,7 +3823,7 @@ export default function CompanySettingsView({
                             </button>
                           </div>
                           {reassignPreview.invoices.slice(0, 30).map((inv) => (
-                            <label key={inv.id} className="flex items-center gap-2 text-[11px] cursor-pointer">
+                            <label key={inv.id} className="flex items-center gap-2 text-[11px] cursor-pointer" style={{ color: 'var(--color-text-secondary)' }}>
                               <input
                                 type="checkbox"
                                 checked={selectedInvoiceIds.includes(inv.id)}
@@ -3729,16 +3835,16 @@ export default function CompanySettingsView({
                                   )
                                 }
                               />
-                              <span className="font-mono font-bold">{inv.invoiceNumber}</span>
-                              <span className="truncate">{inv.customerName}</span>
+                              <span className="font-mono font-bold" style={{ color: 'var(--color-text-primary)' }}>{inv.invoiceNumber}</span>
+                              <span className="truncate" style={{ color: 'var(--color-text-primary)' }}>{inv.customerName}</span>
                             </label>
                           ))}
                         </div>
                       )}
 
                       {reassignPreview.preOrders.length > 0 && (
-                        <div className="border border-slate-200 rounded-xl p-2.5 space-y-1">
-                          <div className="flex justify-between font-bold text-slate-700">
+                        <div className="cs-sub-surface rounded-xl p-2.5 space-y-1">
+                          <div className="flex justify-between font-bold" style={{ color: 'var(--color-text-primary)' }}>
                             <span>Legacy SAT Pre-Orders ({reassignPreview.preOrders.length})</span>
                             <button
                               type="button"
@@ -3749,7 +3855,8 @@ export default function CompanySettingsView({
                                     : reassignPreview.preOrders.map((po) => po.id)
                                 )
                               }
-                              className="text-amber-600 cursor-pointer"
+                              className="cursor-pointer hover:underline"
+                              style={{ color: 'var(--color-gold-accent)' }}
                             >
                               {selectedPreOrderIds.length === reassignPreview.preOrders.length
                                 ? 'Unselect All'
@@ -3757,7 +3864,7 @@ export default function CompanySettingsView({
                             </button>
                           </div>
                           {reassignPreview.preOrders.slice(0, 30).map((po) => (
-                            <label key={po.id} className="flex items-center gap-2 text-[11px] cursor-pointer">
+                            <label key={po.id} className="flex items-center gap-2 text-[11px] cursor-pointer" style={{ color: 'var(--color-text-secondary)' }}>
                               <input
                                 type="checkbox"
                                 checked={selectedPreOrderIds.includes(po.id)}
@@ -3769,8 +3876,8 @@ export default function CompanySettingsView({
                                   )
                                 }
                               />
-                              <span className="font-mono font-bold">{po.preOrderNumber}</span>
-                              <span className="truncate">{po.customerName}</span>
+                              <span className="font-mono font-bold" style={{ color: 'var(--color-text-primary)' }}>{po.preOrderNumber}</span>
+                              <span className="truncate" style={{ color: 'var(--color-text-primary)' }}>{po.customerName}</span>
                             </label>
                           ))}
                         </div>
@@ -3781,11 +3888,17 @@ export default function CompanySettingsView({
               ) : null}
             </div>
 
-            <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 bg-slate-50 dark:bg-slate-950/60">
+            <div
+              className="px-5 py-3 border-t flex justify-end gap-2"
+              style={{
+                borderColor: 'var(--color-border-subtle)',
+                backgroundColor: 'var(--color-surface-muted)',
+              }}
+            >
               <button
                 type="button"
                 onClick={() => setReassignModalOpen(false)}
-                className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+                className="cs-btn-secondary"
               >
                 Close
               </button>
@@ -3800,7 +3913,7 @@ export default function CompanySettingsView({
                     0
                 }
                 onClick={handleConfirmReassignment}
-                className="px-5 py-2 text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white rounded-xl cursor-pointer disabled:opacity-40"
+                className="cs-btn-primary font-mono tabular-nums"
               >
                 {applyingReassign
                   ? 'Applying...'

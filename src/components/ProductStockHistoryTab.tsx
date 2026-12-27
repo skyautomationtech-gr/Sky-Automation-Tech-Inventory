@@ -37,7 +37,7 @@ function getMovementBadgeMeta(log: StockLog): {
   if (isPreOrderReceive) {
     return {
       label: 'Pre-order receive',
-      className: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
+      className: 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]',
       filterGroup: 'in',
     };
   }
@@ -46,38 +46,38 @@ function getMovementBadgeMeta(log: StockLog): {
     case 'in':
       return {
         label: 'Stock In',
-        className: 'bg-teal-50 text-teal-700 border-teal-200/80',
+        className: 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]',
         filterGroup: 'in',
       };
     case 'return_restock':
       return {
         label: 'Return',
-        className: 'bg-sky-50 text-sky-700 border-sky-200/80',
+        className: 'bg-[var(--color-info-bg)] text-[var(--color-info-text)] border-[var(--color-info-border)]',
         filterGroup: 'in',
       };
     case 'cancellation_restock':
       return {
         label: 'Cancel restock',
-        className: 'bg-cyan-50 text-cyan-700 border-cyan-200/80',
+        className: 'bg-[var(--color-info-bg)] text-[var(--color-info-text)] border-[var(--color-info-border)]',
         filterGroup: 'in',
       };
     case 'sale':
       return {
         label: 'Sale',
-        className: 'bg-indigo-50 text-indigo-700 border-indigo-200/80',
+        className: 'bg-violet-500/15 text-violet-600 dark:text-violet-300 border-violet-400/30',
         filterGroup: 'out',
       };
     case 'out':
       return {
         label: 'Stock Out',
-        className: 'bg-rose-50 text-rose-700 border-rose-200/80',
+        className: 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]',
         filterGroup: 'out',
       };
     case 'adjustment':
     default:
       return {
         label: 'Adjustment',
-        className: 'bg-amber-50 text-amber-800 border-amber-200/80',
+        className: 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border-[var(--color-warning-border)]',
         filterGroup: 'adjustment',
       };
   }
@@ -228,14 +228,14 @@ export default function ProductStockHistoryTab({
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {/* Compact Summary Bar (computed from loaded rows only) */}
-      <div className="bg-slate-50/80 backdrop-blur-sm border border-slate-200/80 rounded-2xl p-3.5 space-y-2.5">
+      <div className="sm-glass-card rounded-2xl p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <History size={15} className="text-teal-600 shrink-0" />
-            <span className="text-xs font-bold text-slate-800">Stock Movement Summary</span>
-            <span className="text-[11px] text-slate-500 font-medium">
+            <History size={15} className="text-gold-500 shrink-0" />
+            <span className="text-xs font-bold text-[var(--color-text-primary)]">Stock Movement Summary</span>
+            <span className="text-[11px] text-[var(--color-text-muted)] font-medium">
               (based on {summary.count} loaded {summary.count === 1 ? 'row' : 'rows'})
             </span>
           </div>
@@ -243,7 +243,7 @@ export default function ProductStockHistoryTab({
             type="button"
             onClick={() => loadFirstPage(true)}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+            className="sm-btn-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[var(--color-surface-muted)]/60 hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] border border-[var(--color-border-subtle)] cursor-pointer disabled:opacity-50"
           >
             <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
             Refresh
@@ -251,35 +251,35 @@ export default function ProductStockHistoryTab({
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <div className="bg-white/90 border border-slate-200/70 rounded-xl px-3 py-2">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total In</p>
-            <p className="text-sm font-mono font-black text-teal-700 mt-0.5">
+          <div className="bg-[var(--color-surface-muted)]/45 border border-[var(--color-border-subtle)] rounded-xl px-3 py-2">
+            <p className="text-[10.5px] font-semibold text-[var(--color-text-muted)]">Total In</p>
+            <p className="text-sm font-mono font-black text-[var(--color-success-text)] mt-0.5 tabular-nums">
               +{summary.totalIn.toLocaleString()}
             </p>
           </div>
-          <div className="bg-white/90 border border-slate-200/70 rounded-xl px-3 py-2">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Out</p>
-            <p className="text-sm font-mono font-black text-rose-600 mt-0.5">
+          <div className="bg-[var(--color-surface-muted)]/45 border border-[var(--color-border-subtle)] rounded-xl px-3 py-2">
+            <p className="text-[10.5px] font-semibold text-[var(--color-text-muted)]">Total Out</p>
+            <p className="text-sm font-mono font-black text-[var(--color-danger-text)] mt-0.5 tabular-nums">
               -{summary.totalOut.toLocaleString()}
             </p>
           </div>
-          <div className="bg-white/90 border border-slate-200/70 rounded-xl px-3 py-2">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Net Change</p>
+          <div className="bg-[var(--color-surface-muted)]/45 border border-[var(--color-border-subtle)] rounded-xl px-3 py-2">
+            <p className="text-[10.5px] font-semibold text-[var(--color-text-muted)]">Net Change</p>
             <p
-              className={`text-sm font-mono font-black mt-0.5 ${
+              className={`text-sm font-mono font-black mt-0.5 tabular-nums ${
                 summary.net > 0
-                  ? 'text-teal-700'
+                  ? 'text-[var(--color-success-text)]'
                   : summary.net < 0
-                  ? 'text-rose-600'
-                  : 'text-slate-700'
+                  ? 'text-[var(--color-danger-text)]'
+                  : 'text-[var(--color-text-primary)]'
               }`}
             >
               {summary.net > 0 ? `+${summary.net.toLocaleString()}` : summary.net.toLocaleString()}
             </p>
           </div>
-          <div className="bg-white/90 border border-slate-200/70 rounded-xl px-3 py-2">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Last Movement</p>
-            <p className="text-xs font-mono font-bold text-slate-800 mt-1 truncate">
+          <div className="bg-[var(--color-surface-muted)]/45 border border-[var(--color-border-subtle)] rounded-xl px-3 py-2">
+            <p className="text-[10.5px] font-semibold text-[var(--color-text-muted)]">Last Movement</p>
+            <p className="text-xs font-mono font-bold text-[var(--color-text-primary)] mt-1 truncate tabular-nums">
               {summary.lastTimestamp ? formatDhakaDateTime(summary.lastTimestamp) : '—'}
             </p>
           </div>
@@ -288,7 +288,7 @@ export default function ProductStockHistoryTab({
 
       {/* Client-side Type Filter (0 extra reads) */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200/70">
+        <div className="inline-flex bg-[var(--color-surface-muted)]/55 p-1 rounded-xl border border-[var(--color-border-subtle)]">
           {filterTabs.map((tab) => {
             const active = filterType === tab.id;
             return (
@@ -296,10 +296,10 @@ export default function ProductStockHistoryTab({
                 key={tab.id}
                 type="button"
                 onClick={() => setFilterType(tab.id)}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`sm-btn-press px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   active
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
+                    ? 'bg-gold-500 text-dark-bg shadow-xs'
+                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                 }`}
               >
                 {tab.label}
@@ -307,49 +307,50 @@ export default function ProductStockHistoryTab({
             );
           })}
         </div>
-        <span className="text-[11px] font-mono text-slate-400">
+        <span className="text-[11px] font-mono text-[var(--color-text-muted)] tabular-nums">
           Showing {filteredLogs.length} of {logs.length} • Asia/Dhaka
         </span>
       </div>
 
       {/* Content states */}
       {loading ? (
-        <div className="py-12 flex flex-col items-center justify-center gap-2 bg-slate-50/70 rounded-2xl border border-slate-200/70 text-slate-500">
-          <Loader2 size={20} className="animate-spin text-teal-600" />
-          <p className="text-xs font-semibold">Loading stock history…</p>
+        <div className="sm-glass-card rounded-2xl p-4 space-y-2.5" aria-busy="true">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} className="sm-skeleton h-9 w-full rounded-lg" />
+          ))}
         </div>
       ) : indexMissing ? (
-        <div className="py-8 px-4 flex flex-col items-center justify-center gap-2 bg-amber-50/80 rounded-2xl border border-amber-200 text-amber-900 text-center">
-          <AlertTriangle size={22} className="text-amber-600" />
+        <div className="py-8 px-4 flex flex-col items-center justify-center gap-2 bg-[var(--color-warning-bg)] rounded-2xl border border-[var(--color-warning-border)] text-[var(--color-warning-text)] text-center">
+          <AlertTriangle size={22} />
           <p className="text-sm font-bold">Stock history needs an index</p>
-          <p className="text-xs text-amber-800/80 max-w-md">
+          <p className="text-xs opacity-85 max-w-md">
             The composite Firestore index for stockLogs (productId ASC, timestamp DESC) is required. No fallback scan was performed.
           </p>
         </div>
       ) : error ? (
-        <div className="py-8 px-4 flex flex-col items-center justify-center gap-2 bg-rose-50/80 rounded-2xl border border-rose-200 text-rose-800 text-center">
-          <AlertTriangle size={20} className="text-rose-500" />
+        <div className="py-8 px-4 flex flex-col items-center justify-center gap-2 bg-[var(--color-danger-bg)] rounded-2xl border border-[var(--color-danger-border)] text-[var(--color-danger-text)] text-center">
+          <AlertTriangle size={20} />
           <p className="text-xs font-bold">{error}</p>
         </div>
       ) : filteredLogs.length === 0 ? (
-        <div className="py-10 px-4 text-center bg-slate-50/70 rounded-2xl border border-slate-200/70 space-y-1.5">
-          <Package size={22} className="mx-auto text-slate-300" />
-          <p className="text-sm font-semibold text-slate-600">
+        <div className="sm-glass-card py-10 px-4 text-center rounded-2xl space-y-1.5">
+          <Package size={24} className="mx-auto text-[var(--color-text-disabled)]" />
+          <p className="text-sm font-semibold text-[var(--color-text-primary)]">
             {logs.length === 0 ? 'No stock history yet' : 'No movements match this filter'}
           </p>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[var(--color-text-muted)]">
             {logs.length === 0
               ? 'Stock In, Out, Sales, Returns, and Adjustments for this product will appear here.'
               : 'Switch the filter above to view other loaded movements.'}
           </p>
         </div>
       ) : (
-        <div className="bg-white/90 backdrop-blur-sm rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs">
+        <div className="sm-glass-card rounded-2xl overflow-hidden">
           {/* Desktop Table */}
-          <div className="hidden md:block overflow-x-auto">
+          <div className="hidden md:block overflow-x-auto max-h-[460px] overflow-y-auto">
             <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-50/90 border-b border-slate-200/70 text-[10px] font-mono uppercase tracking-wider text-slate-500">
+              <thead className="sticky top-0 z-10 backdrop-blur-md">
+                <tr className="bg-[var(--color-table-header-bg)]/95 border-b border-[var(--color-border-subtle)] text-[10.5px] font-semibold text-[var(--color-table-header-text)]">
                   <th className="py-2.5 px-3 font-bold whitespace-nowrap">Date &amp; Time</th>
                   <th className="py-2.5 px-2.5 font-bold whitespace-nowrap">Type</th>
                   <th className="py-2.5 px-2.5 font-bold">Variant</th>
@@ -359,15 +360,15 @@ export default function ProductStockHistoryTab({
                   <th className="py-2.5 px-3 font-bold">Reference / Note</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
+              <tbody className="divide-y divide-[var(--color-border-subtle)] text-xs text-[var(--color-text-secondary)]">
                 {filteredLogs.map((log) => {
                   const badge = getMovementBadgeMeta(log);
                   const qtyNum = Number(log.qty) || 0;
                   const variantText = resolveVariantText(log, product);
                   const refParts = resolveReferenceParts(log);
                   return (
-                    <tr key={log.id} className="hover:bg-slate-50/70 transition-colors align-top">
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                    <tr key={log.id} className="hover:bg-[var(--color-table-row-hover)] transition-colors align-top">
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-[var(--color-text-muted)] whitespace-nowrap tabular-nums">
                         {formatDhakaDateTime(log.timestamp)}
                       </td>
                       <td className="py-2.5 px-2.5 whitespace-nowrap">
@@ -384,43 +385,43 @@ export default function ProductStockHistoryTab({
                           {badge.label}
                         </span>
                       </td>
-                      <td className="py-2.5 px-2.5 text-slate-700 max-w-[160px]">
+                      <td className="py-2.5 px-2.5 text-[var(--color-text-primary)] max-w-[160px]">
                         {variantText ? (
                           <span className="font-medium break-words">{variantText}</span>
                         ) : (
-                          <span className="text-slate-300">—</span>
+                          <span className="text-[var(--color-text-disabled)]">—</span>
                         )}
                       </td>
                       <td
-                        className={`py-2.5 px-2.5 text-right font-mono font-black whitespace-nowrap ${
+                        className={`py-2.5 px-2.5 text-right font-mono font-black whitespace-nowrap tabular-nums ${
                           qtyNum > 0
-                            ? 'text-teal-700'
+                            ? 'text-[var(--color-success-text)]'
                             : qtyNum < 0
-                            ? 'text-rose-600'
-                            : 'text-slate-600'
+                            ? 'text-[var(--color-danger-text)]'
+                            : 'text-[var(--color-text-secondary)]'
                         }`}
                       >
                         {qtyNum > 0 ? `+${qtyNum}` : qtyNum}
                       </td>
-                      <td className="py-2.5 px-2.5 text-right font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                        {log.beforeQty ?? 0} → <span className="font-bold text-slate-900">{log.afterQty ?? 0}</span>
+                      <td className="py-2.5 px-2.5 text-right font-mono text-[11px] text-[var(--color-text-muted)] whitespace-nowrap tabular-nums">
+                        {log.beforeQty ?? 0} → <span className="font-bold text-[var(--color-text-primary)]">{log.afterQty ?? 0}</span>
                       </td>
-                      <td className="py-2.5 px-2.5 text-slate-700 whitespace-nowrap">
+                      <td className="py-2.5 px-2.5 text-[var(--color-text-primary)] whitespace-nowrap">
                         <span className="font-semibold">{log.userName || '—'}</span>
                       </td>
                       <td className="py-2.5 px-3 max-w-[240px]">
                         {refParts.length > 0 && (
-                          <p className="text-[11px] font-mono text-slate-600 break-all">
+                          <p className="text-[11px] font-mono text-[var(--color-text-secondary)] break-all">
                             {refParts.join(' • ')}
                           </p>
                         )}
                         {log.reason && (
-                          <p className="text-[11px] text-slate-500 leading-snug break-words">
+                          <p className="text-[11px] text-[var(--color-text-muted)] leading-snug break-words">
                             {log.reason}
                           </p>
                         )}
                         {refParts.length === 0 && !log.reason && (
-                          <span className="text-slate-300">—</span>
+                          <span className="text-[var(--color-text-disabled)]">—</span>
                         )}
                       </td>
                     </tr>
@@ -431,7 +432,7 @@ export default function ProductStockHistoryTab({
           </div>
 
           {/* Mobile Cards */}
-          <div className="md:hidden divide-y divide-slate-100">
+          <div className="md:hidden divide-y divide-[var(--color-border-subtle)]">
             {filteredLogs.map((log) => {
               const badge = getMovementBadgeMeta(log);
               const qtyNum = Number(log.qty) || 0;
@@ -446,49 +447,49 @@ export default function ProductStockHistoryTab({
                       >
                         {badge.label}
                       </span>
-                      <p className="font-mono text-[11px] text-slate-500 mt-1">
+                      <p className="font-mono text-[11px] text-[var(--color-text-muted)] mt-1 tabular-nums">
                         {formatDhakaDateTime(log.timestamp)}
                       </p>
                     </div>
                     <div className="text-right shrink-0">
                       <p
-                        className={`font-mono font-black text-sm ${
+                        className={`font-mono font-black text-sm tabular-nums ${
                           qtyNum > 0
-                            ? 'text-teal-700'
+                            ? 'text-[var(--color-success-text)]'
                             : qtyNum < 0
-                            ? 'text-rose-600'
-                            : 'text-slate-600'
+                            ? 'text-[var(--color-danger-text)]'
+                            : 'text-[var(--color-text-secondary)]'
                         }`}
                       >
                         {qtyNum > 0 ? `+${qtyNum}` : qtyNum}
                       </p>
-                      <p className="font-mono text-[11px] text-slate-500">
-                        {log.beforeQty ?? 0} → <span className="font-bold text-slate-900">{log.afterQty ?? 0}</span>
+                      <p className="font-mono text-[11px] text-[var(--color-text-muted)] tabular-nums">
+                        {log.beforeQty ?? 0} → <span className="font-bold text-[var(--color-text-primary)]">{log.afterQty ?? 0}</span>
                       </p>
                     </div>
                   </div>
 
                   {variantText && (
-                    <p className="text-[11px] font-semibold text-slate-700 bg-slate-50 px-2 py-1 rounded-lg border border-slate-100 inline-block max-w-full break-words">
+                    <p className="text-[11px] font-semibold text-[var(--color-text-primary)] bg-[var(--color-surface-muted)]/55 px-2 py-1 rounded-lg border border-[var(--color-border-subtle)] inline-block max-w-full break-words">
                       {variantText}
                     </p>
                   )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-[var(--color-text-secondary)]">
                     <span className="inline-flex items-center gap-1 font-medium">
-                      <User size={11} className="text-slate-400" />
+                      <User size={11} className="text-[var(--color-text-muted)]" />
                       {log.userName || '—'}
                     </span>
                     {refParts.length > 0 && (
-                      <span className="inline-flex items-center gap-1 font-mono text-slate-500 break-all">
-                        <FileText size={11} className="text-slate-400 shrink-0" />
+                      <span className="inline-flex items-center gap-1 font-mono text-[var(--color-text-muted)] break-all">
+                        <FileText size={11} className="shrink-0" />
                         {refParts.join(' • ')}
                       </span>
                     )}
                   </div>
 
                   {log.reason && (
-                    <p className="text-[11px] text-slate-500 leading-snug break-words">
+                    <p className="text-[11px] text-[var(--color-text-muted)] leading-snug break-words">
                       {log.reason}
                     </p>
                   )}
@@ -506,7 +507,7 @@ export default function ProductStockHistoryTab({
             type="button"
             onClick={handleLoadMore}
             disabled={loadingMore}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 shadow-xs"
+            className="sm-btn-press inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg text-xs font-bold cursor-pointer disabled:opacity-60 shadow-xs"
           >
             {loadingMore && <Loader2 size={13} className="animate-spin" />}
             <span>{loadingMore ? 'Loading more…' : `Load more (${PAGE_SIZE} per page)`}</span>

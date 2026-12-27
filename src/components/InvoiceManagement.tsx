@@ -34,6 +34,7 @@ import {
   matchesGlobalBrandFilter,
   sanitizeHexColor,
 } from '../utils/subBrands';
+import { AnimatedNumber } from '../design-system';
 
 interface InvoiceManagementProps {
   user: UserProfile | null;
@@ -444,49 +445,72 @@ export default function InvoiceManagement({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="sm-page-enter space-y-6">
       {/* Notifications */}
       {error && (
-        <div className="flex items-center gap-3 bg-red-50 text-red-700 p-4 rounded-2xl border border-red-100 animate-fade-in text-sm font-semibold">
+        <div className="flex items-center gap-3 bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] p-4 rounded-2xl border border-[var(--color-danger-border)] animate-fade-in text-sm font-semibold">
           <AlertCircle size={16} className="flex-shrink-0" />
           <p className="flex-1">{error}</p>
-          <button onClick={() => setError('')} className="hover:opacity-70"><X size={14} /></button>
+          <button onClick={() => setError('')} className="hover:opacity-70 cursor-pointer"><X size={14} /></button>
         </div>
       )}
       {success && (
-        <div className="flex items-center gap-3 bg-emerald-50 text-emerald-700 p-4 rounded-2xl border border-emerald-100 animate-fade-in text-sm font-semibold">
+        <div className="flex items-center gap-3 bg-[var(--color-success-bg)] text-[var(--color-success-text)] p-4 rounded-2xl border border-[var(--color-success-border)] animate-fade-in text-sm font-semibold">
           <CheckCircle size={16} className="flex-shrink-0" />
           <p className="flex-1">{success}</p>
-          <button onClick={() => setSuccess('')} className="hover:opacity-70"><X size={14} /></button>
+          <button onClick={() => setSuccess('')} className="hover:opacity-70 cursor-pointer"><X size={14} /></button>
         </div>
       )}
 
       {/* Action Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="sm-glass-card rounded-3xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <span className="text-sm font-mono font-bold text-amber-500 uppercase tracking-widest">Billing Operations</span>
-          <h1 className="text-2xl font-black text-slate-900 mt-1 flex items-center gap-2">
-            <Receipt className="text-slate-900" size={24} />
+          <span className="text-xs font-mono font-bold text-gold-400 uppercase tracking-widest">Billing Operations</span>
+          <h1 className="text-2xl font-black text-[var(--color-text-primary)] mt-1 flex items-center gap-2.5 tracking-tight">
+            <Receipt className="text-gold-400" size={24} />
             Invoice Desk
           </h1>
-          <p className="text-sm text-slate-400 mt-1 leading-relaxed">
+          <p className="text-sm text-[var(--color-text-muted)] mt-1 leading-relaxed">
             Manage auto-generated sub-brand invoices, download official black-and-white print copies, or void transaction receipts.
           </p>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 shrink-0">
+          <div className="bg-[var(--color-surface-muted)]/60 border border-[var(--color-border-primary)] rounded-2xl px-3.5 py-2.5">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)] block">Filtered</span>
+            <AnimatedNumber value={filteredInvoices.length} className="text-lg font-black text-[var(--color-text-primary)] font-mono" />
+          </div>
+          <div className="bg-[var(--color-surface-muted)]/60 border border-[var(--color-border-primary)] rounded-2xl px-3.5 py-2.5">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)] block">Billed Value</span>
+            <AnimatedNumber
+              value={filteredInvoices.filter(i => !i.voided).reduce((s, i) => s + (i.totalAmount || 0), 0)}
+              prefix="৳"
+              className="text-lg font-black text-gold-400 font-mono"
+            />
+          </div>
+          <div className="col-span-2 sm:col-span-1 bg-[var(--color-surface-muted)]/60 border border-[var(--color-border-primary)] rounded-2xl px-3.5 py-2.5">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)] block">Outstanding</span>
+            <AnimatedNumber
+              value={filteredInvoices.filter(i => !i.voided).reduce((s, i) => s + (i.amountDue || 0), 0)}
+              prefix="৳"
+              className="text-lg font-black text-[var(--color-danger-text)] font-mono"
+            />
+          </div>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="bg-white p-4 rounded-3xl shadow-sm border border-slate-100 space-y-3">
+      <div className="sm-glass-card p-4 rounded-3xl space-y-3">
         <div className="flex flex-col md:flex-row items-center gap-3">
           {/* Search Box */}
           <div className="w-full md:flex-1 relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]" size={16} />
             <input 
               type="text"
               placeholder="Search by Invoice #, Phone, Name, or Order ID..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-2.5 pl-10 pr-4 text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden focus:border-amber-400"
+              className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-2xl py-2.5 pl-10 pr-4 text-sm text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500 transition-colors"
             />
           </div>
 
@@ -495,7 +519,7 @@ export default function InvoiceManagement({
             <select
               value={subBrandFilter}
               onChange={(e) => setSubBrandFilter(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-2.5 px-3 text-sm text-slate-700 focus:outline-hidden focus:border-amber-400"
+              className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-2xl py-2.5 px-3 text-sm text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500 transition-colors"
             >
               <option value="">All Selling Brands</option>
               {filterBrandOptions.map((sb) => (
@@ -510,7 +534,7 @@ export default function InvoiceManagement({
             <select
               value={paymentStatusFilter}
               onChange={(e) => setPaymentStatusFilter(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-2.5 px-3 text-sm text-slate-700 focus:outline-hidden focus:border-amber-400"
+              className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-2xl py-2.5 px-3 text-sm text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500 transition-colors"
             >
               <option value="">All Payment Statuses</option>
               <option value="Paid">Paid</option>
@@ -524,7 +548,7 @@ export default function InvoiceManagement({
             <select
               value={voidFilter}
               onChange={(e) => setVoidFilter(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-2.5 px-3 text-sm text-slate-700 focus:outline-hidden focus:border-amber-400"
+              className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-2xl py-2.5 px-3 text-sm text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500 transition-colors"
             >
               <option value="active">Active Invoices</option>
               <option value="voided">Voided Invoices</option>
@@ -535,26 +559,26 @@ export default function InvoiceManagement({
           {/* Sort button */}
           <button
             onClick={() => setSortOrder(prev => prev === 'desc' ? 'asc' : 'desc')}
-            className="p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 rounded-2xl cursor-pointer"
+            className="sm-btn-press p-2.5 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:text-gold-400 rounded-2xl cursor-pointer transition-colors"
             title="Sort direction"
           >
             <ArrowUpDown size={16} />
           </button>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-          <span className="font-semibold text-slate-500">Date Range:</span>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-text-secondary)]">
+          <span className="font-semibold text-[var(--color-text-muted)]">Date Range:</span>
           <input
             type="date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
-            className="bg-slate-50 border border-slate-200 rounded-xl py-1 px-2.5 text-xs text-slate-700"
+            className="bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1 px-2.5 text-xs text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
           />
-          <span className="text-slate-400">to</span>
+          <span className="text-[var(--color-text-muted)]">to</span>
           <input
             type="date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
-            className="bg-slate-50 border border-slate-200 rounded-xl py-1 px-2.5 text-xs text-slate-700"
+            className="bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-1 px-2.5 text-xs text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
           />
           {(dateFrom || dateTo) && (
             <button
@@ -563,7 +587,7 @@ export default function InvoiceManagement({
                 setDateFrom('');
                 setDateTo('');
               }}
-              className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold cursor-pointer"
+              className="px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)] text-xs font-semibold cursor-pointer transition-colors"
             >
               Clear Dates
             </button>
@@ -572,15 +596,20 @@ export default function InvoiceManagement({
       </div>
 
       {/* Invoices List */}
-      <div className="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
+      <div className="sm-glass-card rounded-3xl overflow-hidden">
         {loading && invoices.length === 0 ? (
-          <div className="p-12 text-center text-sm text-slate-400 font-mono">
-            Fetching active invoice registers...
+          <div className="p-6 space-y-3">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <div key={n} className="sm-skeleton h-14 w-full rounded-2xl" />
+            ))}
           </div>
         ) : filteredInvoices.length === 0 ? (
-          <div className="p-12 text-center text-slate-400">
-            <Receipt size={32} className="mx-auto text-slate-200 mb-2" />
-            <p className="text-sm font-semibold">No invoices found matching the current criteria.</p>
+          <div className="p-12 text-center text-[var(--color-text-muted)] flex flex-col items-center justify-center">
+            <div className="w-14 h-14 rounded-2xl bg-[var(--color-surface-muted)]/70 border border-[var(--color-border-primary)] flex items-center justify-center mb-3">
+              <Receipt size={26} className="text-gold-400/70" />
+            </div>
+            <p className="text-sm font-bold text-[var(--color-text-secondary)]">No invoices found matching the current criteria.</p>
+            <p className="text-xs text-[var(--color-text-muted)] mt-1">Adjust date filters or search terms to view registers.</p>
           </div>
         ) : (
           <div
@@ -589,45 +618,46 @@ export default function InvoiceManagement({
             className={`overflow-x-auto ${vInvoices.isVirtualized ? 'max-h-[620px] overflow-y-auto' : ''}`}
           >
             <table className="w-full text-left border-collapse">
-              <thead className="sticky top-0 z-10 bg-slate-50">
-                <tr className="bg-slate-50 border-b border-slate-100">
-                  <th className="py-4 px-6 text-sm font-bold text-slate-400 uppercase tracking-wider">Invoice #</th>
-                  <th className="py-4 px-6 text-sm font-bold text-slate-400 uppercase tracking-wider">Customer</th>
-                  <th className="py-4 px-6 text-sm font-bold text-slate-400 uppercase tracking-wider">Sub-Brand</th>
-                  <th className="py-4 px-6 text-sm font-bold text-slate-400 uppercase tracking-wider">Date</th>
-                  <th className="py-4 px-6 text-sm font-bold text-slate-400 uppercase tracking-wider">Amount Due</th>
-                  <th className="py-4 px-6 text-sm font-bold text-slate-400 uppercase tracking-wider">Total</th>
-                  <th className="py-4 px-6 text-sm font-bold text-slate-400 uppercase tracking-wider">Status</th>
-                  <th className="py-4 px-6 text-right text-sm font-bold text-slate-400 uppercase tracking-wider">Actions</th>
+              <thead className="sticky top-0 z-10 bg-[var(--color-table-header-bg)]/95 backdrop-blur-md">
+                <tr className="border-b border-[var(--color-border-primary)]">
+                  <th className="py-4 px-6 text-xs font-bold text-[var(--color-table-header-text)] uppercase tracking-wider">Invoice #</th>
+                  <th className="py-4 px-6 text-xs font-bold text-[var(--color-table-header-text)] uppercase tracking-wider">Customer</th>
+                  <th className="py-4 px-6 text-xs font-bold text-[var(--color-table-header-text)] uppercase tracking-wider">Sub-Brand</th>
+                  <th className="py-4 px-6 text-xs font-bold text-[var(--color-table-header-text)] uppercase tracking-wider">Date</th>
+                  <th className="py-4 px-6 text-xs font-bold text-[var(--color-table-header-text)] uppercase tracking-wider">Amount Due</th>
+                  <th className="py-4 px-6 text-xs font-bold text-[var(--color-table-header-text)] uppercase tracking-wider">Total</th>
+                  <th className="py-4 px-6 text-xs font-bold text-[var(--color-table-header-text)] uppercase tracking-wider">Status</th>
+                  <th className="py-4 px-6 text-right text-xs font-bold text-[var(--color-table-header-text)] uppercase tracking-wider">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50 text-sm">
+              <tbody className="divide-y divide-[var(--color-border-subtle)] text-sm">
                 {vInvoices.isVirtualized && vInvoices.topSpacerPx > 0 && (
                   <tr>
                     <td colSpan={8} style={{ height: `${vInvoices.topSpacerPx}px`, padding: 0, border: 0 }} />
                   </tr>
                 )}
-                {renderedInvoices.map((inv) => (
+                {renderedInvoices.map((inv, idx) => (
                   <tr 
                     key={inv.id} 
-                    className={`hover:bg-slate-50/50 transition-colors ${inv.voided ? 'bg-slate-50/30' : ''}`}
+                    style={{ animationDelay: `${Math.min(idx, 10) * 20}ms` }}
+                    className={`sm-stagger-item hover:bg-[var(--color-table-row-hover)] transition-colors ${inv.voided ? 'opacity-65 bg-[var(--color-surface-muted)]/35' : ''}`}
                   >
-                    <td className="py-3.5 px-6 font-mono font-bold text-slate-800">
+                    <td className="py-3.5 px-6 font-mono font-bold text-[var(--color-text-primary)]">
                       {inv.invoiceNumber || 'N/A'}
                       {inv.preOrderNumber && (
-                        <span className="ml-2 inline-block bg-amber-100 text-amber-800 text-[9px] font-bold px-1.5 py-0.5 rounded-sm uppercase tracking-wide">
+                        <span className="ml-2 inline-block bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] text-[9px] font-bold px-1.5 py-0.5 rounded-sm uppercase tracking-wide">
                           {inv.preOrderNumber}
                         </span>
                       )}
                       {inv.voided && (
-                        <span className="ml-2 inline-block bg-red-100 text-red-700 text-[8px] font-bold px-1.5 py-0.5 rounded-sm uppercase tracking-wide">
+                        <span className="ml-2 inline-block bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] text-[8px] font-bold px-1.5 py-0.5 rounded-sm uppercase tracking-wide">
                           Void
                         </span>
                       )}
                     </td>
-                    <td className="py-3.5 px-6 font-semibold text-slate-700">
+                    <td className="py-3.5 px-6 font-semibold text-[var(--color-text-primary)]">
                       <div>{inv.customerName || 'N/A'}</div>
-                      <div className="text-sm text-slate-400 font-mono">{inv.customerPhone || 'N/A'}</div>
+                      <div className="text-xs text-[var(--color-text-muted)] font-mono">{inv.customerPhone || 'N/A'}</div>
                     </td>
                     <td className="py-3.5 px-6">
                       {(() => {
@@ -642,24 +672,24 @@ export default function InvoiceManagement({
                         );
                       })()}
                     </td>
-                    <td className="py-3.5 px-6 text-slate-400 font-mono">
+                    <td className="py-3.5 px-6 text-[var(--color-text-muted)] font-mono">
                       {inv.generatedAt ? new Date(inv.generatedAt).toLocaleDateString('en-GB') : 'N/A'}
                     </td>
-                    <td className="py-3.5 px-6 font-mono font-bold text-slate-700">
+                    <td className={`py-3.5 px-6 font-mono font-bold ${(inv.amountDue || 0) > 0 && !inv.voided ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-secondary)]'}`}>
                       ৳{(inv.amountDue || 0).toLocaleString()}
                     </td>
-                    <td className="py-3.5 px-6 font-mono font-black text-slate-900">
+                    <td className="py-3.5 px-6 font-mono font-black text-gold-400">
                       ৳{(inv.totalAmount || 0).toLocaleString()}
                     </td>
                     <td className="py-3.5 px-6">
-                      <span className={`inline-block text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                      <span className={`inline-block text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full border transition-colors ${
                         inv.voided
-                          ? 'bg-slate-200 text-slate-600'
+                          ? 'bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] border-[var(--color-border-primary)]'
                           : inv.paymentStatus === 'Paid'
-                            ? 'bg-emerald-100 text-emerald-800'
+                            ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]'
                             : inv.paymentStatus === 'Partial'
-                              ? 'bg-yellow-100 text-yellow-800'
-                              : 'bg-red-100 text-red-800'
+                              ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border-[var(--color-warning-border)]'
+                              : 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]'
                       }`}>
                         {inv.voided ? 'VOIDED' : inv.paymentStatus}
                       </span>
@@ -668,7 +698,7 @@ export default function InvoiceManagement({
                       <div className="flex justify-end items-center gap-2">
                         <button
                           onClick={() => setSelectedInvoice(inv)}
-                          className="p-1.5 hover:bg-slate-100 text-slate-600 rounded-lg transition-colors cursor-pointer"
+                          className="sm-btn-press p-1.5 hover:bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] rounded-lg transition-colors cursor-pointer"
                           title="View on screen / print A4"
                         >
                           <FileText size={15} />
@@ -676,7 +706,7 @@ export default function InvoiceManagement({
                         <button
                           onClick={() => downloadPDF(inv)}
                           disabled={loading}
-                          className="p-1.5 hover:bg-slate-100 text-[#D4AF37] hover:text-slate-900 rounded-lg transition-colors cursor-pointer"
+                          className="sm-btn-press p-1.5 hover:bg-gold-500/15 text-gold-400 hover:text-gold-300 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
                           title="Download PDF"
                         >
                           <Download size={15} />
@@ -692,7 +722,7 @@ export default function InvoiceManagement({
                 )}
               </tbody>
             </table>
-            <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-3 border-t border-slate-100 bg-slate-50/50 text-xs text-slate-600">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-3 border-t border-[var(--color-border-primary)] bg-[var(--color-surface-muted)]/50 text-xs text-[var(--color-text-secondary)]">
               <span>
                 Showing {pageSizeChoice === 'all' ? `1–${filteredInvoices.length}` : `${(safePage - 1) * pageSize + 1}–${Math.min(safePage * pageSize, filteredInvoices.length)}`} of {filteredInvoices.length} loaded
                 {totalInvoicesCount > invoices.length ? ` (${totalInvoicesCount} total)` : ''}
@@ -704,7 +734,7 @@ export default function InvoiceManagement({
                     setPageSizeChoice(e.target.value as '25' | '100' | 'all');
                     setCurrentPage(1);
                   }}
-                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-input-bg)] text-[var(--color-input-text)] text-xs font-semibold cursor-pointer"
                 >
                   <option value="25">25 / page</option>
                   <option value="100">100 / page</option>
@@ -716,16 +746,16 @@ export default function InvoiceManagement({
                       type="button"
                       disabled={safePage <= 1}
                       onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+                      className="px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] text-[var(--color-text-primary)] disabled:opacity-40 cursor-pointer font-semibold hover:bg-[var(--color-surface-card-hover)] transition-colors"
                     >
                       Prev
                     </button>
-                    <span className="font-mono font-bold">Page {safePage}/{totalPages}</span>
+                    <span className="font-mono font-bold text-[var(--color-text-primary)]">Page {safePage}/{totalPages}</span>
                     <button
                       type="button"
                       disabled={safePage >= totalPages}
                       onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer font-semibold"
+                      className="px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] text-[var(--color-text-primary)] disabled:opacity-40 cursor-pointer font-semibold hover:bg-[var(--color-surface-card-hover)] transition-colors"
                     >
                       Next
                     </button>
@@ -736,7 +766,7 @@ export default function InvoiceManagement({
                     type="button"
                     disabled={loadingMore}
                     onClick={handleLoadMoreInvoices}
-                    className="px-2.5 py-1 rounded-lg bg-slate-900 text-amber-400 font-bold cursor-pointer disabled:opacity-50"
+                    className="sm-btn-press px-3 py-1 rounded-lg bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold cursor-pointer disabled:opacity-50 transition-colors"
                   >
                     {loadingMore ? 'Loading...' : 'Load Older (+100)'}
                   </button>
@@ -749,15 +779,15 @@ export default function InvoiceManagement({
 
       {/* Invoice Detail modal - On screen printable view */}
       {selectedInvoice && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-slate-100 rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="sm-glass-card sm-modal-enter rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
             {/* Modal Header Controls */}
-            <div className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+            <div className="bg-[var(--color-surface-muted)]/75 border-b border-[var(--color-border-primary)] px-6 py-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-800 font-mono">Invoice Desk: {selectedInvoice.invoiceNumber}</h3>
-                <p className="text-sm text-slate-400 mt-0.5">Official A4 Document Copy and Signature Console</p>
+                <h3 className="text-sm font-bold text-[var(--color-text-primary)] font-mono">Invoice Desk: {selectedInvoice.invoiceNumber}</h3>
+                <p className="text-xs text-[var(--color-text-muted)] mt-0.5">Official A4 Document Copy and Signature Console</p>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 {/* Void action */}
                 {!selectedInvoice.voided && (
                   <button
@@ -768,7 +798,7 @@ export default function InvoiceManagement({
                       }
                       setShowVoidModal(true);
                     }}
-                    className="flex items-center gap-1.5 bg-red-50 hover:bg-red-100 text-red-700 text-sm font-bold px-3 py-2 rounded-xl border border-red-200/50 transition-all cursor-pointer"
+                    className="sm-btn-press flex items-center gap-1.5 bg-[var(--color-danger-bg)] hover:bg-red-500/25 text-[var(--color-danger-text)] text-xs font-bold px-3 py-2 rounded-xl border border-[var(--color-danger-border)] transition-all cursor-pointer"
                   >
                     <Trash2 size={13} />
                     Void Invoice
@@ -779,7 +809,7 @@ export default function InvoiceManagement({
                   href={`https://sky-automation-tech-inventory.vercel.app/?inv=${encodeURIComponent(selectedInvoice.invoiceNumber || selectedInvoice.id || '')}&due=${selectedInvoice.amountDue ?? (selectedInvoice.totalAmount - (selectedInvoice.amountPaid || 0))}&paid=${selectedInvoice.amountPaid || 0}&total=${selectedInvoice.totalAmount || 0}&brand=${encodeURIComponent(selectedInvoice.subBrand || '')}&name=${encodeURIComponent(selectedInvoice.customerName || '')}&phone=${encodeURIComponent(selectedInvoice.customerPhone || '')}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-sm font-bold px-3.5 py-2 rounded-xl border border-emerald-200 shadow-xs transition-all cursor-pointer"
+                  className="sm-btn-press flex items-center gap-1.5 bg-[var(--color-success-bg)] hover:bg-emerald-500/25 text-[var(--color-success-text)] text-xs font-bold px-3 py-2 rounded-xl border border-[var(--color-success-border)] shadow-xs transition-all cursor-pointer"
                   title="Open live invoice verification page on Vercel"
                 >
                   <ExternalLink size={14} />
@@ -788,7 +818,7 @@ export default function InvoiceManagement({
 
                 <button
                   onClick={handlePrint}
-                  className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 text-sm font-bold px-4 py-2 rounded-xl shadow-xs transition-all cursor-pointer"
+                  className="sm-btn-press flex items-center gap-1.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg text-xs font-black px-4 py-2 rounded-xl shadow-xs transition-all cursor-pointer"
                 >
                   <Printer size={13} />
                   Print Invoice
@@ -797,7 +827,7 @@ export default function InvoiceManagement({
                 <button
                   onClick={() => downloadPDF(selectedInvoice)}
                   disabled={loading}
-                  className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-[#D4AF37] text-sm font-bold px-4 py-2 rounded-xl shadow-xs transition-all cursor-pointer"
+                  className="sm-btn-press flex items-center gap-1.5 bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] border border-gold-500/40 text-gold-400 text-xs font-bold px-4 py-2 rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50"
                 >
                   <Download size={13} />
                   Download PDF
@@ -807,7 +837,7 @@ export default function InvoiceManagement({
                     setSelectedInvoice(null);
                     setShowVoidModal(false);
                   }}
-                  className="p-2 hover:bg-slate-100 text-slate-400 hover:text-slate-600 rounded-xl transition-all cursor-pointer"
+                  className="p-2 hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-xl transition-all cursor-pointer"
                 >
                   <X size={18} />
                 </button>
@@ -819,11 +849,11 @@ export default function InvoiceManagement({
               
               {/* Void Badge Indicator */}
               {selectedInvoice.voided && (
-                <div className="bg-red-50 border border-red-200 text-red-800 p-4 rounded-2xl flex items-start gap-3">
-                  <ShieldAlert className="text-red-600 flex-shrink-0 mt-0.5" size={18} />
+                <div className="bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] p-4 rounded-2xl flex items-start gap-3">
+                  <ShieldAlert className="text-[var(--color-danger-text)] flex-shrink-0 mt-0.5" size={18} />
                   <div>
                     <h4 className="text-sm font-bold uppercase tracking-wider">This Invoice Has Been VOIDED</h4>
-                    <p className="text-sm leading-relaxed mt-1 text-red-600">
+                    <p className="text-xs leading-relaxed mt-1 opacity-90">
                       <strong>Void Reason:</strong> {selectedInvoice.voidedReason || 'N/A'} <br />
                       <strong>Voided By:</strong> {selectedInvoice.voidedBy || 'System'} | <strong>Voided At:</strong> {new Date(selectedInvoice.voidedAt || 0).toLocaleString()}
                     </p>
@@ -833,18 +863,18 @@ export default function InvoiceManagement({
 
               {/* On-screen signature pad component (for interactive signing before PDF generate) */}
               {!selectedInvoice.voided && (
-                <div className="bg-white p-4 rounded-3xl border border-slate-200/60 shadow-xs space-y-3">
-                  <div className="flex items-center justify-between">
+                <div className="sm-glass-card p-4 rounded-3xl space-y-3">
+                  <div className="flex items-center justify-between gap-2">
                     <div>
-                      <h4 className="text-sm font-black text-slate-800 flex items-center gap-1.5">
-                        <Eraser size={14} className="text-amber-500" />
+                      <h4 className="text-sm font-black text-[var(--color-text-primary)] flex items-center gap-1.5">
+                        <Eraser size={14} className="text-gold-400" />
                         Interactive Digital Signature Pad
                       </h4>
-                      <p className="text-[9px] text-slate-400 mt-0.5">Optionally draw the operator/approver signature here. It will render onto the bottom of the PDF before download.</p>
+                      <p className="text-[11px] text-[var(--color-text-muted)] mt-0.5">Optionally draw the operator/approver signature here. It will render onto the bottom of the PDF before download.</p>
                     </div>
                     <button 
                       onClick={clearSignature}
-                      className="text-sm font-bold text-slate-500 hover:text-slate-700 flex items-center gap-1 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg py-1 px-2.5 transition-all cursor-pointer"
+                      className="sm-btn-press text-xs font-bold text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] flex items-center gap-1 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] rounded-lg py-1.5 px-3 transition-all cursor-pointer"
                     >
                       Clear Pad
                     </button>
@@ -862,7 +892,7 @@ export default function InvoiceManagement({
                       onTouchStart={startDrawing}
                       onTouchMove={draw}
                       onTouchEnd={stopDrawing}
-                      className="bg-slate-50 border-2 border-dashed border-slate-200 rounded-xl cursor-crosshair max-w-full"
+                      className="bg-[#ffffff] border-2 border-dashed border-gold-500/45 rounded-xl cursor-crosshair max-w-full"
                       style={{ height: '100px', width: '400px' }}
                     />
                   </div>
@@ -1349,41 +1379,41 @@ export default function InvoiceManagement({
 
       {/* Void Reason Dialog Modal */}
       {showVoidModal && (
-        <div className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#ffffff] rounded-3xl w-full max-w-md p-6 shadow-2xl border border-[#eeeeee] space-y-4">
-            <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900 uppercase tracking-tight flex items-center gap-1.5">
-                <ShieldAlert className="text-red-500" size={16} />
+        <div className="fixed inset-0 z-[100] bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="sm-glass-card sm-modal-enter rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-4">
+            <div className="flex justify-between items-center pb-3 border-b border-[var(--color-border-primary)]">
+              <h3 className="text-sm font-bold text-[var(--color-text-primary)] uppercase tracking-tight flex items-center gap-1.5">
+                <ShieldAlert className="text-[var(--color-danger-text)]" size={16} />
                 Void Invoice Audit Entry
               </h3>
-              <button onClick={() => setShowVoidModal(false)} className="text-slate-400 hover:text-slate-600"><X size={16} /></button>
+              <button onClick={() => setShowVoidModal(false)} className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"><X size={16} /></button>
             </div>
             
-            <p className="text-sm text-slate-500 leading-relaxed">
+            <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
               This action is immutable. Voiding this invoice will log your operator profile, flag this invoice number as "VOIDED" in the public ledger, and allow the Order Desk to generate a fresh replacement invoice.
             </p>
 
             <div className="space-y-1.5">
-              <label className="block text-sm font-semibold text-slate-600">Reason for Voiding *</label>
+              <label className="block text-sm font-semibold text-[var(--color-text-secondary)]">Reason for Voiding *</label>
               <textarea
                 value={voidReason}
                 onChange={(e) => setVoidReason(e.target.value)}
                 placeholder="e.g., Major correction needed, Customer modified ordered item sizes/quantities..."
                 rows={3}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-red-400 text-slate-800"
+                className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-sm focus:outline-hidden focus:border-[var(--color-danger-border)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)]"
               />
             </div>
 
             <div className="flex gap-2 justify-end pt-2">
               <button
                 onClick={() => setShowVoidModal(false)}
-                className="py-2 px-4 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 text-sm font-bold rounded-xl cursor-pointer"
+                className="py-2 px-4 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] text-sm font-bold rounded-xl cursor-pointer transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleVoidInvoice}
-                className="py-2 px-5 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-xl shadow-md cursor-pointer"
+                className="sm-btn-press py-2 px-5 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-xl shadow-md cursor-pointer transition-colors"
               >
                 Confirm Void Status
               </button>

@@ -47,37 +47,49 @@ interface HrProfileDetailModalProps {
 
 export function getHrStatusBadgeMeta(status: HrDisplayStatus): {
   label: HrDisplayStatus;
-  className: string;
+  style: React.CSSProperties;
   Icon: React.ComponentType<{ size?: number; className?: string }>;
 } {
   switch (status) {
     case 'Active':
       return {
         label: 'Active',
-        className:
-          'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
+        style: {
+          backgroundColor: 'var(--color-success-bg)',
+          color: 'var(--color-success-text)',
+          borderColor: 'var(--color-success-border)',
+        },
         Icon: CheckCircle2,
       };
     case 'Contract Expired':
       return {
         label: 'Contract Expired',
-        className:
-          'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/25',
+        style: {
+          backgroundColor: 'var(--color-danger-bg)',
+          color: 'var(--color-danger-text)',
+          borderColor: 'var(--color-danger-border)',
+        },
         Icon: Clock,
       };
     case 'Suspended':
       return {
         label: 'Suspended',
-        className:
-          'bg-amber-500/12 text-amber-800 dark:text-amber-300 border-amber-500/25',
+        style: {
+          backgroundColor: 'var(--color-warning-bg)',
+          color: 'var(--color-warning-text)',
+          borderColor: 'var(--color-warning-border)',
+        },
         Icon: Ban,
       };
     case 'Inactive':
     default:
       return {
         label: 'Inactive',
-        className:
-          'bg-slate-500/12 text-slate-700 dark:text-slate-300 border-slate-400/30',
+        style: {
+          backgroundColor: 'var(--color-surface-muted)',
+          color: 'var(--color-text-muted)',
+          borderColor: 'var(--color-border-primary)',
+        },
         Icon: PauseCircle,
       };
   }
@@ -122,21 +134,35 @@ export const HrProfileDetailModal: React.FC<HrProfileDetailModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      style={{ backgroundColor: 'var(--color-overlay)' }}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="hr-profile-detail-title"
     >
       <div
-        className="w-full sm:max-w-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+        className="sm-glass-card sm-modal-enter w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header Banner */}
-        <div className="px-5 pt-4 pb-3 border-b border-slate-200/70 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 space-y-3">
+        <div
+          className="px-5 pt-4 pb-3 border-b space-y-3"
+          style={{
+            borderColor: 'var(--color-border-subtle)',
+            backgroundColor: 'var(--color-surface-card)',
+          }}
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-14 h-14 rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-700 bg-gradient-to-br from-slate-800 to-slate-950 text-amber-300 flex items-center justify-center font-bold text-lg shrink-0">
+              <div
+                className="w-14 h-14 rounded-2xl overflow-hidden border flex items-center justify-center font-bold text-lg shrink-0"
+                style={{
+                  backgroundColor: 'var(--color-surface-muted)',
+                  borderColor: 'var(--color-border-primary)',
+                  color: 'var(--color-gold-accent)',
+                }}
+              >
                 {profile.photoUrl ? (
                   <img
                     src={imgUrl(profile.photoUrl, 'card')}
@@ -152,19 +178,24 @@ export const HrProfileDetailModal: React.FC<HrProfileDetailModalProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <h2
                     id="hr-profile-detail-title"
-                    className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white truncate"
+                    className="text-base sm:text-lg font-extrabold truncate"
+                    style={{ color: 'var(--color-text-primary)' }}
                   >
                     {profile.fullName}
                   </h2>
                   <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${statusMeta.className}`}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold"
+                    style={statusMeta.style}
                   >
                     <StatusIcon size={12} />
                     <span>{statusMeta.label}</span>
                   </span>
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 font-mono flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                  <span className="font-bold text-slate-700 dark:text-slate-200">
+                <div
+                  className="text-xs font-mono flex flex-wrap items-center gap-x-2 gap-y-0.5"
+                  style={{ color: 'var(--color-text-muted)' }}
+                >
+                  <span className="font-bold" style={{ color: 'var(--color-text-primary)' }}>
                     {profile.hrId}
                   </span>
                   <span>·</span>
@@ -179,22 +210,33 @@ export const HrProfileDetailModal: React.FC<HrProfileDetailModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close HR profile"
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+              className="p-2 rounded-xl transition cursor-pointer shrink-0"
+              style={{ color: 'var(--color-text-muted)' }}
             >
               <X size={18} />
             </button>
           </div>
 
           {/* Profile / Reviews Tabs */}
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 w-fit">
+          <div
+            className="flex items-center gap-1 p-1 rounded-xl w-fit border"
+            style={{
+              backgroundColor: 'var(--color-surface-muted)',
+              borderColor: 'var(--color-border-subtle)',
+            }}
+          >
             <button
               type="button"
               onClick={() => setActiveTab('overview')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+              style={
                 activeTab === 'overview'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
+                  ? {
+                      backgroundColor: 'var(--color-gold-accent)',
+                      color: 'var(--color-gold-text-on-accent)',
+                    }
+                  : { color: 'var(--color-text-secondary)' }
+              }
             >
               <User size={13} />
               <span>Profile Overview</span>
@@ -203,11 +245,15 @@ export const HrProfileDetailModal: React.FC<HrProfileDetailModalProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('reviews')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer tabular-nums ${
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer tabular-nums"
+                style={
                   activeTab === 'reviews'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
+                    ? {
+                        backgroundColor: 'var(--color-gold-accent)',
+                        color: 'var(--color-gold-text-on-accent)',
+                      }
+                    : { color: 'var(--color-text-secondary)' }
+                }
               >
                 <MessageSquare size={13} />
                 <span>
@@ -230,74 +276,76 @@ export const HrProfileDetailModal: React.FC<HrProfileDetailModalProps> = ({
           ) : (
             <>
               {/* Contract & Tenure Section */}
-              <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 space-y-3">
+              <div className="cs-sub-surface rounded-xl p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    <Calendar size={14} className="text-teal-600 dark:text-teal-400" />
+                  <div
+                    className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider"
+                    style={{ color: 'var(--color-text-primary)' }}
+                  >
+                    <Calendar size={14} style={{ color: 'var(--color-gold-accent)' }} />
                     <span>Contract &amp; Tenure</span>
                   </div>
                   <span
-                    className={`text-xs font-semibold tabular-nums ${
-                      effectiveStatus === 'Contract Expired' || remainingDays < 0
-                        ? 'text-rose-600 dark:text-rose-400'
-                        : endingSoon
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-emerald-600 dark:text-emerald-400'
-                    }`}
+                    className="text-xs font-semibold font-mono tabular-nums"
+                    style={{
+                      color:
+                        effectiveStatus === 'Contract Expired' || remainingDays < 0
+                          ? 'var(--color-danger-text)'
+                          : endingSoon
+                          ? 'var(--color-warning-text)'
+                          : 'var(--color-success-text)',
+                    }}
                   >
                     {remainingLabel}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                  <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-800 rounded-lg p-2.5">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Joining Date
-                    </p>
-                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-0.5 tabular-nums">
-                      {formatDhakaDisplayDate(profile.joiningDate)}
-                    </p>
-                  </div>
-                  <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-800 rounded-lg p-2.5">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Tenure
-                    </p>
-                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-0.5 tabular-nums">
-                      {tenure}
-                    </p>
-                  </div>
-                  <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-800 rounded-lg p-2.5">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Contract Start
-                    </p>
-                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-0.5 tabular-nums">
-                      {formatDhakaDisplayDate(profile.contractStartDate)}
-                    </p>
-                  </div>
-                  <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-800 rounded-lg p-2.5">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Contract End
-                    </p>
-                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100 mt-0.5 tabular-nums">
-                      {formatDhakaDisplayDate(profile.contractEndDate)}
-                    </p>
-                  </div>
+                  {[
+                    { label: 'Joining Date', val: formatDhakaDisplayDate(profile.joiningDate) },
+                    { label: 'Tenure', val: tenure },
+                    { label: 'Contract Start', val: formatDhakaDisplayDate(profile.contractStartDate) },
+                    { label: 'Contract End', val: formatDhakaDisplayDate(profile.contractEndDate) },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="rounded-lg p-2.5 border"
+                      style={{
+                        backgroundColor: 'var(--color-surface-card)',
+                        borderColor: 'var(--color-border-subtle)',
+                      }}
+                    >
+                      <p
+                        className="text-[10px] font-semibold uppercase tracking-wider"
+                        style={{ color: 'var(--color-text-muted)' }}
+                      >
+                        {item.label}
+                      </p>
+                      <p
+                        className="text-xs font-bold font-mono mt-0.5 tabular-nums"
+                        style={{ color: 'var(--color-text-primary)' }}
+                      >
+                        {item.val}
+                      </p>
+                    </div>
+                  ))}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200/70 dark:border-slate-800/80">
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t"
+                  style={{ borderColor: 'var(--color-border-subtle)', color: 'var(--color-text-muted)' }}
+                >
                   <span>
                     Contract term:{' '}
-                    <strong className="text-slate-800 dark:text-slate-200 tabular-nums">
+                    <strong className="font-mono tabular-nums" style={{ color: 'var(--color-text-primary)' }}>
                       {profile.contractMonths} {profile.contractMonths === 1 ? 'month' : 'months'}
                     </strong>
                   </span>
                   <span>
                     Stored status:{' '}
-                    <strong className="text-slate-800 dark:text-slate-200">
-                      {profile.status}
-                    </strong>
+                    <strong style={{ color: 'var(--color-text-primary)' }}>{profile.status}</strong>
                     {effectiveStatus !== profile.status && (
-                      <span className="text-rose-600 dark:text-rose-400">
+                      <span style={{ color: 'var(--color-danger-text)' }}>
                         {' '}
                         · Overridden to Contract Expired
                       </span>
@@ -308,31 +356,34 @@ export const HrProfileDetailModal: React.FC<HrProfileDetailModalProps> = ({
 
               {/* Contact & Emergency Section */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60 p-4 space-y-2.5">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    <Phone size={14} className="text-slate-400" />
+                <div className="cs-sub-surface rounded-xl p-4 space-y-2.5">
+                  <div
+                    className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider"
+                    style={{ color: 'var(--color-text-primary)' }}
+                  >
+                    <Phone size={14} style={{ color: 'var(--color-gold-accent)' }} />
                     <span>Direct Contact</span>
                   </div>
                   <div className="space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400">Phone</span>
-                      <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      <span style={{ color: 'var(--color-text-muted)' }}>Phone</span>
+                      <span className="font-mono font-semibold tabular-nums" style={{ color: 'var(--color-text-primary)' }}>
                         {profile.phone}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                      <span className="flex items-center gap-1" style={{ color: 'var(--color-text-muted)' }}>
                         <Mail size={12} /> Email
                       </span>
-                      <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                      <span className="font-medium truncate" style={{ color: 'var(--color-text-secondary)' }}>
                         {profile.email || 'Not provided'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                      <span className="flex items-center gap-1" style={{ color: 'var(--color-text-muted)' }}>
                         <Link2 size={12} /> Linked App User
                       </span>
-                      <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                      <span className="font-medium truncate" style={{ color: 'var(--color-text-secondary)' }}>
                         {profile.linkedUserName
                           ? `${profile.linkedUserName}`
                           : profile.linkedUserUid
@@ -343,21 +394,24 @@ export const HrProfileDetailModal: React.FC<HrProfileDetailModalProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60 p-4 space-y-2.5">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    <ShieldAlert size={14} className="text-amber-500" />
+                <div className="cs-sub-surface rounded-xl p-4 space-y-2.5">
+                  <div
+                    className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider"
+                    style={{ color: 'var(--color-text-primary)' }}
+                  >
+                    <ShieldAlert size={14} style={{ color: 'var(--color-warning-text)' }} />
                     <span>Emergency Contact</span>
                   </div>
                   <div className="space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400">Contact Name</span>
-                      <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      <span style={{ color: 'var(--color-text-muted)' }}>Contact Name</span>
+                      <span className="font-semibold truncate" style={{ color: 'var(--color-text-primary)' }}>
                         {profile.emergencyContactName || 'Not provided'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400">Emergency Phone</span>
-                      <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      <span style={{ color: 'var(--color-text-muted)' }}>Emergency Phone</span>
+                      <span className="font-mono font-semibold tabular-nums" style={{ color: 'var(--color-text-primary)' }}>
                         {profile.emergencyContactPhone || 'Not provided'}
                       </span>
                     </div>
@@ -367,16 +421,19 @@ export const HrProfileDetailModal: React.FC<HrProfileDetailModalProps> = ({
 
               {/* Quick Active 40-day Rating Callout (0 extra reads) */}
               {canSeeReviews && ratingSummary && (
-                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="cs-sub-surface rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-0.5">
-                    <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                    <p className="text-xs font-bold" style={{ color: 'var(--color-text-primary)' }}>
                       Active Review Score (last 40 days)
                     </p>
-                    <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                    <div
+                      className="flex items-center gap-2 text-xs font-mono tabular-nums"
+                      style={{ color: 'var(--color-text-secondary)' }}
+                    >
                       {ratingSummary.averageRating !== null ? (
                         <>
                           <StarRatingDisplay rating={Math.round(ratingSummary.averageRating)} size={13} />
-                          <span className="font-bold text-slate-900 dark:text-white">
+                          <span className="font-bold" style={{ color: 'var(--color-text-primary)' }}>
                             {ratingSummary.averageRating.toFixed(1)}
                           </span>
                           <span>
@@ -385,7 +442,7 @@ export const HrProfileDetailModal: React.FC<HrProfileDetailModalProps> = ({
                           </span>
                         </>
                       ) : (
-                        <span className="text-slate-500 dark:text-slate-400">
+                        <span style={{ color: 'var(--color-text-muted)' }}>
                           No active reviews in the last 40 days
                         </span>
                       )}
@@ -394,7 +451,7 @@ export const HrProfileDetailModal: React.FC<HrProfileDetailModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveTab('reviews')}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-teal-700 dark:text-teal-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                    className="cs-btn-secondary min-h-[32px] px-3 py-1.5 text-xs"
                   >
                     Open Reviews Tab
                   </button>
@@ -405,21 +462,19 @@ export const HrProfileDetailModal: React.FC<HrProfileDetailModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-200/70 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-          >
+        <div
+          className="px-5 py-3.5 border-t flex items-center justify-between gap-3"
+          style={{
+            borderColor: 'var(--color-border-subtle)',
+            backgroundColor: 'var(--color-surface-card)',
+          }}
+        >
+          <button type="button" onClick={onClose} className="cs-btn-secondary">
             Close
           </button>
 
           {canManageHr && (
-            <button
-              type="button"
-              onClick={() => onEdit(profile)}
-              className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-amber-400 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
-            >
+            <button type="button" onClick={() => onEdit(profile)} className="cs-btn-primary">
               <Edit3 size={14} />
               <span>Edit HR Profile</span>
             </button>

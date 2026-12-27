@@ -16,28 +16,28 @@ async function generateIcons() {
 
   // 1. 192x192 PNG
   await sharp(logoBuffer)
-    .resize(192, 192, { fit: 'contain', background: { r: 15, g: 23, b: 42, alpha: 0 } })
+    .resize(192, 192, { fit: 'contain', background: { r: 15, g: 23, b: 43, alpha: 0 } })
     .png()
     .toFile(path.join(publicDir, 'pwa-192x192.png'));
   console.log('✓ Created pwa-192x192.png');
 
   // 2. 512x512 PNG
   await sharp(logoBuffer)
-    .resize(512, 512, { fit: 'contain', background: { r: 15, g: 23, b: 42, alpha: 0 } })
+    .resize(512, 512, { fit: 'contain', background: { r: 15, g: 23, b: 43, alpha: 0 } })
     .png()
     .toFile(path.join(publicDir, 'pwa-512x512.png'));
   console.log('✓ Created pwa-512x512.png');
 
   // 3. apple-touch-icon.png (180x180)
   await sharp(logoBuffer)
-    .resize(180, 180, { fit: 'contain', background: { r: 15, g: 23, b: 42, alpha: 1 } })
+    .resize(180, 180, { fit: 'contain', background: { r: 15, g: 23, b: 43, alpha: 1 } })
     .png()
     .toFile(path.join(publicDir, 'apple-touch-icon.png'));
   console.log('✓ Created apple-touch-icon.png');
 
   // 4. Maskable 512x512 PNG: Safe zone margin on all sides
   const innerIconBuffer = await sharp(logoBuffer)
-    .resize(410, 410, { fit: 'contain', background: { r: 15, g: 23, b: 42, alpha: 0 } })
+    .resize(410, 410, { fit: 'contain', background: { r: 15, g: 23, b: 43, alpha: 0 } })
     .toBuffer();
 
   await sharp({
@@ -45,7 +45,7 @@ async function generateIcons() {
       width: 512,
       height: 512,
       channels: 4,
-      background: { r: 15, g: 23, b: 42, alpha: 1 } // #0f172a
+      background: { r: 15, g: 23, b: 43, alpha: 1 } // #0f172b
     }
   })
     .composite([{

@@ -254,16 +254,16 @@ export default function PendingProductReviewModal({
     product.status === 'rejected'
       ? {
           label: 'Rejected',
-          cls: 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30',
+          cls: 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]',
         }
       : product.status === 'approved'
       ? {
           label: 'Approved',
-          cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30',
+          cls: 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]',
         }
       : {
           label: 'Pending Review',
-          cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
+          cls: 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border-[var(--color-warning-border)]',
         };
 
   return createPortal(
@@ -272,16 +272,16 @@ export default function PendingProductReviewModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Review ${product.name}`}
-      className="fixed inset-0 z-[70] flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+      className="fixed inset-0 z-[70] flex flex-col bg-[var(--color-bg-primary)] text-[var(--color-text-primary)]"
     >
-      {/* Top Sticky Header */}
-      <header className="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between gap-4">
+      {/* Top Sticky Glass Header */}
+      <header className="shrink-0 bg-[var(--color-surface-card)]/90 backdrop-blur-md border-b border-[var(--color-border-primary)] px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onClose}
             disabled={actionLoading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-subtle)] text-[var(--color-text-primary)] text-xs font-bold transition-colors cursor-pointer shrink-0 sm-btn-press"
           >
             <ArrowLeft size={15} />
             <span>Back</span>
@@ -303,11 +303,11 @@ export default function PendingProductReviewModal({
               <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${statusBadge.cls}`}>
                 {statusBadge.label}
               </span>
-              <span className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">
+              <span className="text-xs font-mono text-[var(--color-text-muted)] truncate">
                 SKU: {product.sku}
               </span>
             </div>
-            <h1 className="text-base sm:text-lg font-black text-slate-900 dark:text-white truncate mt-0.5">
+            <h1 className="text-base sm:text-lg font-black text-[var(--color-text-primary)] truncate mt-0.5">
               {product.name}
             </h1>
           </div>
@@ -319,7 +319,7 @@ export default function PendingProductReviewModal({
           disabled={actionLoading}
           title="Close Review (Esc)"
           aria-label="Close Review"
-          className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0"
+          className="p-2 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer shrink-0 sm-btn-press"
         >
           <X size={20} />
         </button>
@@ -327,19 +327,19 @@ export default function PendingProductReviewModal({
 
       {/* Main Full-Width Two-Column Body */}
       <main className="flex-1 min-h-0 overflow-y-auto">
-        <div className="max-w-[1540px] mx-auto p-4 sm:p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
+        <div className="max-w-[1540px] mx-auto p-4 sm:p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7">
           {/* LEFT COLUMN: Image Gallery */}
           <section className="lg:col-span-5 space-y-4">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-4 lg:sticky lg:top-6">
+            <div className="sm-glass-card rounded-2xl border border-[var(--glass-border)] p-4 space-y-4 lg:sticky lg:top-6">
               <div className="flex items-center justify-between">
-                <h2 className="text-xs font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                <h2 className="text-xs font-black uppercase tracking-wider text-[var(--color-text-secondary)]">
                   Product Gallery ({images.length})
                 </h2>
                 {images.length > 0 && !activeImageBroken && (
                   <button
                     type="button"
                     onClick={() => handleOpenLightbox(selectedImageIdx)}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-gold-500 hover:underline cursor-pointer"
                   >
                     <Maximize2 size={13} />
                     <span>Open Full-Size</span>
@@ -348,28 +348,28 @@ export default function PendingProductReviewModal({
               </div>
 
               {/* Main Photo Stage */}
-              <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 flex items-center justify-center group">
+              <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[var(--color-surface-muted)] border border-[var(--color-border-subtle)] flex items-center justify-center group">
                 {images.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center p-8 text-center text-slate-400 dark:text-slate-500">
-                    <div className="w-14 h-14 rounded-2xl bg-slate-200/70 dark:bg-slate-800 flex items-center justify-center mb-3">
+                  <div className="flex flex-col items-center justify-center p-8 text-center text-[var(--color-text-muted)]">
+                    <div className="w-14 h-14 rounded-2xl bg-[var(--color-surface-card)] border border-[var(--color-border-subtle)] flex items-center justify-center mb-3">
                       <ImageOff size={26} />
                     </div>
-                    <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
+                    <p className="text-sm font-bold text-[var(--color-text-primary)]">
                       No Product Photos Uploaded
                     </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-xs">
+                    <p className="text-xs text-[var(--color-text-secondary)] mt-1 max-w-xs">
                       Click Edit Product below to upload photos before or after review.
                     </p>
                   </div>
                 ) : activeImageBroken ? (
-                  <div className="flex flex-col items-center justify-center p-8 text-center text-slate-400 dark:text-slate-500">
-                    <div className="w-14 h-14 rounded-2xl bg-rose-500/10 text-rose-500 flex items-center justify-center mb-3 border border-rose-500/20">
+                  <div className="flex flex-col items-center justify-center p-8 text-center text-[var(--color-text-muted)]">
+                    <div className="w-14 h-14 rounded-2xl bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] flex items-center justify-center mb-3 border border-[var(--color-danger-border)]">
                       <ImageOff size={26} />
                     </div>
-                    <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                    <p className="text-sm font-bold text-[var(--color-text-primary)]">
                       Image Failed to Load
                     </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-xs">
+                    <p className="text-xs text-[var(--color-text-secondary)] mt-1 max-w-xs">
                       The stored image URL could not be rendered. Try re-uploading via Edit Product.
                     </p>
                   </div>
@@ -389,9 +389,9 @@ export default function PendingProductReviewModal({
                       type="button"
                       onClick={() => handleOpenLightbox(selectedImageIdx)}
                       aria-label="Open image in lightbox"
-                      className="absolute bottom-3 right-3 px-3 py-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-950 text-white text-xs font-bold flex items-center gap-1.5 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer shadow-lg"
+                      className="absolute bottom-3 right-3 px-3 py-1.5 rounded-xl bg-[var(--color-overlay)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] hover:border-gold-500/60 text-xs font-bold flex items-center gap-1.5 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer shadow-lg backdrop-blur-md"
                     >
-                      <ZoomIn size={14} />
+                      <ZoomIn size={14} className="text-gold-500" />
                       <span>Zoom</span>
                     </button>
                   </>
@@ -405,7 +405,7 @@ export default function PendingProductReviewModal({
                         setSelectedImageIdx((prev) => (prev - 1 + images.length) % images.length)
                       }
                       aria-label="Previous photo"
-                      className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shadow-md hover:scale-105 transition cursor-pointer"
+                      className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[var(--color-surface-card)]/90 backdrop-blur-md border border-[var(--color-border-primary)] text-[var(--color-text-primary)] hover:border-gold-500/60 flex items-center justify-center shadow-md hover:scale-105 transition cursor-pointer"
                     >
                       <ChevronLeft size={18} />
                     </button>
@@ -413,11 +413,11 @@ export default function PendingProductReviewModal({
                       type="button"
                       onClick={() => setSelectedImageIdx((prev) => (prev + 1) % images.length)}
                       aria-label="Next photo"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shadow-md hover:scale-105 transition cursor-pointer"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[var(--color-surface-card)]/90 backdrop-blur-md border border-[var(--color-border-primary)] text-[var(--color-text-primary)] hover:border-gold-500/60 flex items-center justify-center shadow-md hover:scale-105 transition cursor-pointer"
                     >
                       <ChevronRight size={18} />
                     </button>
-                    <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-slate-950/75 text-white text-[11px] font-mono font-bold tabular-nums">
+                    <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[var(--color-overlay)] border border-[var(--color-border-subtle)] backdrop-blur-md text-[var(--color-text-primary)] text-[11px] font-mono font-bold tabular-nums">
                       {selectedImageIdx + 1} / {images.length}
                     </span>
                   </>
@@ -436,15 +436,15 @@ export default function PendingProductReviewModal({
                         type="button"
                         onClick={() => setSelectedImageIdx(idx)}
                         onDoubleClick={() => handleOpenLightbox(idx)}
-                        className={`relative aspect-square rounded-xl overflow-hidden border transition-all cursor-pointer bg-slate-100 dark:bg-slate-800 ${
+                        className={`relative aspect-square rounded-xl overflow-hidden border transition-all cursor-pointer bg-[var(--color-surface-muted)] ${
                           isSelected
-                            ? 'border-amber-400 ring-2 ring-amber-400/50'
-                            : 'border-slate-200 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500'
+                            ? 'border-gold-500 ring-2 ring-gold-500/45'
+                            : 'border-[var(--color-border-subtle)] hover:border-gold-500/50'
                         }`}
                         title={`Photo ${idx + 1} (click to preview, double-click to zoom)`}
                       >
                         {isThumbBroken ? (
-                          <div className="w-full h-full flex items-center justify-center text-rose-400">
+                          <div className="w-full h-full flex items-center justify-center text-[var(--color-danger-text)]">
                             <ImageOff size={16} />
                           </div>
                         ) : (
@@ -460,7 +460,7 @@ export default function PendingProductReviewModal({
                           />
                         )}
                         {idx === 0 && (
-                          <span className="absolute bottom-1 left-1 px-1 py-0.5 rounded bg-slate-950/80 text-amber-300 text-[8px] font-black uppercase">
+                          <span className="absolute bottom-1 left-1 px-1 py-0.5 rounded bg-[var(--color-overlay)] text-gold-500 text-[8px] font-black uppercase backdrop-blur-xs">
                             Cover
                           </span>
                         )}
@@ -476,13 +476,13 @@ export default function PendingProductReviewModal({
           <section className="lg:col-span-7 space-y-5">
             {/* Rejection Alert Banner if already rejected */}
             {product.status === 'rejected' && product.rejectionReason && (
-              <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded-2xl p-4 flex items-start gap-3">
-                <AlertTriangle size={18} className="text-rose-500 shrink-0 mt-0.5" />
+              <div className="bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] rounded-2xl p-4 flex items-start gap-3">
+                <AlertTriangle size={18} className="text-[var(--color-danger-text)] shrink-0 mt-0.5" />
                 <div className="min-w-0">
-                  <p className="text-xs font-black uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                  <p className="text-xs font-black uppercase tracking-wider text-[var(--color-danger-text)]">
                     Rejection Reason
                   </p>
-                  <p className="text-sm font-medium text-rose-800 dark:text-rose-200 mt-1">
+                  <p className="text-sm font-medium text-[var(--color-danger-text)] mt-1 opacity-90">
                     {product.rejectionReason}
                   </p>
                 </div>
@@ -496,67 +496,67 @@ export default function PendingProductReviewModal({
               } gap-3`}
             >
               {canViewCost && (
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                <div className="sm-glass-card rounded-2xl p-3.5 border border-[var(--glass-border)]">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] block">
                     Purchase Price
                   </span>
-                  <span className="text-lg font-black font-mono tabular-nums text-slate-900 dark:text-white mt-1 block">
+                  <span className="text-lg font-black font-mono tabular-nums text-[var(--color-text-primary)] mt-1 block">
                     {formatPriceRange(costRange)}
                   </span>
                 </div>
               )}
 
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+              <div className="sm-glass-card rounded-2xl p-3.5 border border-gold-500/30">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] block">
                   Selling Price
                 </span>
-                <span className="text-lg font-black font-mono tabular-nums text-amber-600 dark:text-amber-400 mt-1 block">
+                <span className="text-lg font-black font-mono tabular-nums text-gold-500 mt-1 block">
                   {formatPriceRange(sellingRange)}
                 </span>
               </div>
 
               {canViewCost && (
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                <div className="sm-glass-card rounded-2xl p-3.5 border border-[var(--glass-border)]">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] block">
                     {sellingRange.isRange || costRange.isRange ? 'Base Margin' : 'Profit / Margin'}
                   </span>
-                  <div className="mt-1 flex items-baseline gap-1.5">
+                  <div className="mt-1 flex items-baseline gap-1.5 flex-wrap">
                     <span
                       className={`text-lg font-black font-mono tabular-nums ${
                         profit >= 0
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
+                          ? 'text-[var(--color-success-text)]'
+                          : 'text-[var(--color-danger-text)]'
                       }`}
                     >
                       ৳{profit.toLocaleString()}
                     </span>
-                    <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400">
+                    <span className="text-xs font-mono font-bold text-[var(--color-text-muted)]">
                       ({marginPct}%)
                     </span>
                   </div>
                 </div>
               )}
 
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+              <div className="sm-glass-card rounded-2xl p-3.5 border border-[var(--glass-border)]">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] block">
                   Total Stock
                 </span>
-                <div className="mt-1 flex items-baseline gap-1.5">
-                  <span className="text-lg font-black font-mono tabular-nums text-slate-900 dark:text-white">
+                <div className="mt-1 flex items-baseline gap-1.5 flex-wrap">
+                  <span className="text-lg font-black font-mono tabular-nums text-[var(--color-text-primary)]">
                     {totalStock} pcs
                   </span>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                  <span className="text-[11px] text-[var(--color-text-muted)]">
                     ({activeVariants.length} active{archivedVariantCount > 0 ? `, ${archivedVariantCount} archived` : ''})
                   </span>
                 </div>
               </div>
 
               {!canViewCost && (
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                <div className="sm-glass-card rounded-2xl p-3.5 border border-[var(--glass-border)]">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] block">
                     Reorder Threshold
                   </span>
-                  <span className="text-lg font-black font-mono tabular-nums text-slate-900 dark:text-white mt-1 block">
+                  <span className="text-lg font-black font-mono tabular-nums text-[var(--color-text-primary)] mt-1 block">
                     {Number(product.reorderThreshold ?? 5)} pcs
                   </span>
                 </div>
@@ -564,39 +564,39 @@ export default function PendingProductReviewModal({
             </div>
 
             {/* Classification, Reorder Threshold & Barcode */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+            <div className="sm-glass-card border border-[var(--glass-border)] rounded-2xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
               <div className="md:col-span-7 space-y-3 text-sm">
                 <div className="flex items-start gap-2.5">
-                  <Layers size={16} className="text-amber-500 shrink-0 mt-0.5" />
+                  <Layers size={16} className="text-gold-500 shrink-0 mt-0.5" />
                   <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] block">
                       Category Path (3-Level)
                     </span>
-                    <span className="font-bold text-slate-900 dark:text-white">
+                    <span className="font-bold text-[var(--color-text-primary)]">
                       {categoryPath}
                     </span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[var(--color-border-subtle)]">
                   <div className="flex items-start gap-2">
-                    <Tag size={15} className="text-slate-400 shrink-0 mt-0.5" />
+                    <Tag size={15} className="text-[var(--color-text-muted)] shrink-0 mt-0.5" />
                     <div>
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] block">
                         Brand
                       </span>
-                      <span className="font-bold text-slate-800 dark:text-slate-200">
+                      <span className="font-bold text-[var(--color-text-primary)]">
                         {product.brand || 'Generic'}
                       </span>
                     </div>
                   </div>
                   <div className="flex items-start gap-2">
-                    <Package size={15} className="text-slate-400 shrink-0 mt-0.5" />
+                    <Package size={15} className="text-[var(--color-text-muted)] shrink-0 mt-0.5" />
                     <div>
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] block">
                         Reorder Threshold
                       </span>
-                      <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                      <span className="font-mono font-bold text-[var(--color-text-primary)]">
                         {Number(product.reorderThreshold ?? 5)} units
                       </span>
                     </div>
@@ -604,11 +604,14 @@ export default function PendingProductReviewModal({
                 </div>
               </div>
 
-              <div className="md:col-span-5 bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex flex-col items-center justify-center">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+              <div className="md:col-span-5 bg-[var(--color-surface-muted)] border border-[var(--color-border-subtle)] rounded-xl p-3 flex flex-col items-center justify-center">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1.5">
                   Generated Barcode
                 </span>
-                <div className="bg-white px-3 py-2 rounded-lg border border-slate-200 max-w-full overflow-hidden">
+                <div
+                  className="px-3 py-2 rounded-lg border border-[var(--color-border-primary)] max-w-full overflow-hidden"
+                  style={{ backgroundColor: '#f8fafc' }}
+                >
                   <Barcode
                     value={product.barcodeValue || product.sku}
                     height={46}
@@ -617,34 +620,34 @@ export default function PendingProductReviewModal({
                     margin={4}
                   />
                 </div>
-                <span className="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300 mt-1.5">
+                <span className="text-[11px] font-mono font-bold text-[var(--color-text-secondary)] mt-1.5">
                   {product.barcodeValue || product.sku}
                 </span>
               </div>
             </div>
 
             {/* Description & Notes */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-              <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
-                <FileText size={15} className="text-amber-500" />
-                <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+            <div className="sm-glass-card border border-[var(--glass-border)] rounded-2xl p-4 sm:p-5 space-y-3.5">
+              <div className="flex items-center gap-2 border-b border-[var(--color-border-subtle)] pb-2.5">
+                <FileText size={15} className="text-gold-500" />
+                <h3 className="text-xs font-black uppercase tracking-wider text-[var(--color-text-secondary)]">
                   Description & Submission Notes
                 </h3>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] block mb-1">
                     Description
                   </span>
-                  <p className="text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed text-xs sm:text-sm">
+                  <p className="text-[var(--color-text-secondary)] whitespace-pre-wrap leading-relaxed text-xs sm:text-sm">
                     {product.description?.trim() ? product.description : 'No product description provided.'}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block mb-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] block mb-1">
                     Internal / Submission Notes
                   </span>
-                  <p className="text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed text-xs sm:text-sm">
+                  <p className="text-[var(--color-text-secondary)] whitespace-pre-wrap leading-relaxed text-xs sm:text-sm">
                     {product.notes?.trim() ? product.notes : 'No submission notes provided.'}
                   </p>
                 </div>
@@ -652,19 +655,19 @@ export default function PendingProductReviewModal({
             </div>
 
             {/* Attributes / Variants Table */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+            <div className="sm-glass-card border border-[var(--glass-border)] rounded-2xl overflow-hidden">
+              <div className="px-4 sm:px-5 py-3 border-b border-[var(--color-border-subtle)] flex items-center justify-between">
+                <h3 className="text-xs font-black uppercase tracking-wider text-[var(--color-text-secondary)]">
                   Attributes & Physical Variants ({variants.length})
                 </h3>
-                <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                <span className="text-xs font-mono font-bold text-gold-500 tabular-nums">
                   Active Stock: {totalStock} pcs
                 </span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs sm:text-sm">
                   <thead>
-                    <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <tr className="sticky top-0 bg-[var(--color-table-header-bg)]/95 backdrop-blur-md border-b border-[var(--color-border-primary)] text-[10px] font-mono uppercase tracking-wider text-[var(--color-table-header-text)]">
                       <th className="py-2.5 px-3 font-bold">#</th>
                       <th className="py-2.5 px-3 font-bold">Variant</th>
                       <th className="py-2.5 px-3 font-bold">SKU / Barcode</th>
@@ -676,12 +679,12 @@ export default function PendingProductReviewModal({
                       <th className="py-2.5 px-3 font-bold text-center">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  <tbody className="divide-y divide-[var(--color-border-subtle)]">
                     {variants.length === 0 ? (
                       <tr>
                         <td
                           colSpan={canViewCost ? 9 : 7}
-                          className="py-6 text-center text-slate-400 dark:text-slate-500 italic"
+                          className="py-6 text-center text-[var(--color-text-muted)] italic"
                         >
                           No variants configured.
                         </td>
@@ -699,36 +702,36 @@ export default function PendingProductReviewModal({
                             key={v.id || idx}
                             className={
                               active
-                                ? 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
-                                : 'opacity-60 bg-slate-50/60 dark:bg-slate-900/60'
+                                ? 'hover:bg-[var(--color-table-row-hover)] transition-colors'
+                                : 'opacity-60 bg-[var(--color-surface-muted)]/60'
                             }
                           >
-                            <td className="py-2.5 px-3 font-mono text-slate-400">{idx + 1}</td>
+                            <td className="py-2.5 px-3 font-mono text-[var(--color-text-muted)]">{idx + 1}</td>
                             <td className="py-2.5 px-3">
-                              <div className="font-semibold text-slate-800 dark:text-slate-200">
+                              <div className="font-semibold text-[var(--color-text-primary)]">
                                 {formatVariantLabel(v)}
                               </div>
                               {v.variantNote && (
-                                <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                <div className="text-[10px] text-[var(--color-text-muted)]">
                                   Note: {v.variantNote}
                                 </div>
                               )}
                             </td>
-                            <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                            <td className="py-2.5 px-3 font-mono text-[11px] text-[var(--color-text-secondary)]">
                               <div>{v.variantSku || `${product.sku}-V${idx + 1}`}</div>
-                              <div className="text-[10px] text-slate-400">
+                              <div className="text-[10px] text-[var(--color-text-muted)]">
                                 {v.barcodeValue || 'Auto-assigned'}
                               </div>
                             </td>
                             {canViewCost && (
-                              <td className="py-2.5 px-3 text-right font-mono text-xs text-slate-700 dark:text-slate-300 tabular-nums">
+                              <td className="py-2.5 px-3 text-right font-mono text-xs text-[var(--color-text-secondary)] tabular-nums">
                                 ৳{vCost.toLocaleString()}
                               </td>
                             )}
-                            <td className="py-2.5 px-3 text-right font-mono text-xs font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                            <td className="py-2.5 px-3 text-right font-mono text-xs font-bold text-gold-500 tabular-nums">
                               ৳{vSell.toLocaleString()}
                               {v.sameAsProductPrice !== false && (
-                                <span className="block text-[9px] font-normal text-slate-400">
+                                <span className="block text-[9px] font-normal text-[var(--color-text-muted)]">
                                   base price
                                 </span>
                               )}
@@ -737,25 +740,25 @@ export default function PendingProductReviewModal({
                               <td
                                 className={`py-2.5 px-3 text-right font-mono text-xs font-bold tabular-nums ${
                                   isBelowCost
-                                    ? 'text-rose-600 dark:text-rose-400'
-                                    : 'text-emerald-600 dark:text-emerald-400'
+                                    ? 'text-[var(--color-danger-text)]'
+                                    : 'text-[var(--color-success-text)]'
                                 }`}
                               >
                                 ৳{vProfit.toLocaleString()} ({vMargin}%)
                               </td>
                             )}
-                            <td className="py-2.5 px-3 text-right font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                            <td className="py-2.5 px-3 text-right font-mono text-xs text-[var(--color-text-muted)] tabular-nums">
                               {vThreshold}
                             </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-black tabular-nums text-slate-900 dark:text-white">
+                            <td className="py-2.5 px-3 text-right font-mono font-black tabular-nums text-[var(--color-text-primary)]">
                               {Number(v.stock) || 0} pcs
                             </td>
                             <td className="py-2.5 px-3 text-center">
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
                                   active
-                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                                    : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                    ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]'
+                                    : 'bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] border-[var(--color-border-subtle)]'
                                 }`}
                               >
                                 {active ? 'Active' : 'Archived'}
@@ -771,7 +774,7 @@ export default function PendingProductReviewModal({
             </div>
 
             {/* Submitter & Metadata Card */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="sm-glass-card border border-[var(--glass-border)] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3.5 min-w-0">
                 {submitterPhoto && !avatarFailed ? (
                   <img
@@ -780,38 +783,38 @@ export default function PendingProductReviewModal({
                     loading="lazy"
                     referrerPolicy="no-referrer"
                     onError={() => setAvatarFailed(true)}
-                    className="w-11 h-11 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                    className="w-11 h-11 rounded-xl object-cover border border-[var(--color-border-primary)] shrink-0"
                   />
                 ) : (
-                  <div className="w-11 h-11 rounded-xl bg-amber-400/20 text-amber-700 dark:text-amber-300 border border-amber-400/30 font-black text-sm flex items-center justify-center shrink-0">
+                  <div className="w-11 h-11 rounded-xl bg-gold-500/15 text-gold-500 border border-gold-500/30 font-black text-sm flex items-center justify-center shrink-0">
                     {getInitials(submitterName)}
                   </div>
                 )}
 
                 <div className="min-w-0">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] block">
                     Submitted By
                   </span>
                   <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                    <span className="text-sm font-black text-slate-900 dark:text-white truncate">
+                    <span className="text-sm font-black text-[var(--color-text-primary)] truncate">
                       {submitterName}
                     </span>
-                    <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-mono font-bold uppercase text-slate-600 dark:text-slate-300">
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--color-surface-muted)] border border-[var(--color-border-subtle)] text-[10px] font-mono font-bold uppercase text-[var(--color-text-secondary)]">
                       {submitterRole}
                     </span>
                   </div>
                 </div>
               </div>
 
-              <div className="flex flex-col sm:items-end gap-1 text-xs text-slate-600 dark:text-slate-300">
+              <div className="flex flex-col sm:items-end gap-1 text-xs text-[var(--color-text-secondary)]">
                 <div className="flex items-center gap-1.5">
-                  <Calendar size={13} className="text-slate-400" />
+                  <Calendar size={13} className="text-[var(--color-text-muted)]" />
                   <span className="font-mono font-semibold">
                     {formatDateTime(submittedTimestamp)}
                   </span>
                 </div>
                 {product.approvedBy && product.approvedAt && (
-                  <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">
+                  <div className="flex items-center gap-1.5 text-[var(--color-success-text)] font-semibold">
                     <ShieldCheck size={13} />
                     <span>
                       Approved by {product.approvedBy.name} ({formatDateTime(product.approvedAt)})
@@ -819,7 +822,7 @@ export default function PendingProductReviewModal({
                   </div>
                 )}
                 {product.rejectedBy && product.rejectedAt && (
-                  <div className="flex items-center gap-1.5 text-rose-600 dark:text-rose-400 font-semibold">
+                  <div className="flex items-center gap-1.5 text-[var(--color-danger-text)] font-semibold">
                     <Clock size={13} />
                     <span>
                       Rejected by {product.rejectedBy.name} ({formatDateTime(product.rejectedAt)})
@@ -830,18 +833,18 @@ export default function PendingProductReviewModal({
             </div>
 
             {/* Edit History & Change Diff Timeline */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+            <div className="sm-glass-card border border-[var(--glass-border)] rounded-2xl p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between border-b border-[var(--color-border-subtle)] pb-2.5">
                 <div className="flex items-center gap-2">
-                  <History size={15} className="text-amber-500" />
-                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                  <History size={15} className="text-gold-500" />
+                  <h3 className="text-xs font-black uppercase tracking-wider text-[var(--color-text-secondary)]">
                     Audit & Edit History ({historyList.length})
                   </h3>
                 </div>
               </div>
 
               {historyList.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
+                <p className="text-xs text-[var(--color-text-muted)] py-2">
                   Submitted on {formatDateTime(submittedTimestamp)} by {submitterName}. No reviewer edits recorded yet.
                 </p>
               ) : (
@@ -856,17 +859,17 @@ export default function PendingProductReviewModal({
                     );
                     const actionBadgeCls =
                       entry.action === 'approved'
-                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
+                        ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]'
                         : entry.action === 'rejected'
-                        ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30'
+                        ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]'
                         : entry.action === 'created'
-                        ? 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
-                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30';
+                        ? 'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border-[var(--color-border-subtle)]'
+                        : 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border-[var(--color-warning-border)]';
 
                     return (
                       <div
                         key={entry.id}
-                        className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 space-y-2"
+                        className="p-3 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-subtle)] space-y-2"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2 text-xs">
@@ -875,23 +878,23 @@ export default function PendingProductReviewModal({
                             >
                               {entry.action}
                             </span>
-                            <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1">
-                              <User size={12} className="text-slate-400" />
+                            <span className="font-bold text-[var(--color-text-primary)] flex items-center gap-1">
+                              <User size={12} className="text-[var(--color-text-muted)]" />
                               {entry.editedByName}
                             </span>
                             {entry.editedByRole && (
-                              <span className="text-[10px] font-mono uppercase text-slate-500 dark:text-slate-400">
+                              <span className="text-[10px] font-mono uppercase text-[var(--color-text-muted)]">
                                 ({entry.editedByRole})
                               </span>
                             )}
                           </div>
-                          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                          <span className="text-[11px] font-mono text-[var(--color-text-muted)]">
                             {formatDateTime(entry.editedAt)}
                           </span>
                         </div>
 
                         {entry.note && (
-                          <p className="text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-200/70 dark:border-slate-800">
+                          <p className="text-xs text-[var(--color-text-secondary)] bg-[var(--color-surface-card)] px-2.5 py-1.5 rounded-lg border border-[var(--color-border-subtle)]">
                             {entry.note}
                           </p>
                         )}
@@ -901,16 +904,16 @@ export default function PendingProductReviewModal({
                             {visibleChanges.map((chg, i) => (
                               <div
                                 key={`${entry.id}-c-${i}`}
-                                className="text-[11px] flex flex-wrap items-baseline gap-1.5 text-slate-600 dark:text-slate-300"
+                                className="text-[11px] flex flex-wrap items-baseline gap-1.5 text-[var(--color-text-secondary)]"
                               >
-                                <span className="font-bold text-slate-800 dark:text-slate-200">
+                                <span className="font-bold text-[var(--color-text-primary)]">
                                   {chg.label}:
                                 </span>
-                                <span className="line-through text-rose-600 dark:text-rose-400 font-mono break-all">
+                                <span className="line-through text-[var(--color-danger-text)] font-mono break-all">
                                   {chg.before}
                                 </span>
-                                <span className="text-slate-400">→</span>
-                                <span className="text-emerald-700 dark:text-emerald-400 font-mono font-semibold break-all">
+                                <span className="text-[var(--color-text-muted)]">→</span>
+                                <span className="text-[var(--color-success-text)] font-mono font-semibold break-all">
                                   {chg.after}
                                 </span>
                               </div>
@@ -927,10 +930,10 @@ export default function PendingProductReviewModal({
         </div>
       </main>
 
-      {/* Sticky Bottom Action Bar */}
-      <footer className="shrink-0 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 px-4 sm:px-6 lg:px-8 py-3.5">
+      {/* Sticky Bottom Glass Action Bar */}
+      <footer className="shrink-0 bg-[var(--color-surface-card)]/90 backdrop-blur-md border-t border-[var(--color-border-primary)] px-4 sm:px-6 lg:px-8 py-3">
         <div className="max-w-[1540px] mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+          <div className="text-xs text-[var(--color-text-secondary)] font-medium">
             {product.status === 'pending_review'
               ? 'Editing saves changes to this pending submission without auto-approving it.'
               : `Current status: ${statusBadge.label}`}
@@ -942,7 +945,7 @@ export default function PendingProductReviewModal({
                 type="button"
                 disabled={actionLoading}
                 onClick={() => onEdit(product)}
-                className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 sm-btn-press"
               >
                 <Edit3 size={14} />
                 <span>Edit Product</span>
@@ -959,7 +962,7 @@ export default function PendingProductReviewModal({
                     setRejectError('');
                     setIsRejectDialogOpen(true);
                   }}
-                  className="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-[var(--color-danger-bg)] hover:opacity-90 text-[var(--color-danger-text)] border border-[var(--color-danger-border)] text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 sm-btn-press"
                 >
                   <X size={14} />
                   <span>Reject</span>
@@ -969,7 +972,7 @@ export default function PendingProductReviewModal({
                   type="button"
                   disabled={actionLoading}
                   onClick={() => onRequestApprove(product)}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-dark-bg text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-600/20 transition-all cursor-pointer disabled:opacity-50 sm-btn-press"
                 >
                   {actionLoading ? (
                     <Loader2 size={14} className="animate-spin" />
@@ -990,7 +993,7 @@ export default function PendingProductReviewModal({
           role="dialog"
           aria-modal="true"
           aria-label="Product Image Lightbox"
-          className="fixed inset-0 z-[95] bg-slate-950/95 backdrop-blur-md flex flex-col text-white"
+          className="fixed inset-0 z-[95] bg-[var(--color-bg-primary)]/95 backdrop-blur-xl flex flex-col text-[var(--color-text-primary)]"
           onClick={() => {
             setIsLightboxOpen(false);
             setLightboxZoom(1);
@@ -998,12 +1001,12 @@ export default function PendingProductReviewModal({
         >
           {/* Lightbox Top Controls */}
           <div
-            className="px-4 sm:px-6 py-3.5 border-b border-white/10 flex items-center justify-between gap-3 shrink-0"
+            className="px-4 sm:px-6 py-3.5 border-b border-[var(--color-border-primary)] flex items-center justify-between gap-3 shrink-0"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="min-w-0">
-              <p className="text-sm font-bold truncate">{product.name}</p>
-              <p className="text-xs font-mono text-slate-400">
+              <p className="text-sm font-bold truncate text-[var(--color-text-primary)]">{product.name}</p>
+              <p className="text-xs font-mono text-[var(--color-text-muted)]">
                 Photo {selectedImageIdx + 1} of {images.length} • Zoom {Math.round(lightboxZoom * 100)}%
               </p>
             </div>
@@ -1014,7 +1017,7 @@ export default function PendingProductReviewModal({
                 onClick={() => setLightboxZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
                 disabled={lightboxZoom <= 1}
                 title="Zoom Out (-)"
-                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 transition cursor-pointer"
+                className="p-2 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-subtle)] disabled:opacity-35 transition cursor-pointer"
               >
                 <ZoomOut size={16} />
               </button>
@@ -1023,7 +1026,7 @@ export default function PendingProductReviewModal({
                 onClick={() => setLightboxZoom(1)}
                 disabled={lightboxZoom === 1}
                 title="Reset Zoom"
-                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 transition cursor-pointer"
+                className="p-2 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-subtle)] disabled:opacity-35 transition cursor-pointer"
               >
                 <RotateCcw size={16} />
               </button>
@@ -1032,11 +1035,11 @@ export default function PendingProductReviewModal({
                 onClick={() => setLightboxZoom((z) => Math.min(3, Number((z + 0.5).toFixed(1))))}
                 disabled={lightboxZoom >= 3}
                 title="Zoom In (+)"
-                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 transition cursor-pointer"
+                className="p-2 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-subtle)] disabled:opacity-35 transition cursor-pointer"
               >
                 <ZoomIn size={16} />
               </button>
-              <div className="w-px h-5 bg-white/15 mx-1" />
+              <div className="w-px h-5 bg-[var(--color-border-primary)] mx-1" />
               <button
                 type="button"
                 onClick={() => {
@@ -1044,7 +1047,7 @@ export default function PendingProductReviewModal({
                   setLightboxZoom(1);
                 }}
                 title="Close Lightbox (Esc)"
-                className="p-2 rounded-xl bg-white/10 hover:bg-rose-500/80 transition cursor-pointer"
+                className="p-2 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger-text)] border border-[var(--color-border-subtle)] transition cursor-pointer"
               >
                 <X size={18} />
               </button>
@@ -1057,7 +1060,7 @@ export default function PendingProductReviewModal({
             onClick={(e) => e.stopPropagation()}
           >
             {activeImageBroken ? (
-              <div className="flex flex-col items-center justify-center text-slate-400 gap-2">
+              <div className="flex flex-col items-center justify-center text-[var(--color-text-muted)] gap-2">
                 <ImageOff size={40} />
                 <p className="text-sm font-semibold">Unable to display this image</p>
               </div>
@@ -1089,7 +1092,7 @@ export default function PendingProductReviewModal({
                     setLightboxZoom(1);
                   }}
                   aria-label="Previous image"
-                  className="fixed left-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-black/70 hover:bg-black text-white border border-white/20 flex items-center justify-center shadow-xl cursor-pointer"
+                  className="fixed left-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-[var(--color-surface-card)]/90 backdrop-blur-md hover:border-gold-500/60 text-[var(--color-text-primary)] border border-[var(--color-border-primary)] flex items-center justify-center shadow-xl cursor-pointer"
                 >
                   <ChevronLeft size={22} />
                 </button>
@@ -1100,7 +1103,7 @@ export default function PendingProductReviewModal({
                     setLightboxZoom(1);
                   }}
                   aria-label="Next image"
-                  className="fixed right-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-black/70 hover:bg-black text-white border border-white/20 flex items-center justify-center shadow-xl cursor-pointer"
+                  className="fixed right-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-[var(--color-surface-card)]/90 backdrop-blur-md hover:border-gold-500/60 text-[var(--color-text-primary)] border border-[var(--color-border-primary)] flex items-center justify-center shadow-xl cursor-pointer"
                 >
                   <ChevronRight size={22} />
                 </button>
@@ -1111,7 +1114,7 @@ export default function PendingProductReviewModal({
           {/* Lightbox Bottom Thumbnails */}
           {images.length > 1 && (
             <div
-              className="px-4 py-3 border-t border-white/10 flex items-center justify-center gap-2 overflow-x-auto shrink-0"
+              className="px-4 py-3 border-t border-[var(--color-border-primary)] flex items-center justify-center gap-2 overflow-x-auto shrink-0"
               onClick={(e) => e.stopPropagation()}
             >
               {images.map((imgUrl, idx) => (
@@ -1124,12 +1127,12 @@ export default function PendingProductReviewModal({
                   }}
                   className={`w-12 h-12 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition ${
                     idx === selectedImageIdx
-                      ? 'border-amber-400 scale-105'
-                      : 'border-white/20 opacity-60 hover:opacity-100'
+                      ? 'border-gold-500 scale-105'
+                      : 'border-[var(--color-border-subtle)] opacity-60 hover:opacity-100'
                   }`}
                 >
                   {brokenImages[idx] ? (
-                    <div className="w-full h-full bg-slate-800 flex items-center justify-center text-slate-500">
+                    <div className="w-full h-full bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]">
                       <ImageOff size={14} />
                     </div>
                   ) : (
@@ -1154,20 +1157,20 @@ export default function PendingProductReviewModal({
           role="dialog"
           aria-modal="true"
           aria-label="Reject Pending Product"
-          className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+          className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-sm"
           onClick={() => !submittingReject && setIsRejectDialogOpen(false)}
         >
           <form
             onSubmit={handleRejectSubmit}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl"
+            className="sm-modal-enter sm-glass-card border border-[var(--glass-border)] rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                <h3 className="text-sm font-black text-[var(--color-text-primary)]">
                   Reject Pending Product
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">
                   A rejection reason is required and will be sent to {submitterName}.
                 </p>
               </div>
@@ -1175,15 +1178,15 @@ export default function PendingProductReviewModal({
                 type="button"
                 disabled={submittingReject}
                 onClick={() => setIsRejectDialogOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                className="p-1.5 rounded-lg text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
               >
                 <X size={16} />
               </button>
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
-                Reason for Rejection <span className="text-rose-500">*</span>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1.5">
+                Reason for Rejection <span className="text-[var(--color-danger-text)]">*</span>
               </label>
               <textarea
                 rows={3}
@@ -1195,10 +1198,10 @@ export default function PendingProductReviewModal({
                   if (rejectError) setRejectError('');
                 }}
                 placeholder="e.g. Incorrect selling price, blurry photos, or missing model variant..."
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500"
+                className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl p-3 text-sm text-[var(--color-input-text)] placeholder-[var(--color-placeholder)] focus:outline-none focus:ring-2 focus:ring-[var(--color-danger-border)] focus:border-[var(--color-danger-text)]"
               />
               {rejectError && (
-                <p className="text-xs font-semibold text-rose-600 dark:text-rose-400 mt-1">
+                <p className="text-xs font-semibold text-[var(--color-danger-text)] mt-1">
                   {rejectError}
                 </p>
               )}
@@ -1209,14 +1212,14 @@ export default function PendingProductReviewModal({
                 type="button"
                 disabled={submittingReject}
                 onClick={() => setIsRejectDialogOpen(false)}
-                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-subtle)] text-[var(--color-text-primary)] text-xs font-bold cursor-pointer sm-btn-press"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submittingReject || !rejectReason.trim()}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-[var(--color-danger-bg)] hover:opacity-90 border border-[var(--color-danger-border)] disabled:opacity-50 text-[var(--color-danger-text)] text-xs font-bold flex items-center gap-1.5 cursor-pointer sm-btn-press"
               >
                 {submittingReject && <Loader2 size={13} className="animate-spin" />}
                 <span>Confirm Rejection</span>

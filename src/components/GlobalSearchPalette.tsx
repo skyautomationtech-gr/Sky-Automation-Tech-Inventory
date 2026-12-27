@@ -652,16 +652,16 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[1050] flex items-start justify-center pt-20 px-4 bg-slate-950/60 backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-[1050] flex items-start justify-center pt-16 sm:pt-20 px-4 bg-[var(--color-overlay)] backdrop-blur-md animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xl overflow-hidden animate-scale-in flex flex-col max-h-[70vh]"
+        className="w-full max-w-3xl sm-glass-card rounded-3xl border border-[var(--color-border-primary)] shadow-2xl overflow-hidden sm-modal-enter flex flex-col max-h-[75vh]"
         onClick={e => e.stopPropagation()}
       >
         {/* Search Header Input Bar */}
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3 shrink-0">
-          <Search size={22} className="text-[#D4AF37] shrink-0" />
+        <div className="p-4 border-b border-[var(--color-border-subtle)] flex items-center gap-3 shrink-0">
+          <Search size={22} className="text-[var(--color-gold-accent)] shrink-0" />
           <input
             ref={inputRef}
             type="text"
@@ -671,24 +671,24 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
               setSelectedIndex(0);
             }}
             placeholder="Search anything… (Products, SKU, Orders, Invoices, Customers, Pages, Actions)"
-            className="w-full bg-transparent text-sm lg:text-base font-semibold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none"
+            className="w-full bg-transparent text-sm lg:text-base font-semibold text-[var(--color-text-primary)] placeholder-[var(--color-placeholder)] focus:outline-none"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="p-1.5 rounded-lg hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer transition-colors"
             >
               <X size={18} />
             </button>
           )}
-          <kbd className="px-2.5 py-1 text-xs font-mono font-bold rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700">
+          <kbd className="px-2.5 py-1 text-xs font-mono font-bold rounded-lg bg-[var(--color-surface-card-hover)] text-[var(--color-text-muted)] border border-[var(--color-border-primary)]">
             ESC
           </kbd>
         </div>
 
         {cloudError ? (
-          <div className="px-4 py-2 bg-rose-50/90 dark:bg-rose-950/30 border-b border-rose-200 dark:border-rose-800/60 flex items-center justify-between gap-2 text-[11px] text-rose-700 dark:text-rose-300 font-medium">
+          <div className="px-4 py-2 bg-[var(--color-danger-bg)] border-b border-[var(--color-danger-border)] flex items-center justify-between gap-2 text-[11px] text-[var(--color-danger-text)] font-medium">
             <span>{cloudError}</span>
             <button
               type="button"
@@ -700,8 +700,8 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
             </button>
           </div>
         ) : (
-          <div className="px-4 py-2 bg-amber-50/90 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <span className="text-amber-800 dark:text-amber-300 font-medium">
+          <div className="px-4 py-2 bg-[var(--color-gold-accent)]/10 border-b border-[var(--color-gold-accent)]/25 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="text-[var(--color-gold-accent)] font-medium">
               Instant local search active. Load one cloud type only when needed.
             </span>
             <div className="flex items-center gap-1.5">
@@ -709,7 +709,7 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
                 value={cloudEntity}
                 onChange={(e) => setCloudEntity(e.target.value as any)}
                 aria-label="Entity type to load from cloud"
-                className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-slate-800 dark:text-slate-100 text-[11px] font-semibold"
+                className="px-2 py-1 rounded-lg bg-[var(--color-input-bg)] border border-[var(--color-gold-accent)]/40 text-[var(--color-input-text)] text-[11px] font-semibold"
               >
                 <option value="orders">Orders</option>
                 {canViewPreOrders && <option value="preorders">Pre-Orders</option>}
@@ -722,7 +722,7 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
                 type="button"
                 onClick={() => void loadCloudSearchEntity(cloudEntity, Boolean(loadedEntities[cloudEntity]))}
                 disabled={loading}
-                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                className="px-2.5 py-1 rounded-lg bg-[var(--color-gold-accent)] hover:bg-[var(--color-gold-hover)] text-[var(--color-gold-text-on-accent)] font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap transition-colors"
               >
                 {loading
                   ? 'Loading...'
@@ -735,7 +735,7 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
         )}
 
         {/* Filter Chips Bar */}
-        <div className="px-4 py-2 bg-slate-50 dark:bg-slate-950/50 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 overflow-x-auto shrink-0 scrollbar-none">
+        <div className="px-4 py-2 bg-[var(--color-surface-card-hover)]/50 border-b border-[var(--color-border-subtle)] flex items-center gap-2 overflow-x-auto shrink-0 scrollbar-none">
           {[
             { id: 'all', label: 'All Results' },
             { id: 'pages', label: 'Pages' },
@@ -755,8 +755,8 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
               }}
               className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                 activeFilter === chip.id
-                  ? 'bg-[#D4AF37] text-slate-950 shadow-xs'
-                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700'
+                  ? 'bg-[var(--color-gold-accent)] text-[var(--color-gold-text-on-accent)] shadow-xs'
+                  : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)] hover:text-[var(--color-text-primary)] border border-[var(--color-border-primary)]'
               }`}
             >
               {chip.label}
@@ -767,34 +767,34 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
         {/* Results Container */}
         <div ref={resultsContainerRef} className="flex-1 overflow-y-auto p-3 space-y-5 custom-scrollbar min-h-[300px]">
           {loading && (
-            <div className="py-12 text-center text-xs font-mono text-slate-400 flex items-center justify-center gap-2">
-              <div className="w-4 h-4 border-2 border-[#D4AF37] border-t-transparent rounded-full animate-spin" />
+            <div className="py-12 text-center text-xs font-mono text-[var(--color-text-muted)] flex items-center justify-center gap-2">
+              <div className="w-4 h-4 border-2 border-[var(--color-gold-accent)] border-t-transparent rounded-full animate-spin" />
               Loading system index...
             </div>
           )}
 
           {!loading && allFlattenedResults.length === 0 && (
             <div className="py-16 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
+              <div className="w-12 h-12 rounded-2xl bg-[var(--color-surface-card-hover)] text-[var(--color-text-muted)] flex items-center justify-center mx-auto border border-[var(--color-border-subtle)]">
                 <Search size={24} />
               </div>
-              <p className="text-sm font-bold text-slate-700 dark:text-slate-300">No matching results found for "{query}"</p>
-              <p className="text-xs text-slate-400 max-w-xs mx-auto">Try searching by product name, SKU, customer phone number, invoice ID, or module name.</p>
+              <p className="text-sm font-bold text-[var(--color-text-primary)]">No matching results found for "{query}"</p>
+              <p className="text-xs text-[var(--color-text-muted)] max-w-xs mx-auto">Try searching by product name, SKU, customer phone number, invoice ID, or module name.</p>
             </div>
           )}
 
           {!loading && !query.trim() && recentSearches.length > 0 && (
             <div className="px-2">
-              <p className="text-[11px] font-mono font-bold text-slate-400 uppercase tracking-widest mb-2">Recent Searches</p>
+              <p className="text-[11px] font-mono font-bold text-[var(--color-text-muted)] uppercase tracking-widest mb-2">Recent Searches</p>
               <div className="flex flex-wrap gap-2">
                 {recentSearches.map((term, i) => (
                   <button
                     key={i}
                     type="button"
                     onClick={() => setQuery(term)}
-                    className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl bg-[var(--color-surface-card-hover)] hover:bg-[var(--color-surface-muted)] text-xs font-medium text-[var(--color-text-primary)] border border-[var(--color-border-subtle)] flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <Clock size={12} className="text-slate-400" />
+                    <Clock size={12} className="text-[var(--color-text-muted)]" />
                     <span>{term}</span>
                   </button>
                 ))}
@@ -805,10 +805,10 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
           {/* Render Groups */}
           {!loading && pageResults.length > 0 && (
             <div className="space-y-1">
-              <p className="px-3 py-1 text-[11px] font-mono font-bold text-slate-400 uppercase tracking-widest flex items-center justify-between">
+              <p className="px-3 py-1 text-[11px] font-mono font-bold text-[var(--color-text-muted)] uppercase tracking-widest flex items-center justify-between">
                 <span>Workspace Pages ({pageResults.length})</span>
               </p>
-              {pageResults.map((item, idx) => {
+              {pageResults.map((item) => {
                 const globalIdx = allFlattenedResults.indexOf(item);
                 const isSelected = globalIdx === selectedIndex;
                 const Icon = item.icon;
@@ -819,19 +819,19 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
                     onClick={item.action}
                     onMouseEnter={() => setSelectedIndex(globalIdx)}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-colors cursor-pointer group ${
-                      isSelected ? 'bg-[#D4AF37]/15 dark:bg-[#D4AF37]/20 text-slate-900 dark:text-white border border-[#D4AF37]/40 font-bold' : 'hover:bg-slate-100 dark:hover:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+                      isSelected ? 'bg-[var(--color-gold-accent)]/18 text-[var(--color-text-primary)] border border-[var(--color-gold-accent)]/40 font-bold' : 'hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)]'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 group-hover:bg-[#D4AF37]/20 text-[#D4AF37] transition-colors shrink-0">
+                      <div className="p-2 rounded-xl bg-[var(--color-surface-card-hover)] group-hover:bg-[var(--color-gold-accent)]/20 text-[var(--color-gold-accent)] transition-colors shrink-0">
                         <Icon size={16} />
                       </div>
                       <div className="min-w-0 text-left">
-                        <p className="font-bold truncate">{item.title}</p>
-                        <p className="text-[10px] text-slate-400 font-mono truncate">{item.subtitle}</p>
+                        <p className="font-bold truncate text-[var(--color-text-primary)]">{item.title}</p>
+                        <p className="text-[10px] text-[var(--color-text-muted)] font-mono truncate">{item.subtitle}</p>
                       </div>
                     </div>
-                    <ArrowRight size={14} className="text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
+                    <ArrowRight size={14} className="text-[var(--color-text-muted)] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
                   </button>
                 );
               })}
@@ -839,8 +839,8 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
           )}
 
           {!loading && preOrderResults.length > 0 && (
-            <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <p className="px-3 py-1 text-[11px] font-mono font-bold text-slate-400 uppercase tracking-widest">
+            <div className="space-y-1 pt-2 border-t border-[var(--color-border-subtle)]">
+              <p className="px-3 py-1 text-[11px] font-mono font-bold text-[var(--color-text-muted)] uppercase tracking-widest">
                 Pre-Orders ({preOrderResults.length})
               </p>
               {preOrderResults.map((item) => {
@@ -854,19 +854,19 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
                     onClick={item.action}
                     onMouseEnter={() => setSelectedIndex(globalIdx)}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-colors cursor-pointer group ${
-                      isSelected ? 'bg-[#D4AF37]/15 dark:bg-[#D4AF37]/20 text-slate-900 dark:text-white border border-[#D4AF37]/40 font-bold' : 'hover:bg-slate-100 dark:hover:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+                      isSelected ? 'bg-[var(--color-gold-accent)]/18 text-[var(--color-text-primary)] border border-[var(--color-gold-accent)]/40 font-bold' : 'hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)]'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-[#D4AF37] shrink-0">
+                      <div className="p-2 rounded-xl bg-[var(--color-gold-accent)]/12 text-[var(--color-gold-accent)] shrink-0">
                         <Icon size={16} />
                       </div>
                       <div className="min-w-0 text-left">
-                        <p className="font-bold truncate">{item.title}</p>
-                        <p className="text-[10px] text-slate-400 font-mono truncate">{item.subtitle}</p>
+                        <p className="font-bold truncate text-[var(--color-text-primary)]">{item.title}</p>
+                        <p className="text-[10px] text-[var(--color-text-muted)] font-mono truncate">{item.subtitle}</p>
                       </div>
                     </div>
-                    <ArrowRight size={14} className="text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
+                    <ArrowRight size={14} className="text-[var(--color-text-muted)] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
                   </button>
                 );
               })}
@@ -874,8 +874,8 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
           )}
 
           {!loading && productResults.length > 0 && (
-            <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <p className="px-3 py-1 text-[11px] font-mono font-bold text-slate-400 uppercase tracking-widest">
+            <div className="space-y-1 pt-2 border-t border-[var(--color-border-subtle)]">
+              <p className="px-3 py-1 text-[11px] font-mono font-bold text-[var(--color-text-muted)] uppercase tracking-widest">
                 Products ({productResults.length})
               </p>
               {productResults.map((item) => {
@@ -888,23 +888,23 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
                     onClick={item.action}
                     onMouseEnter={() => setSelectedIndex(globalIdx)}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-colors cursor-pointer group ${
-                      isSelected ? 'bg-[#D4AF37]/15 dark:bg-[#D4AF37]/20 text-slate-900 dark:text-white border border-[#D4AF37]/40 font-bold' : 'hover:bg-slate-100 dark:hover:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+                      isSelected ? 'bg-[var(--color-gold-accent)]/18 text-[var(--color-text-primary)] border border-[var(--color-gold-accent)]/40 font-bold' : 'hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)]'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       {item.image ? (
-                        <img src={imgUrl(item.image, 'thumb')} alt={item.title} loading="lazy" className="w-9 h-9 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0 bg-white" />
+                        <img src={imgUrl(item.image, 'thumb')} alt={item.title} loading="lazy" className="w-9 h-9 rounded-xl object-cover border border-[var(--color-border-primary)] shrink-0 bg-[var(--color-surface-muted)]" />
                       ) : (
-                        <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#D4AF37] flex items-center justify-center shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-[var(--color-surface-card-hover)] text-[var(--color-gold-accent)] flex items-center justify-center shrink-0">
                           <Package size={16} />
                         </div>
                       )}
                       <div className="min-w-0 text-left">
-                        <p className="font-bold truncate">{item.title}</p>
-                        <p className="text-[10px] text-slate-400 font-mono truncate">{item.subtitle}</p>
+                        <p className="font-bold truncate text-[var(--color-text-primary)]">{item.title}</p>
+                        <p className="text-[10px] text-[var(--color-text-muted)] font-mono truncate">{item.subtitle}</p>
                       </div>
                     </div>
-                    <ArrowRight size={14} className="text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
+                    <ArrowRight size={14} className="text-[var(--color-text-muted)] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
                   </button>
                 );
               })}
@@ -912,8 +912,8 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
           )}
 
           {!loading && orderResults.length > 0 && (
-            <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <p className="px-3 py-1 text-[11px] font-mono font-bold text-slate-400 uppercase tracking-widest">
+            <div className="space-y-1 pt-2 border-t border-[var(--color-border-subtle)]">
+              <p className="px-3 py-1 text-[11px] font-mono font-bold text-[var(--color-text-muted)] uppercase tracking-widest">
                 Orders ({orderResults.length})
               </p>
               {orderResults.map((item) => {
@@ -927,19 +927,19 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
                     onClick={item.action}
                     onMouseEnter={() => setSelectedIndex(globalIdx)}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-colors cursor-pointer group ${
-                      isSelected ? 'bg-[#D4AF37]/15 dark:bg-[#D4AF37]/20 text-slate-900 dark:text-white border border-[#D4AF37]/40 font-bold' : 'hover:bg-slate-100 dark:hover:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+                      isSelected ? 'bg-[var(--color-gold-accent)]/18 text-[var(--color-text-primary)] border border-[var(--color-gold-accent)]/40 font-bold' : 'hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)]'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-teal-500 shrink-0">
+                      <div className="p-2 rounded-xl bg-[var(--color-surface-card-hover)] text-[var(--color-success-text)] shrink-0">
                         <Icon size={16} />
                       </div>
                       <div className="min-w-0 text-left">
-                        <p className="font-bold truncate">{item.title}</p>
-                        <p className="text-[10px] text-slate-400 font-mono truncate">{item.subtitle}</p>
+                        <p className="font-bold truncate text-[var(--color-text-primary)]">{item.title}</p>
+                        <p className="text-[10px] text-[var(--color-text-muted)] font-mono truncate">{item.subtitle}</p>
                       </div>
                     </div>
-                    <ArrowRight size={14} className="text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
+                    <ArrowRight size={14} className="text-[var(--color-text-muted)] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
                   </button>
                 );
               })}
@@ -947,8 +947,8 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
           )}
 
           {!loading && invoiceResults.length > 0 && (
-            <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <p className="px-3 py-1 text-[11px] font-mono font-bold text-slate-400 uppercase tracking-widest">
+            <div className="space-y-1 pt-2 border-t border-[var(--color-border-subtle)]">
+              <p className="px-3 py-1 text-[11px] font-mono font-bold text-[var(--color-text-muted)] uppercase tracking-widest">
                 Invoices ({invoiceResults.length})
               </p>
               {invoiceResults.map((item) => {
@@ -962,19 +962,19 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
                     onClick={item.action}
                     onMouseEnter={() => setSelectedIndex(globalIdx)}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-colors cursor-pointer group ${
-                      isSelected ? 'bg-[#D4AF37]/15 dark:bg-[#D4AF37]/20 text-slate-900 dark:text-white border border-[#D4AF37]/40 font-bold' : 'hover:bg-slate-100 dark:hover:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+                      isSelected ? 'bg-[var(--color-gold-accent)]/18 text-[var(--color-text-primary)] border border-[var(--color-gold-accent)]/40 font-bold' : 'hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)]'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-blue-500 shrink-0">
+                      <div className="p-2 rounded-xl bg-[var(--color-surface-card-hover)] text-[var(--color-info-text)] shrink-0">
                         <Icon size={16} />
                       </div>
                       <div className="min-w-0 text-left">
-                        <p className="font-bold truncate">{item.title}</p>
-                        <p className="text-[10px] text-slate-400 font-mono truncate">{item.subtitle}</p>
+                        <p className="font-bold truncate text-[var(--color-text-primary)]">{item.title}</p>
+                        <p className="text-[10px] text-[var(--color-text-muted)] font-mono truncate">{item.subtitle}</p>
                       </div>
                     </div>
-                    <ArrowRight size={14} className="text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
+                    <ArrowRight size={14} className="text-[var(--color-text-muted)] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
                   </button>
                 );
               })}
@@ -982,8 +982,8 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
           )}
 
           {!loading && peopleResults.length > 0 && (
-            <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <p className="px-3 py-1 text-[11px] font-mono font-bold text-slate-400 uppercase tracking-widest">
+            <div className="space-y-1 pt-2 border-t border-[var(--color-border-subtle)]">
+              <p className="px-3 py-1 text-[11px] font-mono font-bold text-[var(--color-text-muted)] uppercase tracking-widest">
                 People & CRM ({peopleResults.length})
               </p>
               {peopleResults.map((item, idx) => {
@@ -997,19 +997,19 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
                     onClick={item.action}
                     onMouseEnter={() => setSelectedIndex(globalIdx)}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-colors cursor-pointer group ${
-                      isSelected ? 'bg-[#D4AF37]/15 dark:bg-[#D4AF37]/20 text-slate-900 dark:text-white border border-[#D4AF37]/40 font-bold' : 'hover:bg-slate-100 dark:hover:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+                      isSelected ? 'bg-[var(--color-gold-accent)]/18 text-[var(--color-text-primary)] border border-[var(--color-gold-accent)]/40 font-bold' : 'hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)]'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-purple-500 shrink-0">
+                      <div className="p-2 rounded-xl bg-[var(--color-surface-card-hover)] text-purple-400 shrink-0">
                         <Icon size={16} />
                       </div>
                       <div className="min-w-0 text-left">
-                        <p className="font-bold truncate">{item.title}</p>
-                        <p className="text-[10px] text-slate-400 font-mono truncate">{item.subtitle}</p>
+                        <p className="font-bold truncate text-[var(--color-text-primary)]">{item.title}</p>
+                        <p className="text-[10px] text-[var(--color-text-muted)] font-mono truncate">{item.subtitle}</p>
                       </div>
                     </div>
-                    <ArrowRight size={14} className="text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
+                    <ArrowRight size={14} className="text-[var(--color-text-muted)] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
                   </button>
                 );
               })}
@@ -1017,8 +1017,8 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
           )}
 
           {!loading && catBrandResults.length > 0 && (
-            <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <p className="px-3 py-1 text-[11px] font-mono font-bold text-slate-400 uppercase tracking-widest">
+            <div className="space-y-1 pt-2 border-t border-[var(--color-border-subtle)]">
+              <p className="px-3 py-1 text-[11px] font-mono font-bold text-[var(--color-text-muted)] uppercase tracking-widest">
                 Categories & Brands ({catBrandResults.length})
               </p>
               {catBrandResults.map((item, idx) => {
@@ -1032,19 +1032,19 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
                     onClick={item.action}
                     onMouseEnter={() => setSelectedIndex(globalIdx)}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-colors cursor-pointer group ${
-                      isSelected ? 'bg-[#D4AF37]/15 dark:bg-[#D4AF37]/20 text-slate-900 dark:text-white border border-[#D4AF37]/40 font-bold' : 'hover:bg-slate-100 dark:hover:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+                      isSelected ? 'bg-[var(--color-gold-accent)]/18 text-[var(--color-text-primary)] border border-[var(--color-gold-accent)]/40 font-bold' : 'hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)]'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-amber-500 shrink-0">
+                      <div className="p-2 rounded-xl bg-[var(--color-surface-card-hover)] text-[var(--color-gold-accent)] shrink-0">
                         <Icon size={16} />
                       </div>
                       <div className="min-w-0 text-left">
-                        <p className="font-bold truncate">{item.title}</p>
-                        <p className="text-[10px] text-slate-400 font-mono truncate">{item.subtitle}</p>
+                        <p className="font-bold truncate text-[var(--color-text-primary)]">{item.title}</p>
+                        <p className="text-[10px] text-[var(--color-text-muted)] font-mono truncate">{item.subtitle}</p>
                       </div>
                     </div>
-                    <ArrowRight size={14} className="text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
+                    <ArrowRight size={14} className="text-[var(--color-text-muted)] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
                   </button>
                 );
               })}
@@ -1052,8 +1052,8 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
           )}
 
           {!loading && actionResults.length > 0 && (
-            <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <p className="px-3 py-1 text-[11px] font-mono font-bold text-slate-400 uppercase tracking-widest">
+            <div className="space-y-1 pt-2 border-t border-[var(--color-border-subtle)]">
+              <p className="px-3 py-1 text-[11px] font-mono font-bold text-[var(--color-text-muted)] uppercase tracking-widest">
                 Quick Actions ({actionResults.length})
               </p>
               {actionResults.map((item, idx) => {
@@ -1067,19 +1067,19 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
                     onClick={item.action}
                     onMouseEnter={() => setSelectedIndex(globalIdx)}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-colors cursor-pointer group ${
-                      isSelected ? 'bg-[#D4AF37]/15 dark:bg-[#D4AF37]/20 text-slate-900 dark:text-white border border-[#D4AF37]/40 font-bold' : 'hover:bg-slate-100 dark:hover:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+                      isSelected ? 'bg-[var(--color-gold-accent)]/18 text-[var(--color-text-primary)] border border-[var(--color-gold-accent)]/40 font-bold' : 'hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)]'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-emerald-500 shrink-0">
+                      <div className="p-2 rounded-xl bg-[var(--color-surface-card-hover)] text-[var(--color-success-text)] shrink-0">
                         <Icon size={16} />
                       </div>
                       <div className="min-w-0 text-left">
-                        <p className="font-bold truncate">{item.title}</p>
-                        <p className="text-[10px] text-slate-400 font-mono truncate">{item.subtitle}</p>
+                        <p className="font-bold truncate text-[var(--color-text-primary)]">{item.title}</p>
+                        <p className="text-[10px] text-[var(--color-text-muted)] font-mono truncate">{item.subtitle}</p>
                       </div>
                     </div>
-                    <ArrowRight size={14} className="text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
+                    <ArrowRight size={14} className="text-[var(--color-text-muted)] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
                   </button>
                 );
               })}
@@ -1088,9 +1088,9 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
         </div>
 
         {/* Footer Hints */}
-        <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-950/80 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 shrink-0 font-mono">
+        <div className="px-4 py-2.5 bg-[var(--color-surface-card-hover)]/75 border-t border-[var(--color-border-subtle)] flex items-center justify-between text-[11px] text-[var(--color-text-muted)] shrink-0 font-mono">
           <span>↑↓ navigate · Enter open · Esc close</span>
-          <span className="text-[#D4AF37] font-bold">SAT Global Search Engine</span>
+          <span className="text-[var(--color-gold-accent)] font-bold">SAT Global Search Engine</span>
         </div>
       </div>
     </div>,

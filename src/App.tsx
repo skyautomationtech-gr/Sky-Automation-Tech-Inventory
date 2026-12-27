@@ -243,22 +243,27 @@ const CustomerTrackingLinksView = lazyWithRetry(
 );
 
 const RouteSkeleton: React.FC = () => (
-  <div className="space-y-4 animate-pulse p-2">
-    <div className="h-8 w-56 bg-slate-200 dark:bg-slate-800 rounded-xl" />
-    <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-      <div className="h-24 bg-slate-200 dark:bg-slate-800 rounded-2xl" />
-      <div className="h-24 bg-slate-200 dark:bg-slate-800 rounded-2xl" />
-      <div className="h-24 bg-slate-200 dark:bg-slate-800 rounded-2xl" />
-      <div className="h-24 bg-slate-200 dark:bg-slate-800 rounded-2xl" />
+  <div className="space-y-4 p-2">
+    <div className="h-8 w-56 sm-skeleton rounded-xl" />
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="h-24 sm-skeleton rounded-2xl" />
+      <div className="h-24 sm-skeleton rounded-2xl" />
+      <div className="h-24 sm-skeleton rounded-2xl" />
+      <div className="h-24 sm-skeleton rounded-2xl" />
     </div>
-    <div className="h-64 bg-slate-200 dark:bg-slate-800 rounded-2xl" />
+    <div className="h-64 sm-skeleton rounded-2xl" />
   </div>
 );
 
 const FullScreenLoader: React.FC<{ label?: string }> = ({ label = 'Loading...' }) => (
-  <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center">
-    <div className="w-10 h-10 border-4 border-amber-400 border-t-transparent rounded-full animate-spin mb-3" />
-    <p className="text-xs font-mono text-slate-400 uppercase tracking-widest">{label}</p>
+  <div className="sm-app-canvas dark min-h-screen bg-[#0f172b] flex flex-col justify-center items-center relative overflow-hidden">
+    <div aria-hidden="true" className="sm-dot-grid pointer-events-none fixed inset-0" />
+    <div aria-hidden="true" className="sm-ambient-orb-blue pointer-events-none fixed -top-32 -left-24 w-[440px] h-[440px] rounded-full" />
+    <div aria-hidden="true" className="sm-ambient-orb-gold pointer-events-none fixed -bottom-32 -right-20 w-[440px] h-[440px] rounded-full" />
+    <div className="relative z-10 flex flex-col items-center">
+      <div className="w-10 h-10 border-4 border-[#d4af37] border-t-transparent rounded-full animate-spin mb-3" />
+      <p className="text-xs font-mono text-[#94a3b8] uppercase tracking-widest">{label}</p>
+    </div>
   </div>
 );
 
@@ -1889,10 +1894,10 @@ function AppContent() {
 
   if (!isFirebaseConfigured) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center p-6 text-center">
-        <div className="max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-3">
-          <h2 className="text-lg font-bold text-white">Firebase Configuration Required</h2>
-          <p className="text-xs text-slate-400">
+      <div className="sm-app-canvas dark min-h-screen bg-[#0f172b] flex flex-col justify-center items-center p-6 text-center">
+        <div className="sm-glass-card max-w-md bg-[#151f36]/80 border border-white/10 rounded-2xl p-6 space-y-3">
+          <h2 className="text-lg font-bold text-[#e8ecf5]">Firebase Configuration Required</h2>
+          <p className="text-xs text-[#94a3b8]">
             Authentication and database services are not configured for this environment.
           </p>
         </div>
@@ -1903,14 +1908,14 @@ function AppContent() {
   // Fail-closed Firestore unreachable screen (never assumes any role)
   if (firebaseAuthed && auth?.currentUser && profileLoadError && !user) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center p-6 text-center">
-        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-xl">
+      <div className="sm-app-canvas dark min-h-screen bg-[#0f172b] flex flex-col justify-center items-center p-6 text-center">
+        <div className="sm-glass-card max-w-md w-full bg-[#151f36]/80 border border-white/10 rounded-2xl p-6 space-y-4 shadow-xl">
           <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto">
             <AlertTriangle size={24} />
           </div>
           <div className="space-y-1.5">
-            <h2 className="text-lg font-bold text-white">Unable to Verify Profile</h2>
-            <p className="text-xs text-slate-400 leading-relaxed">
+            <h2 className="text-lg font-bold text-[#e8ecf5]">Unable to Verify Profile</h2>
+            <p className="text-xs text-[#94a3b8] leading-relaxed">
               {profileLoadError}
             </p>
           </div>
@@ -1919,7 +1924,7 @@ function AppContent() {
               type="button"
               onClick={handleRetryProfileLoad}
               disabled={retryingProfile}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold cursor-pointer disabled:opacity-50"
+              className="sm-btn-press flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#d4af37] hover:bg-[#e6c35a] text-[#0f172b] text-xs font-bold cursor-pointer disabled:opacity-50"
             >
               <RefreshCw size={14} className={retryingProfile ? 'animate-spin' : ''} />
               {retryingProfile ? 'Retrying...' : 'Retry Loading Profile'}
@@ -1928,7 +1933,7 @@ function AppContent() {
               type="button"
               onClick={handleLogout}
               disabled={retryingProfile}
-              className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              className="px-4 py-2.5 rounded-xl bg-[#1c2944] hover:bg-[#233354] text-[#e8ecf5] text-xs font-semibold cursor-pointer disabled:opacity-50 border border-white/10"
             >
               Sign Out
             </button>
@@ -1973,7 +1978,7 @@ function AppContent() {
       }}
     >
       <TrackingSyncWarningBridge />
-      <div className="sm-app-canvas h-screen w-full max-w-full overflow-hidden bg-slate-100 dark:bg-[#0f172b] text-slate-800 dark:text-[#e8ecf5] flex flex-col lg:flex-row transition-colors">
+      <div className="sm-app-canvas h-screen w-full max-w-full overflow-hidden bg-[var(--color-bg-primary)] text-[var(--color-text-primary)] flex flex-col lg:flex-row transition-colors">
           {/* Global Subtle Dot-Grid Pattern & Two Drifting Ambient Gradient Glows */}
           <div aria-hidden="true" className="sm-dot-grid pointer-events-none fixed inset-0 z-0 overflow-hidden">
             <div className="sm-ambient-orb-blue absolute -top-36 -left-24 w-[520px] h-[520px] rounded-full" />
@@ -1982,7 +1987,7 @@ function AppContent() {
           
           {/* Sidebar Navigation */}
           <ErrorBoundary compact fallbackTitle="Sidebar failed to load" modulePath="src/components/Sidebar.tsx">
-            <Suspense fallback={<aside className="relative z-10 hidden lg:block w-64 shrink-0 bg-[#111a2e]/80 border-r border-white/8" />}>
+            <Suspense fallback={<aside className="relative z-10 hidden lg:block w-64 shrink-0 bg-[var(--glass-bg)] border-r border-[var(--color-border-subtle)]" />}>
               <Sidebar 
                 currentTab={currentTab} 
                 currentSubAction={currentSubAction}
@@ -2010,11 +2015,11 @@ function AppContent() {
           </ErrorBoundary>
 
           {/* Main Content Workspace */}
-          <div className="relative z-10 flex-1 flex flex-col h-full min-h-0 min-w-0 max-w-full bg-slate-50/70 dark:bg-transparent">
+          <div className="relative z-10 flex-1 flex flex-col h-full min-h-0 min-w-0 max-w-full bg-transparent">
             
             {/* Sticky Top Header Bar (Laptop & Mobile Glass Header) */}
             <ErrorBoundary compact fallbackTitle="Top header failed to load" modulePath="src/components/TopBar.tsx">
-              <Suspense fallback={<div className="h-14 border-b border-slate-200 dark:border-white/8 bg-white/75 dark:bg-[#111a2e]/70 backdrop-blur-md" />}>
+              <Suspense fallback={<div className="h-14 border-b border-[var(--color-border-subtle)] bg-[var(--glass-bg)] backdrop-blur-md" />}>
                 <TopBar 
                   currentTab={currentTab}
                 currentSubAction={currentSubAction}
@@ -2043,12 +2048,12 @@ function AppContent() {
             <main
               className={
                 currentTab === 'settings' && isUserSuperAdmin
-                  ? 'flex-1 flex flex-col min-h-0 overflow-hidden bg-slate-50/60 dark:bg-transparent w-full max-w-full min-w-0'
+                  ? 'flex-1 flex flex-col min-h-0 overflow-hidden bg-transparent w-full max-w-full min-w-0'
                   : (currentTab === 'finance' || isFinanceTabId(currentTab)) &&
                       isUserSuperAdmin &&
                       hasPermission(user, rolePermissions, 'finView')
                     ? 'flex-1 overflow-y-auto overflow-x-hidden p-0 fin-page-bg w-full max-w-full min-w-0'
-                    : 'flex-1 overflow-y-auto overflow-x-hidden p-3.5 md:p-5 lg:p-6 bg-slate-50/60 dark:bg-transparent w-full max-w-full min-w-0'
+                    : 'flex-1 overflow-y-auto overflow-x-hidden p-3.5 md:p-5 lg:p-6 bg-transparent w-full max-w-full min-w-0'
               }
             >
               <div
@@ -2095,7 +2100,7 @@ function AppContent() {
                     type="button"
                     aria-label="Dismiss circuit breaker notice"
                     onClick={() => setBreakerToastDismissed(true)}
-                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+                    className="p-1 rounded-lg text-slate-400 hover:text-[#e8ecf5] hover:bg-white/10 cursor-pointer shrink-0"
                   >
                     <X size={14} />
                   </button>
@@ -2111,7 +2116,7 @@ function AppContent() {
                         }).catch(() => {});
                       }
                     }}
-                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-[11px] flex items-center gap-1.5 cursor-pointer border border-slate-700"
+                    className="px-2.5 py-1.5 rounded-lg bg-[#1c2944] hover:bg-[#233354] text-[#e8ecf5] font-semibold text-[11px] flex items-center gap-1.5 cursor-pointer border border-white/10"
                   >
                     {breakerCopied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
                     <span>{breakerCopied ? 'Copied' : 'Copy details'}</span>
@@ -2124,7 +2129,7 @@ function AppContent() {
                       setBreakerToastDismissed(false);
                       setBreakerCopied(false);
                     }}
-                    className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg bg-[#d4af37] hover:bg-[#e6c35a] text-[#0f172b] font-bold text-[11px] cursor-pointer"
                   >
                     Re-arm Breaker
                   </button>
@@ -2134,14 +2139,14 @@ function AppContent() {
           })()}
 
           {isQuotaExceeded && (
-            <div className={`${currentTab === 'settings' && isUserSuperAdmin ? 'mx-4 mt-4 md:mx-6 lg:mx-8 shrink-0' : 'mb-6'} bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 flex items-center justify-between gap-3`}>
-              <p className="text-xs text-amber-700 dark:text-amber-300 font-medium">
+            <div className={`${currentTab === 'settings' && isUserSuperAdmin ? 'mx-4 mt-4 md:mx-6 lg:mx-8 shrink-0' : 'mb-6'} bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] rounded-xl p-4 flex items-center justify-between gap-3`}>
+              <p className="text-xs text-[var(--color-warning-text)] font-medium">
                 Firestore read quota notice detected. Cached session data is active where available.
               </p>
               <button
                 type="button"
                 onClick={() => setIsQuotaExceeded(false)}
-                className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg cursor-pointer"
+                className="px-3 py-1 bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] text-xs font-semibold rounded-lg cursor-pointer"
               >
                 Dismiss
               </button>
@@ -2150,8 +2155,8 @@ function AppContent() {
 
           {/* Loading Indicator - Desktop Only */}
           {dataLoading && (
-            <div className="hidden lg:flex fixed top-4 right-4 bg-slate-900 border border-amber-400/20 text-white font-mono text-sm px-3 py-1.5 rounded-lg items-center gap-2 shadow-lg z-50">
-              <div className="w-2.5 h-2.5 bg-amber-400 rounded-full animate-ping" />
+            <div className="hidden lg:flex fixed top-4 right-4 sm-glass-card border border-[#d4af37]/30 text-[var(--color-text-primary)] font-mono text-sm px-3 py-1.5 rounded-lg items-center gap-2 shadow-lg z-50">
+              <div className="w-2.5 h-2.5 bg-[#d4af37] rounded-full animate-ping" />
               SYNCHRONIZING RECONCILIATIONS...
             </div>
           )}
@@ -2464,9 +2469,9 @@ function AppContent() {
         {(currentTab === 'finance' || isFinanceTabId(currentTab)) && (() => {
           if (!isUserSuperAdmin || !hasPermission(user, rolePermissions, 'finView')) {
             return (
-              <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
-                <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
-                <p className="text-sm text-red-600 leading-relaxed">
+              <div className="sm-glass-card bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] rounded-2xl p-8 max-w-lg mx-auto text-center space-y-3 my-12">
+                <h2 className="text-base font-extrabold text-[var(--color-danger-text)] uppercase tracking-tight">Access Restricted</h2>
+                <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
                   Finance &amp; Treasury is restricted to Super Admin only.
                 </p>
               </div>
@@ -2533,9 +2538,9 @@ function AppContent() {
             </ErrorBoundary>
           </div>
           ) : (
-            <div className="bg-red-50 border border-red-200 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4 my-12 shadow-sm">
-              <h2 className="text-base font-extrabold text-red-800 uppercase tracking-tight">Access Restricted</h2>
-              <p className="text-sm text-red-600 leading-relaxed">
+            <div className="sm-glass-card bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] rounded-2xl p-8 max-w-lg mx-auto text-center space-y-3 my-12">
+              <h2 className="text-base font-extrabold text-[var(--color-danger-text)] uppercase tracking-tight">Access Restricted</h2>
+              <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
                 Company Settings is restricted to Super Admin only.
               </p>
             </div>

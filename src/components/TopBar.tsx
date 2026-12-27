@@ -129,7 +129,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <>
-      <header className="sticky top-0 z-30 h-14 w-full max-w-full box-border bg-white/85 dark:bg-[#111a2e]/78 backdrop-blur-xl border-b border-slate-200/85 dark:border-white/8 px-3.5 lg:px-5 flex items-center justify-between gap-2 lg:gap-3 transition-colors shadow-[0_4px_20px_rgba(2,6,23,0.16)] shrink-0">
+      <header className="sticky top-0 z-30 h-14 w-full max-w-full box-border bg-[var(--glass-bg)] backdrop-blur-xl border-b border-[var(--color-border-subtle)] px-3.5 lg:px-5 flex items-center justify-between gap-2 lg:gap-3 transition-colors shadow-[0_4px_20px_rgba(2,6,23,0.14)] shrink-0">
         
         {/* Left Zone: Mobile Menu + Page Title Only */}
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -137,7 +137,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenMobileSidebar}
-            className="sm-btn-press lg:hidden flex items-center justify-center w-9.5 h-9.5 rounded-xl bg-white/80 dark:bg-[#151f36]/80 border border-slate-200/90 dark:border-white/10 text-slate-700 dark:text-[#e8ecf5] hover:bg-slate-100 dark:hover:bg-[#1c2944] shadow-2xs shrink-0 cursor-pointer transition-colors"
+            className="sm-btn-press lg:hidden flex items-center justify-center w-9.5 h-9.5 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] shadow-2xs shrink-0 cursor-pointer transition-colors"
             aria-label="Open navigation menu"
             title="মেনু খুলুন"
           >
@@ -146,12 +146,12 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           {/* Page Title */}
           <div className="min-w-0 flex items-center gap-2">
-            <h2 className="text-base lg:text-lg font-semibold text-slate-900 dark:text-[#e8ecf5] tracking-tight truncate leading-tight whitespace-nowrap">
+            <h2 className="text-base lg:text-lg font-semibold text-[var(--color-text-primary)] tracking-tight truncate leading-tight whitespace-nowrap">
               {activePageTitle}
             </h2>
             {dataLoading && (
-              <span className="inline-flex items-center gap-1 text-[10px] text-amber-500 dark:text-amber-400 font-mono shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
+              <span className="inline-flex items-center gap-1 text-[10px] text-[var(--color-gold-accent)] font-mono shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-gold-accent)] animate-ping" />
                 Syncing
               </span>
             )}
@@ -164,13 +164,13 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={() => setIsSearchOpen(true)}
-            className="hidden xl:flex w-full min-w-[200px] h-9 px-3 rounded-xl bg-slate-100/90 dark:bg-[#151f36]/75 hover:bg-slate-200/70 dark:hover:bg-[#1c2944]/90 border border-slate-200/90 dark:border-white/8 hover:dark:border-[#d4af37]/35 text-slate-500 dark:text-[#94a3b8] text-xs items-center justify-between transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#d4af37]/40 group"
+            className="hidden xl:flex w-full min-w-[200px] h-9 px-3 rounded-xl bg-[var(--color-surface-card)]/75 hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] hover:border-[var(--color-gold-accent)]/40 text-[var(--color-text-muted)] text-xs items-center justify-between transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 group"
           >
             <div className="flex items-center gap-2 min-w-0 truncate">
-              <Search size={14} className="text-slate-400 dark:text-[#94a3b8] group-hover:text-[#d4af37] transition-colors shrink-0" />
+              <Search size={14} className="text-[var(--color-text-muted)] group-hover:text-[var(--color-gold-accent)] transition-colors shrink-0" />
               <span className="truncate">Search anything… (Ctrl+K)</span>
             </div>
-            <kbd className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold rounded-md bg-white dark:bg-[#0f172b]/80 text-slate-500 dark:text-[#94a3b8] border border-slate-200 dark:border-white/10 shrink-0 ml-2">
+            <kbd className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold rounded-md bg-[var(--color-bg-primary)] text-[var(--color-text-muted)] border border-[var(--color-border-primary)] shrink-0 ml-2">
               <span className="text-[11px]">⌘</span>K
             </kbd>
           </button>
@@ -179,7 +179,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={() => setIsSearchOpen(true)}
-            className="sm-btn-press xl:hidden flex items-center justify-center w-9 h-9 rounded-xl bg-slate-100 dark:bg-[#151f36]/80 border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-[#94a3b8] hover:text-slate-900 dark:hover:text-[#e8ecf5] hover:bg-slate-200 dark:hover:bg-[#1c2944] transition-colors cursor-pointer shrink-0"
+            className="sm-btn-press xl:hidden flex items-center justify-center w-9 h-9 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] transition-colors cursor-pointer shrink-0"
             title="Search anything… (Ctrl+K)"
             aria-label="Open global search"
           >

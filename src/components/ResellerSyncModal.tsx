@@ -134,30 +134,33 @@ export const ResellerSyncModal: React.FC<ResellerSyncModalProps> = ({
   const approvedProductsCount = products.filter(p => !p.archived && p.status !== 'pending').length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-100 overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-200">
-        
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-overlay)] backdrop-blur-sm p-4 overflow-y-auto">
+      <div className="sm-modal-enter sm-glass-card w-full max-w-2xl rounded-2xl border border-[var(--glass-border)] shadow-2xl overflow-hidden my-8">
+
         {/* Header */}
-        <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-5 sm:p-6 text-white relative">
+        <div className="relative p-5 sm:p-6 bg-gradient-to-r from-[var(--color-surface-card)] via-[var(--color-surface-muted)] to-[var(--color-surface-card)] border-b border-[var(--color-border-primary)]">
           <button
             onClick={onClose}
-            className="absolute top-5 right-5 p-2 bg-white/10 hover:bg-white/20 rounded-full text-slate-300 hover:text-white transition-colors"
+            className="absolute top-4 right-4 p-2 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer sm-btn-press"
+            aria-label="Close"
           >
             <X size={18} />
           </button>
-          
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-indigo-500/20 border border-indigo-400/30 rounded-2xl text-indigo-400">
-              <RefreshCw size={24} className={isSyncing ? "animate-spin text-indigo-300" : ""} />
+
+          <div className="flex items-center gap-3 pr-10">
+            <div className="p-2.5 bg-gold-500/15 border border-gold-500/30 rounded-xl text-gold-500">
+              <RefreshCw size={22} className={isSyncing ? 'animate-spin' : ''} />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl font-black tracking-tight">Sky Inventory App Sync Integration</h2>
-                <span className="bg-emerald-500/20 text-emerald-300 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-400/30">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg sm:text-xl font-black tracking-tight text-[var(--color-text-primary)]">
+                  Sky Inventory App Sync Integration
+                </h2>
+                <span className="bg-[var(--color-success-bg)] text-[var(--color-success-text)] text-[10px] font-bold px-2 py-0.5 rounded-full border border-[var(--color-success-border)]">
                   Product-Only Channel
                 </span>
               </div>
-              <p className="text-xs text-slate-300 mt-1">
+              <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">
                 আলাদা Firebase প্রজেক্টের সাথে ইনভেন্টরির প্রোডাক্ট অটো-সিঙ্ক সেটিং
               </p>
             </div>
@@ -165,65 +168,67 @@ export const ResellerSyncModal: React.FC<ResellerSyncModalProps> = ({
         </div>
 
         {/* Strict Scope Guarantee Notice */}
-        <div className="bg-amber-50 p-4 border-b border-amber-100 flex items-start gap-3">
-          <ShieldCheck size={20} className="text-amber-600 shrink-0 mt-0.5" />
-          <div className="text-xs text-amber-900 space-y-1">
+        <div className="bg-[var(--color-warning-bg)] p-4 border-b border-[var(--color-warning-border)] flex items-start gap-3">
+          <ShieldCheck size={18} className="text-[var(--color-warning-text)] shrink-0 mt-0.5" />
+          <div className="text-xs text-[var(--color-warning-text)] space-y-1">
             <p className="font-bold">🔒 শুধুমাত্র প্রোডাক্ট ডাটা সিঙ্ক গ্যারান্টি (Strict Product-Only Privacy):</p>
-            <p className="text-amber-800 leading-relaxed">
-              এই ফিচারটি সক্রিয় করা হলে <strong>শুধুমাত্র প্রোডাক্টের তথ্য</strong> (নাম, ছবি, বিক্রয় মূল্য, পাইকারি মূল্য, কালার/সাইজ ভ্যারিয়েন্ট ও স্টক সংখ্যা) আপনার এক্সটার্নাল অ্যাপের ডাটাবেজে যাবে। 
-              <span className="font-bold text-amber-950 underline ml-1">আপনার কোনো ক্যাশ বিক্রয়, কাস্টমার লিস্ট, অর্ডার ভলিউম, ইনভয়েস বা ইনকাম-এক্সপেন্সের ডাটা পাঠানো হবে না।</span>
+            <p className="opacity-90 leading-relaxed">
+              এই ফিচারটি সক্রিয় করা হলে <strong>শুধুমাত্র প্রোডাক্টের তথ্য</strong> (নাম, ছবি, বিক্রয় মূল্য, পাইকারি মূল্য, কালার/সাইজ ভ্যারিয়েন্ট ও স্টক সংখ্যা) আপনার এক্সটার্নাল অ্যাপের ডাটাবেজে যাবে।
+              <span className="font-bold underline ml-1">আপনার কোনো ক্যাশ বিক্রয়, কাস্টমার লিস্ট, অর্ডার ভলিউম, ইনভয়েস বা ইনকাম-এক্সপেন্সের ডাটা পাঠানো হবে না।</span>
             </p>
           </div>
         </div>
 
         {/* Modal Body */}
-        <div className="p-5 sm:p-6 space-y-6 max-h-[70vh] overflow-y-auto">
+        <div className="p-5 sm:p-6 space-y-5 max-h-[70vh] overflow-y-auto">
 
           {/* Master Enable Toggle */}
-          <div className="flex items-center justify-between bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+          <div className="flex items-center justify-between gap-4 bg-[var(--color-surface-muted)] p-4 rounded-xl border border-[var(--color-border-primary)]">
             <div>
-              <h3 className="text-sm font-bold text-slate-800">Sky App-এ প্রোডাক্ট অটো-সিঙ্ক চালুকরণ</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <h3 className="text-sm font-bold text-[var(--color-text-primary)]">Sky App-এ প্রোডাক্ট অটো-সিঙ্ক চালুকরণ</h3>
+              <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">
                 ইনভেন্টরিতে নতুন প্রোডাক্ট এড বা আপডেট করলে সাথে সাথে এক্সটার্নাল অ্যাপে আপডেট হয়ে যাবে
               </p>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input 
-                type="checkbox" 
-                checked={config.enabled} 
-                onChange={(e) => setConfig({ ...config, enabled: e.target.checked })} 
+            <label className="relative inline-flex items-center cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={config.enabled}
+                onChange={(e) => setConfig({ ...config, enabled: e.target.checked })}
                 className="sr-only peer"
               />
-              <div className="w-11 h-6 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+              <div className="w-11 h-6 bg-[var(--color-border-primary)] peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-gold-500 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--color-text-primary)] after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-gold-500 peer-checked:after:bg-dark-bg"></div>
             </label>
           </div>
 
           {/* Configuration Settings Form */}
           <div className="space-y-4">
-            <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
-              <Database size={16} className="text-indigo-600" />
-              <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">Sky App Firebase Project Config</h4>
+            <div className="flex items-center gap-2 border-b border-[var(--color-border-subtle)] pb-2">
+              <Database size={15} className="text-gold-500" />
+              <h4 className="text-[11px] font-black uppercase tracking-wider text-[var(--color-text-secondary)]">
+                Sky App Firebase Project Config
+              </h4>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Secondary Firebase Project ID <span className="text-rose-500">*</span>
+                <label className="block text-xs font-bold text-[var(--color-text-secondary)] mb-1">
+                  Secondary Firebase Project ID <span className="text-[var(--color-danger-text)]">*</span>
                 </label>
                 <input
                   type="text"
                   placeholder="e.g. sky-inventory-app-123"
                   value={config.secondaryProjectId}
                   onChange={(e) => setConfig({ ...config, secondaryProjectId: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 font-mono focus:bg-white focus:border-indigo-500 focus:outline-hidden"
+                  className="w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-3 text-xs text-[var(--color-input-text)] placeholder-[var(--color-placeholder)] font-mono focus:border-[var(--color-focus-ring)] focus:ring-1 focus:ring-[var(--color-focus-ring)] focus:outline-hidden"
                 />
-                <p className="text-[10px] text-slate-400 mt-1">
+                <p className="text-[10px] text-[var(--color-text-muted)] mt-1">
                   আপনার Sky App-এর Firebase Project ID
                 </p>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-[var(--color-text-secondary)] mb-1">
                   External App Firestore Collection Name
                 </label>
                 <input
@@ -231,16 +236,16 @@ export const ResellerSyncModal: React.FC<ResellerSyncModalProps> = ({
                   placeholder="default: products"
                   value={config.secondaryCollectionName || 'products'}
                   onChange={(e) => setConfig({ ...config, secondaryCollectionName: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 font-mono focus:bg-white focus:border-indigo-500 focus:outline-hidden"
+                  className="w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-3 text-xs text-[var(--color-input-text)] placeholder-[var(--color-placeholder)] font-mono focus:border-[var(--color-focus-ring)] focus:ring-1 focus:ring-[var(--color-focus-ring)] focus:outline-hidden"
                 />
-                <p className="text-[10px] text-slate-400 mt-1">
-                  ডিফল্ট কালেকশন: <code className="bg-slate-100 px-1 py-0.5 rounded">products</code>
+                <p className="text-[10px] text-[var(--color-text-muted)] mt-1">
+                  ডিফল্ট কালেকশন: <code className="bg-[var(--color-surface-muted)] border border-[var(--color-border-subtle)] px-1 py-0.5 rounded text-[var(--color-text-primary)]">products</code>
                 </p>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-[var(--color-text-secondary)] mb-1">
                 (Optional) Custom Webhook / REST Endpoint URL
               </label>
               <input
@@ -248,33 +253,33 @@ export const ResellerSyncModal: React.FC<ResellerSyncModalProps> = ({
                 placeholder="https://sky-reseller.com/api/webhooks/product-sync"
                 value={config.webhookUrl || ''}
                 onChange={(e) => setConfig({ ...config, webhookUrl: e.target.value })}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 font-mono focus:bg-white focus:border-indigo-500 focus:outline-hidden"
+                className="w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-3 text-xs text-[var(--color-input-text)] placeholder-[var(--color-placeholder)] font-mono focus:border-[var(--color-focus-ring)] focus:ring-1 focus:ring-[var(--color-focus-ring)] focus:outline-hidden"
               />
-              <p className="text-[10px] text-slate-400 mt-1">
+              <p className="text-[10px] text-[var(--color-text-muted)] mt-1">
                 আপনার Reseller অ্যাপে যদি আলাদা REST API বা Webhook লিঙ্ক থাকে
               </p>
             </div>
 
             {/* Sync Options Toggles */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-              <label className="flex items-center gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200/60 cursor-pointer">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <label className="flex items-center gap-2.5 p-3 bg-[var(--color-surface-muted)] rounded-xl border border-[var(--color-border-subtle)] hover:border-[var(--color-border-primary)] cursor-pointer transition-colors">
                 <input
                   type="checkbox"
                   checked={config.syncPrices}
                   onChange={(e) => setConfig({ ...config, syncPrices: e.target.checked })}
-                  className="rounded text-indigo-600 focus:ring-indigo-500"
+                  className="rounded accent-gold-500"
                 />
-                <span className="text-xs font-semibold text-slate-700">বিক্রয় ও পাইকারি মূল্য সিঙ্ক করুন</span>
+                <span className="text-xs font-semibold text-[var(--color-text-primary)]">বিক্রয় ও পাইকারি মূল্য সিঙ্ক করুন</span>
               </label>
 
-              <label className="flex items-center gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200/60 cursor-pointer">
+              <label className="flex items-center gap-2.5 p-3 bg-[var(--color-surface-muted)] rounded-xl border border-[var(--color-border-subtle)] hover:border-[var(--color-border-primary)] cursor-pointer transition-colors">
                 <input
                   type="checkbox"
                   checked={config.syncStock}
                   onChange={(e) => setConfig({ ...config, syncStock: e.target.checked })}
-                  className="rounded text-indigo-600 focus:ring-indigo-500"
+                  className="rounded accent-gold-500"
                 />
-                <span className="text-xs font-semibold text-slate-700">লাইভ স্টক সংখ্যা ও ভ্যারিয়েন্ট সিঙ্ক করুন</span>
+                <span className="text-xs font-semibold text-[var(--color-text-primary)]">লাইভ স্টক সংখ্যা ও ভ্যারিয়েন্ট সিঙ্ক করুন</span>
               </label>
             </div>
           </div>
@@ -282,34 +287,34 @@ export const ResellerSyncModal: React.FC<ResellerSyncModalProps> = ({
           {/* Test connection & Feedback status */}
           {testStatus.message && (
             <div className={`p-3.5 rounded-xl border text-xs flex items-center gap-2.5 ${
-              testStatus.type === 'success' 
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-800' 
+              testStatus.type === 'success'
+                ? 'bg-[var(--color-success-bg)] border-[var(--color-success-border)] text-[var(--color-success-text)]'
                 : testStatus.type === 'error'
-                ? 'bg-rose-50 border-rose-200 text-rose-800'
-                : 'bg-indigo-50 border-indigo-200 text-indigo-800'
+                ? 'bg-[var(--color-danger-bg)] border-[var(--color-danger-border)] text-[var(--color-danger-text)]'
+                : 'bg-[var(--color-info-bg)] border-[var(--color-info-border)] text-[var(--color-info-text)]'
             }`}>
               {testStatus.type === 'success' ? (
-                <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+                <CheckCircle2 size={16} className="shrink-0" />
               ) : testStatus.type === 'error' ? (
-                <AlertCircle size={16} className="text-rose-600 shrink-0" />
+                <AlertCircle size={16} className="shrink-0" />
               ) : (
-                <RefreshCw size={16} className="animate-spin text-indigo-600 shrink-0" />
+                <RefreshCw size={16} className="animate-spin shrink-0" />
               )}
               <span className="font-medium">{testStatus.message}</span>
             </div>
           )}
 
           {/* Sync Actions Bar */}
-          <div className="bg-slate-900 text-white p-4 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] p-4 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
-                <Package size={16} className="text-indigo-400" />
-                <span className="text-xs font-black uppercase tracking-wider text-slate-200">
+                <Package size={15} className="text-gold-500" />
+                <span className="text-xs font-black uppercase tracking-wider text-[var(--color-text-primary)]">
                   Bulk Product Synchronization
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                আপনার সিস্টেমে বর্তমানে মোট <strong>{approvedProductsCount}</strong> টি একটিভ প্রোডাক্ট রয়েছে
+              <p className="text-[11px] text-[var(--color-text-secondary)] mt-0.5">
+                আপনার সিস্টেমে বর্তমানে মোট <strong className="text-[var(--color-text-primary)]">{approvedProductsCount}</strong> টি একটিভ প্রোডাক্ট রয়েছে
               </p>
             </div>
 
@@ -317,7 +322,7 @@ export const ResellerSyncModal: React.FC<ResellerSyncModalProps> = ({
               <button
                 type="button"
                 onClick={handleTestConnection}
-                className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold border border-slate-700 transition-colors flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2 bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] rounded-xl text-xs font-bold border border-[var(--color-border-primary)] transition-colors flex items-center gap-1.5 cursor-pointer sm-btn-press"
               >
                 <span>test কানেকশন</span>
               </button>
@@ -326,12 +331,12 @@ export const ResellerSyncModal: React.FC<ResellerSyncModalProps> = ({
                 type="button"
                 onClick={handleBulkSyncNow}
                 disabled={isSyncing || !config.enabled}
-                className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-2 transition-all cursor-pointer ${
+                className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-2 transition-all sm-btn-press ${
                   isSyncing
-                    ? 'bg-indigo-700 text-indigo-200 cursor-not-allowed'
+                    ? 'bg-gold-500/20 text-gold-500 border border-gold-500/30 cursor-not-allowed'
                     : !config.enabled
-                    ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                    : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 hover:from-emerald-400 hover:to-teal-400 shadow-lg shadow-emerald-500/20 active:scale-95'
+                    ? 'bg-[var(--color-surface-card)] text-[var(--color-text-disabled)] border border-[var(--color-border-subtle)] cursor-not-allowed'
+                    : 'bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg shadow-lg shadow-gold-500/20 cursor-pointer'
                 }`}
               >
                 <Sparkles size={14} />
@@ -343,10 +348,10 @@ export const ResellerSyncModal: React.FC<ResellerSyncModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="bg-slate-50 p-4 border-t border-slate-200/80 flex items-center justify-between">
-          <div className="text-[11px] text-slate-500 flex items-center gap-1">
+        <div className="bg-[var(--color-surface-muted)] p-4 border-t border-[var(--color-border-primary)] flex items-center justify-between gap-3">
+          <div className="text-[11px] text-[var(--color-text-secondary)] flex items-center gap-1">
             {savedSuccess && (
-              <span className="text-emerald-600 font-bold flex items-center gap-1 animate-in fade-in">
+              <span className="text-[var(--color-success-text)] font-bold flex items-center gap-1">
                 <Check size={14} /> সেটিংস সংরক্ষিত হয়েছে!
               </span>
             )}
@@ -358,14 +363,14 @@ export const ResellerSyncModal: React.FC<ResellerSyncModalProps> = ({
           <div className="flex items-center gap-2">
             <button
               onClick={onClose}
-              className="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+              className="px-4 py-2 bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] rounded-xl text-xs font-bold transition-colors cursor-pointer sm-btn-press"
             >
               বন্ধ করুন
             </button>
             <button
               onClick={handleSave}
               disabled={isSaving}
-              className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-600/20 transition-all cursor-pointer flex items-center gap-1.5"
+              className="px-5 py-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg rounded-xl text-xs font-bold shadow-md shadow-gold-500/20 transition-all cursor-pointer flex items-center gap-1.5 sm-btn-press disabled:opacity-60"
             >
               <Check size={14} />
               <span>সেটিংস সেভ করুন</span>

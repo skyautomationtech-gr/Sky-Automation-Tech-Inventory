@@ -85,28 +85,28 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ currentTab, currentSub
   return (
     <nav
       aria-label="Breadcrumb"
-      className={`flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium ${className}`}
+      className={`flex items-center gap-1.5 text-xs text-[var(--color-text-muted)] font-medium ${className}`}
     >
       <button
         type="button"
         onClick={() => onNavigate && onNavigate('dashboard')}
-        className="flex items-center gap-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors cursor-pointer group"
+        className="flex items-center gap-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer group"
         title="Go to Dashboard"
       >
-        <Home size={13} className="text-slate-400 group-hover:text-brand-gold transition-colors" />
+        <Home size={13} className="text-[var(--color-text-muted)] group-hover:text-[var(--color-gold-accent)] transition-colors" />
         <span className="hidden sm:inline">Home</span>
       </button>
 
-      <ChevronRight size={13} className="text-slate-300 dark:text-slate-600 shrink-0" />
+      <ChevronRight size={13} className="text-[var(--color-border-primary)] shrink-0" />
 
-      <span className="text-slate-400 dark:text-slate-500 truncate max-w-[140px] sm:max-w-none">
+      <span className="text-[var(--color-text-muted)] truncate max-w-[140px] sm:max-w-none">
         {meta.group}
       </span>
 
-      <ChevronRight size={13} className="text-slate-300 dark:text-slate-600 shrink-0" />
+      <ChevronRight size={13} className="text-[var(--color-border-primary)] shrink-0" />
 
-      <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
-        <CurrentIcon size={13} className="text-brand-gold shrink-0" />
+      <div className="flex items-center gap-1.5 font-bold text-[var(--color-text-primary)]">
+        <CurrentIcon size={13} className="text-[var(--color-gold-accent)] shrink-0" />
         <span className="truncate max-w-[180px] sm:max-w-none">{meta.label}</span>
       </div>
     </nav>

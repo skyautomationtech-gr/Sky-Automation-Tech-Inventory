@@ -38,10 +38,10 @@ export const Stepper: React.FC<StepperProps> = ({
                 className={`
                   w-8 h-8 rounded-full flex items-center justify-center font-mono font-bold text-xs transition-all duration-200 shrink-0
                   ${isCompleted 
-                    ? 'bg-[#D4AF37] text-slate-950 shadow-xs' 
+                    ? 'bg-[#d4af37] text-[#0f172b] shadow-xs' 
                     : isActive 
-                    ? 'bg-slate-900 text-[#D4AF37] dark:bg-slate-100 dark:text-slate-950 ring-2 ring-[#D4AF37] ring-offset-2 dark:ring-offset-slate-900' 
-                    : 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500'
+                    ? 'bg-[var(--color-surface-card-hover)] text-[#d4af37] ring-2 ring-[#d4af37] ring-offset-2 ring-offset-[var(--color-bg-primary)]' 
+                    : 'bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]'
                   }
                 `}
               >
@@ -51,16 +51,16 @@ export const Stepper: React.FC<StepperProps> = ({
                 <span
                   className={`text-xs font-semibold leading-tight ${
                     isActive
-                      ? 'text-slate-900 dark:text-slate-100 font-bold'
+                      ? 'text-[var(--color-text-primary)] font-bold'
                       : isCompleted
-                      ? 'text-slate-700 dark:text-slate-300'
-                      : 'text-slate-400 dark:text-slate-500'
+                      ? 'text-[var(--color-text-secondary)]'
+                      : 'text-[var(--color-text-muted)]'
                   }`}
                 >
                   {step.label}
                 </span>
                 {step.description && (
-                  <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                  <span className="text-[10px] text-[var(--color-text-muted)]">
                     {step.description}
                   </span>
                 )}
@@ -70,7 +70,7 @@ export const Stepper: React.FC<StepperProps> = ({
             {index < steps.length - 1 && (
               <div
                 className={`flex-1 h-0.5 mx-4 transition-colors duration-200 ${
-                  index < activeStep ? 'bg-[#D4AF37]' : 'bg-slate-200 dark:bg-slate-800'
+                  index < activeStep ? 'bg-[#d4af37]' : 'bg-[var(--color-border-primary)]'
                 }`}
               />
             )}
@@ -108,7 +108,7 @@ export function Tabs<T extends string | number = string>({
 }: TabsProps<T>) {
   if (variant === 'segmented') {
     return (
-      <div className={`inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#111a2e]/80 dark:border dark:border-white/8 soft-ui-inner ${className}`}>
+      <div className={`inline-flex items-center p-1 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-subtle)] soft-ui-inner ${className}`}>
         {tabs.map((tab) => {
           const isActive = tab.id === activeTab;
           return (
@@ -119,8 +119,8 @@ export function Tabs<T extends string | number = string>({
               className={`
                 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer select-none
                 ${isActive
-                  ? 'bg-white text-slate-900 dark:bg-[#1c2944] dark:text-[#e6c35a] dark:border dark:border-[#d4af37]/30 shadow-2xs font-bold'
-                  : 'text-slate-600 dark:text-[#94a3b8] hover:text-slate-900 dark:hover:text-[#e8ecf5]'
+                  ? 'bg-[var(--color-surface-card)] text-[var(--color-gold-accent)] border border-[#d4af37]/30 shadow-2xs font-bold'
+                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                 }
               `}
             >
@@ -128,7 +128,7 @@ export function Tabs<T extends string | number = string>({
               <span>{tab.label}</span>
               {tab.badge !== undefined && (
                 <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
-                  isActive ? 'bg-[#d4af37] text-[#0f172b] font-bold' : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-[#cbd5e1]'
+                  isActive ? 'bg-[#d4af37] text-[#0f172b] font-bold' : 'bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)]'
                 }`}>
                   {tab.badge}
                 </span>
@@ -142,7 +142,7 @@ export function Tabs<T extends string | number = string>({
 
   // Underline Tabs (Standard Desktop Structure)
   return (
-    <div className={`border-b border-slate-200 dark:border-white/8 flex items-center gap-5 ${className}`}>
+    <div className={`border-b border-[var(--color-border-primary)] flex items-center gap-5 ${className}`}>
       {tabs.map((tab) => {
         const isActive = tab.id === activeTab;
         return (
@@ -153,8 +153,8 @@ export function Tabs<T extends string | number = string>({
             className={`
               flex items-center gap-1.5 pb-2.5 pt-1 text-[13px] font-semibold transition-all duration-150 border-b-2 cursor-pointer select-none -mb-px
               ${isActive
-                ? 'border-[#d4af37] text-[#93741e] dark:text-[#e6c35a] font-bold'
-                : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-[#94a3b8] dark:hover:text-[#e8ecf5]'
+                ? 'border-[#d4af37] text-[var(--color-gold-accent)] font-bold'
+                : 'border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
               }
             `}
           >
@@ -162,7 +162,7 @@ export function Tabs<T extends string | number = string>({
             <span>{tab.label}</span>
             {tab.badge !== undefined && (
               <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
-                isActive ? 'bg-[#d4af37]/20 text-[#93741e] dark:text-[#e6c35a]' : 'bg-slate-100 dark:bg-white/8 text-slate-500 dark:text-[#94a3b8]'
+                isActive ? 'bg-[#d4af37]/20 text-[var(--color-gold-accent)]' : 'bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]'
               }`}>
                 {tab.badge}
               </span>
@@ -188,7 +188,7 @@ export interface BreadcrumbProps {
 
 export const Breadcrumb: React.FC<BreadcrumbProps> = ({ items, className = '' }) => {
   return (
-    <nav aria-label="Breadcrumb" className={`flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-[#94a3b8] ${className}`}>
+    <nav aria-label="Breadcrumb" className={`flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-muted)] ${className}`}>
       {items.map((item, index) => {
         const isLast = index === items.length - 1;
         return (
@@ -197,16 +197,16 @@ export const Breadcrumb: React.FC<BreadcrumbProps> = ({ items, className = '' })
               <button
                 type="button"
                 onClick={item.onClick}
-                className="hover:text-slate-900 dark:hover:text-[#e8ecf5] hover:underline cursor-pointer"
+                className="hover:text-[var(--color-text-primary)] hover:underline cursor-pointer"
               >
                 {item.label}
               </button>
             ) : (
-              <span className={isLast ? 'text-slate-900 dark:text-[#e8ecf5] font-semibold' : ''}>
+              <span className={isLast ? 'text-[var(--color-text-primary)] font-semibold' : ''}>
                 {item.label}
               </span>
             )}
-            {!isLast && <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-[#64748b] shrink-0" />}
+            {!isLast && <ChevronRight className="w-3.5 h-3.5 text-[var(--color-text-disabled)] shrink-0" />}
           </React.Fragment>
         );
       })}
@@ -254,12 +254,12 @@ export const Pagination: React.FC<PaginationProps> = ({
   };
 
   return (
-    <div className={`flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400 select-none ${className}`}>
+    <div className={`flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[var(--color-text-muted)] select-none ${className}`}>
       {totalItems !== undefined && pageSize !== undefined && (
         <div>
-          Showing <span className="font-semibold text-slate-800 dark:text-slate-200">{(currentPage - 1) * pageSize + 1}</span> to{' '}
-          <span className="font-semibold text-slate-800 dark:text-slate-200">{Math.min(currentPage * pageSize, totalItems)}</span> of{' '}
-          <span className="font-semibold text-slate-800 dark:text-slate-200">{totalItems}</span> results
+          Showing <span className="font-semibold text-[var(--color-text-primary)]">{(currentPage - 1) * pageSize + 1}</span> to{' '}
+          <span className="font-semibold text-[var(--color-text-primary)]">{Math.min(currentPage * pageSize, totalItems)}</span> of{' '}
+          <span className="font-semibold text-[var(--color-text-primary)]">{totalItems}</span> results
         </div>
       )}
 
@@ -268,7 +268,7 @@ export const Pagination: React.FC<PaginationProps> = ({
           type="button"
           disabled={currentPage === 1}
           onClick={() => onPageChange(currentPage - 1)}
-          className="h-7.5 px-2 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111a2e]/85 text-slate-700 dark:text-[#e8ecf5] hover:bg-slate-50 dark:hover:bg-[#1c2944] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center transition-colors"
+          className="h-7.5 px-2 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center transition-colors"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -276,7 +276,7 @@ export const Pagination: React.FC<PaginationProps> = ({
         {getPageNumbers().map((p, idx) => {
           if (p === '...') {
             return (
-              <span key={`dots-${idx}`} className="px-2 py-1 text-slate-400 dark:text-[#94a3b8]">
+              <span key={`dots-${idx}`} className="px-2 py-1 text-[var(--color-text-muted)]">
                 ...
               </span>
             );
@@ -291,7 +291,7 @@ export const Pagination: React.FC<PaginationProps> = ({
                 h-7.5 min-w-[30px] px-2 rounded-lg text-xs font-mono font-semibold transition-colors cursor-pointer
                 ${isCurrent
                   ? 'bg-[#d4af37] text-[#0f172b] font-bold shadow-[0_2px_10px_rgba(212,175,55,0.28)]'
-                  : 'border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111a2e]/85 text-slate-700 dark:text-[#e8ecf5] hover:bg-slate-50 dark:hover:bg-[#1c2944]'
+                  : 'border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)]'
                 }
               `}
             >
@@ -304,7 +304,7 @@ export const Pagination: React.FC<PaginationProps> = ({
           type="button"
           disabled={currentPage === totalPages}
           onClick={() => onPageChange(currentPage + 1)}
-          className="h-7.5 px-2 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111a2e]/85 text-slate-700 dark:text-[#e8ecf5] hover:bg-slate-50 dark:hover:bg-[#1c2944] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center transition-colors"
+          className="h-7.5 px-2 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center transition-colors"
         >
           <ChevronRight className="w-4 h-4" />
         </button>

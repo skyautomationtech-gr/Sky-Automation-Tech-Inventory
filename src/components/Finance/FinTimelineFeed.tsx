@@ -36,34 +36,40 @@ export interface FinTimelineFeedProps {
 
 function getRailColorClass(type: FinLedgerEntryType): string {
   if (type === 'income' || type === 'capital' || type === 'sale' || type === 'courier_settlement') {
-    return 'bg-emerald-500';
+    return 'bg-emerald-400';
   }
   if (type === 'expense' || type === 'supplier_payment') {
-    return 'bg-orange-500';
+    return 'bg-amber-400';
   }
-  if (type === 'loss' || type === 'reversal') {
-    return 'bg-rose-500';
+  if (type === 'loss') {
+    return 'bg-rose-400';
+  }
+  if (type === 'reversal') {
+    return 'bg-gold-400';
   }
   if (type === 'transfer' || type === 'advance') {
-    return 'bg-sky-500';
+    return 'bg-sky-400';
   }
-  return 'bg-slate-400 dark:bg-slate-500';
+  return 'bg-slate-400';
 }
 
-function getTypeTextClass(type: FinLedgerEntryType): string {
+function getTypeBadgeClass(type: FinLedgerEntryType): string {
   if (type === 'income' || type === 'capital' || type === 'sale' || type === 'courier_settlement') {
-    return 'text-emerald-700 dark:text-emerald-400';
+    return 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]';
   }
   if (type === 'expense' || type === 'supplier_payment') {
-    return 'text-orange-700 dark:text-orange-400';
+    return 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border-[var(--color-warning-border)]';
   }
-  if (type === 'loss' || type === 'reversal') {
-    return 'text-rose-700 dark:text-rose-400';
+  if (type === 'loss') {
+    return 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]';
+  }
+  if (type === 'reversal') {
+    return 'bg-gold-500/12 text-gold-300 border-gold-500/35';
   }
   if (type === 'transfer' || type === 'advance') {
-    return 'text-sky-700 dark:text-sky-400';
+    return 'bg-[var(--color-info-bg)] text-[var(--color-info-text)] border-[var(--color-info-border)]';
   }
-  return 'text-slate-600 dark:text-slate-400';
+  return 'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)]';
 }
 
 function getAmountPrefixAndTone(type: FinLedgerEntryType): {
@@ -71,15 +77,18 @@ function getAmountPrefixAndTone(type: FinLedgerEntryType): {
   toneClass: string;
 } {
   if (type === 'income' || type === 'capital' || type === 'sale' || type === 'courier_settlement') {
-    return { prefix: '+', toneClass: 'text-emerald-700 dark:text-emerald-400' };
+    return { prefix: '+', toneClass: 'text-[var(--color-success-text)]' };
   }
   if (type === 'expense' || type === 'loss' || type === 'supplier_payment') {
-    return { prefix: '−', toneClass: 'text-rose-700 dark:text-rose-400' };
+    return { prefix: '−', toneClass: 'text-[var(--color-danger-text)]' };
+  }
+  if (type === 'reversal') {
+    return { prefix: '', toneClass: 'text-gold-300' };
   }
   if (type === 'transfer' || type === 'advance') {
-    return { prefix: '', toneClass: 'text-sky-700 dark:text-sky-400' };
+    return { prefix: '', toneClass: 'text-[var(--color-info-text)]' };
   }
-  return { prefix: '', toneClass: 'text-slate-800 dark:text-slate-200' };
+  return { prefix: '', toneClass: 'text-[var(--color-text-primary)]' };
 }
 
 export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
@@ -151,7 +160,7 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
     return (
       <div className="space-y-2.5 p-3 sm:p-4">
         {[1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="h-16 rounded-2xl fin-skeleton" />
+          <div key={i} className="h-16 rounded-2xl sm-skeleton" />
         ))}
       </div>
     );
@@ -172,11 +181,11 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
           <section key={group.date} className="space-y-2">
             {/* Day Header */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-              <div className="inline-flex items-center gap-2 text-[12px] font-semibold text-slate-600 dark:text-slate-300">
-                <CalendarDays size={13} className="text-[#B89628] dark:text-[#E2C255] shrink-0" />
+              <div className="inline-flex items-center gap-2 text-[12px] font-semibold text-[var(--color-text-secondary)]">
+                <CalendarDays size={13} className="text-gold-400 shrink-0" />
                 <span>{formatGroupTitle(group.date)}</span>
-                <span className="text-slate-400 dark:text-slate-500">·</span>
-                <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 tabular-nums">
+                <span className="text-[var(--color-text-muted)]" aria-hidden="true">·</span>
+                <span className="text-[11px] font-normal text-[var(--color-text-muted)] tabular-nums">
                   {formatCountDisplay(group.items.length, numberFormat)}টি
                 </span>
               </div>
@@ -185,14 +194,14 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                 title="দিনের নিট (আয় − ব্যয় − লস)"
                 className="inline-flex items-center gap-1.5 text-[12px] tabular-nums"
               >
-                <span className="text-slate-500 dark:text-slate-400">দিনের নিট:</span>
+                <span className="text-[var(--color-text-muted)]">দিনের নিট:</span>
                 <span
                   className={`font-mono font-bold ${
                     group.dayNet === 0
-                      ? 'text-slate-700 dark:text-slate-300'
+                      ? 'text-[var(--color-text-secondary)]'
                       : netPos
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-rose-700 dark:text-rose-400'
+                      ? 'text-[var(--color-success-text)]'
+                      : 'text-[var(--color-danger-text)]'
                   }`}
                 >
                   {netPrefix}
@@ -203,7 +212,7 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
 
             {/* Day Glass Rows */}
             <div className="space-y-2">
-              {group.items.map((entry) => {
+              {group.items.map((entry, rowIdx) => {
                 const isExpanded = expandedId === entry.id;
                 const isReversed = reversedIds.has(entry.id) || Boolean(entry.reversedByEntryId);
                 const isReversal = entry.type === 'reversal' || Boolean(entry.reversesEntryId);
@@ -217,8 +226,9 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                 return (
                   <div
                     key={entry.id}
-                    className={`fin-glass-card fin-card-hover rounded-2xl overflow-hidden ${
-                      isReversed ? 'opacity-65' : ''
+                    style={{ '--sm-delay': `${Math.min(rowIdx * 24, 180)}ms` } as React.CSSProperties}
+                    className={`sm-glass-card fin-card-hover sm-stagger-item rounded-2xl overflow-hidden ${
+                      isReversed ? 'opacity-55 border-gold-500/20' : ''
                     }`}
                   >
                     {/* Main Interactive Row */}
@@ -226,7 +236,7 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                       type="button"
                       aria-expanded={isExpanded}
                       onClick={() => onToggleExpand(entry.id)}
-                      className="w-full text-left flex items-stretch gap-3 p-3 sm:px-4 sm:py-3 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                      className="w-full text-left flex items-stretch gap-3 p-3 sm:px-4 sm:py-2.5 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500"
                     >
                       {/* Colored Type Rail */}
                       <span
@@ -234,23 +244,33 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                         className={`w-1.5 rounded-full shrink-0 my-0.5 ${getRailColorClass(entry.type)}`}
                       />
 
-                      {/* Center Content: Description + Account Chip + Metadata */}
+                      {/* Center Content: Description + Type Badge + Account + Metadata */}
                       <div className="flex-1 min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <span className="text-[13.5px] sm:text-[14px] font-semibold text-slate-900 dark:text-white truncate max-w-full">
+                          <span
+                            className={`text-[13.5px] sm:text-[14px] font-semibold truncate max-w-full ${
+                              isReversed
+                                ? 'line-through text-[var(--color-text-muted)]'
+                                : 'text-[var(--color-text-primary)]'
+                            }`}
+                          >
                             {entry.description}
                           </span>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] sm:text-[12px]">
-                          <span className={`font-semibold ${getTypeTextClass(entry.type)}`}>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] sm:text-[11.5px]">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold border ${getTypeBadgeClass(
+                              entry.type
+                            )}`}
+                          >
                             {FIN_TYPE_LABELS_BN[entry.type] || entry.type}
                           </span>
 
                           {entry.category && (
                             <>
-                              <span className="text-slate-400" aria-hidden="true">·</span>
-                              <span className="text-slate-600 dark:text-slate-300 truncate max-w-[160px]">
+                              <span className="text-[var(--color-text-muted)]" aria-hidden="true">·</span>
+                              <span className="text-[var(--color-text-secondary)] truncate max-w-[160px]">
                                 {entry.category}
                               </span>
                             </>
@@ -261,13 +281,13 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                             accountNames.map((name, idx) => (
                               <span
                                 key={`${entry.id}_acc_${idx}`}
-                                className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-900/5 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-200/70 dark:border-slate-700/70"
+                                className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-white/[0.06] text-[var(--color-text-secondary)] border border-[var(--color-border-subtle)]"
                               >
                                 {name}
                               </span>
                             ))
                           ) : (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-900/5 dark:bg-white/10 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-white/[0.05] text-[var(--color-text-muted)] border border-[var(--color-border-subtle)]">
                               নন-ক্যাশ
                             </span>
                           )}
@@ -275,7 +295,11 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                           {metaFlags.map((flag) => (
                             <span
                               key={`${entry.id}_flag_${flag}`}
-                              className="text-[11px] text-slate-500 dark:text-slate-400"
+                              className={`text-[11px] ${
+                                flag === 'রিভার্সড'
+                                  ? 'text-gold-300 font-semibold'
+                                  : 'text-[var(--color-text-muted)]'
+                              }`}
                             >
                               · {flag}
                             </span>
@@ -288,14 +312,14 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                         <div
                           className={`text-[14px] sm:text-[15px] font-mono font-bold tabular-nums whitespace-nowrap ${
                             isReversed
-                              ? 'line-through text-slate-500 dark:text-slate-400'
+                              ? 'line-through text-[var(--color-text-muted)]'
                               : toneClass
                           }`}
                         >
                           {prefix}
                           {fmt(amountVal)}
                         </div>
-                        <span className="w-6 h-6 rounded-full flex items-center justify-center text-slate-400 dark:text-slate-500 bg-slate-900/4 dark:bg-white/5">
+                        <span className="w-6 h-6 rounded-full flex items-center justify-center text-[var(--color-text-muted)] bg-white/[0.06]">
                           {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                         </span>
                       </div>
@@ -303,31 +327,31 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
 
                     {/* Expanded Details Drawer: Dr/Cr, Reference & Actions */}
                     {isExpanded && (
-                      <div className="border-t border-slate-200/70 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-950/55 px-4 py-3 space-y-3 fin-enter">
+                      <div className="border-t border-[var(--color-border-subtle)] bg-dark-bg/65 px-4 py-3 space-y-3 sm-page-enter">
                         {/* Reference & Note Meta */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-600 dark:text-slate-400">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--color-text-muted)]">
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <span>
-                              রেফারেন্স: <code className="font-mono text-slate-800 dark:text-slate-200">{entry.id}</code>
+                              রেফারেন্স: <code className="font-mono text-[var(--color-text-primary)]">{entry.id}</code>
                             </span>
                             {entry.source?.preOrderNumber && (
-                              <span>অর্ডার: <strong className="font-mono">{entry.source.preOrderNumber}</strong></span>
+                              <span>অর্ডার: <strong className="font-mono text-[var(--color-text-primary)]">{entry.source.preOrderNumber}</strong></span>
                             )}
                             {entry.source?.customerName && (
-                              <span>গ্রাহক: {entry.source.customerName}</span>
+                              <span>গ্রাহক: <span className="text-[var(--color-text-secondary)]">{entry.source.customerName}</span></span>
                             )}
-                            <span>এন্ট্রিদাতা: {entry.createdByName}</span>
+                            <span>এন্ট্রিদাতা: <span className="text-[var(--color-text-secondary)]">{entry.createdByName}</span></span>
                           </div>
-                          <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                          <span className="font-mono font-semibold text-[var(--color-success-text)] tabular-nums">
                             Dr {fmt(entry.totalDebit)} = Cr {fmt(entry.totalCredit)}
                           </span>
                         </div>
 
                         {(entry.note || entry.reversalReason) && (
-                          <div className="text-[12px] text-slate-700 dark:text-slate-300 space-y-0.5">
+                          <div className="text-[12px] text-[var(--color-text-secondary)] space-y-0.5">
                             {entry.note && <div>নোট: {entry.note}</div>}
                             {entry.reversalReason && (
-                              <div className="text-rose-700 dark:text-rose-300">
+                              <div className="text-[var(--color-danger-text)]">
                                 রিভার্সের কারণ: {entry.reversalReason}
                               </div>
                             )}
@@ -335,7 +359,7 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                         )}
 
                         {/* Dr/Cr Breakdown Lines */}
-                        <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 divide-y divide-slate-100 dark:divide-slate-800/70">
+                        <div className="rounded-xl border border-[var(--color-border-primary)] bg-dark-card/85 divide-y divide-[var(--color-border-subtle)]">
                           {entry.lines.map((line, idx) => (
                             <div
                               key={`${entry.id}_dl_${idx}`}
@@ -344,27 +368,27 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                               <div className="min-w-0 flex items-center gap-2">
                                 <span
                                   title={`COA ${line.coaCode}`}
-                                  className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0"
+                                  className="font-mono text-[11px] text-[var(--color-text-muted)] shrink-0"
                                 >
                                   {line.coaCode}
                                 </span>
-                                <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                                <span className="font-medium text-[var(--color-text-primary)] truncate">
                                   {line.coaName}
                                 </span>
                                 {line.memo && (
-                                  <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[200px]">
+                                  <span className="text-[11px] text-[var(--color-text-muted)] truncate max-w-[200px]">
                                     · {line.memo}
                                   </span>
                                 )}
                               </div>
                               <div className="flex items-center gap-3 font-mono tabular-nums text-[12px] shrink-0">
                                 {line.debit > 0 && (
-                                  <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                                  <span className="font-semibold text-[var(--color-success-text)]">
                                     Dr {fmt(line.debit)}
                                   </span>
                                 )}
                                 {line.credit > 0 && (
-                                  <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                  <span className="font-semibold text-[var(--color-warning-text)]">
                                     Cr {fmt(line.credit)}
                                   </span>
                                 )}
@@ -380,7 +404,7 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onViewReceipt(entry)}
-                                className="fin-btn-motion inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                                className="sm-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] cursor-pointer"
                               >
                                 <FileImage size={13} />
                                 <span>রসিদ দেখুন</span>
@@ -390,7 +414,7 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onReverse(entry)}
-                                className="fin-btn-motion inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold bg-rose-500/12 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 border border-rose-300/60 dark:border-rose-700/60 cursor-pointer"
+                                className="sm-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] hover:opacity-90 border border-[var(--color-danger-border)] cursor-pointer"
                               >
                                 <RotateCcw size={13} />
                                 <span>Reverse</span>

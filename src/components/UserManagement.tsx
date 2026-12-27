@@ -946,26 +946,49 @@ export default function UserManagement({
   const pendingUsers = users.filter((u) => u.status === 'pending_approval' || u.status === 'rejected');
 
   return (
-    <div className="space-y-4 max-w-7xl mx-auto pb-12">
+    <div className="sm-page-enter space-y-4 max-w-7xl mx-auto pb-12">
       
-      {/* Top Header Strip - Standard Compact */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs">
+      {/* Top Header Strip */}
+      <div className="sm-glass-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-mono font-bold text-amber-600 uppercase tracking-wider bg-amber-50 px-2 py-0.5 rounded border border-amber-200/60">
-              Access & Security
+          <div className="flex items-center gap-2 flex-wrap">
+            <span
+              className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded border"
+              style={{
+                backgroundColor: 'var(--color-warning-bg)',
+                borderColor: 'var(--color-warning-border)',
+                color: 'var(--color-gold-accent)',
+              }}
+            >
+              Access &amp; Security
             </span>
-            <span className="text-[10px] font-mono font-bold bg-slate-900 text-amber-400 px-2 py-0.5 rounded">
+            <span
+              className="text-[10px] font-mono font-bold px-2 py-0.5 rounded border"
+              style={{
+                backgroundColor: 'var(--color-surface-muted)',
+                borderColor: 'var(--color-border-primary)',
+                color: 'var(--color-text-secondary)',
+              }}
+            >
               Level: {user.role.toUpperCase()}
             </span>
           </div>
-          <div className="flex items-center gap-2 mt-1">
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">Staff Registry & Permissions</h1>
-            <span className="text-xs font-mono font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full border border-slate-200">
+          <div className="flex items-center gap-2.5 mt-1.5 flex-wrap">
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight" style={{ color: 'var(--color-text-primary)' }}>
+              Staff Registry &amp; Permissions
+            </h1>
+            <span
+              className="text-xs font-mono font-bold tabular-nums px-2.5 py-0.5 rounded-full border"
+              style={{
+                backgroundColor: 'var(--color-surface-muted)',
+                borderColor: 'var(--color-border-primary)',
+                color: 'var(--color-text-secondary)',
+              }}
+            >
               {users.filter(u => u.status !== 'pending_approval' && u.status !== 'rejected').length} Operators
             </span>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-muted)' }}>
             Manage operator accounts, sub-brand scope isolation, and access status.
           </p>
         </div>
@@ -976,7 +999,7 @@ export default function UserManagement({
             type="button"
             onClick={() => void fetchUsersList()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs py-1.5 px-3 rounded-lg border border-slate-200 transition cursor-pointer disabled:opacity-50"
+            className="cs-btn-secondary min-h-[34px]! py-1.5! px-3!"
           >
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
             <span>Refresh</span>
@@ -986,10 +1009,15 @@ export default function UserManagement({
               type="button"
               onClick={handleCleanSatUserAccess}
               disabled={cleaningSatAccess}
-              className="inline-flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs py-1.5 px-3 rounded-lg border border-amber-200 transition cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 font-bold text-xs py-1.5 px-3 rounded-lg border transition cursor-pointer disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--color-warning-bg)',
+                borderColor: 'var(--color-warning-border)',
+                color: 'var(--color-warning-text)',
+              }}
             >
               <RefreshCw size={13} className={cleaningSatAccess ? 'animate-spin' : ''} />
-              <span>{cleaningSatAccess ? 'Cleaning...' : `Clean SAT Access (${usersWithLegacySatCount})`}</span>
+              <span className="font-mono tabular-nums">{cleaningSatAccess ? 'Cleaning...' : `Clean SAT Access (${usersWithLegacySatCount})`}</span>
             </button>
           )}
           {isSuperAdmin && (
@@ -1001,9 +1029,9 @@ export default function UserManagement({
                   void handleRunPasswordPurge('dry_run');
                 }
               }}
-              className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-1.5 px-3 rounded-lg border border-slate-200 transition cursor-pointer"
+              className="cs-btn-secondary min-h-[34px]! py-1.5! px-3!"
             >
-              <KeyRound size={13} className="text-slate-500" />
+              <KeyRound size={13} style={{ color: 'var(--color-gold-accent)' }} />
               <span>{showPasswordPurgeModal ? 'Hide Purge Tool' : 'Purge Stored Passwords'}</span>
             </button>
           )}
@@ -1011,7 +1039,7 @@ export default function UserManagement({
           {isSuperAdmin && (
             <button
               onClick={() => setShowAddForm(true)}
-              className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-amber-400 font-bold text-xs py-1.5 px-3 rounded-lg shadow-xs transition cursor-pointer"
+              className="cs-btn-primary min-h-[34px]! py-1.5! px-3.5!"
             >
               <UserPlus size={13} />
               <span>Add Staff</span>
@@ -1020,62 +1048,104 @@ export default function UserManagement({
         </div>
       </div>
 
-      {/* Metrics Row - Standard Compact */}
+      {/* Metrics Row - Bento KPI Tiles */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <div className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+        <div className="sm-glass-card p-3.5 rounded-2xl flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">Total Operators</span>
-            <span className="text-base font-black text-slate-900 font-mono">
+            <span className="text-[10px] font-mono font-bold uppercase block" style={{ color: 'var(--color-text-muted)' }}>
+              Total Operators
+            </span>
+            <span className="text-lg font-black font-mono tabular-nums" style={{ color: 'var(--color-text-primary)' }}>
               {users.filter(u => u.status !== 'pending_approval' && u.status !== 'rejected').length}
             </span>
           </div>
-          <div className="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center font-mono text-xs">
-            <UserIcon size={14} />
+          <div
+            className="w-8 h-8 rounded-xl border flex items-center justify-center font-mono text-xs"
+            style={{
+              backgroundColor: 'var(--color-info-bg)',
+              borderColor: 'var(--color-info-border)',
+              color: 'var(--color-info-text)',
+            }}
+          >
+            <UserIcon size={15} />
           </div>
         </div>
 
-        <div className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+        <div className="sm-glass-card p-3.5 rounded-2xl flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">Active Accounts</span>
-            <span className="text-base font-black text-emerald-600 font-mono">
+            <span className="text-[10px] font-mono font-bold uppercase block" style={{ color: 'var(--color-text-muted)' }}>
+              Active Accounts
+            </span>
+            <span className="text-lg font-black font-mono tabular-nums" style={{ color: 'var(--color-success-text)' }}>
               {users.filter(u => u.active !== false && u.status !== 'pending_approval' && u.status !== 'rejected').length}
             </span>
           </div>
-          <div className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center font-mono text-xs">
-            <UserCheck size={14} />
+          <div
+            className="w-8 h-8 rounded-xl border flex items-center justify-center font-mono text-xs"
+            style={{
+              backgroundColor: 'var(--color-success-bg)',
+              borderColor: 'var(--color-success-border)',
+              color: 'var(--color-success-text)',
+            }}
+          >
+            <UserCheck size={15} />
           </div>
         </div>
 
-        <div className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+        <div className="sm-glass-card p-3.5 rounded-2xl flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">Locked / Suspended</span>
-            <span className="text-base font-black text-slate-600 font-mono">
+            <span className="text-[10px] font-mono font-bold uppercase block" style={{ color: 'var(--color-text-muted)' }}>
+              Locked / Suspended
+            </span>
+            <span className="text-lg font-black font-mono tabular-nums" style={{ color: 'var(--color-text-secondary)' }}>
               {users.filter(u => u.active === false && u.status !== 'pending_approval' && u.status !== 'rejected').length}
             </span>
           </div>
-          <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center font-mono text-xs">
-            <Lock size={14} />
+          <div
+            className="w-8 h-8 rounded-xl border flex items-center justify-center font-mono text-xs"
+            style={{
+              backgroundColor: 'var(--color-surface-muted)',
+              borderColor: 'var(--color-border-primary)',
+              color: 'var(--color-text-muted)',
+            }}
+          >
+            <Lock size={15} />
           </div>
         </div>
 
-        <div className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+        <div className="sm-glass-card p-3.5 rounded-2xl flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">Pending Approvals</span>
-            <span className={`text-base font-black font-mono ${pendingUsers.length > 0 ? 'text-amber-600' : 'text-slate-400'}`}>
+            <span className="text-[10px] font-mono font-bold uppercase block" style={{ color: 'var(--color-text-muted)' }}>
+              Pending Approvals
+            </span>
+            <span
+              className="text-lg font-black font-mono tabular-nums"
+              style={{ color: pendingUsers.length > 0 ? 'var(--color-warning-text)' : 'var(--color-text-muted)' }}
+            >
               {pendingUsers.length}
             </span>
           </div>
-          <div className="w-7 h-7 rounded-lg bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center font-mono text-xs">
-            <ShieldAlert size={14} />
+          <div
+            className="w-8 h-8 rounded-xl border flex items-center justify-center font-mono text-xs"
+            style={{
+              backgroundColor: 'var(--color-warning-bg)',
+              borderColor: 'var(--color-warning-border)',
+              color: 'var(--color-warning-text)',
+            }}
+          >
+            <ShieldAlert size={15} />
           </div>
         </div>
       </div>
 
       {/* Super Admin Security Tool: Purge Stored Passwords (Dry Run + Apply) */}
       {isSuperAdmin && showPasswordPurgeModal && (
-        <div className="bg-slate-900 text-slate-100 rounded-xl border border-amber-500/40 p-4 space-y-3 shadow-xs">
+        <div
+          className="sm-glass-card rounded-2xl border p-4 space-y-3"
+          style={{ borderColor: 'var(--color-warning-border)' }}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-amber-400 font-bold text-xs">
+            <div className="flex items-center gap-2 font-bold text-xs" style={{ color: 'var(--color-gold-accent)' }}>
               <KeyRound className="w-4 h-4" />
               <span>One-Time Security Tool: Purge Legacy Plaintext Passwords</span>
             </div>
@@ -1084,7 +1154,7 @@ export default function UserManagement({
                 type="button"
                 disabled={purgeRunning}
                 onClick={() => void handleRunPasswordPurge('dry_run')}
-                className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-700 transition cursor-pointer disabled:opacity-50"
+                className="cs-btn-secondary min-h-[30px]! py-1! px-3!"
               >
                 {purgeRunning ? 'Scanning...' : 'Scan (Dry Run)'}
               </button>
@@ -1092,34 +1162,37 @@ export default function UserManagement({
                 type="button"
                 disabled={purgeRunning || !purgeResult || purgeResult.affectedDocs === 0}
                 onClick={() => void handleRunPasswordPurge('apply')}
-                className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white transition cursor-pointer disabled:opacity-40"
+                className="cs-btn-danger min-h-[30px]! py-1! px-3!"
               >
                 Apply Purge
               </button>
             </div>
           </div>
-          <p className="text-[11px] text-slate-300 leading-relaxed">
+          <p className="text-[11px] leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
             Scans Firestore users, private profiles, and notifications for legacy plaintext password fields (customPassword, tempPassword, initialPassword, password) without ever reading or logging values.
           </p>
           {purgeResult && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-950/70 p-3 rounded-lg border border-slate-800 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 cs-sub-surface p-3 rounded-xl text-xs">
               <div>
-                <span className="text-[10px] text-slate-400 uppercase block">Mode</span>
-                <span className="font-mono font-bold text-amber-300">{purgeResult.mode.toUpperCase()}</span>
+                <span className="text-[10px] uppercase block" style={{ color: 'var(--color-text-muted)' }}>Mode</span>
+                <span className="font-mono font-bold" style={{ color: 'var(--color-gold-accent)' }}>{purgeResult.mode.toUpperCase()}</span>
               </div>
               <div>
-                <span className="text-[10px] text-slate-400 uppercase block">Docs Scanned</span>
-                <span className="font-mono font-bold">{purgeResult.scannedDocs}</span>
+                <span className="text-[10px] uppercase block" style={{ color: 'var(--color-text-muted)' }}>Docs Scanned</span>
+                <span className="font-mono font-bold tabular-nums" style={{ color: 'var(--color-text-primary)' }}>{purgeResult.scannedDocs}</span>
               </div>
               <div>
-                <span className="text-[10px] text-slate-400 uppercase block">Affected Docs</span>
-                <span className={`font-mono font-bold ${purgeResult.affectedDocs > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                <span className="text-[10px] uppercase block" style={{ color: 'var(--color-text-muted)' }}>Affected Docs</span>
+                <span
+                  className="font-mono font-bold tabular-nums"
+                  style={{ color: purgeResult.affectedDocs > 0 ? 'var(--color-danger-text)' : 'var(--color-success-text)' }}
+                >
                   {purgeResult.affectedDocs} ({purgeResult.fieldsFoundOrRemoved} fields)
                 </span>
               </div>
               <div>
-                <span className="text-[10px] text-slate-400 uppercase block">Field Keys</span>
-                <span className="font-mono text-[11px]">{purgeResult.fieldNames.join(', ') || 'None'}</span>
+                <span className="text-[10px] uppercase block" style={{ color: 'var(--color-text-muted)' }}>Field Keys</span>
+                <span className="font-mono text-[11px]" style={{ color: 'var(--color-text-secondary)' }}>{purgeResult.fieldNames.join(', ') || 'None'}</span>
               </div>
             </div>
           )}
@@ -1128,15 +1201,29 @@ export default function UserManagement({
 
       {/* One-time transient credential handoff notice (memory-only; never persisted) */}
       {createdCredentialNotice && (
-        <div className="bg-amber-50 border border-amber-300 text-amber-950 px-4 py-3 rounded-xl text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="space-y-0.5">
-            <p className="font-bold flex items-center gap-1.5">
-              <KeyRound size={14} className="text-amber-700" />
+        <div
+          className="border px-4 py-3 rounded-2xl text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+          style={{
+            backgroundColor: 'var(--color-warning-bg)',
+            borderColor: 'var(--color-warning-border)',
+            color: 'var(--color-text-primary)',
+          }}
+        >
+          <div className="space-y-1">
+            <p className="font-bold flex items-center gap-1.5" style={{ color: 'var(--color-warning-text)' }}>
+              <KeyRound size={14} />
               One-Time Account Handoff for {createdCredentialNotice.name} ({createdCredentialNotice.email})
             </p>
-            <p className="text-[11px] text-amber-800">
+            <p className="text-[11px]" style={{ color: 'var(--color-text-secondary)' }}>
               Temporary password (held in memory only — not stored in Firestore):{' '}
-              <span className="font-mono font-bold bg-white px-2 py-0.5 rounded border border-amber-300 select-all">
+              <span
+                className="font-mono font-bold px-2 py-0.5 rounded border select-all"
+                style={{
+                  backgroundColor: 'var(--color-surface-card)',
+                  borderColor: 'var(--color-warning-border)',
+                  color: 'var(--color-gold-accent)',
+                }}
+              >
                 {createdCredentialNotice.tempPassword}
               </span>
             </p>
@@ -1148,7 +1235,7 @@ export default function UserManagement({
                 void navigator.clipboard?.writeText(createdCredentialNotice.tempPassword);
                 setCopiedCredential(true);
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold hover:bg-amber-700 transition cursor-pointer"
+              className="cs-btn-primary min-h-[30px]! py-1! px-2.5!"
             >
               <Copy size={12} />
               <span>{copiedCredential ? 'Copied' : 'Copy Password'}</span>
@@ -1156,7 +1243,7 @@ export default function UserManagement({
             <button
               type="button"
               onClick={() => setCreatedCredentialNotice(null)}
-              className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold hover:bg-amber-100 transition cursor-pointer"
+              className="cs-btn-secondary min-h-[30px]! py-1! px-2.5!"
             >
               Dismiss
             </button>
@@ -1166,40 +1253,79 @@ export default function UserManagement({
 
       {/* Notifications */}
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2">
-          <AlertCircle size={14} className="text-red-500 shrink-0" />
+        <div
+          className="border px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2"
+          style={{
+            backgroundColor: 'var(--color-danger-bg)',
+            borderColor: 'var(--color-danger-border)',
+            color: 'var(--color-danger-text)',
+          }}
+        >
+          <AlertCircle size={14} className="shrink-0" />
           <span>{error}</span>
-          <button onClick={() => setError('')} className="ml-auto text-red-400 hover:text-red-600"><X size={12} /></button>
+          <button onClick={() => setError('')} className="ml-auto cursor-pointer hover:opacity-75" style={{ color: 'var(--color-danger-text)' }}>
+            <X size={12} />
+          </button>
         </div>
       )}
 
       {success && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2">
-          <CheckCircle2 size={14} className="text-emerald-500 shrink-0" />
+        <div
+          className="border px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2"
+          style={{
+            backgroundColor: 'var(--color-success-bg)',
+            borderColor: 'var(--color-success-border)',
+            color: 'var(--color-success-text)',
+          }}
+        >
+          <CheckCircle2 size={14} className="shrink-0" />
           <span>{success}</span>
-          <button onClick={() => setSuccess('')} className="ml-auto text-emerald-500 hover:text-emerald-700"><X size={12} /></button>
+          <button onClick={() => setSuccess('')} className="ml-auto cursor-pointer hover:opacity-75" style={{ color: 'var(--color-success-text)' }}>
+            <X size={12} />
+          </button>
         </div>
       )}
 
 
-      {/* ADD STAFF MODAL FORM (Standard Clean Modal) */}
+      {/* ADD STAFF MODAL FORM */}
       {showAddForm && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden animate-fade-in">
+        <div
+          className="fixed inset-0 z-50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          style={{ backgroundColor: 'var(--color-overlay)' }}
+        >
+          <div className="sm-glass-card sm-modal-enter rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
             {/* Modal Header */}
-            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
+            <div
+              className="px-5 py-3.5 border-b flex items-center justify-between"
+              style={{
+                borderColor: 'var(--color-border-subtle)',
+                backgroundColor: 'var(--color-surface-muted)',
+              }}
+            >
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="w-8 h-8 rounded-lg border flex items-center justify-center"
+                  style={{
+                    backgroundColor: 'var(--color-warning-bg)',
+                    borderColor: 'var(--color-warning-border)',
+                    color: 'var(--color-gold-accent)',
+                  }}
+                >
                   <UserPlus size={16} />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">Provision Operator Profile</h2>
-                  <p className="text-[11px] text-slate-500">Create login credentials and brand access rights</p>
+                  <h2 className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                    Provision Operator Profile
+                  </h2>
+                  <p className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
+                    Create login credentials and brand access rights
+                  </p>
                 </div>
               </div>
               <button 
                 onClick={() => setShowAddForm(false)}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition"
+                className="p-1.5 rounded-lg transition cursor-pointer hover:opacity-80"
+                style={{ color: 'var(--color-text-muted)' }}
               >
                 <X size={16} />
               </button>
@@ -1210,8 +1336,11 @@ export default function UserManagement({
               
               {/* Section 1: Basic Profile */}
               <div className="space-y-3">
-                <div className="flex items-center gap-1.5 pb-1.5 border-b border-slate-100 text-xs font-bold text-slate-800">
-                  <UserIcon size={14} className="text-amber-500" />
+                <div
+                  className="flex items-center gap-1.5 pb-1.5 border-b text-xs font-bold"
+                  style={{ borderColor: 'var(--color-border-subtle)', color: 'var(--color-text-primary)' }}
+                >
+                  <UserIcon size={14} style={{ color: 'var(--color-gold-accent)' }} />
                   <span>1. Basic Profile</span>
                 </div>
 
@@ -1219,7 +1348,13 @@ export default function UserManagement({
                   {/* Avatar Upload */}
                   <div className="shrink-0 flex flex-col items-center gap-1.5">
                     <div className="relative group">
-                      <div className="w-18 h-18 rounded-xl bg-slate-50 border-2 border-dashed border-slate-200 flex items-center justify-center overflow-hidden transition-all group-hover:border-amber-400">
+                      <div
+                        className="w-18 h-18 rounded-xl border-2 border-dashed flex items-center justify-center overflow-hidden transition-all"
+                        style={{
+                          backgroundColor: 'var(--color-surface-muted)',
+                          borderColor: 'var(--color-border-primary)',
+                        }}
+                      >
                         {photoPreview ? (
                           <img
                             src={photoPreview.startsWith('blob:') ? photoPreview : imgUrl(photoPreview, 'thumb')}
@@ -1227,10 +1362,16 @@ export default function UserManagement({
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <Camera size={24} className="text-slate-300" />
+                          <Camera size={24} style={{ color: 'var(--color-text-muted)' }} />
                         )}
                       </div>
-                      <label className="absolute -bottom-1 -right-1 bg-slate-900 text-white p-1 rounded-lg cursor-pointer shadow-sm hover:bg-amber-500 hover:text-slate-950 transition-all">
+                      <label
+                        className="absolute -bottom-1 -right-1 p-1 rounded-lg cursor-pointer shadow-sm transition-all"
+                        style={{
+                          backgroundColor: 'var(--color-gold-accent)',
+                          color: 'var(--color-gold-text-on-accent)',
+                        }}
+                      >
                         <PlusCircle size={13} />
                         <input
                           type="file"
@@ -1243,14 +1384,19 @@ export default function UserManagement({
                         <button
                           type="button"
                           onClick={handleClearOperatorPhoto}
-                          className="absolute -top-1 -right-1 bg-rose-600 text-white p-0.5 rounded-full cursor-pointer shadow"
+                          className="absolute -top-1 -right-1 p-0.5 rounded-full cursor-pointer shadow border"
+                          style={{
+                            backgroundColor: 'var(--color-danger-bg)',
+                            borderColor: 'var(--color-danger-border)',
+                            color: 'var(--color-danger-text)',
+                          }}
                           title="Remove photo"
                         >
                           <X size={10} />
                         </button>
                       )}
                     </div>
-                    <span className="text-[10px] font-bold text-slate-400 uppercase">
+                    <span className="text-[10px] font-bold uppercase font-mono tabular-nums" style={{ color: 'var(--color-text-muted)' }}>
                       {photoStatus === 'preparing'
                         ? 'Compressing...'
                         : photoStatus === 'uploading'
@@ -1264,21 +1410,31 @@ export default function UserManagement({
                         <button
                           type="button"
                           onClick={() => void startOperatorPhotoUpload(photoFile)}
-                          className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold cursor-pointer"
+                          className="px-1.5 py-0.5 rounded border font-bold cursor-pointer"
+                          style={{
+                            backgroundColor: 'var(--color-warning-bg)',
+                            borderColor: 'var(--color-warning-border)',
+                            color: 'var(--color-warning-text)',
+                          }}
                         >
                           Retry
                         </button>
                         <button
                           type="button"
                           onClick={handleClearOperatorPhoto}
-                          className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold cursor-pointer"
+                          className="px-1.5 py-0.5 rounded border font-bold cursor-pointer"
+                          style={{
+                            backgroundColor: 'var(--color-danger-bg)',
+                            borderColor: 'var(--color-danger-border)',
+                            color: 'var(--color-danger-text)',
+                          }}
                         >
                           Remove
                         </button>
                       </div>
                     )}
                     {photoError && (
-                      <span className="text-[9px] text-rose-600 max-w-[110px] text-center truncate" title={photoError}>
+                      <span className="text-[9px] max-w-[110px] text-center truncate" style={{ color: 'var(--color-danger-text)' }} title={photoError}>
                         {photoError}
                       </span>
                     )}
@@ -1287,7 +1443,7 @@ export default function UserManagement({
                   {/* Fields */}
                   <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      <label className="cs-label">
                         Full Name *
                       </label>
                       <input
@@ -1295,13 +1451,13 @@ export default function UserManagement({
                         required
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-amber-400"
+                        className="cs-input"
                         placeholder="Operator Name"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      <label className="cs-label">
                         Email Address *
                       </label>
                       <input
@@ -1309,13 +1465,13 @@ export default function UserManagement({
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-amber-400 font-mono"
+                        className="cs-input font-mono"
                         placeholder="operator@company.com"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      <label className="cs-label">
                         Phone Number *
                       </label>
                       <input
@@ -1323,7 +1479,7 @@ export default function UserManagement({
                         required
                         value={phoneNumber}
                         onChange={(e) => setPhoneNumber(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-amber-400"
+                        className="cs-input font-mono"
                         placeholder="017xxxxxxxx"
                       />
                     </div>
@@ -1333,25 +1489,37 @@ export default function UserManagement({
 
               {/* Section 2: Authority & Brand Scope */}
               <div className="space-y-3">
-                <div className="flex items-center gap-1.5 pb-1.5 border-b border-slate-100 text-xs font-bold text-slate-800">
-                  <Shield size={14} className="text-amber-500" />
-                  <span>2. Authority & Brand Access</span>
+                <div
+                  className="flex items-center gap-1.5 pb-1.5 border-b text-xs font-bold"
+                  style={{ borderColor: 'var(--color-border-subtle)', color: 'var(--color-text-primary)' }}
+                >
+                  <Shield size={14} style={{ color: 'var(--color-gold-accent)' }} />
+                  <span>2. Authority &amp; Brand Access</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                    <label className="cs-label">
                       Authority Role
                     </label>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <button
                         type="button"
                         onClick={() => setSelectedRole('staff')}
-                        className={`py-2 px-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 ${
+                        className="py-2 px-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
+                        style={
                           selectedRole === 'staff'
-                            ? 'bg-slate-900 border-slate-900 text-amber-400 shadow-2xs'
-                            : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
-                        }`}
+                            ? {
+                                backgroundColor: 'var(--color-gold-accent)',
+                                borderColor: 'var(--color-gold-accent)',
+                                color: 'var(--color-gold-text-on-accent)',
+                              }
+                            : {
+                                backgroundColor: 'var(--color-surface-card)',
+                                borderColor: 'var(--color-border-primary)',
+                                color: 'var(--color-text-secondary)',
+                              }
+                        }
                       >
                         <UserIcon size={13} />
                         <span>Staff</span>
@@ -1360,11 +1528,20 @@ export default function UserManagement({
                       <button
                         type="button"
                         onClick={() => setSelectedRole('manager')}
-                        className={`py-2 px-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 ${
+                        className="py-2 px-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
+                        style={
                           selectedRole === 'manager'
-                            ? 'bg-slate-900 border-slate-900 text-amber-400 shadow-2xs'
-                            : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
-                        }`}
+                            ? {
+                                backgroundColor: 'var(--color-gold-accent)',
+                                borderColor: 'var(--color-gold-accent)',
+                                color: 'var(--color-gold-text-on-accent)',
+                              }
+                            : {
+                                backgroundColor: 'var(--color-surface-card)',
+                                borderColor: 'var(--color-border-primary)',
+                                color: 'var(--color-text-secondary)',
+                              }
+                        }
                       >
                         <Briefcase size={13} />
                         <span>Manager</span>
@@ -1373,11 +1550,20 @@ export default function UserManagement({
                       <button
                         type="button"
                         onClick={() => setSelectedRole('reseller')}
-                        className={`py-2 px-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 ${
+                        className="py-2 px-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
+                        style={
                           selectedRole === 'reseller'
-                            ? 'bg-slate-900 border-slate-900 text-amber-400 shadow-2xs'
-                            : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
-                        }`}
+                            ? {
+                                backgroundColor: 'var(--color-gold-accent)',
+                                borderColor: 'var(--color-gold-accent)',
+                                color: 'var(--color-gold-text-on-accent)',
+                              }
+                            : {
+                                backgroundColor: 'var(--color-surface-card)',
+                                borderColor: 'var(--color-border-primary)',
+                                color: 'var(--color-text-secondary)',
+                              }
+                        }
                       >
                         <Users size={13} />
                         <span>Reseller</span>
@@ -1387,11 +1573,20 @@ export default function UserManagement({
                         type="button"
                         disabled={!isSuperAdmin}
                         onClick={() => setSelectedRole('admin')}
-                        className={`py-2 px-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 ${
+                        className="py-2 px-2.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
+                        style={
                           selectedRole === 'admin'
-                            ? 'bg-slate-900 border-slate-900 text-amber-400 shadow-2xs'
-                            : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300 disabled:opacity-40'
-                        }`}
+                            ? {
+                                backgroundColor: 'var(--color-gold-accent)',
+                                borderColor: 'var(--color-gold-accent)',
+                                color: 'var(--color-gold-text-on-accent)',
+                              }
+                            : {
+                                backgroundColor: 'var(--color-surface-card)',
+                                borderColor: 'var(--color-border-primary)',
+                                color: 'var(--color-text-secondary)',
+                              }
+                        }
                       >
                         <Shield size={13} />
                         <span>Admin</span>
@@ -1400,11 +1595,18 @@ export default function UserManagement({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                    <label className="cs-label">
                       Selling Sub-Brand Access Scope
                     </label>
                     {selectedRole === 'admin' ? (
-                      <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-semibold">
+                      <div
+                        className="p-2.5 rounded-lg border text-[11px] font-semibold"
+                        style={{
+                          backgroundColor: 'var(--color-warning-bg)',
+                          borderColor: 'var(--color-warning-border)',
+                          color: 'var(--color-warning-text)',
+                        }}
+                      >
                         Admins automatically receive access to all active &amp; future selling sub-brands ({allSellingBrandIds.join(', ')}).
                       </div>
                     ) : (
@@ -1416,11 +1618,20 @@ export default function UserManagement({
                               type="button"
                               key={brand.shortCode}
                               onClick={() => handleToggleBrandAccess(brand.shortCode, false)}
-                              className={`py-1.5 px-2.5 rounded-lg text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer ${
+                              className="py-1.5 px-2.5 rounded-lg text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer"
+                              style={
                                 isSelected
-                                  ? 'bg-teal-50 border-teal-400 text-teal-700 shadow-2xs'
-                                  : 'bg-white border-slate-200 text-slate-400 hover:border-slate-300'
-                              }`}
+                                  ? {
+                                      backgroundColor: 'var(--color-success-bg)',
+                                      borderColor: 'var(--color-success-border)',
+                                      color: 'var(--color-success-text)',
+                                    }
+                                  : {
+                                      backgroundColor: 'var(--color-surface-card)',
+                                      borderColor: 'var(--color-border-primary)',
+                                      color: 'var(--color-text-muted)',
+                                    }
+                              }
                             >
                               {isSelected ? <Check size={12} /> : <div className="w-3" />}
                               <span>{brand.name}</span>
@@ -1434,21 +1645,25 @@ export default function UserManagement({
                 </div>
 
                 {/* Overrides Toggle */}
-                <div className="bg-slate-50 rounded-xl border border-slate-200/80 overflow-hidden">
+                <div className="cs-sub-surface rounded-xl overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setShowAdvancedPerms(!showAdvancedPerms)}
-                    className="w-full flex items-center justify-between px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                    className="w-full flex items-center justify-between px-3 py-2.5 text-xs font-bold transition cursor-pointer hover:opacity-90"
+                    style={{ color: 'var(--color-text-primary)' }}
                   >
                     <div className="flex items-center gap-1.5">
-                      <SlidersHorizontal size={13} className="text-slate-400" />
+                      <SlidersHorizontal size={13} style={{ color: 'var(--color-gold-accent)' }} />
                       <span>Individual Permission Overrides</span>
                     </div>
                     {showAdvancedPerms ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                   </button>
 
                   {showAdvancedPerms && (
-                    <div className="p-3 pt-2 space-y-3 border-t border-slate-200/60 mt-1">
+                    <div
+                      className="p-3 pt-2.5 space-y-3 border-t"
+                      style={{ borderColor: 'var(--color-border-subtle)' }}
+                    >
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                         {CORE_PERMISSION_KEYS.map(({ key, label }) => {
                           const roleMap = rolePermsMatrix[selectedRole] || DEFAULT_PERMISSIONS[selectedRole] || DEFAULT_PERMISSIONS.staff;
@@ -1462,11 +1677,20 @@ export default function UserManagement({
                           return (
                             <label 
                               key={key}
-                              className={`p-2 rounded-lg border flex items-center justify-between text-[11px] font-medium transition cursor-pointer ${
+                              className="p-2 rounded-lg border flex items-center justify-between text-[11px] font-medium transition cursor-pointer"
+                              style={
                                 effective
-                                  ? 'bg-white border-teal-200 text-teal-800'
-                                  : 'bg-slate-100 border-slate-200 text-slate-400'
-                              }`}
+                                  ? {
+                                      backgroundColor: 'var(--color-success-bg)',
+                                      borderColor: 'var(--color-success-border)',
+                                      color: 'var(--color-success-text)',
+                                    }
+                                  : {
+                                      backgroundColor: 'var(--color-surface-card)',
+                                      borderColor: 'var(--color-border-subtle)',
+                                      color: 'var(--color-text-muted)',
+                                    }
+                              }
                             >
                               <span className="truncate mr-1">{label}</span>
                               <input 
@@ -1478,14 +1702,14 @@ export default function UserManagement({
                                     [key]: e.target.checked
                                   }));
                                 }}
-                                className="w-3.5 h-3.5 rounded border-slate-300 text-teal-600"
+                                className="w-3.5 h-3.5 rounded accent-[var(--color-gold-accent)]"
                               />
                             </label>
                           );
                         })}
                       </div>
-                      <div className="pt-2 border-t border-slate-200/70">
-                        <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-700 mb-2">
+                      <div className="pt-2 border-t" style={{ borderColor: 'var(--color-border-subtle)' }}>
+                        <p className="text-[10px] font-mono font-bold uppercase tracking-wider mb-2" style={{ color: 'var(--color-gold-accent)' }}>
                           Pre-Order Management Overrides
                         </p>
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -1499,9 +1723,20 @@ export default function UserManagement({
                               <label
                                 key={perm.key}
                                 title={perm.description}
-                                className={`p-2 rounded-lg border flex items-center justify-between text-[11px] font-medium transition cursor-pointer ${
-                                  effective ? 'bg-white border-amber-300 text-slate-900' : 'bg-slate-100 border-slate-200 text-slate-400'
-                                }`}
+                                className="p-2 rounded-lg border flex items-center justify-between text-[11px] font-medium transition cursor-pointer"
+                                style={
+                                  effective
+                                    ? {
+                                        backgroundColor: 'var(--color-warning-bg)',
+                                        borderColor: 'var(--color-warning-border)',
+                                        color: 'var(--color-text-primary)',
+                                      }
+                                    : {
+                                        backgroundColor: 'var(--color-surface-card)',
+                                        borderColor: 'var(--color-border-subtle)',
+                                        color: 'var(--color-text-muted)',
+                                      }
+                                }
                               >
                                 <span className="truncate mr-1">{perm.label}</span>
                                 <input
@@ -1513,15 +1748,15 @@ export default function UserManagement({
                                       [perm.key]: e.target.checked,
                                     }));
                                   }}
-                                  className="w-3.5 h-3.5 rounded border-slate-300 text-amber-600"
+                                  className="w-3.5 h-3.5 rounded accent-[var(--color-gold-accent)]"
                                 />
                               </label>
                             );
                           })}
                         </div>
                       </div>
-                      <div className="pt-2 border-t border-slate-200/70">
-                        <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-teal-700 mb-2">
+                      <div className="pt-2 border-t" style={{ borderColor: 'var(--color-border-subtle)' }}>
+                        <p className="text-[10px] font-mono font-bold uppercase tracking-wider mb-2" style={{ color: 'var(--color-success-text)' }}>
                           HR Management Overrides
                         </p>
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -1541,12 +1776,27 @@ export default function UserManagement({
                                 key={perm.key}
                                 title={perm.description}
                                 className={`p-2 rounded-lg border flex items-center justify-between text-[11px] font-medium transition ${
-                                  lockedSuperAdminOnly
-                                    ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
-                                    : effective
-                                    ? 'bg-white border-teal-300 text-slate-900 cursor-pointer'
-                                    : 'bg-slate-100 border-slate-200 text-slate-400 cursor-pointer'
+                                  lockedSuperAdminOnly ? 'cursor-not-allowed' : 'cursor-pointer'
                                 }`}
+                                style={
+                                  lockedSuperAdminOnly
+                                    ? {
+                                        backgroundColor: 'var(--color-surface-muted)',
+                                        borderColor: 'var(--color-border-subtle)',
+                                        color: 'var(--color-text-disabled)',
+                                      }
+                                    : effective
+                                    ? {
+                                        backgroundColor: 'var(--color-success-bg)',
+                                        borderColor: 'var(--color-success-border)',
+                                        color: 'var(--color-text-primary)',
+                                      }
+                                    : {
+                                        backgroundColor: 'var(--color-surface-card)',
+                                        borderColor: 'var(--color-border-subtle)',
+                                        color: 'var(--color-text-muted)',
+                                      }
+                                }
                               >
                                 <span className="truncate mr-1">
                                   {perm.label}
@@ -1563,7 +1813,7 @@ export default function UserManagement({
                                       [perm.key]: e.target.checked,
                                     }));
                                   }}
-                                  className="w-3.5 h-3.5 rounded border-slate-300 text-teal-600 disabled:opacity-40"
+                                  className="w-3.5 h-3.5 rounded accent-[var(--color-gold-accent)] disabled:opacity-40"
                                 />
                               </label>
                             );
@@ -1577,15 +1827,19 @@ export default function UserManagement({
 
               {/* Section 3: Employment Details (Optional) */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between pb-1.5 border-b border-slate-100 text-xs font-bold text-slate-800">
+                <div
+                  className="flex items-center justify-between pb-1.5 border-b text-xs font-bold"
+                  style={{ borderColor: 'var(--color-border-subtle)', color: 'var(--color-text-primary)' }}
+                >
                   <div className="flex items-center gap-1.5">
-                    <Briefcase size={14} className="text-amber-500" />
+                    <Briefcase size={14} style={{ color: 'var(--color-gold-accent)' }} />
                     <span>3. Employment Details</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowEmploymentInfo(!showEmploymentInfo)}
-                    className="text-[11px] font-bold text-amber-600 hover:text-amber-700 flex items-center gap-1"
+                    className="text-[11px] font-bold flex items-center gap-1 cursor-pointer hover:underline"
+                    style={{ color: 'var(--color-gold-accent)' }}
                   >
                     {showEmploymentInfo ? 'Hide Details' : 'Show Optional Details'}
                     {showEmploymentInfo ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
@@ -1595,32 +1849,32 @@ export default function UserManagement({
                 {showEmploymentInfo && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 animate-slide-down">
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      <label className="cs-label">
                         Joining Date
                       </label>
                       <input
                         type="date"
                         value={joiningDate}
                         onChange={(e) => setJoiningDate(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden"
+                        className="cs-input"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      <label className="cs-label">
                         Designation / Position
                       </label>
                       <input
                         type="text"
                         value={designation}
                         onChange={(e) => setDesignation(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden"
+                        className="cs-input"
                         placeholder="Sales Executive"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      <label className="cs-label">
                         Monthly Salary (৳)
                       </label>
                       <input
@@ -1628,46 +1882,46 @@ export default function UserManagement({
                         disabled={!isSuperAdmin}
                         value={salary}
                         onChange={(e) => setSalary(e.target.value === '' ? '' : Number(e.target.value))}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden disabled:opacity-50"
+                        className="cs-input font-mono tabular-nums"
                         placeholder="25000"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      <label className="cs-label">
                         NID / National ID
                       </label>
                       <input
                         type="text"
                         value={nidNumber}
                         onChange={(e) => setNidNumber(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden"
+                        className="cs-input font-mono"
                         placeholder="1995xxxxxxxxx"
                       />
                     </div>
 
                     <div className="sm:col-span-1">
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      <label className="cs-label">
                         Department
                       </label>
                       <input
                         type="text"
                         value={department}
                         onChange={(e) => setDepartment(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden"
+                        className="cs-input"
                         placeholder="e.g. Sales"
                       />
                     </div>
 
                     <div className="sm:col-span-1">
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      <label className="cs-label">
                         Address
                       </label>
                       <input
                         type="text"
                         value={address}
                         onChange={(e) => setAddress(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden"
+                        className="cs-input"
                         placeholder="Current or permanent address"
                       />
                     </div>
@@ -1677,14 +1931,17 @@ export default function UserManagement({
 
               {/* Section 4: Temporary Password & Security */}
               <div className="space-y-3">
-                <div className="flex items-center gap-1.5 pb-1.5 border-b border-slate-100 text-xs font-bold text-slate-800">
-                  <Lock size={14} className="text-amber-500" />
-                  <span>4. Temporary Password & Delivery</span>
+                <div
+                  className="flex items-center gap-1.5 pb-1.5 border-b text-xs font-bold"
+                  style={{ borderColor: 'var(--color-border-subtle)', color: 'var(--color-text-primary)' }}
+                >
+                  <Lock size={14} style={{ color: 'var(--color-gold-accent)' }} />
+                  <span>4. Temporary Password &amp; Delivery</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                    <label className="cs-label">
                       Temporary Password *
                     </label>
                     <div className="flex gap-1.5">
@@ -1694,13 +1951,14 @@ export default function UserManagement({
                           required
                           value={tempPassword}
                           onChange={(e) => setTempPassword(e.target.value)}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden font-mono"
+                          className="cs-input font-mono pr-8!"
                           placeholder="••••••••••••"
                         />
                         <button
                           type="button"
                           onClick={() => setShowPassword(!showPassword)}
-                          className="absolute top-2 right-2 text-slate-400 hover:text-slate-600"
+                          className="absolute top-2.5 right-2.5 cursor-pointer hover:opacity-80"
+                          style={{ color: 'var(--color-text-muted)' }}
                         >
                           {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
                         </button>
@@ -1709,7 +1967,7 @@ export default function UserManagement({
                         type="button"
                         onClick={generatePassword}
                         title="Generate strong password"
-                        className="px-2.5 py-1.5 bg-slate-100 text-slate-600 rounded-lg hover:bg-slate-200 transition text-xs font-bold"
+                        className="cs-btn-secondary px-2.5!"
                       >
                         <RefreshCw size={14} />
                       </button>
@@ -1717,16 +1975,16 @@ export default function UserManagement({
                   </div>
 
                   <div className="flex flex-col justify-center gap-2 pt-1">
-                    <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                    <div className="cs-sub-surface text-[11px] rounded-lg px-2.5 py-1.5" style={{ color: 'var(--color-text-muted)' }}>
                       Automated credential email delivery is disabled. Copy and share the temporary password securely after creation.
                     </div>
 
-                    <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs font-medium cursor-pointer" style={{ color: 'var(--color-text-secondary)' }}>
                       <input
                         type="checkbox"
                         checked={requirePasswordChange}
                         onChange={(e) => setRequirePasswordChange(e.target.checked)}
-                        className="w-4 h-4 rounded border-slate-300 text-amber-500 focus:ring-amber-500"
+                        className="w-4 h-4 rounded accent-[var(--color-gold-accent)]"
                       />
                       <span>Enforce password change on first login</span>
                     </label>
@@ -1735,24 +1993,49 @@ export default function UserManagement({
               </div>
 
               {/* Modal Footer */}
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+              <div
+                className="pt-3 border-t flex flex-wrap items-center justify-between gap-3"
+                style={{ borderColor: 'var(--color-border-subtle)' }}
+              >
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-500">Initial State:</span>
+                  <span className="text-xs font-bold" style={{ color: 'var(--color-text-muted)' }}>Initial State:</span>
                   <button
                     type="button"
                     onClick={() => setIsActiveAccount(true)}
-                    className={`py-1 px-2.5 rounded-lg text-xs font-bold transition ${
-                      isActiveAccount ? 'bg-teal-500 text-white shadow-2xs' : 'bg-slate-100 text-slate-500'
-                    }`}
+                    className="py-1 px-2.5 rounded-lg border text-xs font-bold transition cursor-pointer"
+                    style={
+                      isActiveAccount
+                        ? {
+                            backgroundColor: 'var(--color-success-bg)',
+                            borderColor: 'var(--color-success-border)',
+                            color: 'var(--color-success-text)',
+                          }
+                        : {
+                            backgroundColor: 'var(--color-surface-muted)',
+                            borderColor: 'var(--color-border-primary)',
+                            color: 'var(--color-text-muted)',
+                          }
+                    }
                   >
                     Active
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsActiveAccount(false)}
-                    className={`py-1 px-2.5 rounded-lg text-xs font-bold transition ${
-                      !isActiveAccount ? 'bg-red-500 text-white shadow-2xs' : 'bg-slate-100 text-slate-500'
-                    }`}
+                    className="py-1 px-2.5 rounded-lg border text-xs font-bold transition cursor-pointer"
+                    style={
+                      !isActiveAccount
+                        ? {
+                            backgroundColor: 'var(--color-danger-bg)',
+                            borderColor: 'var(--color-danger-border)',
+                            color: 'var(--color-danger-text)',
+                          }
+                        : {
+                            backgroundColor: 'var(--color-surface-muted)',
+                            borderColor: 'var(--color-border-primary)',
+                            color: 'var(--color-text-muted)',
+                          }
+                    }
                   >
                     Locked
                   </button>
@@ -1762,14 +2045,14 @@ export default function UserManagement({
                   <button
                     type="button"
                     onClick={() => setShowAddForm(false)}
-                    className="px-3 py-1.5 bg-slate-100 text-slate-600 font-bold text-xs rounded-lg hover:bg-slate-200 transition cursor-pointer"
+                    className="cs-btn-secondary"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={loading}
-                    className="px-4 py-1.5 bg-slate-900 text-amber-400 font-bold text-xs rounded-lg hover:bg-slate-800 transition flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shadow-xs"
+                    className="cs-btn-primary"
                   >
                     {loading ? <RefreshCw size={13} className="animate-spin" /> : <Send size={13} />}
                     <span>{loading ? 'Creating...' : 'Provision Staff'}</span>
@@ -1782,30 +2065,36 @@ export default function UserManagement({
         </div>
       )}
 
-      {/* REGISTRY TABLE CARD (Standard Compact Enterprise Table) */}
-      <div className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-hidden">
+      {/* REGISTRY / PERMISSIONS / PENDING CARD */}
+      <div className="sm-glass-card rounded-2xl overflow-hidden">
         
         {activeTab === 'registry' ? (
           <>
             {/* Filter Bar */}
-            <div className="p-3 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2.5 bg-slate-50/50">
+            <div
+              className="p-3.5 border-b flex flex-col sm:flex-row items-center justify-between gap-2.5"
+              style={{
+                borderColor: 'var(--color-border-subtle)',
+                backgroundColor: 'var(--color-surface-muted)',
+              }}
+            >
               <div className="relative w-full sm:w-64">
-                <Search className="absolute top-2 left-2.5 text-slate-400" size={13} />
+                <Search className="absolute top-2.5 left-3" size={13} style={{ color: 'var(--color-text-muted)' }} />
                 <input
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="Search name, email, ID..."
-                  className="w-full bg-white border border-slate-200 rounded-lg py-1 pl-7 pr-3 text-xs text-slate-800 focus:outline-hidden"
+                  className="cs-input min-h-[32px]! py-1! pl-8! pr-3!"
                 />
               </div>
 
               <div className="flex items-center gap-2 w-full sm:w-auto">
-                <Filter size={13} className="text-slate-400 hidden sm:inline" />
+                <Filter size={13} className="hidden sm:inline shrink-0" style={{ color: 'var(--color-text-muted)' }} />
                 <select
                   value={roleFilter}
                   onChange={(e) => setRoleFilter(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-lg py-1 px-2 text-xs text-slate-600 focus:outline-hidden cursor-pointer"
+                  className="cs-input min-h-[32px]! py-1! px-2.5! w-auto! cursor-pointer"
                 >
                   <option value="all">All Roles</option>
                   <option value="superadmin">Super Admin</option>
@@ -1818,7 +2107,7 @@ export default function UserManagement({
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-lg py-1 px-2 text-xs text-slate-600 focus:outline-hidden cursor-pointer"
+                  className="cs-input min-h-[32px]! py-1! px-2.5! w-auto! cursor-pointer"
                 >
                   <option value="all">All Statuses</option>
                   <option value="active">Active</option>
@@ -1827,246 +2116,535 @@ export default function UserManagement({
               </div>
             </div>
 
-            {/* Compact Table View */}
-            <div className="overflow-x-auto">
-              {filteredUsers.length === 0 ? (
-                <div className="py-8 text-center text-slate-400 italic text-xs">
-                  No matching operators found.
-                </div>
-              ) : (
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-100 text-slate-400 text-[11px] font-bold uppercase tracking-wider bg-slate-50/30">
-                      <th className="py-2.5 px-3.5">Operator & ID</th>
-                      <th className="py-2.5 px-3">Role</th>
-                      <th className="py-2.5 px-3">Sub-Brand Scope</th>
-                      <th className="py-2.5 px-3">Status</th>
-                      <th className="py-2.5 px-3.5 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
-                    {filteredUsers.map((u) => {
-                      const isUserActive = u.active !== false;
-                      const isCurrentEditing = editingUserId === u.id;
-                      
-                      return (
-                        <tr key={u.id} className="hover:bg-slate-50/60 transition">
-                          
-                          {/* Name / Email / ID */}
-                          <td className="py-2 px-3.5">
-                            <div className="flex items-center gap-2.5">
-                              <div className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
-                                u.role === 'superadmin' ? 'bg-amber-100 text-amber-800' :
-                                u.role === 'admin' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-700'
-                              }`}>
-                                {u.photoUrl ? (
-                                  <img
-                                    src={imgUrl(u.photoUrl, 'thumb')}
-                                    alt={u.name}
-                                    loading="lazy"
-                                    className="w-full h-full object-cover rounded-full"
-                                  />
-                                ) : (
-                                  u.name.charAt(0).toUpperCase()
-                                )}
-                              </div>
-                              <div className="min-w-0">
-                                <div className="font-bold text-slate-900 flex items-center gap-1.5 truncate">
-                                  <span>{u.name}</span>
-                                  {u.id === user.id && (
-                                    <span className="bg-slate-900 text-amber-400 font-mono text-[9px] px-1 py-0.2 rounded">
-                                      You
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-slate-400 font-mono text-[11px] truncate">{u.email}</div>
-                                {u.employeeId && (
-                                  <div className="text-[10px] font-mono font-bold text-slate-500">
-                                    ID: {u.employeeId}
-                                  </div>
-                                )}
-                              </div>
+            {/* Staff Registry Table & Responsive Mobile Cards */}
+            {filteredUsers.length === 0 ? (
+              <div className="py-10 text-center italic text-xs" style={{ color: 'var(--color-text-muted)' }}>
+                No matching operators found.
+              </div>
+            ) : (
+              <>
+                {/* Mobile Card View */}
+                <div className="md:hidden divide-y" style={{ borderColor: 'var(--color-border-subtle)' }}>
+                  {filteredUsers.map((u) => {
+                    const isUserActive = u.active !== false;
+                    const isCurrentEditing = editingUserId === u.id;
+                    const roleBadgeStyle =
+                      u.role === 'superadmin'
+                        ? { backgroundColor: 'var(--color-warning-bg)', borderColor: 'var(--color-warning-border)', color: 'var(--color-gold-accent)' }
+                        : u.role === 'admin'
+                        ? { backgroundColor: 'var(--color-info-bg)', borderColor: 'var(--color-info-border)', color: 'var(--color-info-text)' }
+                        : u.role === 'manager' || u.role === 'reseller'
+                        ? { backgroundColor: 'var(--color-success-bg)', borderColor: 'var(--color-success-border)', color: 'var(--color-success-text)' }
+                        : { backgroundColor: 'var(--color-surface-muted)', borderColor: 'var(--color-border-primary)', color: 'var(--color-text-secondary)' };
+
+                    return (
+                      <div key={u.id} className="p-3.5 space-y-2.5 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className="w-8 h-8 rounded-full border flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden"
+                              style={roleBadgeStyle}
+                            >
+                              {u.photoUrl ? (
+                                <img src={imgUrl(u.photoUrl, 'thumb')} alt={u.name} loading="lazy" className="w-full h-full object-cover" />
+                              ) : (
+                                u.name.charAt(0).toUpperCase()
+                              )}
                             </div>
-                          </td>
-
-                          {/* Role Column */}
-                          <td className="py-2 px-3">
-                            {isCurrentEditing ? (
-                              <div className="space-y-1.5">
-                                <select
-                                  value={editRole}
-                                  onChange={(e) => setEditRole(e.target.value as UserRole)}
-                                  className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs font-bold focus:outline-hidden"
-                                >
-                                  <option value="staff">Staff</option>
-                                  <option value="manager">Manager</option>
-                                  <option value="reseller">Reseller</option>
-                                  <option value="admin">Admin</option>
-                                  <option value="superadmin">Super Admin</option>
-                                </select>
+                            <div className="min-w-0">
+                              <div className="font-bold flex items-center gap-1.5 truncate" style={{ color: 'var(--color-text-primary)' }}>
+                                <span className="truncate">{u.name}</span>
+                                {u.id === user.id && (
+                                  <span
+                                    className="font-mono text-[9px] px-1.5 py-0.2 rounded border"
+                                    style={{
+                                      backgroundColor: 'var(--color-warning-bg)',
+                                      borderColor: 'var(--color-warning-border)',
+                                      color: 'var(--color-gold-accent)',
+                                    }}
+                                  >
+                                    You
+                                  </span>
+                                )}
                               </div>
-                            ) : (
-                              <div className="flex flex-col items-start gap-1">
-                                <span className={`inline-flex items-center gap-1 py-0.5 px-2 rounded-full font-bold text-[10px] ${
-                                  u.role === 'superadmin' ? 'bg-amber-100 text-amber-800 border border-amber-200' :
-                                  u.role === 'admin' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' :
-                                  u.role === 'manager' ? 'bg-purple-50 text-purple-700 border border-purple-200' :
-                                  u.role === 'reseller' ? 'bg-teal-50 text-teal-700 border border-teal-200' :
-                                  'bg-slate-100 text-slate-600'
-                                }`}>
-                                  <Shield size={10} />
-                                  {u.role === 'superadmin'
-                                    ? 'Super Admin'
-                                    : u.role === 'admin'
-                                    ? 'Admin'
-                                    : u.role === 'manager'
-                                    ? 'Manager'
-                                    : u.role === 'reseller'
-                                    ? 'Reseller'
-                                    : 'Staff'}
-                                </span>
-                              </div>
-                            )}
-                          </td>
+                              <div className="font-mono text-[11px] truncate" style={{ color: 'var(--color-text-muted)' }}>{u.email}</div>
+                              {u.employeeId && (
+                                <div className="text-[10px] font-mono font-bold" style={{ color: 'var(--color-text-secondary)' }}>
+                                  ID: {u.employeeId}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          <span
+                            className="inline-flex items-center gap-1 font-bold text-[11px] shrink-0"
+                            style={{ color: isUserActive ? 'var(--color-success-text)' : 'var(--color-text-muted)' }}
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full"
+                              style={{ backgroundColor: isUserActive ? 'var(--color-success-text)' : 'var(--color-text-muted)' }}
+                            />
+                            {isUserActive ? 'Active' : 'Locked'}
+                          </span>
+                        </div>
 
-                          {/* SubBrand Access Scope */}
-                          <td className="py-2 px-3">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          {isCurrentEditing ? (
+                            <select
+                              value={editRole}
+                              onChange={(e) => setEditRole(e.target.value as UserRole)}
+                              className="cs-input min-h-[28px]! py-0.5! px-2! w-auto! font-bold"
+                            >
+                              <option value="staff">Staff</option>
+                              <option value="manager">Manager</option>
+                              <option value="reseller">Reseller</option>
+                              <option value="admin">Admin</option>
+                              <option value="superadmin">Super Admin</option>
+                            </select>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 py-0.5 px-2 rounded-full border font-bold text-[10px]" style={roleBadgeStyle}>
+                              <Shield size={10} />
+                              {u.role === 'superadmin'
+                                ? 'Super Admin'
+                                : u.role === 'admin'
+                                ? 'Admin'
+                                : u.role === 'manager'
+                                ? 'Manager'
+                                : u.role === 'reseller'
+                                ? 'Reseller'
+                                : 'Staff'}
+                            </span>
+                          )}
+
+                          <div className="flex gap-1 flex-wrap">
                             {isCurrentEditing ? (
                               editRole === 'admin' || editRole === 'superadmin' ? (
-                                <span className="text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 py-0.5 px-2 rounded inline-block">
+                                <span
+                                  className="text-[10px] font-bold border py-0.5 px-2 rounded"
+                                  style={{
+                                    backgroundColor: 'var(--color-warning-bg)',
+                                    borderColor: 'var(--color-warning-border)',
+                                    color: 'var(--color-gold-accent)',
+                                  }}
+                                >
                                   All Selling Brands (Auto)
                                 </span>
                               ) : (
-                                <div className="flex gap-1 flex-wrap">
-                                  {activeSellingBrands.map((brand) => (
-                                    <button
-                                      type="button"
-                                      key={brand.shortCode}
-                                      onClick={() => handleToggleBrandAccess(brand.shortCode, true)}
-                                      className={`py-0.5 px-1.5 rounded text-[10px] font-bold border transition cursor-pointer ${
-                                        editBrandAccess.includes(brand.shortCode)
-                                          ? 'bg-teal-50 border-teal-400 text-teal-700'
-                                          : 'bg-white border-slate-200 text-slate-400'
-                                      }`}
-                                    >
-                                      {brand.shortCode}
-                                    </button>
-                                  ))}
-                                </div>
+                                activeSellingBrands.map((brand) => (
+                                  <button
+                                    type="button"
+                                    key={brand.shortCode}
+                                    onClick={() => handleToggleBrandAccess(brand.shortCode, true)}
+                                    className="py-0.5 px-1.5 rounded text-[10px] font-bold border transition cursor-pointer"
+                                    style={
+                                      editBrandAccess.includes(brand.shortCode)
+                                        ? {
+                                            backgroundColor: 'var(--color-success-bg)',
+                                            borderColor: 'var(--color-success-border)',
+                                            color: 'var(--color-success-text)',
+                                          }
+                                        : {
+                                            backgroundColor: 'var(--color-surface-card)',
+                                            borderColor: 'var(--color-border-primary)',
+                                            color: 'var(--color-text-muted)',
+                                          }
+                                    }
+                                  >
+                                    {brand.shortCode}
+                                  </button>
+                                ))
                               )
-                            ) : (
-                              <div className="flex gap-1 flex-wrap">
-                                {u.role === 'superadmin' || u.role === 'admin' ? (
-                                  <span className="text-[10px] font-bold bg-amber-50 text-amber-800 py-0.5 px-1.5 rounded border border-amber-200">
-                                    All Selling (Auto)
+                            ) : u.role === 'superadmin' || u.role === 'admin' ? (
+                              <span
+                                className="text-[10px] font-bold py-0.5 px-1.5 rounded border"
+                                style={{
+                                  backgroundColor: 'var(--color-warning-bg)',
+                                  borderColor: 'var(--color-warning-border)',
+                                  color: 'var(--color-gold-accent)',
+                                }}
+                              >
+                                All Selling (Auto)
+                              </span>
+                            ) : u.subBrandAccess && u.subBrandAccess.length > 0 ? (
+                              u.subBrandAccess.map((b) => {
+                                const meta = formatBrandBadgeMeta(b, activeSellingBrands);
+                                return (
+                                  <span key={b} style={meta.badgeStyle} className="text-[10px] font-mono font-bold border py-0.5 px-1.5 rounded">
+                                    {meta.shortLabel}
                                   </span>
-                                ) : u.subBrandAccess && u.subBrandAccess.length > 0 ? (
-                                  u.subBrandAccess.map((b) => {
-                                    const meta = formatBrandBadgeMeta(b, activeSellingBrands);
-                                    return (
-                                      <span
-                                        key={b}
-                                        style={meta.badgeStyle}
-                                        className="text-[10px] font-mono font-bold border py-0.5 px-1.5 rounded"
-                                      >
-                                        {meta.shortLabel}
-                                      </span>
-                                    );
-                                  })
-                                ) : (
-                                  <span className="text-[10px] italic text-red-500 font-bold">None</span>
-                                )}
-                              </div>
+                                );
+                              })
+                            ) : (
+                              <span className="text-[10px] italic font-bold" style={{ color: 'var(--color-danger-text)' }}>None</span>
                             )}
-                          </td>
+                          </div>
+                        </div>
 
-                          {/* Status */}
-                          <td className="py-2 px-3">
-                            <span className={`inline-flex items-center gap-1 font-bold text-[11px] ${
-                              isUserActive ? 'text-teal-600' : 'text-slate-400'
-                            }`}>
-                              <span className={`w-1.5 h-1.5 rounded-full ${isUserActive ? 'bg-teal-500' : 'bg-slate-400'}`} />
-                              {isUserActive ? 'Active' : 'Locked'}
-                            </span>
-                          </td>
-
-                          {/* Actions */}
-                          <td className="py-2 px-3.5 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {isCurrentEditing ? (
+                        <div className="flex items-center justify-end gap-1.5 pt-1">
+                          {isCurrentEditing ? (
+                            <>
+                              <button onClick={() => handleUpdateUserRoleAndAccess(u.id)} className="cs-btn-primary min-h-[28px]! py-1! px-2.5!">
+                                Save
+                              </button>
+                              <button onClick={() => setEditingUserId(null)} className="cs-btn-secondary min-h-[28px]! py-1! px-2!">
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              {isSuperAdmin && !isPermanentSuperAdminEmail(u.email) && (
                                 <>
-                                  <button
-                                    onClick={() => handleUpdateUserRoleAndAccess(u.id)}
-                                    className="py-1 px-2.5 bg-slate-900 text-amber-400 font-bold text-xs rounded hover:bg-slate-800 transition cursor-pointer"
-                                  >
-                                    Save
+                                  <button onClick={() => startEdit(u)} className="cs-btn-secondary min-h-[28px]! py-1! px-2.5!">
+                                    Edit
                                   </button>
-                                  <button
-                                    onClick={() => setEditingUserId(null)}
-                                    className="py-1 px-2 bg-slate-100 text-slate-600 font-bold text-xs rounded hover:bg-slate-200 transition cursor-pointer"
-                                  >
-                                    Cancel
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  {isSuperAdmin && !isPermanentSuperAdminEmail(u.email) && (
-                                    <>
-                                      <button
-                                        onClick={() => startEdit(u)}
-                                        className="py-1 px-2 text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded transition cursor-pointer"
-                                      >
-                                        Edit
-                                      </button>
-                                      {u.role !== 'superadmin' && (
-                                        <button
-                                          onClick={() => openOverridesModal(u)}
-                                          className="py-1 px-2 text-xs font-bold text-amber-700 hover:bg-amber-50 rounded transition cursor-pointer"
-                                          title="Manage per-user permission overrides"
-                                        >
-                                          Perms
-                                        </button>
-                                      )}
-                                    </>
-                                  )}
-
-                                  {isPermanentSuperAdminEmail(u.email) ? (
-                                    <span className="py-1 px-2 text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 rounded">
-                                      Permanent Owner
-                                    </span>
-                                  ) : u.id !== user.id && (
+                                  {u.role !== 'superadmin' && (
                                     <button
-                                      onClick={() => handleToggleUserActive(u)}
-                                      className={`py-1 px-2 text-xs font-bold rounded transition cursor-pointer ${
-                                        isUserActive
-                                          ? 'text-red-600 hover:bg-red-50'
-                                          : 'text-teal-600 hover:bg-teal-50'
-                                      }`}
+                                      onClick={() => openOverridesModal(u)}
+                                      className="py-1 px-2 text-xs font-bold rounded border cursor-pointer"
+                                      style={{
+                                        backgroundColor: 'var(--color-warning-bg)',
+                                        borderColor: 'var(--color-warning-border)',
+                                        color: 'var(--color-gold-accent)',
+                                      }}
                                     >
-                                      {isUserActive ? 'Lock' : 'Unlock'}
+                                      Perms
                                     </button>
                                   )}
                                 </>
                               )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
+                              {isPermanentSuperAdminEmail(u.email) ? (
+                                <span
+                                  className="py-1 px-2 text-[10px] font-bold border rounded"
+                                  style={{
+                                    backgroundColor: 'var(--color-warning-bg)',
+                                    borderColor: 'var(--color-warning-border)',
+                                    color: 'var(--color-gold-accent)',
+                                  }}
+                                >
+                                  Permanent Owner
+                                </span>
+                              ) : u.id !== user.id && (
+                                <button
+                                  onClick={() => handleToggleUserActive(u)}
+                                  className="py-1 px-2 text-xs font-bold rounded border cursor-pointer"
+                                  style={
+                                    isUserActive
+                                      ? {
+                                          backgroundColor: 'var(--color-danger-bg)',
+                                          borderColor: 'var(--color-danger-border)',
+                                          color: 'var(--color-danger-text)',
+                                        }
+                                      : {
+                                          backgroundColor: 'var(--color-success-bg)',
+                                          borderColor: 'var(--color-success-border)',
+                                          color: 'var(--color-success-text)',
+                                        }
+                                  }
+                                >
+                                  {isUserActive ? 'Lock' : 'Unlock'}
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table View */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr
+                        className="border-b text-[11px] font-bold uppercase tracking-wider"
+                        style={{
+                          backgroundColor: 'var(--color-table-header-bg)',
+                          borderColor: 'var(--color-border-subtle)',
+                          color: 'var(--color-text-muted)',
+                        }}
+                      >
+                        <th className="py-2.5 px-3.5">Operator &amp; ID</th>
+                        <th className="py-2.5 px-3">Role</th>
+                        <th className="py-2.5 px-3">Sub-Brand Scope</th>
+                        <th className="py-2.5 px-3">Status</th>
+                        <th className="py-2.5 px-3.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y text-xs" style={{ borderColor: 'var(--color-border-subtle)' }}>
+                      {filteredUsers.map((u) => {
+                        const isUserActive = u.active !== false;
+                        const isCurrentEditing = editingUserId === u.id;
+                        const roleBadgeStyle =
+                          u.role === 'superadmin'
+                            ? { backgroundColor: 'var(--color-warning-bg)', borderColor: 'var(--color-warning-border)', color: 'var(--color-gold-accent)' }
+                            : u.role === 'admin'
+                            ? { backgroundColor: 'var(--color-info-bg)', borderColor: 'var(--color-info-border)', color: 'var(--color-info-text)' }
+                            : u.role === 'manager' || u.role === 'reseller'
+                            ? { backgroundColor: 'var(--color-success-bg)', borderColor: 'var(--color-success-border)', color: 'var(--color-success-text)' }
+                            : { backgroundColor: 'var(--color-surface-muted)', borderColor: 'var(--color-border-primary)', color: 'var(--color-text-secondary)' };
+
+                        return (
+                          <tr key={u.id} className="transition hover:bg-[var(--color-table-row-hover)]">
+                            
+                            {/* Name / Email / ID */}
+                            <td className="py-2.5 px-3.5">
+                              <div className="flex items-center gap-2.5">
+                                <div
+                                  className="w-8 h-8 rounded-full border flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden"
+                                  style={roleBadgeStyle}
+                                >
+                                  {u.photoUrl ? (
+                                    <img
+                                      src={imgUrl(u.photoUrl, 'thumb')}
+                                      alt={u.name}
+                                      loading="lazy"
+                                      className="w-full h-full object-cover rounded-full"
+                                    />
+                                  ) : (
+                                    u.name.charAt(0).toUpperCase()
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="font-bold flex items-center gap-1.5 truncate" style={{ color: 'var(--color-text-primary)' }}>
+                                    <span>{u.name}</span>
+                                    {u.id === user.id && (
+                                      <span
+                                        className="font-mono text-[9px] px-1.5 py-0.2 rounded border"
+                                        style={{
+                                          backgroundColor: 'var(--color-warning-bg)',
+                                          borderColor: 'var(--color-warning-border)',
+                                          color: 'var(--color-gold-accent)',
+                                        }}
+                                      >
+                                        You
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="font-mono text-[11px] truncate" style={{ color: 'var(--color-text-muted)' }}>{u.email}</div>
+                                  {u.employeeId && (
+                                    <div className="text-[10px] font-mono font-bold" style={{ color: 'var(--color-text-secondary)' }}>
+                                      ID: {u.employeeId}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* Role Column */}
+                            <td className="py-2.5 px-3">
+                              {isCurrentEditing ? (
+                                <div className="space-y-1.5">
+                                  <select
+                                    value={editRole}
+                                    onChange={(e) => setEditRole(e.target.value as UserRole)}
+                                    className="cs-input min-h-[28px]! py-0.5! px-2! w-auto! font-bold"
+                                  >
+                                    <option value="staff">Staff</option>
+                                    <option value="manager">Manager</option>
+                                    <option value="reseller">Reseller</option>
+                                    <option value="admin">Admin</option>
+                                    <option value="superadmin">Super Admin</option>
+                                  </select>
+                                </div>
+                              ) : (
+                                <div className="flex flex-col items-start gap-1">
+                                  <span className="inline-flex items-center gap-1 py-0.5 px-2 rounded-full border font-bold text-[10px]" style={roleBadgeStyle}>
+                                    <Shield size={10} />
+                                    {u.role === 'superadmin'
+                                      ? 'Super Admin'
+                                      : u.role === 'admin'
+                                      ? 'Admin'
+                                      : u.role === 'manager'
+                                      ? 'Manager'
+                                      : u.role === 'reseller'
+                                      ? 'Reseller'
+                                      : 'Staff'}
+                                  </span>
+                                </div>
+                              )}
+                            </td>
+
+                            {/* SubBrand Access Scope */}
+                            <td className="py-2.5 px-3">
+                              {isCurrentEditing ? (
+                                editRole === 'admin' || editRole === 'superadmin' ? (
+                                  <span
+                                    className="text-[10px] font-bold border py-0.5 px-2 rounded inline-block"
+                                    style={{
+                                      backgroundColor: 'var(--color-warning-bg)',
+                                      borderColor: 'var(--color-warning-border)',
+                                      color: 'var(--color-gold-accent)',
+                                    }}
+                                  >
+                                    All Selling Brands (Auto)
+                                  </span>
+                                ) : (
+                                  <div className="flex gap-1 flex-wrap">
+                                    {activeSellingBrands.map((brand) => (
+                                      <button
+                                        type="button"
+                                        key={brand.shortCode}
+                                        onClick={() => handleToggleBrandAccess(brand.shortCode, true)}
+                                        className="py-0.5 px-1.5 rounded text-[10px] font-bold border transition cursor-pointer"
+                                        style={
+                                          editBrandAccess.includes(brand.shortCode)
+                                            ? {
+                                                backgroundColor: 'var(--color-success-bg)',
+                                                borderColor: 'var(--color-success-border)',
+                                                color: 'var(--color-success-text)',
+                                              }
+                                            : {
+                                                backgroundColor: 'var(--color-surface-card)',
+                                                borderColor: 'var(--color-border-primary)',
+                                                color: 'var(--color-text-muted)',
+                                              }
+                                        }
+                                      >
+                                        {brand.shortCode}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )
+                              ) : (
+                                <div className="flex gap-1 flex-wrap">
+                                  {u.role === 'superadmin' || u.role === 'admin' ? (
+                                    <span
+                                      className="text-[10px] font-bold py-0.5 px-1.5 rounded border"
+                                      style={{
+                                        backgroundColor: 'var(--color-warning-bg)',
+                                        borderColor: 'var(--color-warning-border)',
+                                        color: 'var(--color-gold-accent)',
+                                      }}
+                                    >
+                                      All Selling (Auto)
+                                    </span>
+                                  ) : u.subBrandAccess && u.subBrandAccess.length > 0 ? (
+                                    u.subBrandAccess.map((b) => {
+                                      const meta = formatBrandBadgeMeta(b, activeSellingBrands);
+                                      return (
+                                        <span
+                                          key={b}
+                                          style={meta.badgeStyle}
+                                          className="text-[10px] font-mono font-bold border py-0.5 px-1.5 rounded"
+                                        >
+                                          {meta.shortLabel}
+                                        </span>
+                                      );
+                                    })
+                                  ) : (
+                                    <span className="text-[10px] italic font-bold" style={{ color: 'var(--color-danger-text)' }}>None</span>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Status */}
+                            <td className="py-2.5 px-3">
+                              <span
+                                className="inline-flex items-center gap-1.5 font-bold text-[11px]"
+                                style={{ color: isUserActive ? 'var(--color-success-text)' : 'var(--color-text-muted)' }}
+                              >
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full"
+                                  style={{ backgroundColor: isUserActive ? 'var(--color-success-text)' : 'var(--color-text-muted)' }}
+                                />
+                                {isUserActive ? 'Active' : 'Locked'}
+                              </span>
+                            </td>
+
+                            {/* Actions */}
+                            <td className="py-2.5 px-3.5 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                {isCurrentEditing ? (
+                                  <>
+                                    <button
+                                      onClick={() => handleUpdateUserRoleAndAccess(u.id)}
+                                      className="cs-btn-primary min-h-[28px]! py-1! px-2.5!"
+                                    >
+                                      Save
+                                    </button>
+                                    <button
+                                      onClick={() => setEditingUserId(null)}
+                                      className="cs-btn-secondary min-h-[28px]! py-1! px-2!"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    {isSuperAdmin && !isPermanentSuperAdminEmail(u.email) && (
+                                      <>
+                                        <button
+                                          onClick={() => startEdit(u)}
+                                          className="py-1 px-2 text-xs font-bold rounded transition cursor-pointer hover:bg-[var(--color-surface-muted)]"
+                                          style={{ color: 'var(--color-text-secondary)' }}
+                                        >
+                                          Edit
+                                        </button>
+                                        {u.role !== 'superadmin' && (
+                                          <button
+                                            onClick={() => openOverridesModal(u)}
+                                            className="py-1 px-2 text-xs font-bold rounded transition cursor-pointer hover:opacity-80"
+                                            style={{
+                                              color: 'var(--color-gold-accent)',
+                                              backgroundColor: 'var(--color-warning-bg)',
+                                            }}
+                                            title="Manage per-user permission overrides"
+                                          >
+                                            Perms
+                                          </button>
+                                        )}
+                                      </>
+                                    )}
+
+                                    {isPermanentSuperAdminEmail(u.email) ? (
+                                      <span
+                                        className="py-1 px-2 text-[10px] font-bold border rounded"
+                                        style={{
+                                          backgroundColor: 'var(--color-warning-bg)',
+                                          borderColor: 'var(--color-warning-border)',
+                                          color: 'var(--color-gold-accent)',
+                                        }}
+                                      >
+                                        Permanent Owner
+                                      </span>
+                                    ) : u.id !== user.id && (
+                                      <button
+                                        onClick={() => handleToggleUserActive(u)}
+                                        className="py-1 px-2 text-xs font-bold rounded transition cursor-pointer hover:opacity-80"
+                                        style={{
+                                          color: isUserActive ? 'var(--color-danger-text)' : 'var(--color-success-text)',
+                                          backgroundColor: isUserActive ? 'var(--color-danger-bg)' : 'var(--color-success-bg)',
+                                        }}
+                                      >
+                                        {isUserActive ? 'Lock' : 'Unlock'}
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
           </>
         ) : activeTab === 'permissions' && isSuperAdmin ? (
           /* ROLE & PRE-ORDER PERMISSIONS MATRIX (/settings/rolePermissions) */
           <div className="p-4 sm:p-5 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b"
+              style={{ borderColor: 'var(--color-border-subtle)' }}
+            >
               <div>
-                <h2 className="text-sm font-bold text-slate-900">
+                <h2 className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
                   Role Permission Matrix (`/settings/rolePermissions`)
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-muted)' }}>
                   Configure default permissions for Admin, Manager, and Staff roles. Super Admin always retains full access. Individual users can also be customized via the Perms button.
                 </p>
               </div>
@@ -2074,7 +2652,7 @@ export default function UserManagement({
                 <button
                   type="button"
                   onClick={() => setRolePermsMatrix(mergeWithDefaultRolePermissions(null))}
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+                  className="cs-btn-secondary min-h-[32px]! py-1.5! px-3!"
                 >
                   Reset Defaults
                 </button>
@@ -2082,7 +2660,7 @@ export default function UserManagement({
                   type="button"
                   onClick={handleSaveRolePermsMatrix}
                   disabled={savingRolePerms}
-                  className="px-4 py-1.5 rounded-lg bg-slate-900 text-amber-400 hover:bg-slate-800 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                  className="cs-btn-primary min-h-[32px]! py-1.5! px-4!"
                 >
                   {savingRolePerms ? 'Saving...' : 'Save Permissions'}
                 </button>
@@ -2091,25 +2669,32 @@ export default function UserManagement({
 
             {/* Pre-Order Permissions Section */}
             <div className="space-y-2">
-              <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-amber-700">
+              <h3 className="text-xs font-mono font-bold uppercase tracking-wider" style={{ color: 'var(--color-gold-accent)' }}>
                 Pre-Order Management Permissions ({PRE_ORDER_PERMISSION_META.length})
               </h3>
-              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <div className="overflow-x-auto border rounded-xl" style={{ borderColor: 'var(--color-border-subtle)' }}>
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                    <tr
+                      className="border-b text-[11px] font-bold uppercase"
+                      style={{
+                        backgroundColor: 'var(--color-table-header-bg)',
+                        borderColor: 'var(--color-border-subtle)',
+                        color: 'var(--color-text-muted)',
+                      }}
+                    >
                       <th className="py-2.5 px-3.5">Permission</th>
                       <th className="py-2.5 px-3 text-center w-24">Admin</th>
                       <th className="py-2.5 px-3 text-center w-24">Manager</th>
                       <th className="py-2.5 px-3 text-center w-24">Staff</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
+                  <tbody className="divide-y text-xs" style={{ borderColor: 'var(--color-border-subtle)' }}>
                     {PRE_ORDER_PERMISSION_META.map((perm) => (
-                      <tr key={perm.key} className="hover:bg-slate-50/70">
+                      <tr key={perm.key} className="hover:bg-[var(--color-table-row-hover)]">
                         <td className="py-2.5 px-3.5">
-                          <div className="font-bold text-slate-900">{perm.label}</div>
-                          <div className="text-[11px] text-slate-500">{perm.description}</div>
+                          <div className="font-bold" style={{ color: 'var(--color-text-primary)' }}>{perm.label}</div>
+                          <div className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>{perm.description}</div>
                         </td>
                         {(['admin', 'manager', 'staff'] as const).map((roleKey) => {
                           const checked = Boolean(rolePermsMatrix[roleKey]?.[perm.key]);
@@ -2121,7 +2706,7 @@ export default function UserManagement({
                                 onChange={(e) =>
                                   handleToggleRoleMatrixPerm(roleKey, perm.key, e.target.checked)
                                 }
-                                className="w-4 h-4 rounded border-slate-300 text-amber-600 cursor-pointer"
+                                className="w-4 h-4 rounded accent-[var(--color-gold-accent)] cursor-pointer"
                               />
                             </td>
                           );
@@ -2135,23 +2720,30 @@ export default function UserManagement({
 
             {/* Existing Core Operational Permissions Section */}
             <div className="space-y-2">
-              <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-500">
+              <h3 className="text-xs font-mono font-bold uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
                 Inventory, Orders &amp; Invoices Permissions
               </h3>
-              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <div className="overflow-x-auto border rounded-xl" style={{ borderColor: 'var(--color-border-subtle)' }}>
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                    <tr
+                      className="border-b text-[11px] font-bold uppercase"
+                      style={{
+                        backgroundColor: 'var(--color-table-header-bg)',
+                        borderColor: 'var(--color-border-subtle)',
+                        color: 'var(--color-text-muted)',
+                      }}
+                    >
                       <th className="py-2.5 px-3.5">Permission</th>
                       <th className="py-2.5 px-3 text-center w-24">Admin</th>
                       <th className="py-2.5 px-3 text-center w-24">Manager</th>
                       <th className="py-2.5 px-3 text-center w-24">Staff</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
+                  <tbody className="divide-y text-xs" style={{ borderColor: 'var(--color-border-subtle)' }}>
                     {CORE_PERMISSION_KEYS.map(({ key, label }) => (
-                      <tr key={key} className="hover:bg-slate-50/70">
-                        <td className="py-2 px-3.5 font-semibold text-slate-800">{label}</td>
+                      <tr key={key} className="hover:bg-[var(--color-table-row-hover)]">
+                        <td className="py-2 px-3.5 font-semibold" style={{ color: 'var(--color-text-primary)' }}>{label}</td>
                         {(['admin', 'manager', 'staff'] as const).map((roleKey) => {
                           const checked = Boolean(rolePermsMatrix[roleKey]?.[key]);
                           return (
@@ -2162,7 +2754,7 @@ export default function UserManagement({
                                 onChange={(e) => {
                                   handleToggleRoleMatrixPerm(roleKey, key, e.target.checked);
                                 }}
-                                className="w-4 h-4 rounded border-slate-300 text-teal-600 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                className="w-4 h-4 rounded accent-[var(--color-gold-accent)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                               />
                             </td>
                           );
@@ -2176,32 +2768,39 @@ export default function UserManagement({
 
             {/* HR Management Permissions Section */}
             <div className="space-y-2">
-              <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-teal-700">
+              <h3 className="text-xs font-mono font-bold uppercase tracking-wider" style={{ color: 'var(--color-success-text)' }}>
                 HR Management Permissions ({HR_PERMISSION_META.length})
               </h3>
-              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <div className="overflow-x-auto border rounded-xl" style={{ borderColor: 'var(--color-border-subtle)' }}>
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                    <tr
+                      className="border-b text-[11px] font-bold uppercase"
+                      style={{
+                        backgroundColor: 'var(--color-table-header-bg)',
+                        borderColor: 'var(--color-border-subtle)',
+                        color: 'var(--color-text-muted)',
+                      }}
+                    >
                       <th className="py-2.5 px-3.5">Permission</th>
                       <th className="py-2.5 px-3 text-center w-24">Admin</th>
                       <th className="py-2.5 px-3 text-center w-24">Manager</th>
                       <th className="py-2.5 px-3 text-center w-24">Staff</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
+                  <tbody className="divide-y text-xs" style={{ borderColor: 'var(--color-border-subtle)' }}>
                     {HR_PERMISSION_META.map((perm) => (
-                      <tr key={perm.key} className="hover:bg-slate-50/70">
+                      <tr key={perm.key} className="hover:bg-[var(--color-table-row-hover)]">
                         <td className="py-2.5 px-3.5">
-                          <div className="font-bold text-slate-900 flex items-center gap-2">
+                          <div className="font-bold flex items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
                             <span>{perm.label}</span>
                             {perm.superAdminOnly && (
-                              <span className="text-[10px] font-mono uppercase tracking-wider text-amber-700">
+                              <span className="text-[10px] font-mono uppercase tracking-wider" style={{ color: 'var(--color-gold-accent)' }}>
                                 · Super Admin Only
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-500">{perm.description}</div>
+                          <div className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>{perm.description}</div>
                         </td>
                         {(['admin', 'manager', 'staff'] as const).map((roleKey) => {
                           const locked = Boolean(perm.superAdminOnly);
@@ -2215,7 +2814,7 @@ export default function UserManagement({
                                 onChange={(e) =>
                                   handleToggleRoleMatrixPerm(roleKey, perm.key, e.target.checked)
                                 }
-                                className="w-4 h-4 rounded border-slate-300 text-teal-600 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                className="w-4 h-4 rounded accent-[var(--color-gold-accent)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                               />
                             </td>
                           );
@@ -2231,16 +2830,23 @@ export default function UserManagement({
           /* PENDING APPROVALS LIST */
           <div className="p-4 space-y-3">
             {pendingUsers.length === 0 ? (
-              <div className="py-8 text-center text-slate-400 italic text-xs">
+              <div className="py-10 text-center italic text-xs" style={{ color: 'var(--color-text-muted)' }}>
                 No pending operator registration requests found.
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {pendingUsers.map((u) => (
-                  <div key={u.id} className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex flex-col justify-between space-y-3 shadow-2xs">
+                  <div key={u.id} className="cs-sub-surface rounded-2xl p-3.5 flex flex-col justify-between space-y-3">
                     <div className="flex items-start gap-3">
                       {/* Avatar */}
-                      <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-200 shrink-0 overflow-hidden flex items-center justify-center font-bold text-sm text-amber-800">
+                      <div
+                        className="w-10 h-10 rounded-xl border shrink-0 overflow-hidden flex items-center justify-center font-bold text-sm"
+                        style={{
+                          backgroundColor: 'var(--color-warning-bg)',
+                          borderColor: 'var(--color-warning-border)',
+                          color: 'var(--color-gold-accent)',
+                        }}
+                      >
                         {u.photoUrl ? (
                           <img
                             src={imgUrl(u.photoUrl, 'thumb')}
@@ -2257,37 +2863,71 @@ export default function UserManagement({
                       {/* Details */}
                       <div className="flex-1 min-w-0 space-y-0.5">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <h4 className="font-bold text-slate-900 text-xs truncate">{u.name}</h4>
-                          <span className={`text-[9px] font-bold uppercase px-1.5 py-0.2 rounded ${
-                            u.requestedRole === 'admin' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-200 text-slate-700'
-                          }`}>
+                          <h4 className="font-bold text-xs truncate" style={{ color: 'var(--color-text-primary)' }}>{u.name}</h4>
+                          <span
+                            className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded border"
+                            style={
+                              u.requestedRole === 'admin'
+                                ? {
+                                    backgroundColor: 'var(--color-info-bg)',
+                                    borderColor: 'var(--color-info-border)',
+                                    color: 'var(--color-info-text)',
+                                  }
+                                : {
+                                    backgroundColor: 'var(--color-surface-muted)',
+                                    borderColor: 'var(--color-border-primary)',
+                                    color: 'var(--color-text-secondary)',
+                                  }
+                            }
+                          >
                             Req: {u.requestedRole === 'admin' ? 'Admin' : 'Staff'}
                           </span>
                         </div>
-                        <p className="text-slate-400 font-mono text-[11px] truncate">{u.email}</p>
-                        {u.phone && <p className="text-slate-600 text-xs">Phone: {u.phone}</p>}
-                        {u.designation && <p className="text-slate-600 text-xs">Position: {u.designation}</p>}
+                        <p className="font-mono text-[11px] truncate" style={{ color: 'var(--color-text-muted)' }}>{u.email}</p>
+                        {u.phone && <p className="text-xs font-mono" style={{ color: 'var(--color-text-secondary)' }}>Phone: {u.phone}</p>}
+                        {u.designation && <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>Position: {u.designation}</p>}
                       </div>
                     </div>
 
                     {/* Sub-brand tag */}
-                    <div className="bg-white p-2 rounded-lg border border-slate-100 flex items-center gap-1.5">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase">Brands:</span>
+                    <div
+                      className="p-2 rounded-lg border flex items-center gap-1.5"
+                      style={{
+                        backgroundColor: 'var(--color-surface-card)',
+                        borderColor: 'var(--color-border-subtle)',
+                      }}
+                    >
+                      <span className="text-[10px] font-bold uppercase" style={{ color: 'var(--color-text-muted)' }}>Brands:</span>
                       <div className="flex gap-1 flex-wrap">
                         {u.requestedSubBrandAccess && u.requestedSubBrandAccess.length > 0 ? (
                           u.requestedSubBrandAccess.map((brand: string) => (
-                            <span key={brand} className="text-[10px] font-mono font-bold bg-slate-50 border border-slate-200 text-slate-600 px-1 py-0.2 rounded">
+                            <span
+                              key={brand}
+                              className="text-[10px] font-mono font-bold border px-1.5 py-0.2 rounded"
+                              style={{
+                                backgroundColor: 'var(--color-surface-muted)',
+                                borderColor: 'var(--color-border-primary)',
+                                color: 'var(--color-text-secondary)',
+                              }}
+                            >
                               {brand}
                             </span>
                           ))
                         ) : (
-                          <span className="text-[10px] text-slate-400 italic">None</span>
+                          <span className="text-[10px] italic" style={{ color: 'var(--color-text-muted)' }}>None</span>
                         )}
                       </div>
                     </div>
 
                     {u.status === 'rejected' && (
-                      <div className="bg-red-50 border border-red-200 p-2 rounded-lg text-[11px] text-red-700">
+                      <div
+                        className="border p-2 rounded-lg text-[11px]"
+                        style={{
+                          backgroundColor: 'var(--color-danger-bg)',
+                          borderColor: 'var(--color-danger-border)',
+                          color: 'var(--color-danger-text)',
+                        }}
+                      >
                         <span className="font-bold">Rejected:</span> {u.rejectionReason || 'No reason'}
                       </div>
                     )}
@@ -2297,7 +2937,12 @@ export default function UserManagement({
                       <button
                         onClick={() => handleApproveUser(u)}
                         disabled={loading}
-                        className="flex-1 py-1.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg transition flex items-center justify-center gap-1 cursor-pointer"
+                        className="flex-1 py-1.5 px-3 font-bold text-xs rounded-lg border transition flex items-center justify-center gap-1 cursor-pointer hover:opacity-90"
+                        style={{
+                          backgroundColor: 'var(--color-success-bg)',
+                          borderColor: 'var(--color-success-border)',
+                          color: 'var(--color-success-text)',
+                        }}
                       >
                         <UserCheck size={12} />
                         <span>Approve</span>
@@ -2305,7 +2950,7 @@ export default function UserManagement({
                       <button
                         onClick={() => handleRejectUser(u)}
                         disabled={loading}
-                        className="py-1.5 px-2.5 bg-red-50 hover:bg-red-100 text-red-600 font-bold text-xs rounded-lg border border-red-200 transition flex items-center justify-center gap-1 cursor-pointer"
+                        className="cs-btn-danger min-h-[30px]! py-1.5! px-2.5!"
                       >
                         <UserX size={12} />
                         <span>Reject</span>
@@ -2313,7 +2958,7 @@ export default function UserManagement({
                       <button
                         onClick={() => handleDeleteRequest(u.id)}
                         disabled={loading}
-                        className="py-1.5 px-2 hover:bg-slate-200 text-slate-400 hover:text-slate-600 font-bold text-xs rounded-lg transition flex items-center justify-center cursor-pointer"
+                        className="cs-btn-secondary min-h-[30px]! py-1.5! px-2.5!"
                         title="Delete Request"
                       >
                         <Trash2 size={12} />
@@ -2330,28 +2975,38 @@ export default function UserManagement({
 
       {/* Per-User Permission Overrides Modal */}
       {overrideTargetUser && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+        <div
+          className="fixed inset-0 z-50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          style={{ backgroundColor: 'var(--color-overlay)' }}
+        >
+          <div className="sm-glass-card sm-modal-enter rounded-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
+            <div
+              className="px-5 py-3.5 border-b flex items-center justify-between"
+              style={{
+                borderColor: 'var(--color-border-subtle)',
+                backgroundColor: 'var(--color-surface-muted)',
+              }}
+            >
               <div>
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
                   Permission Overrides: {overrideTargetUser.name}
                 </h3>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
                   Base role: <span className="font-mono font-bold uppercase">{overrideTargetUser.role}</span> · Toggles override role defaults for this account.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setOverrideTargetUser(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                className="p-1.5 rounded-lg cursor-pointer hover:opacity-80"
+                style={{ color: 'var(--color-text-muted)' }}
               >
                 <X size={16} />
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
               <div>
-                <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-amber-700 mb-2">
+                <p className="text-[11px] font-mono font-bold uppercase tracking-wider mb-2" style={{ color: 'var(--color-gold-accent)' }}>
                   Pre-Order Management Permissions
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2368,15 +3023,24 @@ export default function UserManagement({
                     return (
                       <label
                         key={perm.key}
-                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs cursor-pointer ${
+                        className="p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs cursor-pointer"
+                        style={
                           effective
-                            ? 'bg-amber-50/50 border-amber-300 text-slate-900'
-                            : 'bg-slate-50 border-slate-200 text-slate-500'
-                        }`}
+                            ? {
+                                backgroundColor: 'var(--color-warning-bg)',
+                                borderColor: 'var(--color-warning-border)',
+                                color: 'var(--color-text-primary)',
+                              }
+                            : {
+                                backgroundColor: 'var(--color-surface-card)',
+                                borderColor: 'var(--color-border-subtle)',
+                                color: 'var(--color-text-muted)',
+                              }
+                        }
                       >
                         <div className="min-w-0">
                           <div className="font-bold truncate">{perm.label}</div>
-                          <div className="text-[10px] text-slate-500 truncate">{perm.description}</div>
+                          <div className="text-[10px] truncate" style={{ color: 'var(--color-text-muted)' }}>{perm.description}</div>
                         </div>
                         <input
                           type="checkbox"
@@ -2387,7 +3051,7 @@ export default function UserManagement({
                               [perm.key]: e.target.checked,
                             }))
                           }
-                          className="w-4 h-4 rounded border-slate-300 text-amber-600 shrink-0"
+                          className="w-4 h-4 rounded accent-[var(--color-gold-accent)] shrink-0"
                         />
                       </label>
                     );
@@ -2395,7 +3059,7 @@ export default function UserManagement({
                 </div>
               </div>
               <div>
-                <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500 mb-2">
+                <p className="text-[11px] font-mono font-bold uppercase tracking-wider mb-2" style={{ color: 'var(--color-text-secondary)' }}>
                   Core Operational Permissions
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -2412,11 +3076,20 @@ export default function UserManagement({
                     return (
                       <label
                         key={key}
-                        className={`p-2 rounded-lg border flex items-center justify-between text-xs cursor-pointer ${
+                        className="p-2 rounded-lg border flex items-center justify-between text-xs cursor-pointer"
+                        style={
                           effective
-                            ? 'bg-teal-50/50 border-teal-300 text-slate-900'
-                            : 'bg-slate-50 border-slate-200 text-slate-500'
-                        }`}
+                            ? {
+                                backgroundColor: 'var(--color-success-bg)',
+                                borderColor: 'var(--color-success-border)',
+                                color: 'var(--color-text-primary)',
+                              }
+                            : {
+                                backgroundColor: 'var(--color-surface-card)',
+                                borderColor: 'var(--color-border-subtle)',
+                                color: 'var(--color-text-muted)',
+                              }
+                        }
                       >
                         <span className="truncate font-semibold">{label}</span>
                         <input
@@ -2428,7 +3101,7 @@ export default function UserManagement({
                               [key]: e.target.checked,
                             }));
                           }}
-                          className="w-4 h-4 rounded border-slate-300 text-teal-600 shrink-0"
+                          className="w-4 h-4 rounded accent-[var(--color-gold-accent)] shrink-0"
                         />
                       </label>
                     );
@@ -2436,7 +3109,7 @@ export default function UserManagement({
                 </div>
               </div>
               <div>
-                <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-teal-700 mb-2">
+                <p className="text-[11px] font-mono font-bold uppercase tracking-wider mb-2" style={{ color: 'var(--color-success-text)' }}>
                   HR Management Permissions
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2459,19 +3132,34 @@ export default function UserManagement({
                       <label
                         key={perm.key}
                         className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs ${
-                          lockedSuperAdminOnly
-                            ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed'
-                            : effective
-                            ? 'bg-teal-50/50 border-teal-300 text-slate-900 cursor-pointer'
-                            : 'bg-slate-50 border-slate-200 text-slate-500 cursor-pointer'
+                          lockedSuperAdminOnly ? 'cursor-not-allowed' : 'cursor-pointer'
                         }`}
+                        style={
+                          lockedSuperAdminOnly
+                            ? {
+                                backgroundColor: 'var(--color-surface-muted)',
+                                borderColor: 'var(--color-border-subtle)',
+                                color: 'var(--color-text-disabled)',
+                              }
+                            : effective
+                            ? {
+                                backgroundColor: 'var(--color-success-bg)',
+                                borderColor: 'var(--color-success-border)',
+                                color: 'var(--color-text-primary)',
+                              }
+                            : {
+                                backgroundColor: 'var(--color-surface-card)',
+                                borderColor: 'var(--color-border-subtle)',
+                                color: 'var(--color-text-muted)',
+                              }
+                        }
                       >
                         <div className="min-w-0">
                           <div className="font-bold truncate">
                             {perm.label}
                             {lockedSuperAdminOnly ? ' (Super Admin Only)' : ''}
                           </div>
-                          <div className="text-[10px] text-slate-500 truncate">{perm.description}</div>
+                          <div className="text-[10px] truncate" style={{ color: 'var(--color-text-muted)' }}>{perm.description}</div>
                         </div>
                         <input
                           type="checkbox"
@@ -2484,7 +3172,7 @@ export default function UserManagement({
                               [perm.key]: e.target.checked,
                             }));
                           }}
-                          className="w-4 h-4 rounded border-slate-300 text-teal-600 shrink-0 disabled:opacity-40"
+                          className="w-4 h-4 rounded accent-[var(--color-gold-accent)] shrink-0 disabled:opacity-40"
                         />
                       </label>
                     );
@@ -2492,11 +3180,17 @@ export default function UserManagement({
                 </div>
               </div>
             </div>
-            <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between gap-2">
+            <div
+              className="px-5 py-3 border-t flex items-center justify-between gap-2"
+              style={{
+                borderColor: 'var(--color-border-subtle)',
+                backgroundColor: 'var(--color-surface-muted)',
+              }}
+            >
               <button
                 type="button"
                 onClick={() => setOverrideDraft({})}
-                className="px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                className="cs-btn-secondary min-h-[30px]! py-1.5! px-3!"
               >
                 Clear Overrides
               </button>
@@ -2504,7 +3198,7 @@ export default function UserManagement({
                 <button
                   type="button"
                   onClick={() => setOverrideTargetUser(null)}
-                  className="px-3 py-1.5 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                  className="cs-btn-secondary min-h-[30px]! py-1.5! px-3!"
                 >
                   Cancel
                 </button>
@@ -2512,7 +3206,7 @@ export default function UserManagement({
                   type="button"
                   onClick={handleSaveUserOverrides}
                   disabled={savingOverrides}
-                  className="px-4 py-1.5 text-xs font-bold bg-slate-900 text-amber-400 hover:bg-slate-800 rounded-lg cursor-pointer disabled:opacity-50"
+                  className="cs-btn-primary min-h-[30px]! py-1.5! px-4!"
                 >
                   {savingOverrides ? 'Saving...' : 'Save Overrides'}
                 </button>

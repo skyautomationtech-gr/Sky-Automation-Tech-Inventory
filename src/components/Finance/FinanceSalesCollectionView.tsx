@@ -385,7 +385,7 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
     >
       <div className="space-y-4">
         {ledgerError && (
-          <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300 fin-enter">
+          <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs font-semibold text-[var(--color-danger-text)] fin-enter">
             <AlertCircle size={14} className="shrink-0" />
             <span>{ledgerError}</span>
           </div>
@@ -395,17 +395,17 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
         <div className="fin-glass-card rounded-2xl p-2.5 sm:p-3 fin-enter">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
-              <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100/85 dark:bg-slate-900/75 border border-slate-200/70 dark:border-slate-800/80">
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-dark-bg/65 border border-[var(--color-border-primary)]">
                 {DATE_PRESETS.map(([key, label]) => (
                   <button
                     key={key}
                     type="button"
                     onClick={() => handlePresetChange(key)}
                     title={key === 'this_week' ? 'শনিবার থেকে শুক্রবার (Asia/Dhaka)' : undefined}
-                    className={`fin-btn-motion px-2.5 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`fin-btn-motion sm-btn-press px-2.5 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                       datePreset === key
-                        ? 'bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        ? 'bg-gold-500 text-dark-bg shadow-xs'
+                        : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                     }`}
                   >
                     {label}
@@ -423,9 +423,9 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
                       setOrdersPage(0);
                     }}
                     aria-label="শুরুর তারিখ"
-                    className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white"
+                    className="rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-xs font-mono text-[var(--color-input-text)] focus:border-gold-500 focus:outline-hidden"
                   />
-                  <span className="text-xs text-slate-500">থেকে</span>
+                  <span className="text-xs text-[var(--color-text-muted)]">থেকে</span>
                   <input
                     type="date"
                     value={endDate}
@@ -434,7 +434,7 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
                       setOrdersPage(0);
                     }}
                     aria-label="শেষ তারিখ"
-                    className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white/90 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white"
+                    className="rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-xs font-mono text-[var(--color-input-text)] focus:border-gold-500 focus:outline-hidden"
                   />
                 </div>
               )}
@@ -448,7 +448,7 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
                   setOrdersPage(0);
                 }}
                 aria-label="ব্র্যান্ড অনুযায়ী ফিল্টার"
-                className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white/90 dark:bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-900 dark:text-white"
+                className="rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-3 py-1.5 text-xs font-medium text-[var(--color-input-text)] focus:border-gold-500 focus:outline-hidden"
               >
                 <option value="ALL">সব ব্র্যান্ড</option>
                 {sellingSubBrands.map((sb) => (
@@ -500,8 +500,8 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
             className="fin-glass-hero rounded-2xl p-3.5 sm:p-4 space-y-3 fin-enter fin-enter-d1"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800 dark:text-slate-100">
-                <TrendingUp size={15} className="text-[#D4AF37] shrink-0" />
+              <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--color-text-primary)]">
+                <TrendingUp size={15} className="text-gold-400 shrink-0" />
                 <span>বিক্রি থেকে আদায় প্রবাহ</span>
               </div>
 
@@ -509,19 +509,19 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
               <div className="flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
                 <div
                   title="ডেলিভারি মার্জিন ও ধরে রাখা ডেলিভারি চার্জ"
-                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-white/75 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-700/75 text-slate-700 dark:text-slate-200"
+                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-dark-elevated/75 border border-[var(--color-border-primary)] text-[var(--color-text-secondary)]"
                 >
-                  <span className="text-slate-500 dark:text-slate-400">ডেলিভারি মার্জিন:</span>
-                  <span className="font-bold text-slate-900 dark:text-white">
+                  <span className="text-[var(--color-text-muted)]">ডেলিভারি মার্জিন:</span>
+                  <span className="font-bold text-[var(--color-text-primary)]">
                     <AnimatedMoney value={analytics.kpis.deliveryMarginAndIncome} format={numFmt} />
                   </span>
                 </div>
                 <div
                   title="ধরে রাখা ডেলিভারি চার্জ"
-                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-white/75 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-700/75 text-slate-700 dark:text-slate-200"
+                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-dark-elevated/75 border border-[var(--color-border-primary)] text-[var(--color-text-secondary)]"
                 >
-                  <span className="text-slate-500 dark:text-slate-400">ধরে রাখা চার্জ:</span>
-                  <span className="font-bold text-amber-700 dark:text-[#E2C255]">
+                  <span className="text-[var(--color-text-muted)]">ধরে রাখা চার্জ:</span>
+                  <span className="font-bold text-gold-300">
                     {fmt(analytics.kpis.deliveryHeldNet)}
                   </span>
                 </div>
@@ -531,94 +531,94 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:items-stretch gap-2">
               {/* Step 1: বিক্রি */}
               <div className="fin-glass-card fin-card-hover rounded-xl p-3 lg:flex-1 min-w-0">
-                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                <div className="text-[11px] font-semibold text-[var(--color-text-muted)]">
                   ১. বিক্রি
                 </div>
-                <div className="mt-1 text-lg sm:text-[19px] font-bold text-slate-900 dark:text-white leading-tight truncate">
+                <div className="mt-1 text-lg sm:text-[19px] font-bold text-[var(--color-text-primary)] leading-tight truncate">
                   <AnimatedMoney value={analytics.kpis.productSalesRevenue} format={numFmt} />
                 </div>
-                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                <div className="mt-1 text-[11px] text-[var(--color-text-muted)] tabular-nums">
                   {formatCountDisplay(analytics.kpis.recognizedOrderCount, numFmt)}টি অর্ডার
                 </div>
               </div>
 
-              <div className="hidden lg:flex items-center justify-center text-slate-400 dark:text-slate-500 shrink-0 px-0.5">
+              <div className="hidden lg:flex items-center justify-center text-[var(--color-text-muted)] shrink-0 px-0.5">
                 <ArrowRight size={15} />
               </div>
 
               {/* Step 2: পণ্যের খরচ */}
               <div className="fin-glass-card fin-card-hover rounded-xl p-3 lg:flex-1 min-w-0">
-                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                <div className="text-[11px] font-semibold text-[var(--color-text-muted)]">
                   ২. পণ্যের খরচ
                 </div>
-                <div className="mt-1 text-lg sm:text-[19px] font-bold text-slate-900 dark:text-white leading-tight truncate">
+                <div className="mt-1 text-lg sm:text-[19px] font-bold text-[var(--color-text-primary)] leading-tight truncate">
                   <AnimatedMoney value={analytics.kpis.cogs} format={numFmt} />
                 </div>
-                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="mt-1 text-[11px] text-[var(--color-text-muted)]">
                   COGS ব্যয়
                 </div>
               </div>
 
-              <div className="hidden lg:flex items-center justify-center text-slate-400 dark:text-slate-500 shrink-0 px-0.5">
+              <div className="hidden lg:flex items-center justify-center text-[var(--color-text-muted)] shrink-0 px-0.5">
                 <ArrowRight size={15} />
               </div>
 
               {/* Step 3: মোট লাভ */}
               <div className="fin-glass-card fin-card-hover rounded-xl p-3 lg:flex-1 min-w-0">
-                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                <div className="text-[11px] font-semibold text-[var(--color-text-muted)]">
                   ৩. মোট লাভ
                 </div>
                 <div
                   className={`mt-1 text-lg sm:text-[19px] font-bold leading-tight truncate ${
                     analytics.kpis.grossProfit >= 0
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-rose-600 dark:text-rose-400'
+                      ? 'text-[var(--color-success-text)]'
+                      : 'text-[var(--color-danger-text)]'
                   }`}
                 >
                   <AnimatedMoney value={analytics.kpis.grossProfit} format={numFmt} />
                 </div>
                 <div className="mt-1 text-[11px] tabular-nums flex items-center gap-1.5">
-                  <span className="text-slate-500 dark:text-slate-400">
+                  <span className="text-[var(--color-text-muted)]">
                     মার্জিন {formatDigits(grossMarginPct, numFmt)}%
                   </span>
                   {analytics.kpis.belowCostCount > 0 && (
-                    <span className="font-semibold text-rose-600 dark:text-rose-400">
+                    <span className="font-semibold text-[var(--color-danger-text)]">
                       · {formatCountDisplay(analytics.kpis.belowCostCount, numFmt)}টি লোকসানি
                     </span>
                   )}
                 </div>
               </div>
 
-              <div className="hidden lg:flex items-center justify-center text-slate-400 dark:text-slate-500 shrink-0 px-0.5">
+              <div className="hidden lg:flex items-center justify-center text-[var(--color-text-muted)] shrink-0 px-0.5">
                 <ArrowRight size={15} />
               </div>
 
               {/* Step 4: আদায় */}
               <div className="fin-glass-card fin-card-hover rounded-xl p-3 lg:flex-1 min-w-0">
-                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                <div className="text-[11px] font-semibold text-[var(--color-text-muted)]">
                   ৪. আদায়
                 </div>
-                <div className="mt-1 text-lg sm:text-[19px] font-bold text-emerald-700 dark:text-emerald-400 leading-tight truncate">
+                <div className="mt-1 text-lg sm:text-[19px] font-bold text-[var(--color-success-text)] leading-tight truncate">
                   <AnimatedMoney value={analytics.kpis.totalCollected} format={numFmt} />
                 </div>
-                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="mt-1 text-[11px] text-[var(--color-text-muted)]">
                   সব অ্যাকাউন্টে জমা
                 </div>
               </div>
 
-              <div className="hidden lg:flex items-center justify-center text-slate-400 dark:text-slate-500 shrink-0 px-0.5">
+              <div className="hidden lg:flex items-center justify-center text-[var(--color-text-muted)] shrink-0 px-0.5">
                 <ArrowRight size={15} />
               </div>
 
               {/* Step 5: বাকি */}
               <div className="fin-glass-card fin-card-hover rounded-xl p-3 col-span-2 sm:col-span-1 lg:flex-1 min-w-0">
-                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                <div className="text-[11px] font-semibold text-[var(--color-text-muted)]">
                   ৫. বাকি
                 </div>
-                <div className="mt-1 text-lg sm:text-[19px] font-bold text-amber-700 dark:text-[#E2C255] leading-tight truncate">
+                <div className="mt-1 text-lg sm:text-[19px] font-bold text-gold-300 leading-tight truncate">
                   <AnimatedMoney value={totalDueNet} format={numFmt} />
                 </div>
-                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                <div className="mt-1 text-[11px] text-[var(--color-text-muted)] tabular-nums truncate">
                   গ্রাহক: {fmt(analytics.kpis.dueCreatedNet)} · কুরিয়ার: {fmt(analytics.kpis.courierDueNet)}
                 </div>
               </div>
@@ -632,18 +632,18 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
           <div className="fin-glass-card rounded-2xl p-4 lg:col-span-5 flex flex-col">
             <div className="flex items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2">
-                <Wallet size={15} className="text-[#D4AF37] shrink-0" />
-                <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">
+                <Wallet size={15} className="text-gold-400 shrink-0" />
+                <h2 className="text-[15px] font-semibold text-[var(--color-text-primary)]">
                   অ্যাকাউন্ট অনুযায়ী আদায়
                 </h2>
               </div>
-              <span className="text-[11px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+              <span className="text-[11px] font-semibold tabular-nums text-[var(--color-text-muted)]">
                 মোট {fmt(analytics.kpis.totalCollected)}
               </span>
             </div>
 
             {sortedAccounts.length === 0 ? (
-              <div className="flex-1 flex items-center justify-center py-8 text-xs text-slate-500">
+              <div className="flex-1 flex items-center justify-center py-8 text-xs text-[var(--color-text-muted)]">
                 কোনো অ্যাকাউন্ট পাওয়া যায়নি।
               </div>
             ) : (
@@ -659,21 +659,21 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
                   return (
                     <div key={acc.id} className="space-y-1">
                       <div className="flex items-center justify-between gap-2 text-[13px]">
-                        <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                        <span className="font-medium text-[var(--color-text-secondary)] truncate">
                           {acc.name}
                         </span>
                         <span className="tabular-nums shrink-0 text-right">
-                          <span className="font-bold text-slate-900 dark:text-white">
+                          <span className="font-bold text-[var(--color-text-primary)]">
                             {fmt(val)}
                           </span>
                           {val > 0 && (
-                            <span className="ml-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="ml-1.5 text-[11px] text-[var(--color-text-muted)]">
                               ({formatDigits(sharePct, numFmt)}%)
                             </span>
                           )}
                         </span>
                       </div>
-                      <div className="h-2 rounded-full bg-slate-200/75 dark:bg-slate-800/80 overflow-hidden">
+                      <div className="h-2 rounded-full bg-dark-bg/85 overflow-hidden">
                         <div
                           className="h-full rounded-full bg-linear-to-r from-[#B89628] via-[#D4AF37] to-emerald-500 fin-bar-fill"
                           style={{ width: `${val > 0 ? Math.max(4, barPct) : 0}%` }}
@@ -690,15 +690,15 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
           <div className="fin-glass-card rounded-2xl p-4 lg:col-span-7 flex flex-col">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2">
-                <BarChart3 size={15} className="text-[#D4AF37] shrink-0" />
-                <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">
+                <BarChart3 size={15} className="text-gold-400 shrink-0" />
+                <h2 className="text-[15px] font-semibold text-[var(--color-text-primary)]">
                   দৈনিক বিক্রি বনাম আদায়
                 </h2>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3 text-[12px] font-medium text-slate-600 dark:text-slate-300">
+              <div className="flex flex-wrap items-center gap-3 text-[12px] font-medium text-[var(--color-text-secondary)]">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-xs bg-slate-800 dark:bg-[#D4AF37]" /> বিক্রি
+                  <span className="w-2.5 h-2.5 rounded-xs bg-gold-400" /> বিক্রি
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500" /> আদায়
@@ -707,12 +707,12 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
             </div>
 
             {!chartSeries.hasActivity ? (
-              <div className="flex-1 min-h-[168px] flex flex-col items-center justify-center text-center rounded-xl bg-slate-50/70 dark:bg-slate-950/40 border border-dashed border-slate-200 dark:border-slate-800 px-4 py-6">
-                <BarChart3 size={24} className="text-slate-400 mb-1.5" />
-                <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
+              <div className="flex-1 min-h-[168px] flex flex-col items-center justify-center text-center rounded-xl bg-dark-bg/45 border border-dashed border-[var(--color-border-primary)] px-4 py-6">
+                <BarChart3 size={24} className="text-[var(--color-text-muted)] mb-1.5" />
+                <p className="text-[13px] font-semibold text-[var(--color-text-primary)]">
                   এই সময়ে কোনো বিক্রি বা আদায় নেই
                 </p>
-                <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-[12px] text-[var(--color-text-muted)] mt-0.5">
                   অন্য তারিখ বা ব্র্যান্ড বেছে নিয়ে দেখুন।
                 </p>
               </div>
@@ -720,15 +720,15 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
               <div className="flex-1 flex flex-col justify-between gap-2">
                 {/* Active day summary strip */}
                 {activeChartPoint && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100/70 dark:bg-slate-900/60 text-[11px] tabular-nums">
-                    <span className="font-semibold text-slate-700 dark:text-slate-200 font-mono">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-dark-bg/60 border border-[var(--color-border-subtle)] text-[11px] tabular-nums">
+                    <span className="font-semibold text-[var(--color-text-secondary)] font-mono">
                       {formatFinDateLabel(activeChartPoint.date, numFmt)}
                     </span>
                     <div className="flex items-center gap-3">
-                      <span className="text-slate-700 dark:text-slate-200">
+                      <span className="text-[var(--color-text-primary)]">
                         বিক্রি: <strong>{fmt(activeChartPoint.salesRevenue)}</strong>
                       </span>
-                      <span className="text-emerald-700 dark:text-emerald-400">
+                      <span className="text-[var(--color-success-text)]">
                         আদায়: <strong>{fmt(activeChartPoint.collected)}</strong>
                       </span>
                     </div>
@@ -798,20 +798,20 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
                             pt.salesRevenue
                           )} · আদায়: ${fmt(pt.collected)}`}
                           className={`flex-1 min-w-[26px] h-full flex flex-col items-center justify-end gap-1 rounded-lg px-0.5 transition-colors cursor-pointer ${
-                            isActiveDay ? 'bg-amber-500/8 dark:bg-[#D4AF37]/10' : ''
+                            isActiveDay ? 'bg-gold-500/12' : ''
                           }`}
                         >
                           <div className="flex-1 w-full flex items-end justify-center gap-1 pt-2">
                             <div
                               style={{ height: `${salesPct}%` }}
-                              className="w-2.5 rounded-t bg-slate-800/85 dark:bg-[#D4AF37]/90 fin-bar-fill"
+                              className="w-2.5 rounded-t bg-gold-400/90 fin-bar-fill"
                             />
                             <div
                               style={{ height: `${collPct}%` }}
                               className="w-2.5 rounded-t bg-emerald-500/90 fin-bar-fill"
                             />
                           </div>
-                          <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 shrink-0 pb-0.5">
+                          <span className="text-[10px] font-mono text-[var(--color-text-muted)] shrink-0 pb-0.5">
                             {formatDigits(pt.date.slice(5), numFmt)}
                           </span>
                         </button>
@@ -828,12 +828,12 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
         <section className="space-y-3 fin-enter fin-enter-d3">
           <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
             <div className="flex items-center gap-2">
-              <ShoppingBag size={16} className="text-[#D4AF37] shrink-0" />
-              <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">
+              <ShoppingBag size={16} className="text-gold-400 shrink-0" />
+              <h2 className="text-[15px] font-semibold text-[var(--color-text-primary)]">
                 স্বীকৃত অর্ডার কার্ড-ফিড ({formatCountDisplay(analytics.orderRows.length, numFmt)})
               </h2>
             </div>
-            <span className="text-[12px] text-slate-500 dark:text-slate-400">
+            <span className="text-[12px] text-[var(--color-text-muted)]">
               খরচ (COGS) আয়ের চেয়ে বেশি হলে কার্ডে লাল ধার দেখাবে
             </span>
           </div>
@@ -846,13 +846,13 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
             </div>
           ) : pagedOrderRows.length === 0 ? (
             <div className="fin-glass-card rounded-2xl p-8 flex flex-col items-center justify-center text-center">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/12 border border-[#D4AF37]/30 flex items-center justify-center text-[#D4AF37] mb-3">
+              <div className="w-12 h-12 rounded-2xl bg-gold-500/12 border border-gold-500/30 flex items-center justify-center text-gold-400 mb-3">
                 <ShoppingBag size={22} />
               </div>
-              <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white">
+              <h3 className="text-[15px] font-semibold text-[var(--color-text-primary)]">
                 এই সময়ে কোনো স্বীকৃত অর্ডার নেই
               </h3>
-              <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
+              <p className="text-[12px] text-[var(--color-text-muted)] mt-1 max-w-sm">
                 নির্বাচিত তারিখ বা ব্র্যান্ড ফিল্টারে কোনো বিক্রয় এন্ট্রি পাওয়া যায়নি। ফিল্টার রিসেট করে পুরো মাসের অর্ডার দেখতে পারেন।
               </p>
               <Button
@@ -881,7 +881,7 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
                       onOpenOrder ? 'cursor-pointer' : ''
                     } ${
                       row.isBelowCost
-                        ? '!border-rose-400/90 dark:!border-rose-600/80 ring-1 ring-rose-400/35 !bg-rose-50/75 dark:!bg-rose-950/30'
+                        ? 'border-[var(--color-danger-border)]! ring-1 ring-rose-500/35 bg-[var(--color-danger-bg)]!'
                         : ''
                     }`}
                   >
@@ -889,80 +889,80 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono text-[13px] font-bold text-slate-900 dark:text-white inline-flex items-center gap-1">
+                          <span className="font-mono text-[13px] font-bold text-[var(--color-text-primary)] inline-flex items-center gap-1">
                             <span>{row.invoiceLabel}</span>
                             {onOpenOrder && <ExternalLink size={11} className="opacity-60" />}
                           </span>
-                          <span className="text-slate-400 text-[11px]" aria-hidden="true">
+                          <span className="text-[var(--color-text-muted)] text-[11px]" aria-hidden="true">
                             ·
                           </span>
-                          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                          <span className="text-[11px] font-bold text-gold-300">
                             {bMeta.shortLabel}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                        <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5 truncate">
                           {row.customerName}
                         </div>
                       </div>
 
                       <div className="text-right shrink-0 space-y-0.5">
-                        <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        <div className="font-mono text-[11px] text-[var(--color-text-muted)]">
                           {formatFinDateLabel(row.date, numFmt)}
                         </div>
-                        <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        <div className="text-[11px] font-semibold text-[var(--color-success-text)]">
                           {ORDER_STATUS_BN[row.status] || row.status}
                         </div>
                       </div>
                     </div>
 
                     {row.isBelowCost && (
-                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-danger-text)]">
                         <AlertTriangle size={12} className="shrink-0" />
                         <span>খরচ (COGS) আয়ের চেয়ে বেশি</span>
                       </div>
                     )}
 
                     {/* Compact 4-column metric bar */}
-                    <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-800/80 text-[12px] tabular-nums">
+                    <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-[var(--color-border-subtle)] text-[12px] tabular-nums">
                       <div>
-                        <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                        <span className="block text-[10px] text-[var(--color-text-muted)]">
                           আয়
                         </span>
-                        <span className="font-semibold text-slate-900 dark:text-white">
+                        <span className="font-semibold text-[var(--color-text-primary)]">
                           {fmt(row.revenue)}
                         </span>
                       </div>
                       <div>
-                        <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                        <span className="block text-[10px] text-[var(--color-text-muted)]">
                           COGS
                         </span>
-                        <span className="font-medium text-slate-600 dark:text-slate-300">
+                        <span className="font-medium text-[var(--color-text-secondary)]">
                           {fmt(row.cogs)}
                         </span>
                       </div>
                       <div>
-                        <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                        <span className="block text-[10px] text-[var(--color-text-muted)]">
                           মোট লাভ
                         </span>
                         <span
                           className={`font-bold ${
                             row.isBelowCost
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-emerald-700 dark:text-emerald-400'
+                              ? 'text-[var(--color-danger-text)]'
+                              : 'text-[var(--color-success-text)]'
                           }`}
                         >
                           {fmt(row.grossProfit)}
                         </span>
                       </div>
                       <div className="text-right">
-                        <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                        <span className="block text-[10px] text-[var(--color-text-muted)]">
                           {row.due > 0 ? 'বাকি' : 'পরিশোধিত'}
                         </span>
                         <span
                           className={`font-semibold ${
                             row.due > 0
-                              ? 'text-amber-700 dark:text-[#E2C255]'
-                              : 'text-emerald-700 dark:text-emerald-400'
+                              ? 'text-gold-300'
+                              : 'text-[var(--color-success-text)]'
                           }`}
                         >
                           {row.due > 0 ? fmt(row.due) : fmt(row.paid)}
@@ -976,7 +976,7 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
           )}
 
           {(analytics.orderRows.length > PAGE_SIZE || ledgerHasMore) && (
-            <div className="fin-glass-card rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+            <div className="fin-glass-card rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-text-secondary)]">
               <span className="tabular-nums">
                 পৃষ্ঠা {formatCountDisplay(ordersPage + 1, numFmt)} /{' '}
                 {formatCountDisplay(ordersTotalPages, numFmt)}

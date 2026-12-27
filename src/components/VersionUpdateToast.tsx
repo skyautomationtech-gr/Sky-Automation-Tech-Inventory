@@ -61,19 +61,19 @@ export const VersionUpdateToast: React.FC = () => {
   if (!updateAvailable) return null;
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl bg-slate-900 dark:bg-slate-800 border border-amber-500/40 text-white shadow-2xl animate-bounce">
-      <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
+    <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl sm-glass-card border border-[var(--color-gold-accent)]/40 text-[var(--color-text-primary)] shadow-2xl sm-modal-enter">
+      <div className="w-9 h-9 rounded-xl bg-[var(--color-gold-accent)]/15 text-[var(--color-gold-accent)] flex items-center justify-center shrink-0">
         <Sparkles size={18} />
       </div>
       <div className="min-w-0 pr-2">
-        <div className="text-xs font-bold text-white">New Version Available</div>
-        <div className="text-[10px] text-slate-300">Update is ready. Click refresh to load.</div>
+        <div className="text-xs font-bold text-[var(--color-text-primary)]">New Version Available</div>
+        <div className="text-[10px] text-[var(--color-text-secondary)]">Update is ready. Click refresh to load.</div>
       </div>
       <div className="flex items-center gap-2 shrink-0">
         <button
           type="button"
           onClick={() => { void handleRefresh(); }}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs transition-colors cursor-pointer"
+          className="cs-btn-primary !min-h-8 !py-1.5 !px-3"
         >
           <RefreshCw size={13} />
           Refresh
@@ -82,7 +82,7 @@ export const VersionUpdateToast: React.FC = () => {
           type="button"
           onClick={() => setUpdateAvailable(false)}
           aria-label="Dismiss update banner"
-          className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+          className="p-1 rounded-lg text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer transition-colors"
         >
           <X size={14} />
         </button>

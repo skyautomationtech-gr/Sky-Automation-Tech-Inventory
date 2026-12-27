@@ -41,7 +41,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
           role="tooltip"
           className={`
             sm-dropdown-enter absolute z-[1080] px-2.5 py-1 text-xs font-semibold font-sans
-            bg-[#151f36] text-[#e8ecf5] border border-white/10 rounded-md shadow-xl whitespace-nowrap pointer-events-none
+            bg-[var(--color-surface-card)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] rounded-md shadow-xl whitespace-nowrap pointer-events-none
             ${positionClasses[position]}
           `}
         >
@@ -93,18 +93,17 @@ export const Popover: React.FC<PopoverProps> = ({
         <div
           className={`
             sm-dropdown-enter absolute right-0 mt-2 z-[1060] ${width}
-            glass-surface rounded-2xl shadow-[0_18px_46px_rgba(2,6,23,0.55)] p-3.5
-            bg-white/95 dark:bg-[#151f36]/94 backdrop-blur-xl
-            border border-slate-200/90 dark:border-white/10
+            sm-glass-card rounded-2xl p-3.5
+            border border-[var(--color-border-primary)]
             ${className}
           `}
         >
           {title && (
-            <div className="pb-2 mb-2 border-b border-slate-100 dark:border-white/8 text-xs font-bold text-slate-800 dark:text-[#e8ecf5] font-display">
+            <div className="pb-2 mb-2 border-b border-[var(--color-border-subtle)] text-xs font-bold text-[var(--color-text-primary)] font-display">
               {title}
             </div>
           )}
-          <div className="text-xs text-slate-600 dark:text-[#94a3b8]">
+          <div className="text-xs text-[var(--color-text-secondary)]">
             {children}
           </div>
         </div>

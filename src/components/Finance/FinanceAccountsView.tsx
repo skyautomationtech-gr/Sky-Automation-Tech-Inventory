@@ -52,42 +52,42 @@ function getWalletCardTint(acc: FinAccount): { surface: string; badgeBg: string 
   if (key.includes('bkash')) {
     return {
       surface:
-        'bg-linear-to-br from-rose-500/[0.09] via-white/80 to-pink-500/[0.06] dark:from-rose-500/[0.14] dark:via-slate-900/80 dark:to-pink-950/30 border-rose-300/45 dark:border-rose-500/25',
-      badgeBg: 'bg-rose-500/12 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300',
+        'bg-linear-to-br from-rose-500/[0.14] via-dark-card/85 to-pink-950/35 border-rose-500/25',
+      badgeBg: 'bg-rose-500/18 text-rose-300 border border-rose-500/25',
     };
   }
   if (key.includes('nagad')) {
     return {
       surface:
-        'bg-linear-to-br from-orange-500/[0.09] via-white/80 to-amber-500/[0.06] dark:from-orange-500/[0.14] dark:via-slate-900/80 dark:to-amber-950/30 border-orange-300/45 dark:border-orange-500/25',
-      badgeBg: 'bg-orange-500/12 text-orange-700 dark:bg-orange-500/20 dark:text-orange-300',
+        'bg-linear-to-br from-orange-500/[0.14] via-dark-card/85 to-amber-950/35 border-orange-500/25',
+      badgeBg: 'bg-orange-500/18 text-orange-300 border border-orange-500/25',
     };
   }
   if (key.includes('rocket')) {
     return {
       surface:
-        'bg-linear-to-br from-violet-500/[0.09] via-white/80 to-purple-500/[0.06] dark:from-violet-500/[0.14] dark:via-slate-900/80 dark:to-purple-950/30 border-violet-300/45 dark:border-violet-500/25',
-      badgeBg: 'bg-violet-500/12 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300',
+        'bg-linear-to-br from-violet-500/[0.14] via-dark-card/85 to-purple-950/35 border-violet-500/25',
+      badgeBg: 'bg-violet-500/18 text-violet-300 border border-violet-500/25',
     };
   }
   if (key.includes('upay')) {
     return {
       surface:
-        'bg-linear-to-br from-sky-500/[0.09] via-white/80 to-cyan-500/[0.06] dark:from-sky-500/[0.14] dark:via-slate-900/80 dark:to-cyan-950/30 border-sky-300/45 dark:border-sky-500/25',
-      badgeBg: 'bg-sky-500/12 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300',
+        'bg-linear-to-br from-sky-500/[0.14] via-dark-card/85 to-cyan-950/35 border-sky-500/25',
+      badgeBg: 'bg-sky-500/18 text-sky-300 border border-sky-500/25',
     };
   }
   if (key.includes('redot')) {
     return {
       surface:
-        'bg-linear-to-br from-emerald-500/[0.09] via-white/80 to-teal-500/[0.06] dark:from-emerald-500/[0.14] dark:via-slate-900/80 dark:to-teal-950/30 border-emerald-300/45 dark:border-emerald-500/25',
-      badgeBg: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300',
+        'bg-linear-to-br from-emerald-500/[0.14] via-dark-card/85 to-teal-950/35 border-emerald-500/25',
+      badgeBg: 'bg-emerald-500/18 text-emerald-300 border border-emerald-500/25',
     };
   }
   return {
     surface:
-      'bg-linear-to-br from-amber-500/[0.06] via-white/80 to-slate-200/40 dark:from-[#D4AF37]/[0.10] dark:via-slate-900/80 dark:to-slate-950/60 border-slate-300/45 dark:border-slate-700/60',
-    badgeBg: 'bg-slate-900/8 text-slate-700 dark:bg-[#D4AF37]/15 dark:text-[#E2C255]',
+      'bg-linear-to-br from-gold-500/[0.10] via-dark-card/85 to-dark-bg/75 border-[var(--color-border-primary)]',
+    badgeBg: 'bg-gold-500/15 text-gold-300 border border-gold-500/25',
   };
 }
 
@@ -539,11 +539,14 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     return (
       <div
         key={`${isCarousel ? 'm-' : 'd-'}${acc.id}`}
-        className={`fin-card-hover ${delayClass} ${tint.surface} backdrop-blur-md border rounded-2xl p-4 flex flex-col justify-between gap-3.5 shadow-xs ${
+        className={`fin-card-hover sm-stagger-item ${tint.surface} backdrop-blur-md border rounded-2xl p-4 flex flex-col justify-between gap-3.5 shadow-[var(--shadow-card)] ${
           isCarousel ? 'min-w-[82%] sm:min-w-[300px] snap-center shrink-0' : ''
         } ${!acc.active ? 'opacity-60' : ''} ${
-          isNeg || isLegacyCash ? 'border-rose-400/70 dark:border-rose-700/70' : ''
+          isNeg || isLegacyCash
+            ? 'border-[var(--color-danger-border)] shadow-[0_0_24px_-6px_rgba(244,63,94,0.34)]'
+            : ''
         }`}
+        style={{ '--sm-delay': `${Math.min(staggerIdx * 35, 220)}ms` } as React.CSSProperties}
       >
         {/* Wallet Top Strip */}
         <div className="flex items-start justify-between gap-2">
@@ -552,10 +555,10 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               {renderAccountIcon(acc.type)}
             </div>
             <div className="min-w-0">
-              <h3 className="text-[15px] font-bold text-slate-900 dark:text-white truncate">
+              <h3 className="text-[15px] font-bold text-[var(--color-text-primary)] truncate">
                 {acc.name}
               </h3>
-              <div className="text-[11px] font-medium tracking-wide text-slate-500 dark:text-slate-400 truncate">
+              <div className="text-[11px] font-medium tracking-wide text-[var(--color-text-muted)] truncate">
                 {FIN_ACCOUNT_TYPE_BN[acc.type]}
                 {!acc.active ? ' · নিষ্ক্রিয়' : ''}
                 {isNeg ? ' · ঋণাত্মক' : ''}
@@ -569,7 +572,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               onClick={() => openEditModal(acc)}
               title="রিনেম / এডিট"
               aria-label={`${acc.name} রিনেম করুন`}
-              className="fin-btn-motion w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/70 cursor-pointer"
+              className="sm-btn-press w-10 h-10 inline-flex items-center justify-center rounded-xl text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-white/[0.08] cursor-pointer"
             >
               <Pencil size={14} />
             </button>
@@ -578,7 +581,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               onClick={() => void handleToggleActive(acc)}
               title={acc.active ? 'নিষ্ক্রিয় করুন' : 'সক্রিয় করুন'}
               aria-label={acc.active ? `${acc.name} নিষ্ক্রিয় করুন` : `${acc.name} সক্রিয় করুন`}
-              className="fin-btn-motion w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/70 cursor-pointer"
+              className="sm-btn-press w-10 h-10 inline-flex items-center justify-center rounded-xl text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-white/[0.08] cursor-pointer"
             >
               <Power size={14} />
             </button>
@@ -589,33 +592,33 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         <div className="space-y-1">
           <div
             className={`text-[22px] leading-tight font-bold font-mono tabular-nums ${
-              isNeg ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'
+              isNeg ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-primary)]'
             }`}
           >
             <AnimatedMoney value={acc.currentBalance} format={settings.numberFormat} />
           </div>
-          <div className="text-[12px] text-slate-600 dark:text-slate-300 tabular-nums">
+          <div className="text-[12px] text-[var(--color-text-muted)] tabular-nums">
             অপেক্ষায়{' '}
-            <span className="font-semibold text-slate-900 dark:text-slate-100">
+            <span className="font-semibold text-[var(--color-text-secondary)]">
               {fmt(pendingAmt)}
             </span>
           </div>
         </div>
 
         {isLegacyCash && (
-          <div className="px-2.5 py-1.5 rounded-xl bg-rose-50/90 dark:bg-rose-950/40 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+          <div className="px-2.5 py-1.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[11px] font-medium text-[var(--color-danger-text)]">
             পুরোনো ক্যাশ ব্যালেন্স। রিভার্স করে ০ করে নিষ্ক্রিয় করুন।
           </div>
         )}
 
         {/* Wallet Action Bar */}
-        <div className="pt-2.5 border-t border-slate-300/40 dark:border-slate-700/50 flex flex-wrap items-center gap-1.5">
+        <div className="pt-2.5 border-t border-[var(--color-border-subtle)] flex flex-wrap items-center gap-1.5">
           {cityBank && cityBank.active && !isLegacyCash && (
             <button
               type="button"
               disabled={!acc.active || roundMoney2(acc.currentBalance) <= 0}
               onClick={() => openSweepModal(acc)}
-              className="fin-btn-motion inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[12px] font-semibold bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+              className="sm-btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[12px] font-semibold bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
             >
               <ArrowUpRight size={13} />
               <span>City Bank-এ পাঠান</span>
@@ -626,7 +629,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               type="button"
               disabled={!acc.active || activeAccounts.length < 2}
               onClick={() => openTransferModal(acc.id)}
-              className="fin-btn-motion inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[12px] font-semibold bg-white/75 dark:bg-slate-800/80 text-slate-800 dark:text-slate-100 border border-slate-300/50 dark:border-slate-700/60 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+              className="sm-btn-press inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[12px] font-semibold bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
             >
               <ArrowLeftRight size={12} />
               <span>ট্রান্সফার</span>
@@ -642,32 +645,34 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     const isNeg = roundMoney2(cityBank.currentBalance) < 0;
     return (
       <div
-        className={`fin-vault-card fin-card-hover fin-enter rounded-2xl p-3.5 sm:px-4 sm:py-3.5 flex flex-col justify-between gap-2 text-white relative overflow-hidden ${
+        className={`fin-vault-card fin-card-hover sm-stagger-item rounded-2xl p-3.5 sm:px-4 sm:py-3.5 flex flex-col justify-between gap-2 text-[var(--color-text-primary)] relative overflow-hidden ${
           isCarousel ? 'min-w-[88%] snap-center shrink-0' : 'md:col-span-2'
-        } ${!cityBank.active ? 'opacity-65' : ''}`}
+        } ${!cityBank.active ? 'opacity-65' : ''} ${
+          isNeg ? 'border-[var(--color-danger-border)] shadow-[0_0_28px_-4px_rgba(244,63,94,0.38)]' : ''
+        }`}
       >
         {/* Subtle top brass accent hairline */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-0 inset-x-0 h-[1px] bg-linear-to-r from-transparent via-[#E2C255]/70 to-transparent"
+          className="pointer-events-none absolute top-0 inset-x-0 h-[1px] bg-linear-to-r from-transparent via-gold-400/75 to-transparent"
         />
 
         {/* Top: Name + প্রধান ব্যাংক tag */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#E2C255] flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-gold-500/15 border border-gold-500/40 text-gold-400 flex items-center justify-center shrink-0">
               <Landmark size={14} />
             </div>
-            <h3 className="text-[15px] sm:text-[16px] font-bold tracking-tight text-white truncate">
+            <h3 className="text-[15px] sm:text-[16px] font-bold tracking-tight text-[var(--color-text-primary)] truncate">
               {cityBank.name}
             </h3>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-[#D4AF37]/15 text-[#E2C255] border border-[#D4AF37]/30 whitespace-nowrap shrink-0">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-gold-500/15 text-gold-300 border border-gold-500/35 whitespace-nowrap shrink-0">
               প্রধান ব্যাংক
             </span>
           </div>
 
           {(isNeg || !cityBank.active) && (
-            <span className="text-[10.5px] font-semibold text-rose-300 whitespace-nowrap shrink-0">
+            <span className="text-[10.5px] font-semibold text-[var(--color-danger-text)] whitespace-nowrap shrink-0">
               {isNeg ? 'ঋণাত্মক' : 'নিষ্ক্রিয়'}
             </span>
           )}
@@ -675,12 +680,12 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
 
         {/* Middle: বর্তমান ব্যালেন্স (24-26px compact) */}
         <div className="space-y-0.5">
-          <div className="text-[11px] font-medium text-slate-400">
+          <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
             বর্তমান ব্যালেন্স
           </div>
           <div
             className={`text-[24px] sm:text-[26px] leading-tight font-bold font-mono tabular-nums ${
-              isNeg ? 'text-rose-300' : 'text-white'
+              isNeg ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-primary)]'
             }`}
           >
             <AnimatedMoney value={cityBank.currentBalance} format={settings.numberFormat} />
@@ -690,24 +695,24 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         {/* Bottom: Metrics in 1 compact row/2-col + small Transfer & Rename buttons */}
         <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-x-3.5 gap-y-0.5 text-[11px] sm:text-[11.5px] tabular-nums">
-            <span className="text-slate-300">
+            <span className="text-[var(--color-text-secondary)]">
               নিজের টাকা{' '}
-              <strong className="font-semibold text-emerald-300">
+              <strong className="font-semibold text-[var(--color-success-text)]">
                 {fmt(summary.cityBankOwnMoney)}
               </strong>
             </span>
             <span
-              className="text-slate-300"
+              className="text-[var(--color-text-secondary)]"
               title="প্রি-অর্ডার গ্রাহকের অগ্রিম (COA 2100)"
             >
               গ্রাহকের অগ্রিম{' '}
-              <strong className="font-semibold text-[#E2C255]">
+              <strong className="font-semibold text-gold-300">
                 {fmt(summary.customerAdvanceHeld)}
               </strong>
             </span>
-            <span className="text-slate-400">
+            <span className="text-[var(--color-text-muted)]">
               অপেক্ষায়{' '}
-              <strong className="font-medium text-slate-200">{fmt(0)}</strong>
+              <strong className="font-medium text-[var(--color-text-secondary)]">{fmt(0)}</strong>
             </span>
           </div>
 
@@ -717,7 +722,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               data-fin-compact="true"
               disabled={!cityBank.active || activeAccounts.length < 2}
               onClick={() => openTransferModal(cityBank.id)}
-              className="fin-btn-motion inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-semibold bg-[#D4AF37] text-slate-950 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+              className="sm-btn-press inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-semibold bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg disabled:opacity-40 cursor-pointer whitespace-nowrap"
             >
               <ArrowLeftRight size={12} />
               <span>ট্রান্সফার</span>
@@ -726,7 +731,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               type="button"
               data-fin-compact="true"
               onClick={() => openEditModal(cityBank)}
-              className="fin-btn-motion inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-semibold bg-white/10 hover:bg-white/16 text-slate-100 border border-white/15 cursor-pointer whitespace-nowrap"
+              className="sm-btn-press inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-semibold bg-white/[0.08] hover:bg-white/[0.14] text-[var(--color-text-primary)] border border-white/[0.14] cursor-pointer whitespace-nowrap"
             >
               <Pencil size={11} />
               <span>রিনেম</span>
@@ -746,31 +751,31 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
     >
       <div className="space-y-4 sm:space-y-5">
         {toastMsg && (
-          <div className="fin-enter flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/45 border border-emerald-200 dark:border-emerald-800 text-[13px] font-medium text-emerald-800 dark:text-emerald-300">
+          <div className="sm-page-enter flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-[13px] font-medium text-[var(--color-success-text)]">
             <CheckCircle2 size={15} className="shrink-0" />
             <span>{toastMsg}</span>
           </div>
         )}
 
         {errorMsg && (
-          <div className="fin-enter flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-rose-50/90 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800 text-[13px] font-medium text-rose-800 dark:text-rose-300">
+          <div className="sm-page-enter flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[13px] font-medium text-[var(--color-danger-text)]">
             <AlertCircle size={15} className="shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {/* (ক) Hero Panel: মোট কোম্পানির টাকা */}
-        <section className="fin-glass-hero fin-enter rounded-3xl p-4 sm:p-6">
+        <section className="fin-glass-hero sm-page-enter rounded-3xl p-4 sm:p-6">
           {loading && accounts.length === 0 ? (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
               <div className="lg:col-span-7 space-y-3">
-                <div className="h-3.5 w-32 rounded-md fin-skeleton" />
-                <div className="h-9 w-48 rounded-lg fin-skeleton" />
-                <div className="h-2 w-full rounded-full fin-skeleton" />
+                <div className="h-3.5 w-32 rounded-md sm-skeleton" />
+                <div className="h-9 w-48 rounded-lg sm-skeleton" />
+                <div className="h-2 w-full rounded-full sm-skeleton" />
               </div>
               <div className="lg:col-span-5 grid grid-cols-2 gap-4">
-                <div className="h-14 rounded-xl fin-skeleton" />
-                <div className="h-14 rounded-xl fin-skeleton" />
+                <div className="h-14 rounded-xl sm-skeleton" />
+                <div className="h-14 rounded-xl sm-skeleton" />
               </div>
             </div>
           ) : (
@@ -778,10 +783,16 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               {/* Primary Treasury Figure & Split Bar */}
               <div className="lg:col-span-7 space-y-3.5">
                 <div>
-                  <div className="text-[11px] sm:text-[12px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                  <div className="text-[11px] sm:text-[12px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                     মোট কোম্পানির টাকা
                   </div>
-                  <div className="mt-1 text-[26px] sm:text-[32px] leading-tight font-bold font-mono tabular-nums text-slate-950 dark:text-white">
+                  <div
+                    className={`mt-1 text-[26px] sm:text-[32px] leading-tight font-bold font-mono tabular-nums ${
+                      summary.totalCashAll < 0
+                        ? 'text-[var(--color-danger-text)]'
+                        : 'text-[var(--color-text-primary)]'
+                    }`}
+                  >
                     <AnimatedMoney value={summary.totalCashAll} format={settings.numberFormat} />
                   </div>
                 </div>
@@ -791,25 +802,25 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                   <div
                     role="img"
                     aria-label="নিজের টাকা বনাম গ্রাহকের অগ্রিম অনুপাত"
-                    className="h-2 rounded-full bg-slate-200/80 dark:bg-slate-800/90 overflow-hidden flex"
+                    className="h-2 rounded-full bg-white/[0.08] overflow-hidden flex"
                   >
                     <div
                       style={{ width: `${summary.ownSharePct}%` }}
-                      className="h-full bg-linear-to-r from-emerald-600 to-emerald-500 fin-bar-fill"
+                      className="h-full bg-linear-to-r from-emerald-500 to-emerald-400 fin-bar-fill"
                     />
                     {summary.advanceSharePct > 0 && (
                       <div
                         style={{ width: `${summary.advanceSharePct}%` }}
-                        className="h-full bg-linear-to-r from-amber-500 to-[#D4AF37] fin-bar-fill"
+                        className="h-full bg-linear-to-r from-amber-500 to-gold-500 fin-bar-fill"
                       />
                     )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] sm:text-[13px] tabular-nums">
                     <div className="inline-flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500" aria-hidden="true" />
-                      <span className="text-slate-600 dark:text-slate-400">নিজের টাকা</span>
-                      <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />
+                      <span className="text-[var(--color-text-muted)]">নিজের টাকা</span>
+                      <span className="font-bold text-[var(--color-success-text)]">
                         {fmt(summary.totalOwnMoney)}
                       </span>
                     </div>
@@ -817,9 +828,9 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                       className="inline-flex items-center gap-1.5"
                       title="প্রি-অর্ডার গ্রাহকের অগ্রিম (COA 2100)"
                     >
-                      <span className="w-2 h-2 rounded-full bg-amber-500" aria-hidden="true" />
-                      <span className="text-slate-600 dark:text-slate-400">গ্রাহকের অগ্রিম</span>
-                      <span className="font-bold text-amber-700 dark:text-[#E2C255]">
+                      <span className="w-2 h-2 rounded-full bg-gold-400" aria-hidden="true" />
+                      <span className="text-[var(--color-text-muted)]">গ্রাহকের অগ্রিম</span>
+                      <span className="font-bold text-gold-300">
                         {fmt(summary.customerAdvanceHeld)}
                       </span>
                     </div>
@@ -828,27 +839,27 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               </div>
 
               {/* Side Compact Treasury Metrics */}
-              <div className="lg:col-span-5 lg:border-l border-slate-300/50 dark:border-slate-700/60 lg:pl-6 grid grid-cols-2 gap-4 pt-3 lg:pt-0 border-t lg:border-t-0">
+              <div className="lg:col-span-5 lg:border-l border-[var(--color-border-subtle)] lg:pl-6 grid grid-cols-2 gap-4 pt-3 lg:pt-0 border-t lg:border-t-0">
                 <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                     ব্যাংকে যাওয়ার অপেক্ষায় ওয়ালেট
                   </div>
-                  <div className="mt-1 text-[20px] sm:text-[22px] leading-tight font-bold font-mono tabular-nums text-sky-700 dark:text-sky-400">
+                  <div className="mt-1 text-[20px] sm:text-[22px] leading-tight font-bold font-mono tabular-nums text-[var(--color-info-text)]">
                     <AnimatedMoney value={summary.totalPendingToBank} format={settings.numberFormat} />
                   </div>
-                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  <div className="mt-0.5 text-[11px] text-[var(--color-text-muted)] tabular-nums">
                     {formatCountDisplay(pendingSweepWallets.length, settings.numberFormat)}টি কালেকশন ওয়ালেট
                   </div>
                 </div>
 
                 <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                     সক্রিয় অ্যাকাউন্ট
                   </div>
-                  <div className="mt-1 text-[20px] sm:text-[22px] leading-tight font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                  <div className="mt-1 text-[20px] sm:text-[22px] leading-tight font-bold font-mono tabular-nums text-[var(--color-text-primary)]">
                     {formatCountDisplay(activeAccounts.length, settings.numberFormat)}টি
                   </div>
-                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">
                     ব্যাংক ও ওয়ালেট চালু
                   </div>
                 </div>
@@ -858,15 +869,15 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         </section>
 
         {/* (খ) দ্রুত কাজ সারি */}
-        <section aria-label="দ্রুত কাজ" className="fin-enter fin-enter-d1">
+        <section aria-label="দ্রুত কাজ" className="sm-stagger-item">
           <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
             <button
               type="button"
               disabled={activeAccounts.length < 2}
               onClick={() => openTransferModal()}
-              className="fin-glass-card fin-btn-motion inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
+              className="sm-glass-card sm-btn-press inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold text-[var(--color-text-primary)] hover:border-gold-500/40 disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ArrowLeftRight size={14} className="text-[#93741E] dark:text-[#E2C255]" />
+              <ArrowLeftRight size={14} className="text-gold-400" />
               <span>ট্রান্সফার</span>
             </button>
 
@@ -882,7 +893,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                 const target = pendingSweepWallets[0] || anySweepableAccounts[0];
                 if (target) openSweepModal(target);
               }}
-              className="fin-btn-motion inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold bg-slate-900 text-[#E2C255] dark:bg-[#D4AF37] dark:text-slate-950 disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+              className="sm-btn-press inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
             >
               <ArrowUpRight size={14} />
               <span>City Bank-এ সুইপ</span>
@@ -891,9 +902,9 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('fin_income_expense')}
-              className="fin-glass-card fin-btn-motion inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+              className="sm-glass-card sm-btn-press inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold text-[var(--color-text-primary)] hover:border-gold-500/40 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ReceiptText size={14} className="text-[#93741E] dark:text-[#E2C255]" />
+              <ReceiptText size={14} className="text-gold-400" />
               <span>খরচ যোগ</span>
             </button>
 
@@ -903,26 +914,26 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                 setAddError(null);
                 setAddOpen(true);
               }}
-              className="fin-glass-card fin-btn-motion inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+              className="sm-glass-card sm-btn-press inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold text-[var(--color-text-primary)] hover:border-gold-500/40 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Plus size={14} className="text-[#93741E] dark:text-[#E2C255]" />
+              <Plus size={14} className="text-gold-400" />
               <span>অ্যাকাউন্ট যোগ</span>
             </button>
           </div>
         </section>
 
         {/* (গ) ব্যাংক ও ওয়ালেট কার্ডসমূহ (অসমমিত Bento গ্রিড + মোবাইল ক্যারোসেল) */}
-        <section className="space-y-3 fin-enter fin-enter-d2">
+        <section className="space-y-3 sm-page-enter">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[15px] font-bold text-slate-900 dark:text-white tracking-tight">
+            <h2 className="text-[15px] font-bold text-[var(--color-text-primary)] tracking-tight">
               অ্যাকাউন্ট ও ওয়ালেট কার্ড
             </h2>
-            <label className="inline-flex items-center gap-1.5 text-[12px] text-slate-600 dark:text-slate-400 cursor-pointer">
+            <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--color-text-muted)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={showInactive}
                 onChange={(e) => setShowInactive(e.target.checked)}
-                className="rounded border-slate-300 dark:border-slate-700 text-[#D4AF37]"
+                className="rounded border-[var(--color-input-border)] bg-[var(--color-input-bg)] accent-gold-500"
               />
               <span>নিষ্ক্রিয় দেখান</span>
             </label>
@@ -930,13 +941,13 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
 
           {loading && accounts.length === 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
-              <div className="md:col-span-2 h-40 rounded-2xl fin-skeleton" />
+              <div className="md:col-span-2 h-40 rounded-2xl sm-skeleton" />
               {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="h-40 rounded-2xl fin-skeleton" />
+                <div key={i} className="h-40 rounded-2xl sm-skeleton" />
               ))}
             </div>
           ) : visibleAccounts.length === 0 ? (
-            <div className="fin-glass-card rounded-3xl p-6">
+            <div className="sm-glass-card rounded-3xl p-6">
               <EmptyState
                 icon={<Landmark size={24} />}
                 title="কোনো অ্যাকাউন্ট পাওয়া যায়নি"
@@ -952,7 +963,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                   {otherAccounts.map((acc, idx) => renderWalletCard(acc, idx, true))}
                 </div>
                 {visibleAccounts.length > 1 && (
-                  <div className="text-center text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="text-center text-[11px] text-[var(--color-text-muted)]">
                     ← কার্ড দেখতে পাশে সোয়াইপ করুন →
                   </div>
                 )}
@@ -978,7 +989,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       >
         <form onSubmit={handleSubmitTransfer} className="space-y-3">
           {transferError && (
-            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[12px] font-medium text-rose-800 dark:text-rose-300 flex items-center gap-2">
+            <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[12px] font-medium text-[var(--color-danger-text)] flex items-center gap-2">
               <AlertCircle size={14} className="shrink-0" />
               <span>{transferError}</span>
             </div>
@@ -986,13 +997,13 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+              <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
                 কোন অ্যাকাউন্ট থেকে
               </label>
               <select
                 value={fromId}
                 onChange={(e) => setFromId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[13px] text-slate-900 dark:text-slate-100"
+                className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-2 text-[13px] text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               >
                 {activeAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
@@ -1003,13 +1014,13 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+              <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
                 কোন অ্যাকাউন্টে
               </label>
               <select
                 value={toId}
                 onChange={(e) => setToId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[13px] text-slate-900 dark:text-slate-100"
+                className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-2 text-[13px] text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               >
                 {activeAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
@@ -1022,7 +1033,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+              <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
                 পরিমাণ
               </label>
               <NumberInput
@@ -1035,20 +1046,20 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+              <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
                 তারিখ
               </label>
               <input
                 type="date"
                 value={transferDate}
                 onChange={(e) => setTransferDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] font-mono text-slate-900 dark:text-slate-100"
+                className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-[13px] font-mono text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+            <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
               নোট / রেফারেন্স
             </label>
             <input
@@ -1056,21 +1067,21 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               value={transferNote}
               onChange={(e) => setTransferNote(e.target.value)}
               placeholder="যেমন: দৈনিক bKash সেটেলমেন্ট"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
+              className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-[13px] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
             />
           </div>
 
           {transferWillOverdraft && (
-            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 space-y-2 text-[12px]">
-              <div className="font-semibold text-rose-800 dark:text-rose-300">
+            <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] space-y-2 text-[12px]">
+              <div className="font-semibold text-[var(--color-danger-text)]">
                 সতর্কতা: {transferFromAccount?.name}-এর ব্যালেন্স {fmt(transferPredictedAfter || 0)} হয়ে যাবে।
               </div>
-              <label className="inline-flex items-center gap-2 font-medium text-rose-900 dark:text-rose-200 cursor-pointer">
+              <label className="inline-flex items-center gap-2 font-medium text-[var(--color-danger-text)] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={transferAllowOverdraft}
                   onChange={(e) => setTransferAllowOverdraft(e.target.checked)}
-                  className="rounded border-rose-400"
+                  className="rounded border-[var(--color-danger-border)] accent-rose-500"
                 />
                 <span>Super Admin ওভারড্রাফ্ট ওভাররাইড</span>
               </label>
@@ -1080,13 +1091,13 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                   value={transferOverdraftReason}
                   onChange={(e) => setTransferOverdraftReason(e.target.value)}
                   placeholder="কারণ লিখুন (বাধ্যতামূলক)..."
-                  className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[12px] text-slate-900 dark:text-slate-100"
+                  className="w-full rounded-xl border border-[var(--color-danger-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-[12px] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)]"
                 />
               )}
             </div>
           )}
 
-          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--color-border-subtle)]">
             <Button
               type="button"
               variant="ghost"
@@ -1119,13 +1130,13 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       >
         <form onSubmit={handleCreateAccount} className="space-y-3">
           {addError && (
-            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[12px] font-medium text-rose-800 dark:text-rose-300">
+            <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[12px] font-medium text-[var(--color-danger-text)]">
               {addError}
             </div>
           )}
 
           <div>
-            <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+            <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
               অ্যাকাউন্টের নাম *
             </label>
             <input
@@ -1134,19 +1145,19 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               value={newAccName}
               onChange={(e) => setNewAccName(e.target.value)}
               placeholder="যেমন: BRAC Bank বা Upay"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
+              className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-[13px] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+              <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
                 ধরন
               </label>
               <select
                 value={newAccType}
                 onChange={(e) => setNewAccType(e.target.value as FinAccountType)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
+                className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-[13px] text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               >
                 <option value="bank">{FIN_ACCOUNT_TYPE_BN.bank}</option>
                 <option value="cash">{FIN_ACCOUNT_TYPE_BN.cash}</option>
@@ -1155,13 +1166,13 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+              <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
                 ভূমিকা
               </label>
               <select
                 value={newAccRole}
                 onChange={(e) => setNewAccRole(e.target.value as FinAccountRole)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
+                className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-[13px] text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
               >
                 <option value="collection_wallet">{FIN_ACCOUNT_ROLE_BN.collection_wallet}</option>
                 <option value="main_bank">{FIN_ACCOUNT_ROLE_BN.main_bank}</option>
@@ -1173,7 +1184,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+            <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
               প্রারম্ভিক ব্যালেন্স (ঐচ্ছিক)
             </label>
             <NumberInput
@@ -1185,7 +1196,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+            <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
               নোট
             </label>
             <input
@@ -1193,11 +1204,11 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               value={newAccNote}
               onChange={(e) => setNewAccNote(e.target.value)}
               placeholder="ঐচ্ছিক বিবরণ"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
+              className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-[13px] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
             />
           </div>
 
-          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--color-border-subtle)]">
             <Button type="button" variant="ghost" size="sm" onClick={() => setAddOpen(false)}>
               বাতিল
             </Button>
@@ -1218,13 +1229,13 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       >
         <form onSubmit={handleSaveEdit} className="space-y-3">
           {editError && (
-            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[12px] font-medium text-rose-800 dark:text-rose-300">
+            <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[12px] font-medium text-[var(--color-danger-text)]">
               {editError}
             </div>
           )}
 
           <div>
-            <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+            <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
               প্রদর্শিত নাম *
             </label>
             <input
@@ -1232,23 +1243,23 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               required
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
+              className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-[13px] text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
             />
           </div>
 
           <div>
-            <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+            <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
               নোট
             </label>
             <input
               type="text"
               value={editNote}
               onChange={(e) => setEditNote(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
+              className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-[13px] text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
             />
           </div>
 
-          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--color-border-subtle)]">
             <Button type="button" variant="ghost" size="sm" onClick={() => setEditTarget(null)}>
               বাতিল
             </Button>
@@ -1270,7 +1281,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         {sweepTarget && (
           <form onSubmit={handleConfirmSweep} className="space-y-3">
             {sweepError && (
-              <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[12px] font-medium text-rose-800 dark:text-rose-300 flex items-center gap-2">
+              <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[12px] font-medium text-[var(--color-danger-text)] flex items-center gap-2">
                 <AlertCircle size={14} className="shrink-0" />
                 <span>{sweepError}</span>
               </div>
@@ -1278,7 +1289,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
 
             {anySweepableAccounts.length > 1 && (
               <div>
-                <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
                   কোন ওয়ালেট থেকে
                 </label>
                 <select
@@ -1290,7 +1301,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                       setSweepAmount(Math.max(0, roundMoney2(nextAcc.currentBalance)));
                     }
                   }}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-[13px] text-slate-900 dark:text-slate-100"
+                  className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-2 text-[13px] text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
                 >
                   {anySweepableAccounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
@@ -1315,7 +1326,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
                         পাঠানোর পরিমাণ *
                       </label>
                       <NumberInput
@@ -1329,7 +1340,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
 
                     <div>
                       <label
-                        className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1"
+                        className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1"
                         title="MFS ট্রান্সফার চার্জ (COA 5150)"
                       >
                         ট্রান্সফার চার্জ (ঐচ্ছিক)
@@ -1346,19 +1357,19 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
                         তারিখ
                       </label>
                       <input
                         type="date"
                         value={sweepDate}
                         onChange={(e) => setSweepDate(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] font-mono text-slate-900 dark:text-slate-100"
+                        className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-[13px] font-mono text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[12px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      <label className="block text-[12px] font-medium text-[var(--color-text-secondary)] mb-1">
                         নোট / রেফারেন্স
                       </label>
                       <input
@@ -1366,7 +1377,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                         value={sweepNote}
                         onChange={(e) => setSweepNote(e.target.value)}
                         placeholder="যেমন: দৈনিক bKash সেটেলমেন্ট"
-                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[13px] text-slate-900 dark:text-slate-100"
+                        className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-[13px] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
                       />
                     </div>
                   </div>
@@ -1374,49 +1385,49 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                   <div
                     className={`rounded-xl border p-3 space-y-1.5 text-[13px] ${
                       isOverdraft
-                        ? 'border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30'
-                        : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950'
+                        ? 'border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]'
+                        : 'border-[var(--color-border-primary)] bg-dark-bg/65'
                     }`}
                   >
-                    <div className="font-semibold text-slate-800 dark:text-slate-100 text-[12px]">
+                    <div className="font-semibold text-[var(--color-text-primary)] text-[12px]">
                       আগে ও পরের ব্যালেন্স
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-600 dark:text-slate-300">{sweepTarget.name}</span>
+                      <span className="text-[var(--color-text-secondary)]">{sweepTarget.name}</span>
                       <span
                         className={`font-mono font-semibold tabular-nums ${
                           isOverdraft
-                            ? 'text-rose-700 dark:text-rose-300'
-                            : 'text-slate-900 dark:text-white'
+                            ? 'text-[var(--color-danger-text)]'
+                            : 'text-[var(--color-text-primary)]'
                         }`}
                       >
                         {fmt(currSrc)} → {fmt(nextSrc)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-600 dark:text-slate-300">
+                      <span className="text-[var(--color-text-secondary)]">
                         {cityBank?.name || 'City Bank'}
                       </span>
-                      <span className="font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                      <span className="font-mono font-semibold tabular-nums text-[var(--color-success-text)]">
                         {fmt(currBank)} → {fmt(nextBank)}
                       </span>
                     </div>
                     {fee > 0 && (
-                      <div className="text-[11px] text-amber-800 dark:text-amber-300 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                      <div className="text-[11px] text-[var(--color-warning-text)] pt-1 border-t border-[var(--color-border-subtle)]">
                         চার্জ {fmt(fee)} আলাদা ব্যয় হিসেবে {sweepTarget.name} থেকে কাটা হবে।
                       </div>
                     )}
                     {isOverdraft && (
-                      <div className="space-y-2 pt-1.5 border-t border-rose-200 dark:border-rose-800">
-                        <div className="text-[12px] font-medium text-rose-700 dark:text-rose-300">
+                      <div className="space-y-2 pt-1.5 border-t border-[var(--color-danger-border)]">
+                        <div className="text-[12px] font-medium text-[var(--color-danger-text)]">
                           {sweepTarget.name}-এ আছে {fmt(currSrc)}, প্রয়োজন {fmt(totalDeduct)}।
                         </div>
-                        <label className="inline-flex items-center gap-2 text-[12px] font-medium text-rose-900 dark:text-rose-200 cursor-pointer">
+                        <label className="inline-flex items-center gap-2 text-[12px] font-medium text-[var(--color-danger-text)] cursor-pointer">
                           <input
                             type="checkbox"
                             checked={sweepAllowOverdraft}
                             onChange={(e) => setSweepAllowOverdraft(e.target.checked)}
-                            className="rounded border-rose-400"
+                            className="rounded border-[var(--color-danger-border)] accent-rose-500"
                           />
                           <span>Super Admin ওভারড্রাফ্ট ওভাররাইড</span>
                         </label>
@@ -1426,14 +1437,14 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                             value={sweepOverdraftReason}
                             onChange={(e) => setSweepOverdraftReason(e.target.value)}
                             placeholder="কারণ লিখুন (বাধ্যতামূলক)..."
-                            className="w-full rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[12px] text-slate-900 dark:text-slate-100"
+                            className="w-full rounded-xl border border-[var(--color-danger-border)] bg-[var(--color-input-bg)] px-2.5 py-1.5 text-[12px] text-[var(--color-input-text)]"
                           />
                         )}
                       </div>
                     )}
                   </div>
 
-                  <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--color-border-subtle)]">
                     <Button
                       type="button"
                       variant="ghost"

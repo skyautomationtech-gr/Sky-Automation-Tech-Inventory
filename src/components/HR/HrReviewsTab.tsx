@@ -44,29 +44,38 @@ type ReviewBucketTab = 'recent' | 'older';
 
 export function getReviewChipMeta(type: HrReviewType): {
   label: string;
-  className: string;
+  style: React.CSSProperties;
   Icon: React.ComponentType<{ size?: number; className?: string }>;
 } {
   if (type === 'good') {
     return {
       label: 'Positive',
-      className:
-        'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
+      style: {
+        backgroundColor: 'var(--color-success-bg)',
+        color: 'var(--color-success-text)',
+        borderColor: 'var(--color-success-border)',
+      },
       Icon: ThumbsUp,
     };
   }
   if (type === 'bad') {
     return {
       label: 'Needs Attention',
-      className:
-        'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/25',
+      style: {
+        backgroundColor: 'var(--color-danger-bg)',
+        color: 'var(--color-danger-text)',
+        borderColor: 'var(--color-danger-border)',
+      },
       Icon: ThumbsDown,
     };
   }
   return {
     label: 'Mixed',
-    className:
-      'bg-amber-500/12 text-amber-800 dark:text-amber-300 border-amber-500/25',
+    style: {
+      backgroundColor: 'var(--color-warning-bg)',
+      color: 'var(--color-warning-text)',
+      borderColor: 'var(--color-warning-border)',
+    },
     Icon: AlertCircle,
   };
 }
@@ -82,11 +91,8 @@ export const StarRatingDisplay: React.FC<{ rating: number; size?: number }> = ({
         <Star
           key={star}
           size={size}
-          className={
-            star <= safe
-              ? 'fill-amber-400 text-amber-500'
-              : 'text-slate-300 dark:text-slate-700'
-          }
+          className={star <= safe ? 'fill-amber-400 text-amber-400' : ''}
+          style={star > safe ? { color: 'var(--color-border-primary)' } : undefined}
         />
       ))}
     </span>
@@ -240,7 +246,7 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
 
   if (!allowedToSee) {
     return (
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+      <div className="cs-sub-surface rounded-xl p-6 text-center text-xs" style={{ color: 'var(--color-text-muted)' }}>
         Reviews for your own linked profile are private and cannot be viewed.
       </div>
     );
@@ -249,29 +255,35 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
   return (
     <div className="space-y-4">
       {/* Active 40-Day Rating Summary & Actions */}
-      <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="cs-sub-surface rounded-xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-lg font-extrabold text-slate-900 dark:text-white tabular-nums">
+            <span
+              className="text-lg font-extrabold font-mono tabular-nums"
+              style={{ color: 'var(--color-text-primary)' }}
+            >
               {summary.averageRating !== null ? summary.averageRating.toFixed(1) : '—'}
             </span>
             {summary.averageRating !== null && (
               <StarRatingDisplay rating={Math.round(summary.averageRating)} size={14} />
             )}
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <span className="text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
               {summary.activeCount} active {summary.activeCount === 1 ? 'review' : 'reviews'} (last 40 days)
             </span>
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-2 tabular-nums">
-            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+          <div
+            className="text-[11px] flex flex-wrap items-center gap-2 font-mono tabular-nums"
+            style={{ color: 'var(--color-text-muted)' }}
+          >
+            <span className="font-semibold" style={{ color: 'var(--color-success-text)' }}>
               {summary.goodCount} positive
             </span>
             <span>·</span>
-            <span className="text-amber-600 dark:text-amber-400 font-semibold">
+            <span className="font-semibold" style={{ color: 'var(--color-warning-text)' }}>
               {summary.mixedCount} mixed
             </span>
             <span>·</span>
-            <span className="text-rose-600 dark:text-rose-400 font-semibold">
+            <span className="font-semibold" style={{ color: 'var(--color-danger-text)' }}>
               {summary.badCount} needs attention
             </span>
             <span>·</span>
@@ -284,7 +296,7 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
             type="button"
             disabled={loading}
             onClick={() => void loadFirstPage(true)}
-            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="cs-btn-secondary min-h-[32px] px-3 py-1.5 text-xs"
           >
             <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
             <span>Refresh</span>
@@ -297,7 +309,7 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
                 setShowAddForm((prev) => !prev);
                 setFormError('');
               }}
-              className="px-3.5 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-amber-400 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+              className="cs-btn-primary min-h-[32px] px-3.5 py-1.5 text-xs"
             >
               {showAddForm ? <X size={13} /> : <MessageSquarePlus size={13} />}
               <span>{showAddForm ? 'Cancel' : 'Add Review'}</span>
@@ -310,14 +322,18 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
       {showAddForm && canAddReview && (
         <form
           onSubmit={handleSubmitReview}
-          className="rounded-xl border border-teal-500/35 bg-white/95 dark:bg-slate-900/90 p-4 space-y-3.5"
+          className="sm-glass-card rounded-xl p-4 space-y-3.5"
+          style={{ borderColor: 'var(--color-gold-accent)' }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100">
+              <h3
+                className="text-xs font-bold uppercase tracking-wider"
+                style={{ color: 'var(--color-text-primary)' }}
+              >
                 New Performance Review
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
                 Reviews are permanent for 40 days (no edits or deletions) and auto-expire afterwards.
               </p>
             </div>
@@ -328,26 +344,33 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
                   type="button"
                   onClick={() => setRating(value)}
                   aria-label={`Rate ${value} star${value === 1 ? '' : 's'}`}
-                  className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                  className="p-1 rounded-md transition cursor-pointer"
                 >
                   <Star
                     size={18}
-                    className={
-                      value <= rating
-                        ? 'fill-amber-400 text-amber-500'
-                        : 'text-slate-300 dark:text-slate-700'
-                    }
+                    className={value <= rating ? 'fill-amber-400 text-amber-400' : ''}
+                    style={value > rating ? { color: 'var(--color-border-primary)' } : undefined}
                   />
                 </button>
               ))}
-              <span className="ml-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+              <span
+                className="ml-1.5 text-xs font-bold font-mono tabular-nums"
+                style={{ color: 'var(--color-text-primary)' }}
+              >
                 {rating}/5
               </span>
             </div>
           </div>
 
           {formError && (
-            <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+            <div
+              className="rounded-lg border px-3 py-2 text-xs flex items-center gap-2"
+              style={{
+                backgroundColor: 'var(--color-danger-bg)',
+                borderColor: 'var(--color-danger-border)',
+                color: 'var(--color-danger-text)',
+              }}
+            >
               <AlertCircle size={14} className="shrink-0" />
               <span>{formError}</span>
             </div>
@@ -355,7 +378,10 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-bold text-emerald-700 dark:text-emerald-400 mb-1">
+              <label
+                className="block text-[11px] font-bold mb-1"
+                style={{ color: 'var(--color-success-text)' }}
+              >
                 What Was Good
               </label>
               <textarea
@@ -364,12 +390,15 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
                 value={goodPoints}
                 onChange={(e) => setGoodPoints(e.target.value)}
                 placeholder="Strengths, wins, punctuality..."
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+                className="cs-input"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-rose-700 dark:text-rose-400 mb-1">
+              <label
+                className="block text-[11px] font-bold mb-1"
+                style={{ color: 'var(--color-danger-text)' }}
+              >
                 What Was Bad
               </label>
               <textarea
@@ -378,12 +407,15 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
                 value={badPoints}
                 onChange={(e) => setBadPoints(e.target.value)}
                 placeholder="Mistakes, missed targets, issues..."
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+                className="cs-input"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-amber-700 dark:text-amber-400 mb-1">
+              <label
+                className="block text-[11px] font-bold mb-1"
+                style={{ color: 'var(--color-warning-text)' }}
+              >
                 Improvement Needed
               </label>
               <textarea
@@ -392,12 +424,15 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
                 value={improvement}
                 onChange={(e) => setImprovement(e.target.value)}
                 placeholder="Specific next steps or training..."
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+                className="cs-input"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+              <label
+                className="block text-[11px] font-bold mb-1"
+                style={{ color: 'var(--color-text-secondary)' }}
+              >
                 Description / Summary
               </label>
               <textarea
@@ -406,7 +441,7 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Overall context..."
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+                className="cs-input"
               />
             </div>
           </div>
@@ -416,14 +451,14 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
               type="button"
               disabled={submitting}
               onClick={() => setShowAddForm(false)}
-              className="px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="cs-btn-secondary min-h-[32px] px-3.5 py-1.5 text-xs"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-amber-400 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="cs-btn-primary min-h-[32px] px-4 py-1.5 text-xs"
             >
               {submitting && <Loader2 size={13} className="animate-spin" />}
               <span>{submitting ? 'Saving Review...' : 'Submit Review'}</span>
@@ -433,26 +468,40 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
       )}
 
       {/* Recent (last 7 days) vs Older Tabs */}
-      <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 w-fit">
+      <div
+        className="flex items-center gap-1 p-1 rounded-xl w-fit border"
+        style={{
+          backgroundColor: 'var(--color-surface-muted)',
+          borderColor: 'var(--color-border-subtle)',
+        }}
+      >
         <button
           type="button"
           onClick={() => setBucketTab('recent')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer tabular-nums ${
+          className="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer font-mono tabular-nums"
+          style={
             bucketTab === 'recent'
-              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-          }`}
+              ? {
+                  backgroundColor: 'var(--color-gold-accent)',
+                  color: 'var(--color-gold-text-on-accent)',
+                }
+              : { color: 'var(--color-text-secondary)' }
+          }
         >
           Recent (last 7 days) · {recentReviews.length}
         </button>
         <button
           type="button"
           onClick={() => setBucketTab('older')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer tabular-nums ${
+          className="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer font-mono tabular-nums"
+          style={
             bucketTab === 'older'
-              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-          }`}
+              ? {
+                  backgroundColor: 'var(--color-gold-accent)',
+                  color: 'var(--color-gold-text-on-accent)',
+                }
+              : { color: 'var(--color-text-secondary)' }
+          }
         >
           Older · {olderReviews.length}
         </button>
@@ -460,16 +509,19 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
 
       {/* Load Error */}
       {loadError && (
-        <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3 flex items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300">
+        <div
+          className="rounded-xl border p-3 flex items-center justify-between gap-2 text-xs"
+          style={{
+            backgroundColor: 'var(--color-danger-bg)',
+            borderColor: 'var(--color-danger-border)',
+            color: 'var(--color-danger-text)',
+          }}
+        >
           <div className="flex items-center gap-2">
             <AlertTriangle size={14} className="shrink-0" />
             <span>{loadError}</span>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadFirstPage(true)}
-            className="font-bold underline cursor-pointer"
-          >
+          <button type="button" onClick={() => void loadFirstPage(true)} className="font-bold underline cursor-pointer">
             Retry
           </button>
         </div>
@@ -477,12 +529,15 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
 
       {/* Timeline */}
       {loading && reviews.length === 0 ? (
-        <div className="space-y-3 animate-pulse">
-          <div className="h-24 rounded-xl bg-slate-200/70 dark:bg-slate-800/70" />
-          <div className="h-24 rounded-xl bg-slate-200/70 dark:bg-slate-800/70" />
+        <div className="space-y-3">
+          <div className="h-24 rounded-xl sm-skeleton" />
+          <div className="h-24 rounded-xl sm-skeleton" />
         </div>
       ) : visibleReviews.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+        <div
+          className="cs-sub-surface rounded-xl border-dashed p-6 text-center text-xs"
+          style={{ color: 'var(--color-text-muted)' }}
+        >
           {activeReviews.length === 0
             ? 'No active reviews within the last 40 days.'
             : bucketTab === 'recent'
@@ -498,44 +553,46 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
             const expiryLabel = formatReviewExpiryLabel(rev.expiresAtMs, Date.now());
 
             return (
-              <div
-                key={rev.id}
-                className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-4 space-y-2.5"
-              >
+              <div key={rev.id} className="cs-sub-surface rounded-xl p-4 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${chip.className}`}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold"
+                      style={chip.style}
                     >
                       <ChipIcon size={11} />
                       <span>{chip.label}</span>
                     </span>
                     <StarRatingDisplay rating={rev.rating} size={13} />
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100 tabular-nums">
+                    <span
+                      className="text-xs font-bold font-mono tabular-nums"
+                      style={{ color: 'var(--color-text-primary)' }}
+                    >
                       {rev.rating}/5
                     </span>
                   </div>
 
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-1.5">
+                  <div
+                    className="text-[11px] flex flex-wrap items-center gap-1.5"
+                    style={{ color: 'var(--color-text-muted)' }}
+                  >
                     <Clock size={11} />
-                    <span className="tabular-nums font-medium">{expiryLabel}</span>
+                    <span className="font-mono tabular-nums font-medium">{expiryLabel}</span>
                   </div>
                 </div>
 
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                  <span className="font-semibold text-slate-700 dark:text-slate-200">
+                <div className="text-[11px] flex items-center gap-1.5" style={{ color: 'var(--color-text-muted)' }}>
+                  <span className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>
                     {rev.reviewerName}
                   </span>
                   <span>·</span>
-                  <span className="tabular-nums">
-                    {formatDhakaDisplayDate(rev.reviewDate)}
-                  </span>
+                  <span className="font-mono tabular-nums">{formatDhakaDisplayDate(rev.reviewDate)}</span>
                 </div>
 
-                <div className="space-y-1.5 text-xs text-slate-700 dark:text-slate-200 pt-1">
+                <div className="space-y-1.5 text-xs pt-1" style={{ color: 'var(--color-text-secondary)' }}>
                   {rev.goodPoints && (
                     <p>
-                      <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                      <span className="font-bold" style={{ color: 'var(--color-success-text)' }}>
                         Good:{' '}
                       </span>
                       {rev.goodPoints}
@@ -543,7 +600,7 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
                   )}
                   {rev.badPoints && (
                     <p>
-                      <span className="font-bold text-rose-700 dark:text-rose-400">
+                      <span className="font-bold" style={{ color: 'var(--color-danger-text)' }}>
                         Bad:{' '}
                       </span>
                       {rev.badPoints}
@@ -551,15 +608,13 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
                   )}
                   {rev.improvement && (
                     <p>
-                      <span className="font-bold text-amber-700 dark:text-amber-400">
+                      <span className="font-bold" style={{ color: 'var(--color-warning-text)' }}>
                         Improvement:{' '}
                       </span>
                       {rev.improvement}
                     </p>
                   )}
-                  {rev.description && (
-                    <p className="text-slate-600 dark:text-slate-300">{rev.description}</p>
-                  )}
+                  {rev.description && <p style={{ color: 'var(--color-text-secondary)' }}>{rev.description}</p>}
                 </div>
               </div>
             );
@@ -571,7 +626,7 @@ export const HrReviewsTab: React.FC<HrReviewsTabProps> = ({
                 type="button"
                 disabled={loadingMore}
                 onClick={handleLoadMore}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                className="cs-btn-secondary"
               >
                 {loadingMore && <Loader2 size={13} className="animate-spin" />}
                 <span>{loadingMore ? 'Loading more...' : 'Load more reviews'}</span>

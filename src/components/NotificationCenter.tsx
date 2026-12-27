@@ -505,9 +505,8 @@ export default function NotificationCenter({
             }}
             className={`
               flex flex-col overflow-hidden rounded-2xl
-              bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl
-              border border-slate-200/90 dark:border-slate-700/80
-              shadow-2xl text-slate-900 dark:text-slate-100
+              sm-glass-card border border-[var(--color-border-primary)]
+              shadow-2xl text-[var(--color-text-primary)]
               origin-top-right transition-[opacity,transform] duration-150 ease-out
               ${
                 isVisible
@@ -517,14 +516,14 @@ export default function NotificationCenter({
             `}
           >
             {/* Header Row */}
-            <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex items-center justify-between gap-2 shrink-0">
+            <div className="px-4 py-3 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-card-hover)]/75 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <Bell size={16} className="text-[#D4AF37] shrink-0" />
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                <Bell size={16} className="text-[var(--color-gold-accent)] shrink-0" />
+                <h3 className="text-sm font-bold text-[var(--color-text-primary)] truncate">
                   Notifications
                 </h3>
                 {unreadCount > 0 && (
-                  <span className="px-1.5 py-0.5 bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 text-[10px] font-mono font-bold rounded-full leading-none shrink-0">
+                  <span className="px-1.5 py-0.5 bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] text-[10px] font-mono tabular-nums font-bold rounded-full leading-none shrink-0">
                     {unreadCount}
                   </span>
                 )}
@@ -536,7 +535,7 @@ export default function NotificationCenter({
                   onClick={() => fetchAndCompileNotifications(true)}
                   disabled={loading}
                   title="Refresh notifications"
-                  className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-[#D4AF37] flex items-center gap-1 cursor-pointer rounded px-1.5 py-0.5 disabled:opacity-50"
+                  className="text-[11px] font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-gold-accent)] flex items-center gap-1 cursor-pointer rounded px-1.5 py-0.5 disabled:opacity-50"
                 >
                   <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
                   <span className="hidden sm:inline">Refresh</span>
@@ -545,7 +544,7 @@ export default function NotificationCenter({
                   <button
                     type="button"
                     onClick={handleMarkAllRead}
-                    className="text-[11px] font-semibold text-amber-600 dark:text-[#D4AF37] hover:underline flex items-center gap-1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40 rounded px-1 py-0.5"
+                    className="text-[11px] font-semibold text-[var(--color-gold-accent)] hover:underline flex items-center gap-1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 rounded px-1 py-0.5"
                   >
                     <CheckCheck size={13} />
                     <span>Mark all read</span>
@@ -558,17 +557,17 @@ export default function NotificationCenter({
             <div
               role="tablist"
               aria-label="Notification filter"
-              className="px-4 py-2 border-b border-slate-200/70 dark:border-slate-800/80 flex items-center gap-2 bg-white/60 dark:bg-slate-900/60 shrink-0"
+              className="px-4 py-2 border-b border-[var(--color-border-subtle)] flex items-center gap-2 bg-[var(--color-surface-card)]/60 shrink-0"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'all'}
                 onClick={() => setActiveTab('all')}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40 ${
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 ${
                   activeTab === 'all'
-                    ? 'bg-[#D4AF37] text-slate-950 font-bold shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                    ? 'bg-[var(--color-gold-accent)] text-[var(--color-gold-text-on-accent)] font-bold shadow-2xs'
+                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)]'
                 }`}
               >
                 All ({notifications.length})
@@ -578,10 +577,10 @@ export default function NotificationCenter({
                 role="tab"
                 aria-selected={activeTab === 'unread'}
                 onClick={() => setActiveTab('unread')}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40 ${
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 ${
                   activeTab === 'unread'
-                    ? 'bg-[#D4AF37] text-slate-950 font-bold shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                    ? 'bg-[var(--color-gold-accent)] text-[var(--color-gold-text-on-accent)] font-bold shadow-2xs'
+                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)]'
                 }`}
               >
                 Unread ({unreadCount})
@@ -589,15 +588,15 @@ export default function NotificationCenter({
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
+            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[var(--color-border-subtle)]">
               {fetchError ? (
-                <div className="p-4 m-3 rounded-xl bg-rose-500/10 border border-rose-500/25 flex items-start gap-3">
-                  <AlertTriangle size={18} className="text-rose-500 shrink-0 mt-0.5" />
+                <div className="p-4 m-3 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] flex items-start gap-3">
+                  <AlertTriangle size={18} className="text-[var(--color-danger-text)] shrink-0 mt-0.5" />
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">
+                    <p className="text-xs font-semibold text-[var(--color-danger-text)]">
                       Failed to fetch notifications
                     </p>
-                    <p className="text-[11px] text-rose-600/90 dark:text-rose-400 mt-0.5 leading-snug">
+                    <p className="text-[11px] text-[var(--color-danger-text)]/90 mt-0.5 leading-snug">
                       {fetchError}
                     </p>
                     <button
@@ -615,31 +614,31 @@ export default function NotificationCenter({
                   {[0, 1, 2, 3].map((idx) => (
                     <div
                       key={idx}
-                      className="flex items-start gap-3 p-2.5 rounded-xl bg-slate-100/70 dark:bg-slate-800/50 animate-pulse"
+                      className="flex items-start gap-3 p-2.5 rounded-xl bg-[var(--color-surface-card-hover)]/60"
                     >
-                      <div className="w-8 h-8 rounded-xl bg-slate-200 dark:bg-slate-700 shrink-0" />
+                      <div className="w-8 h-8 rounded-xl sm-skeleton shrink-0" />
                       <div className="flex-1 space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="h-3 w-2/3 rounded bg-slate-200 dark:bg-slate-700" />
-                          <div className="h-2.5 w-10 rounded bg-slate-200 dark:bg-slate-700" />
+                          <div className="h-3 w-2/3 rounded sm-skeleton" />
+                          <div className="h-2.5 w-10 rounded sm-skeleton" />
                         </div>
-                        <div className="h-2.5 w-full rounded bg-slate-200 dark:bg-slate-700" />
-                        <div className="h-2.5 w-4/5 rounded bg-slate-200 dark:bg-slate-700" />
+                        <div className="h-2.5 w-full rounded sm-skeleton" />
+                        <div className="h-2.5 w-4/5 rounded sm-skeleton" />
                       </div>
                     </div>
                   ))}
                 </div>
               ) : visibleItems.length === 0 ? (
                 <div className="py-10 px-6 text-center flex flex-col items-center justify-center gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center text-slate-400 dark:text-slate-500">
+                  <div className="w-11 h-11 rounded-2xl bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] flex items-center justify-center text-[var(--color-text-muted)]">
                     <BellOff size={20} />
                   </div>
-                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1">
+                  <p className="text-xs font-semibold text-[var(--color-text-primary)] mt-1">
                     {activeTab === 'unread' && notifications.length > 0
                       ? 'No unread notifications'
                       : 'No notifications yet'}
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="text-[11px] text-[var(--color-text-muted)]">
                     {activeTab === 'unread' && notifications.length > 0
                       ? 'You are caught up on all alerts.'
                       : 'Inventory and order alerts will show up here.'}
@@ -651,11 +650,11 @@ export default function NotificationCenter({
                     key={`${notif.source}_${notif.id}`}
                     type="button"
                     onClick={() => handleItemClick(notif)}
-                    className={`w-full text-left p-3.5 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors cursor-pointer flex items-start gap-3 focus:outline-none focus:bg-slate-100/90 dark:focus:bg-slate-800/80 ${
-                      !notif.read ? 'bg-amber-50/60 dark:bg-amber-950/20' : ''
+                    className={`w-full text-left p-3.5 hover:bg-[var(--color-surface-card-hover)] transition-colors cursor-pointer flex items-start gap-3 focus:outline-none focus:bg-[var(--color-surface-card-hover)] ${
+                      !notif.read ? 'bg-[var(--color-gold-accent)]/8' : ''
                     }`}
                   >
-                    <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70 shrink-0 mt-0.5">
+                    <div className="p-2 rounded-xl bg-[var(--color-surface-card-hover)] border border-[var(--color-border-subtle)] shrink-0 mt-0.5">
                       {getIconForItem(notif)}
                     </div>
 
@@ -664,28 +663,28 @@ export default function NotificationCenter({
                         <h4
                           className={`text-xs truncate ${
                             !notif.read
-                              ? 'font-bold text-slate-900 dark:text-white'
-                              : 'font-medium text-slate-700 dark:text-slate-300'
+                              ? 'font-bold text-[var(--color-text-primary)]'
+                              : 'font-medium text-[var(--color-text-secondary)]'
                           }`}
                         >
                           {notif.subBrand ? `[${notif.subBrand}] ` : ''}
                           {notif.title}
                         </h4>
                         <span
-                          className="text-[10px] text-slate-400 dark:text-slate-500 font-mono shrink-0"
+                          className="text-[10px] text-[var(--color-text-muted)] font-mono shrink-0"
                           title={new Date(notif.createdAt).toLocaleString()}
                         >
                           {formatRelativeTime(notif.createdAt)}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-snug line-clamp-2">
+                      <p className="text-xs text-[var(--color-text-muted)] mt-0.5 leading-snug line-clamp-2">
                         {notif.message}
                       </p>
                     </div>
 
                     {!notif.read && (
                       <span
-                        className="w-2 h-2 rounded-full bg-amber-500 shrink-0 mt-2 ring-2 ring-amber-500/20"
+                        className="w-2 h-2 rounded-full bg-[var(--color-gold-accent)] shrink-0 mt-2 ring-2 ring-[var(--color-gold-accent)]/20"
                         aria-label="Unread"
                       />
                     )}
@@ -714,15 +713,15 @@ export default function NotificationCenter({
         aria-expanded={isOpen}
         aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
         title="Notifications & Alerts"
-        className={`relative w-10 h-10 flex items-center justify-center rounded-xl border transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40 ${
+        className={`relative w-10 h-10 flex items-center justify-center rounded-xl border transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 ${
           isOpen
-            ? 'bg-amber-50 dark:bg-slate-800 text-amber-600 dark:text-[#D4AF37] border-[#D4AF37]/50 shadow-xs'
-            : 'bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border-slate-200/80 dark:border-slate-700 shadow-2xs'
+            ? 'bg-[var(--color-gold-accent)]/15 text-[var(--color-gold-accent)] border-[var(--color-gold-accent)]/50 shadow-xs'
+            : 'bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] border-[var(--color-border-primary)] shadow-2xs'
         }`}
       >
         <Bell size={18} />
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 flex h-5 min-w-[20px] px-1 items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white shadow-xs ring-2 ring-white dark:ring-slate-900 tabular-nums">
+          <span className="absolute -top-1 -right-1 flex h-5 min-w-[20px] px-1 items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white shadow-xs ring-2 ring-[var(--color-bg-primary)] tabular-nums">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}

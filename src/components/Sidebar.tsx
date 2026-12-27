@@ -332,16 +332,16 @@ export default function Sidebar({
   const renderBadgeCount = (sub: SidebarSubItem, isActive: boolean) => {
     if (!sub.badgeCount || sub.badgeCount <= 0) return null;
     const toneClasses = isActive
-      ? 'bg-slate-950/15 dark:bg-[#F7E396]/15 text-slate-950 dark:text-[#F7E396] border-slate-950/25 dark:border-[#D4AF37]/40'
+      ? 'bg-black/15 text-[var(--color-gold-text-on-accent)] border-black/25 dark:bg-[#F7E396]/15 dark:text-[#F7E396] dark:border-[#D4AF37]/40'
       : sub.badgeTone === 'danger'
-        ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
+        ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]'
         : sub.badgeTone === 'amber'
-          ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35'
-          : 'bg-slate-200/85 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300/70 dark:border-slate-700';
+          ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border-[var(--color-warning-border)]'
+          : 'bg-[var(--color-surface-card-hover)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)]';
 
     return (
       <span
-        className={`px-1.5 py-0.5 text-[10px] font-mono font-bold rounded-full border leading-none shrink-0 ${toneClasses}`}
+        className={`px-1.5 py-0.5 text-[10px] font-mono tabular-nums font-bold rounded-full border leading-none shrink-0 ${toneClasses}`}
       >
         {sub.badgeCount}
       </span>
@@ -372,7 +372,7 @@ export default function Sidebar({
       <aside
         className={`
           sat-sidebar-glass fixed inset-y-0 left-0 z-40 flex flex-col justify-between
-          text-slate-800 dark:text-[#e8ecf5] w-64
+          text-[var(--color-text-primary)] w-64
           transition-[transform,width] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)]
           ${isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
           ${isCollapsed ? 'lg:w-[72px]' : 'lg:w-[252px]'}
@@ -397,7 +397,7 @@ export default function Sidebar({
                 className="flex items-center gap-2.5 min-w-0 cursor-pointer flex-1"
                 title="Collapse sidebar"
               >
-                <div className="w-9 h-9 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-[#D4AF37]/30 flex items-center justify-center p-0.5 shrink-0 shadow-xs">
+                <div className="w-9 h-9 rounded-xl bg-[var(--color-bg-primary)] border border-[var(--color-gold-accent)]/30 flex items-center justify-center p-0.5 shrink-0 shadow-xs">
                   <img
                     src={getImageUrl(resolveAppLogoUrl(logoUrl), { width: 120 })}
                     alt={APP_NAME}
@@ -410,10 +410,10 @@ export default function Sidebar({
                   />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <h1 className="text-slate-900 dark:text-slate-50 font-extrabold tracking-tight text-xs uppercase truncate leading-tight font-sans">
+                  <h1 className="text-[var(--color-text-primary)] font-extrabold tracking-tight text-xs uppercase truncate leading-tight font-sans">
                     {APP_NAME}
                   </h1>
-                  <p className="text-[9.5px] font-semibold text-amber-800 dark:text-[#E2C255] font-mono tracking-wider uppercase truncate mt-0.5">
+                  <p className="text-[9.5px] font-semibold text-[var(--color-gold-accent)] font-mono tracking-wider uppercase truncate mt-0.5">
                     {companyName || 'Parent Importer HQ'}
                   </p>
                 </div>
@@ -423,7 +423,7 @@ export default function Sidebar({
                 <button
                   type="button"
                   onClick={() => setIsCollapsed(!isCollapsed)}
-                  className="p-1.5 rounded-xl text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                  className="p-1.5 rounded-xl text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] transition-colors cursor-pointer shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]"
                   title="Collapse sidebar"
                   aria-label="Collapse sidebar"
                 >
@@ -435,7 +435,7 @@ export default function Sidebar({
             <div className="sat-sidebar-card rounded-2xl p-1.5 flex items-center justify-center relative group">
               <div
                 onClick={() => setIsCollapsed && setIsCollapsed(!isCollapsed)}
-                className="w-9 h-9 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-[#D4AF37]/30 flex items-center justify-center p-0.5 cursor-pointer shadow-xs hover:border-[#D4AF37] transition-colors"
+                className="w-9 h-9 rounded-xl bg-[var(--color-bg-primary)] border border-[var(--color-gold-accent)]/30 flex items-center justify-center p-0.5 cursor-pointer shadow-xs hover:border-[var(--color-gold-accent)] transition-colors"
                 title={`${APP_NAME} — Expand sidebar`}
               >
                 <img
@@ -453,7 +453,7 @@ export default function Sidebar({
                 <button
                   type="button"
                   onClick={() => setIsCollapsed(!isCollapsed)}
-                  className="absolute -right-1 -bottom-1 w-5 h-5 rounded-full bg-[#D4AF37] text-slate-950 flex items-center justify-center shadow-md opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                  className="absolute -right-1 -bottom-1 w-5 h-5 rounded-full bg-[var(--color-gold-accent)] text-[var(--color-gold-text-on-accent)] flex items-center justify-center shadow-md opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]"
                   title="Expand sidebar"
                   aria-label="Expand sidebar"
                 >
@@ -466,7 +466,7 @@ export default function Sidebar({
 
         {/* Selling Brand Scope Switcher (Sidebar-only; never placed in TopBar) */}
         {onGlobalBrandFilterChange && (
-          <div className="relative z-10 px-2.5 py-2 border-y border-slate-200/60 dark:border-white/8 bg-white/35 dark:bg-[#151f36]/45 shrink-0">
+          <div className="relative z-10 px-2.5 py-2 border-y border-[var(--color-border-subtle)] bg-[var(--color-surface-card)]/45 shrink-0">
             {isCollapsed ? (
               <button
                 type="button"
@@ -486,7 +486,7 @@ export default function Sidebar({
                     ? `Active Scope: ${activeBrandMeta.label} (Click to switch)`
                     : 'Active Scope: All Selling Brands (Click to switch)'
                 }
-                className="w-full flex items-center justify-center py-1.5 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-[#111a2e]/85 text-slate-800 dark:text-[#e8ecf5] text-[10px] font-mono font-bold cursor-pointer hover:border-[#d4af37] transition-colors"
+                className="w-full flex items-center justify-center py-1.5 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-input-bg)] text-[var(--color-text-primary)] text-[10px] font-mono font-bold cursor-pointer hover:border-[var(--color-gold-accent)] transition-colors"
                 style={
                   activeBrandMeta
                     ? {
@@ -501,7 +501,7 @@ export default function Sidebar({
               </button>
             ) : !isAdminOrSuperAdmin && visibleBrandOptions.length === 1 ? (
               <div className="space-y-1">
-                <span className="text-[9.5px] font-mono font-bold uppercase tracking-widest text-slate-600 dark:text-[#94a3b8] block">
+                <span className="text-[9.5px] font-mono font-bold uppercase tracking-widest text-[var(--color-text-muted)] block">
                   Assigned Brand
                 </span>
                 <div
@@ -522,7 +522,7 @@ export default function Sidebar({
             ) : (
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-[9.5px] font-mono font-bold uppercase tracking-widest text-slate-600 dark:text-[#94a3b8]">
+                  <span className="text-[9.5px] font-mono font-bold uppercase tracking-widest text-[var(--color-text-muted)]">
                     Selling Brand Scope
                   </span>
                   {activeBrandMeta && (
@@ -536,7 +536,7 @@ export default function Sidebar({
                   value={globalBrandFilter || 'ALL'}
                   onChange={(e) => onGlobalBrandFilterChange(e.target.value)}
                   aria-label="Selling Brand Scope"
-                  className="w-full bg-white/80 dark:bg-[#111a2e]/85 border border-slate-200/90 dark:border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-[#e8ecf5] focus:outline-hidden focus:ring-2 focus:ring-[#d4af37]/50 cursor-pointer"
+                  className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-2.5 py-1.5 text-xs font-semibold text-[var(--color-input-text)] focus:outline-hidden focus:ring-2 focus:ring-[var(--color-focus-ring)]/50 cursor-pointer"
                 >
                   <option value="ALL">All Selling Brands</option>
                   {visibleBrandOptions.map((sb) => (
@@ -616,10 +616,10 @@ export default function Sidebar({
                         }
                       }}
                       className={`
-                        sat-nav-item relative z-10 w-11 h-10 flex items-center justify-center rounded-xl cursor-pointer group focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]
+                        sat-nav-item relative z-10 w-11 h-10 flex items-center justify-center rounded-xl cursor-pointer group focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]
                         ${isGroupPillTarget
-                          ? 'text-slate-950 dark:text-[#F7E396]'
-                          : 'sat-nav-item-idle text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                          ? 'text-[var(--color-text-primary)] dark:text-[#F7E396]'
+                          : 'sat-nav-item-idle text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                         }
                       `}
                       title={group.title}
@@ -630,12 +630,12 @@ export default function Sidebar({
                         size={18}
                         className={`shrink-0 transition-colors duration-150 ${
                           isGroupPillTarget
-                            ? 'text-slate-950 dark:text-[#F7E396]'
-                            : 'text-slate-600 dark:text-slate-300 group-hover:text-amber-700 dark:group-hover:text-[#E2C255]'
+                            ? 'text-[var(--color-text-primary)] dark:text-[#F7E396]'
+                            : 'text-[var(--color-text-secondary)] group-hover:text-[var(--color-gold-accent)]'
                         }`}
                       />
                       {group.badgeText && (
-                        <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-950" />
+                        <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-[var(--color-bg-primary)]" />
                       )}
                     </button>
                   </div>
@@ -654,10 +654,10 @@ export default function Sidebar({
                     onClick={() => handleSelectSingleGroup(group)}
                     title={group.title}
                     className={`
-                      sat-nav-item relative z-10 w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs cursor-pointer group focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]
+                      sat-nav-item relative z-10 w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs cursor-pointer group focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]
                       ${isGroupActive
-                        ? 'text-slate-950 dark:text-[#F7E396] font-bold'
-                        : 'sat-nav-item-idle font-medium text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                        ? 'text-[var(--color-text-primary)] dark:text-[#F7E396] font-bold'
+                        : 'sat-nav-item-idle font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                       }
                     `}
                   >
@@ -665,8 +665,8 @@ export default function Sidebar({
                       size={18}
                       className={`shrink-0 transition-colors duration-150 ${
                         isGroupActive
-                          ? 'text-slate-950 dark:text-[#F7E396]'
-                          : 'text-slate-600 dark:text-slate-300 group-hover:text-amber-700 dark:group-hover:text-[#E2C255]'
+                          ? 'text-[var(--color-text-primary)] dark:text-[#F7E396]'
+                          : 'text-[var(--color-text-secondary)] group-hover:text-[var(--color-gold-accent)]'
                       }`}
                     />
                     <span className="truncate flex-1 text-left">{group.title}</span>
@@ -686,12 +686,12 @@ export default function Sidebar({
                     title={group.title}
                     aria-expanded={isExpanded}
                     className={`
-                      sat-nav-item relative z-10 w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs cursor-pointer group focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]
+                      sat-nav-item relative z-10 w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs cursor-pointer group focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]
                       ${isGroupPillTarget
-                        ? 'text-slate-950 dark:text-[#F7E396] font-bold'
+                        ? 'text-[var(--color-text-primary)] dark:text-[#F7E396] font-bold'
                         : isGroupActive
-                          ? 'bg-amber-500/10 dark:bg-[#D4AF37]/10 text-amber-900 dark:text-[#E2C255] font-semibold'
-                          : 'sat-nav-item-idle font-medium text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                          ? 'bg-[var(--color-gold-accent)]/12 text-[var(--color-gold-accent)] font-semibold'
+                          : 'sat-nav-item-idle font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                       }
                     `}
                   >
@@ -699,16 +699,16 @@ export default function Sidebar({
                       size={18}
                       className={`shrink-0 transition-colors duration-150 ${
                         isGroupPillTarget
-                          ? 'text-slate-950 dark:text-[#F7E396]'
+                          ? 'text-[var(--color-text-primary)] dark:text-[#F7E396]'
                           : isGroupActive
-                            ? 'text-amber-700 dark:text-[#E2C255]'
-                            : 'text-slate-600 dark:text-slate-300 group-hover:text-amber-700 dark:group-hover:text-[#E2C255]'
+                            ? 'text-[var(--color-gold-accent)]'
+                            : 'text-[var(--color-text-secondary)] group-hover:text-[var(--color-gold-accent)]'
                       }`}
                     />
                     <span className="truncate flex-1 text-left">{group.title}</span>
 
                     {group.badgeText && (
-                      <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 uppercase shrink-0">
+                      <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold rounded bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)] uppercase shrink-0">
                         {group.badgeText}
                       </span>
                     )}
@@ -717,8 +717,8 @@ export default function Sidebar({
                       size={14}
                       className={`shrink-0 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                         isExpanded
-                          ? 'rotate-90 text-amber-800 dark:text-[#E2C255]'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'rotate-90 text-[var(--color-gold-accent)]'
+                          : 'text-[var(--color-text-muted)]'
                       }`}
                     />
                   </button>
@@ -737,7 +737,7 @@ export default function Sidebar({
                     }`}
                   >
                     <div className="overflow-hidden">
-                      <nav className="pl-3.5 ml-4 border-l border-slate-300/75 dark:border-slate-700/70 space-y-0.5 py-0.5">
+                      <nav className="pl-3.5 ml-4 border-l border-[var(--color-border-primary)] space-y-0.5 py-0.5">
                         {group.items.map((sub, subIdx) => {
                           const subActive = isSidebarSubItemActive(
                             sub,
@@ -766,11 +766,11 @@ export default function Sidebar({
                                   : undefined
                               }
                               className={`
-                                sat-nav-item relative z-10 w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs cursor-pointer group focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]
+                                sat-nav-item relative z-10 w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs cursor-pointer group focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]
                                 ${isExpanded ? 'sat-subitem-enter' : ''}
                                 ${subActive
-                                  ? 'text-slate-950 dark:text-[#F7E396] font-bold'
-                                  : 'sat-nav-item-idle font-medium text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                                  ? 'text-[var(--color-text-primary)] dark:text-[#F7E396] font-bold'
+                                  : 'sat-nav-item-idle font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                                 }
                               `}
                             >
@@ -778,8 +778,8 @@ export default function Sidebar({
                                 size={13}
                                 className={`shrink-0 transition-colors duration-150 ${
                                   subActive
-                                    ? 'text-slate-950 dark:text-[#F7E396]'
-                                    : 'text-slate-500 dark:text-slate-400 group-hover:text-amber-700 dark:group-hover:text-[#E2C255]'
+                                    ? 'text-[var(--color-text-primary)] dark:text-[#F7E396]'
+                                    : 'text-[var(--color-text-muted)] group-hover:text-[var(--color-gold-accent)]'
                                 }`}
                               />
                               <span className="truncate flex-1 text-left">
@@ -790,7 +790,7 @@ export default function Sidebar({
                                   aria-label="Unsaved changes"
                                   title="Unsaved changes"
                                   className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                    subActive ? 'bg-slate-950 dark:bg-[#F7E396]' : 'bg-amber-600 dark:bg-amber-400'
+                                    subActive ? 'bg-[var(--color-text-primary)] dark:bg-[#F7E396]' : 'bg-[var(--color-warning-text)]'
                                   }`}
                                 />
                               )}
@@ -812,14 +812,14 @@ export default function Sidebar({
               style={{ top: `${hoveredFlyout.top}px` }}
               onMouseEnter={cancelCloseFlyout}
               onMouseLeave={scheduleCloseFlyout}
-              className="sm-dropdown-enter fixed left-[72px] ml-2 z-50 w-60 max-h-[calc(100vh-24px)] overflow-y-auto rounded-2xl sat-sidebar-glass border border-slate-200/90 dark:border-white/10 shadow-2xl p-2 space-y-1"
+              className="sm-dropdown-enter fixed left-[72px] ml-2 z-50 w-60 max-h-[calc(100vh-24px)] overflow-y-auto rounded-2xl sat-sidebar-glass border border-[var(--color-border-primary)] shadow-2xl p-2 space-y-1"
             >
-              <div className="px-2.5 py-1.5 border-b border-slate-200/80 dark:border-white/8 flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-900 dark:text-[#e8ecf5] truncate">
+              <div className="px-2.5 py-1.5 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--color-text-primary)] truncate">
                   {activeFlyoutGroup.title}
                 </span>
                 {activeFlyoutGroup.badgeText && (
-                  <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 uppercase shrink-0">
+                  <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold rounded bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)] uppercase shrink-0">
                     {activeFlyoutGroup.badgeText}
                   </span>
                 )}
@@ -845,18 +845,18 @@ export default function Sidebar({
                       style={{
                         '--sat-stagger': `${Math.min(subIdx, 10) * 20}ms`,
                       } as React.CSSProperties}
-                      className={`sat-nav-item sat-subitem-enter w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs cursor-pointer text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
+                      className={`sat-nav-item sat-subitem-enter w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs cursor-pointer text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)] ${
                         subActive
-                          ? 'sat-sidebar-active-pill text-slate-950 dark:text-[#F7E396] font-bold'
-                          : 'sat-nav-item-idle font-medium text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                          ? 'sat-sidebar-active-pill text-[var(--color-text-primary)] dark:text-[#F7E396] font-bold'
+                          : 'sat-nav-item-idle font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                       }`}
                     >
                       <SubIcon
                         size={13}
                         className={`shrink-0 ${
                           subActive
-                            ? 'text-slate-950 dark:text-[#F7E396]'
-                            : 'text-slate-500 dark:text-slate-400'
+                            ? 'text-[var(--color-text-primary)] dark:text-[#F7E396]'
+                            : 'text-[var(--color-text-muted)]'
                         }`}
                       />
                       <span className="truncate flex-1">{sub.label}</span>
@@ -865,7 +865,7 @@ export default function Sidebar({
                           aria-label="Unsaved changes"
                           title="Unsaved changes"
                           className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            subActive ? 'bg-slate-950 dark:bg-[#F7E396]' : 'bg-amber-600 dark:bg-amber-400'
+                            subActive ? 'bg-[var(--color-text-primary)] dark:bg-[#F7E396]' : 'bg-[var(--color-warning-text)]'
                           }`}
                         />
                       )}
@@ -890,14 +890,14 @@ export default function Sidebar({
                 }}
                 title="Profile Settings"
               >
-                <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-600 to-amber-400 text-slate-950 font-black text-xs flex items-center justify-center uppercase shrink-0 shadow-xs">
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-[#b89628] to-[#e6c35a] text-[#0f172b] font-black text-xs flex items-center justify-center uppercase shrink-0 shadow-xs">
                   {user?.name ? user.name.charAt(0) : 'U'}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-50 truncate">
+                  <p className="text-xs font-bold text-[var(--color-text-primary)] truncate">
                     {user?.name || 'Operator'}
                   </p>
-                  <p className="text-[10px] font-medium text-slate-600 dark:text-slate-300 font-mono truncate">
+                  <p className="text-[10px] font-medium text-[var(--color-text-muted)] font-mono truncate">
                     {formatRoleLabel(user?.role)}
                   </p>
                 </div>
@@ -906,7 +906,7 @@ export default function Sidebar({
               <button
                 type="button"
                 onClick={() => onLogout()}
-                className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                className="p-2 rounded-xl text-[var(--color-text-secondary)] hover:text-[var(--color-danger-text)] hover:bg-[var(--color-danger-bg)] transition-colors cursor-pointer shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]"
                 title="Sign Out"
                 aria-label="Sign Out"
               >
@@ -921,7 +921,7 @@ export default function Sidebar({
                   onNavigate('profile');
                   setIsOpen(false);
                 }}
-                className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-600 to-amber-400 text-slate-950 font-black text-xs flex items-center justify-center uppercase shadow-xs cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#b89628] to-[#e6c35a] text-[#0f172b] font-black text-xs flex items-center justify-center uppercase shadow-xs cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]"
                 title="Profile Settings"
                 aria-label="Profile Settings"
               >
@@ -930,7 +930,7 @@ export default function Sidebar({
               <button
                 type="button"
                 onClick={() => onLogout()}
-                className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                className="p-2 rounded-xl text-[var(--color-text-secondary)] hover:text-[var(--color-danger-text)] hover:bg-[var(--color-danger-bg)] transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]"
                 title="Sign Out"
                 aria-label="Sign Out"
               >

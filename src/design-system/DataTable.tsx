@@ -118,12 +118,12 @@ export function DataTable<T extends { id?: string | number }>({
   const isIndeterminate = selectedIds.length > 0 && selectedIds.length < data.length;
 
   return (
-    <div className={`w-full flex flex-col bg-white dark:bg-[#151f36]/75 dark:backdrop-blur-md border border-slate-200/90 dark:border-white/8 rounded-2xl shadow-2xs dark:shadow-[0_6px_24px_rgba(2,6,23,0.34)] overflow-hidden ${className}`}>
+    <div className={`w-full flex flex-col sm-glass-card rounded-2xl overflow-hidden ${className}`}>
       {/* Table Scroll Area with Sticky Header */}
       <div className="overflow-x-auto w-full max-w-full scrollbar-thin">
         <table className="w-full text-left border-collapse text-[13px]">
           {/* Sticky Header */}
-          <thead className="sticky top-0 z-20 bg-slate-50/95 dark:bg-[#18233c]/95 backdrop-blur-md border-b border-slate-200 dark:border-white/8 select-none">
+          <thead className="sticky top-0 z-20 bg-[var(--color-table-header-bg)]/95 backdrop-blur-md border-b border-[var(--color-border-primary)] select-none">
             <tr>
               {selectable && (
                 <th className="w-10 px-3.5 py-2.5 text-center">
@@ -147,21 +147,21 @@ export function DataTable<T extends { id?: string | number }>({
                     onClick={() => column.sortable && handleSort(column.key)}
                     style={{ width: column.width }}
                     className={`
-                      px-3.5 py-2.5 text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-[#94a3b8]
+                      px-3.5 py-2.5 text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-muted)]
                       ${alignClass}
-                      ${column.sortable ? 'cursor-pointer hover:text-slate-900 dark:hover:text-[#e8ecf5] transition-colors' : ''}
+                      ${column.sortable ? 'cursor-pointer hover:text-[var(--color-text-primary)] transition-colors' : ''}
                       ${column.className || ''}
                     `}
                   >
                     <div className={`inline-flex items-center gap-1.5 ${column.align === 'right' ? 'justify-end' : column.align === 'center' ? 'justify-center' : 'justify-start'}`}>
                       <span>{column.header}</span>
                       {column.sortable && (
-                        <span className="text-slate-400">
+                        <span className="text-[var(--color-text-muted)]">
                           {isSorted ? (
                             sortDirection === 'asc' ? (
-                              <ArrowUp className="w-3.5 h-3.5 text-[#d4af37]" />
+                              <ArrowUp className="w-3.5 h-3.5 text-[var(--color-gold-accent)]" />
                             ) : (
-                              <ArrowDown className="w-3.5 h-3.5 text-[#d4af37]" />
+                              <ArrowDown className="w-3.5 h-3.5 text-[var(--color-gold-accent)]" />
                             )
                           ) : (
                             <ArrowUpDown className="w-3 h-3 opacity-60" />
@@ -174,7 +174,7 @@ export function DataTable<T extends { id?: string | number }>({
               })}
 
               {actions && (
-                <th className="px-3.5 py-2.5 text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-[#94a3b8] text-right">
+                <th className="px-3.5 py-2.5 text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-muted)] text-right">
                   Actions
                 </th>
               )}
@@ -182,7 +182,7 @@ export function DataTable<T extends { id?: string | number }>({
           </thead>
 
           {/* Table Body */}
-          <tbody className="divide-y divide-slate-100 dark:divide-white/6 font-sans text-slate-700 dark:text-[#e8ecf5]">
+          <tbody className="divide-y divide-[var(--color-border-subtle)] font-sans text-[var(--color-text-primary)]">
             {isLoading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i}>
@@ -195,7 +195,7 @@ export function DataTable<T extends { id?: string | number }>({
               <tr>
                 <td
                   colSpan={columns.length + (selectable ? 1 : 0) + (actions ? 1 : 0)}
-                  className="py-12 text-center text-xs text-slate-400 dark:text-slate-500"
+                  className="py-12 text-center text-xs text-[var(--color-text-muted)]"
                 >
                   {emptyMessage}
                 </td>
@@ -212,8 +212,8 @@ export function DataTable<T extends { id?: string | number }>({
                     style={{ '--sm-delay': `${Math.min(index, 12) * 18}ms` } as React.CSSProperties}
                     className={`
                       sm-stagger-item transition-colors duration-100
-                      hover:bg-slate-50/80 dark:hover:bg-white/[0.04]
-                      ${isSelected ? 'bg-[#d4af37]/8 dark:bg-[#d4af37]/12' : ''}
+                      hover:bg-[var(--color-table-row-hover)]
+                      ${isSelected ? 'bg-[var(--color-gold-accent)]/12' : ''}
                       ${onRowClick ? 'cursor-pointer' : ''}
                     `}
                   >
@@ -261,7 +261,7 @@ export function DataTable<T extends { id?: string | number }>({
 
       {/* Pagination Footer */}
       {totalPages > 1 && (
-        <div className="px-4 py-2.5 border-t border-slate-100 dark:border-white/8 bg-slate-50/60 dark:bg-[#0f172b]/40">
+        <div className="px-4 py-2.5 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-card-hover)]/60">
           <Pagination
             currentPage={currentPage}
             totalPages={totalPages}

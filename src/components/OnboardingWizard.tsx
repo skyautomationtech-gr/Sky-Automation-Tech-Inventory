@@ -82,16 +82,17 @@ export default function OnboardingWizard({ onComplete, userId }: OnboardingWizar
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center py-12 px-4 sm:px-6 lg:px-8 relative">
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-amber-400/5 rounded-full blur-3xl pointer-events-none" />
+    <div className="min-h-screen sm-app-canvas sm-dot-grid flex flex-col justify-center items-center py-12 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
+      <div className="sm-ambient-orb-blue pointer-events-none absolute -top-32 -left-24 w-[480px] h-[480px] rounded-full" />
+      <div className="sm-ambient-orb-gold pointer-events-none absolute -bottom-32 -right-24 w-[520px] h-[520px] rounded-full" />
 
-      <div className="w-full max-w-xl bg-slate-900/80 backdrop-blur-md rounded-3xl border border-slate-800 shadow-2xl p-8 md:p-10 z-10">
+      <div className="w-full max-w-xl sm-glass-card rounded-3xl border border-[var(--color-border-primary)] shadow-2xl p-8 md:p-10 z-10 sm-modal-enter">
         
         {/* Step Indicator Header */}
-        <div className="flex justify-between items-center mb-8 border-b border-slate-800 pb-5">
+        <div className="flex justify-between items-center mb-8 border-b border-[var(--color-border-subtle)] pb-5">
           <div>
-            <span className="text-sm font-mono text-amber-400 tracking-widest uppercase">System Initialization</span>
-            <h1 className="text-xl font-bold text-white font-sans mt-0.5">Stock Mate Setup Wizard</h1>
+            <span className="text-xs font-mono text-[var(--color-gold-accent)] tracking-widest uppercase">System Initialization</span>
+            <h1 className="text-xl font-bold text-[var(--color-text-primary)] font-display mt-0.5">Stock Mate Setup Wizard</h1>
           </div>
           <div className="flex gap-2">
             {[1, 2, 3].map((s) => (
@@ -99,10 +100,10 @@ export default function OnboardingWizard({ onComplete, userId }: OnboardingWizar
                 key={s}
                 className={`w-8 h-8 rounded-full flex items-center justify-center font-mono text-sm font-semibold border transition-all duration-200 ${
                   s === step
-                    ? 'bg-amber-400 border-amber-400 text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.3)]'
+                    ? 'bg-[var(--color-gold-accent)] border-[var(--color-gold-accent)] text-[var(--color-gold-text-on-accent)] shadow-[0_0_12px_rgba(212,175,55,0.3)]'
                     : s < step
-                    ? 'bg-teal-500/20 border-teal-500/40 text-teal-300'
-                    : 'bg-slate-950 border-slate-800 text-slate-500'
+                    ? 'bg-[var(--color-success-bg)] border-[var(--color-success-border)] text-[var(--color-success-text)]'
+                    : 'bg-[var(--color-surface-card-hover)] border-[var(--color-border-primary)] text-[var(--color-text-muted)]'
                 }`}
               >
                 {s < step ? <Check size={12} /> : s}
@@ -112,7 +113,7 @@ export default function OnboardingWizard({ onComplete, userId }: OnboardingWizar
         </div>
 
         {error && (
-          <div className="mb-6 bg-red-950/40 border border-red-500/30 text-red-300 p-4 rounded-xl text-sm">
+          <div className="mb-6 bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] p-4 rounded-xl text-sm">
             {error}
           </div>
         )}
@@ -121,24 +122,24 @@ export default function OnboardingWizard({ onComplete, userId }: OnboardingWizar
         {step === 1 && (
           <div className="space-y-6">
             <div className="space-y-2">
-              <h2 className="text-lg font-bold text-slate-100">Company Identity</h2>
-              <p className="text-sm text-slate-400 leading-relaxed">
+              <h2 className="text-lg font-bold text-[var(--color-text-primary)]">Company Identity</h2>
+              <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
                 Provide your main registered business details. This will brand the dashboard console.
               </p>
             </div>
 
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">
+                <label className="cs-label">
                   Business Name
                 </label>
                 <div className="mt-1 relative">
-                  <Building2 className="absolute top-3.5 left-3 text-slate-500" size={18} />
+                  <Building2 className="absolute top-3 left-3 text-[var(--color-text-muted)]" size={17} />
                   <input
                     type="text"
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
-                    className="pl-10 w-full bg-slate-950 border border-slate-800 rounded-xl py-3 text-white placeholder-slate-600 focus:outline-hidden focus:ring-2 focus:ring-amber-400 focus:border-transparent text-sm font-semibold"
+                    className="cs-input !pl-10 !py-2.5 !text-sm font-semibold"
                     placeholder="e.g. Sky Automation Tech"
                     required
                   />
@@ -146,17 +147,17 @@ export default function OnboardingWizard({ onComplete, userId }: OnboardingWizar
               </div>
 
               <div>
-                <label className="block text-sm font-semibold uppercase tracking-wider text-slate-400">
+                <label className="cs-label">
                   Business Logo URL (Optional)
                 </label>
                 <input
                   type="url"
                   value={logoUrl}
                   onChange={(e) => setLogoUrl(e.target.value)}
-                  className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl py-3 px-4 text-white placeholder-slate-600 focus:outline-hidden focus:ring-2 focus:ring-amber-400 focus:border-transparent text-sm"
+                  className="cs-input !py-2.5 !text-sm"
                   placeholder="e.g. https://yourdomain.com/logo.png"
                 />
-                <p className="mt-1.5 text-sm text-slate-500">
+                <p className="cs-help mt-1.5">
                   Leave empty to use the default high-tech visual logo.
                 </p>
               </div>
@@ -166,7 +167,7 @@ export default function OnboardingWizard({ onComplete, userId }: OnboardingWizar
               <button
                 type="button"
                 onClick={handleNextStep}
-                className="bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold py-3 px-6 rounded-xl text-sm transition-all shadow-md flex items-center gap-2"
+                className="cs-btn-primary !py-2.5 !px-6 !text-sm !rounded-xl"
               >
                 Configure Brands & Prefixes →
               </button>
@@ -178,49 +179,49 @@ export default function OnboardingWizard({ onComplete, userId }: OnboardingWizar
         {step === 2 && (
           <div className="space-y-6">
             <div className="space-y-2">
-              <h2 className="text-lg font-bold text-slate-100">Selling Sub-Brands & Invoice Prefixes</h2>
-              <p className="text-sm text-slate-400 leading-relaxed">
+              <h2 className="text-lg font-bold text-[var(--color-text-primary)]">Selling Sub-Brands & Invoice Prefixes</h2>
+              <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
                 {companyName} operates as the Parent / Importer company (no customer invoices). Configure your active selling sub-brands below; more can be added later in Settings.
               </p>
             </div>
 
             <div className="space-y-4">
-              <div className="p-4 bg-slate-950/60 rounded-2xl border border-slate-800/80 flex items-center justify-between">
+              <div className="p-4 cs-sub-surface rounded-2xl flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-white font-sans">{companyName} (SAT)</h3>
-                  <p className="text-xs text-slate-400">Parent / Importer Company — Imports &amp; shared HQ operations</p>
+                  <h3 className="text-sm font-semibold text-[var(--color-text-primary)] font-sans">{companyName} (SAT)</h3>
+                  <p className="text-xs text-[var(--color-text-muted)]">Parent / Importer Company — Imports &amp; shared HQ operations</p>
                 </div>
-                <span className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] font-mono text-slate-400">
+                <span className="px-2.5 py-1 rounded-lg bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[11px] font-mono text-[var(--color-text-muted)] shrink-0">
                   Non-Selling HQ
                 </span>
               </div>
 
-              <div className="p-4 bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-between">
+              <div className="p-4 cs-sub-surface rounded-2xl flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-white font-sans">GadgetZu (GZ)</h3>
-                  <p className="text-sm text-slate-400">Retail Accessories Segment</p>
+                  <h3 className="text-sm font-semibold text-[var(--color-text-primary)] font-sans">GadgetZu (GZ)</h3>
+                  <p className="text-xs text-[var(--color-text-muted)]">Retail Accessories Segment</p>
                 </div>
                 <div className="w-28">
                   <input
                     type="text"
                     value={gzPrefix}
                     onChange={(e) => setGzPrefix(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-800 rounded-lg py-1.5 px-2 text-center text-sm font-mono font-bold text-amber-400 focus:outline-hidden focus:ring-1 focus:ring-amber-400"
+                    className="cs-input text-center font-mono font-bold text-[var(--color-gold-accent)]"
                   />
                 </div>
               </div>
 
-              <div className="p-4 bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-between">
+              <div className="p-4 cs-sub-surface rounded-2xl flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-white font-sans">RTX Gadget (RTX)</h3>
-                  <p className="text-sm text-slate-400">Premium High-End Gadgets</p>
+                  <h3 className="text-sm font-semibold text-[var(--color-text-primary)] font-sans">RTX Gadget (RTX)</h3>
+                  <p className="text-xs text-[var(--color-text-muted)]">Premium High-End Gadgets</p>
                 </div>
                 <div className="w-28">
                   <input
                     type="text"
                     value={rtxPrefix}
                     onChange={(e) => setRtxPrefix(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-800 rounded-lg py-1.5 px-2 text-center text-sm font-mono font-bold text-amber-400 focus:outline-hidden focus:ring-1 focus:ring-amber-400"
+                    className="cs-input text-center font-mono font-bold text-[var(--color-gold-accent)]"
                   />
                 </div>
               </div>
@@ -230,14 +231,14 @@ export default function OnboardingWizard({ onComplete, userId }: OnboardingWizar
               <button
                 type="button"
                 onClick={handlePrevStep}
-                className="bg-transparent border border-slate-800 text-slate-300 font-bold py-3 px-6 rounded-xl text-sm transition-all hover:bg-slate-800"
+                className="cs-btn-secondary !py-2.5 !px-6 !text-sm !rounded-xl"
               >
                 ← Back
               </button>
               <button
                 type="button"
                 onClick={handleNextStep}
-                className="bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold py-3 px-6 rounded-xl text-sm transition-all shadow-md flex items-center gap-2"
+                className="cs-btn-primary !py-2.5 !px-6 !text-sm !rounded-xl"
               >
                 Review Configuration →
               </button>
@@ -249,31 +250,31 @@ export default function OnboardingWizard({ onComplete, userId }: OnboardingWizar
         {step === 3 && (
           <div className="space-y-6">
             <div className="text-center py-4 space-y-3">
-              <div className="w-20 h-20 bg-teal-500/10 border-2 border-teal-400 text-teal-400 rounded-full flex items-center justify-center mx-auto shadow-[0_0_30px_rgba(45,212,191,0.2)]">
-                <CheckCircle2 size={40} className="animate-pulse" />
+              <div className="w-20 h-20 bg-[var(--color-success-bg)] border-2 border-[var(--color-success-border)] text-[var(--color-success-text)] rounded-full flex items-center justify-center mx-auto">
+                <CheckCircle2 size={40} />
               </div>
-              <h2 className="text-xl font-bold text-slate-100">Enterprise Initialized!</h2>
-              <p className="text-sm text-slate-400 max-w-sm mx-auto leading-relaxed">
+              <h2 className="text-xl font-bold text-[var(--color-text-primary)]">Enterprise Initialized!</h2>
+              <p className="text-sm text-[var(--color-text-secondary)] max-w-sm mx-auto leading-relaxed">
                 Your database schemas and sub-brand credentials for {companyName} are ready for live operations.
               </p>
             </div>
 
-            <div className="p-4 bg-slate-950 rounded-2xl border border-slate-800 text-sm space-y-2">
-              <div className="flex justify-between border-b border-slate-900 pb-2">
-                <span className="text-slate-500 font-semibold font-sans">Parent Importer HQ</span>
-                <span className="text-slate-200 font-bold">{companyName}</span>
+            <div className="p-4 cs-sub-surface rounded-2xl text-sm space-y-2">
+              <div className="flex justify-between border-b border-[var(--color-border-subtle)] pb-2">
+                <span className="text-[var(--color-text-muted)] font-semibold font-sans">Parent Importer HQ</span>
+                <span className="text-[var(--color-text-primary)] font-bold">{companyName}</span>
               </div>
-              <div className="flex justify-between border-b border-slate-900 pb-2">
-                <span className="text-slate-500 font-semibold font-sans">Company Role</span>
-                <span className="text-slate-400 font-mono text-xs">Non-Selling Parent / Importer</span>
+              <div className="flex justify-between border-b border-[var(--color-border-subtle)] pb-2">
+                <span className="text-[var(--color-text-muted)] font-semibold font-sans">Company Role</span>
+                <span className="text-[var(--color-text-secondary)] font-mono text-xs">Non-Selling Parent / Importer</span>
               </div>
-              <div className="flex justify-between border-b border-slate-900 pb-2">
-                <span className="text-slate-500 font-semibold font-sans">GadgetZu Prefix</span>
-                <span className="text-amber-400 font-mono font-bold">{gzPrefix}</span>
+              <div className="flex justify-between border-b border-[var(--color-border-subtle)] pb-2">
+                <span className="text-[var(--color-text-muted)] font-semibold font-sans">GadgetZu Prefix</span>
+                <span className="text-[var(--color-gold-accent)] font-mono font-bold">{gzPrefix}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500 font-semibold font-sans">RTX Gadget Prefix</span>
-                <span className="text-amber-400 font-mono font-bold">{rtxPrefix}</span>
+                <span className="text-[var(--color-text-muted)] font-semibold font-sans">RTX Gadget Prefix</span>
+                <span className="text-[var(--color-gold-accent)] font-mono font-bold">{rtxPrefix}</span>
               </div>
             </div>
 
@@ -281,7 +282,7 @@ export default function OnboardingWizard({ onComplete, userId }: OnboardingWizar
               <button
                 type="button"
                 onClick={handlePrevStep}
-                className="bg-transparent border border-slate-800 text-slate-300 font-bold py-3 px-6 rounded-xl text-sm transition-all hover:bg-slate-800"
+                className="cs-btn-secondary !py-2.5 !px-6 !text-sm !rounded-xl"
                 disabled={loading}
               >
                 ← Edit
@@ -290,9 +291,9 @@ export default function OnboardingWizard({ onComplete, userId }: OnboardingWizar
                 type="button"
                 onClick={handleSubmit}
                 disabled={loading}
-                className="bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold py-3 px-8 rounded-xl text-sm transition-all shadow-[0_4px_20px_rgba(251,191,36,0.3)] flex items-center gap-2"
+                className="cs-btn-primary !py-2.5 !px-8 !text-sm !rounded-xl shadow-[0_4px_20px_rgba(212,175,55,0.28)]"
               >
-                {loading ? 'Finalizing Setup...' : 'Launch Console Now ⚡'}
+                {loading ? 'Finalizing Setup...' : 'Launch Console Now'}
               </button>
             </div>
           </div>

@@ -91,12 +91,10 @@ export function Select<T extends string | number = string>({
         onClick={() => !disabled && setIsOpen(!isOpen)}
         className={`
           w-full flex items-center justify-between font-sans text-left transition-all duration-150 outline-none cursor-pointer
-          bg-white text-slate-900 border border-slate-200 hover:border-slate-300 shadow-2xs
-          focus:border-[#d4af37] focus:ring-2 focus:ring-[#d4af37]/25
-          dark:bg-[#111a2e]/85 dark:text-[#e8ecf5] dark:border-white/10 dark:hover:border-white/18
-          disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed
-          dark:disabled:bg-[#0f172b]/60 dark:disabled:text-[#64748b]
-          ${error ? '!border-rose-500 dark:!border-rose-400' : ''}
+          bg-[var(--color-input-bg)] text-[var(--color-input-text)] border border-[var(--color-input-border)] hover:border-[var(--color-border-primary)] shadow-2xs
+          focus:border-[var(--color-focus-ring)] focus:ring-2 focus:ring-[#d4af37]/25
+          disabled:bg-[var(--color-surface-muted)] disabled:text-[var(--color-text-disabled)] disabled:cursor-not-allowed
+          ${error ? '!border-[var(--color-danger-border)]' : ''}
           ${sizeClasses[size]}
         `}
       >
@@ -107,11 +105,11 @@ export function Select<T extends string | number = string>({
           {selectedOption ? (
             <span className="truncate font-medium">{selectedOption.label}</span>
           ) : (
-            <span className="text-slate-400 dark:text-[#94a3b8]/75 truncate">{placeholder}</span>
+            <span className="text-[var(--color-placeholder)] truncate">{placeholder}</span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0 text-slate-400">
+        <div className="flex items-center gap-1.5 shrink-0 text-[var(--color-text-muted)]">
           {isClearable && value !== undefined && (
             <span
               role="button"
@@ -119,29 +117,29 @@ export function Select<T extends string | number = string>({
                 e.stopPropagation();
                 onChange('' as unknown as T);
               }}
-              className="p-0.5 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer rounded"
+              className="p-0.5 hover:text-[var(--color-text-primary)] cursor-pointer rounded"
             >
               <X className="w-3.5 h-3.5" />
             </span>
           )}
-          <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isOpen ? 'rotate-180 text-[#D4AF37]' : ''}`} />
+          <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isOpen ? 'rotate-180 text-[#d4af37]' : ''}`} />
         </div>
       </button>
 
       {/* Dropdown Menu (Glassmorphism layered surface) */}
       {isOpen && (
-        <div className="sm-dropdown-enter absolute left-0 right-0 mt-1.5 z-50 rounded-xl shadow-2xl glass-surface border border-slate-200/80 dark:border-white/10 bg-white/95 dark:bg-[#151f36]/95 backdrop-blur-xl overflow-hidden">
+        <div className="sm-dropdown-enter absolute left-0 right-0 mt-1.5 z-50 rounded-xl shadow-[var(--shadow-dropdown)] glass-surface border border-[var(--glass-border)] bg-[var(--color-surface-card)] backdrop-blur-xl overflow-hidden">
           {searchable && options.length > 5 && (
-            <div className="p-2 border-b border-slate-100 dark:border-white/8">
+            <div className="p-2 border-b border-[var(--color-border-subtle)]">
               <div className="relative flex items-center">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 text-slate-400 dark:text-[#94a3b8] pointer-events-none" />
+                <Search className="w-3.5 h-3.5 absolute left-2.5 text-[var(--color-text-muted)] pointer-events-none" />
                 <input
                   ref={searchInputRef}
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filter options..."
-                  className="w-full h-7 pl-8 pr-3 text-xs bg-slate-50 dark:bg-[#0f172b]/85 text-slate-900 dark:text-[#e8ecf5] placeholder:text-slate-400 dark:placeholder:text-[#94a3b8]/75 rounded-lg outline-none border border-transparent dark:border-white/8 focus:border-[#d4af37] focus:ring-1 focus:ring-[#d4af37]/30"
+                  className="w-full h-7 pl-8 pr-3 text-xs bg-[var(--color-input-bg)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] rounded-lg outline-none border border-[var(--color-input-border)] focus:border-[var(--color-focus-ring)] focus:ring-1 focus:ring-[#d4af37]/30"
                 />
               </div>
             </div>
@@ -149,7 +147,7 @@ export function Select<T extends string | number = string>({
 
           <div className="max-h-56 overflow-y-auto p-1 space-y-0.5 scrollbar-thin">
             {filteredOptions.length === 0 ? (
-              <div className="py-4 text-center text-xs text-slate-400 dark:text-[#94a3b8]">
+              <div className="py-4 text-center text-xs text-[var(--color-text-muted)]">
                 No matching options
               </div>
             ) : (
@@ -167,8 +165,8 @@ export function Select<T extends string | number = string>({
                     className={`
                       w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors cursor-pointer select-none
                       ${isSelected 
-                        ? 'bg-[#d4af37]/16 text-[#93741e] dark:text-[#e6c35a] font-semibold' 
-                        : 'text-slate-700 dark:text-[#e8ecf5] hover:bg-slate-100 dark:hover:bg-white/6'
+                        ? 'bg-[#d4af37]/16 text-[var(--color-gold-accent)] font-semibold' 
+                        : 'text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)]'
                       }
                       ${option.disabled ? 'opacity-40 cursor-not-allowed' : ''}
                     `}
@@ -178,7 +176,7 @@ export function Select<T extends string | number = string>({
                       <div className="flex flex-col truncate">
                         <span className="truncate">{option.label}</span>
                         {option.sublabel && (
-                          <span className="text-[10px] text-slate-400 dark:text-slate-500 font-normal truncate">
+                          <span className="text-[10px] text-[var(--color-text-muted)] font-normal truncate">
                             {option.sublabel}
                           </span>
                         )}
@@ -187,11 +185,11 @@ export function Select<T extends string | number = string>({
 
                     <div className="flex items-center gap-1.5 shrink-0 ml-2">
                       {option.badge && (
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]">
                           {option.badge}
                         </span>
                       )}
-                      {isSelected && <Check className="w-4 h-4 text-[#D4AF37]" />}
+                      {isSelected && <Check className="w-4 h-4 text-[#d4af37]" />}
                     </div>
                   </button>
                 );

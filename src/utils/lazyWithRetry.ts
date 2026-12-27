@@ -301,26 +301,26 @@ export function lazyWithRetry<T extends ComponentType<any>>(
             'div',
             {
               className:
-                'p-3 m-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-left space-y-2',
+                'p-3 m-2 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-left space-y-2',
             },
             React.createElement(
               'div',
               { className: 'flex items-start gap-2' },
               React.createElement(AlertTriangle, {
                 size: 15,
-                className: 'text-amber-600 dark:text-amber-400 shrink-0 mt-0.5',
+                className: 'text-[var(--color-warning-text)] shrink-0 mt-0.5',
               }),
               React.createElement(
                 'div',
                 { className: 'min-w-0 flex-1' },
                 React.createElement(
                   'p',
-                  { className: 'text-xs font-bold text-slate-900 dark:text-white truncate' },
+                  { className: 'text-xs font-bold text-[var(--color-text-primary)] truncate' },
                   `Failed to load ${label}`
                 ),
                 React.createElement(
                   'p',
-                  { className: 'text-[11px] text-rose-700 dark:text-rose-300 break-words mt-0.5' },
+                  { className: 'text-[11px] text-[var(--color-danger-text)] break-words mt-0.5' },
                   errMsg
                 )
               )
@@ -334,8 +334,7 @@ export function lazyWithRetry<T extends ComponentType<any>>(
                   type: 'button',
                   onClick: handleRetry,
                   disabled: retrying || clearing,
-                  className:
-                    'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50',
+                  className: 'cs-btn-primary !min-h-8 !py-1 !px-3',
                 },
                 React.createElement(RefreshCw, {
                   size: 12,
@@ -349,8 +348,7 @@ export function lazyWithRetry<T extends ComponentType<any>>(
                   type: 'button',
                   onClick: handleClearReload,
                   disabled: clearing,
-                  className:
-                    'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium cursor-pointer disabled:opacity-50',
+                  className: 'cs-btn-secondary !min-h-8 !py-1 !px-2.5',
                 },
                 React.createElement(RotateCcw, { size: 12 }),
                 clearing ? 'Clearing...' : 'Refresh App'
@@ -363,31 +361,31 @@ export function lazyWithRetry<T extends ComponentType<any>>(
           'div',
           {
             className:
-              'min-h-[280px] p-6 sm:p-8 flex flex-col items-center justify-center text-center bg-white dark:bg-slate-900 rounded-3xl border border-amber-200 dark:border-amber-900/50 shadow-sm m-2 sm:m-4',
+              'min-h-[280px] p-6 sm:p-8 flex flex-col items-center justify-center text-center sm-glass-card rounded-3xl border border-[var(--color-warning-border)] m-2 sm:m-4',
           },
           React.createElement(
             'div',
             {
               className:
-                'w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-3 border border-amber-200 dark:border-amber-800/60',
+                'w-12 h-12 rounded-2xl bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] flex items-center justify-center mb-3 border border-[var(--color-warning-border)]',
             },
             React.createElement(AlertTriangle, { size: 24 })
           ),
           React.createElement(
             'h2',
-            { className: 'text-lg font-bold text-slate-900 dark:text-white mb-1' },
+            { className: 'text-lg font-bold text-[var(--color-text-primary)] mb-1' },
             `${label} needs a refresh`
           ),
           React.createElement(
             'p',
-            { className: 'text-sm text-slate-600 dark:text-slate-300 max-w-md mb-4' },
+            { className: 'text-sm text-[var(--color-text-secondary)] max-w-md mb-4' },
             'A newer version of the app may be available, or a cached file is outdated. Click Refresh App to load the latest version.'
           ),
           React.createElement(
             'p',
             {
               className:
-                'text-xs font-mono text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 mb-5 max-w-lg break-words',
+                'text-xs font-mono text-[var(--color-text-secondary)] cs-sub-surface px-3 py-1.5 rounded-lg mb-5 max-w-lg break-words',
             },
             errMsg
           ),
@@ -400,8 +398,7 @@ export function lazyWithRetry<T extends ComponentType<any>>(
                 type: 'button',
                 onClick: handleClearReload,
                 disabled: clearing || retrying,
-                className:
-                  'inline-flex items-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-slate-950 text-white text-sm font-semibold rounded-xl shadow-xs transition-colors cursor-pointer disabled:opacity-50',
+                className: 'cs-btn-primary !px-5 !py-2.5 !text-sm !rounded-xl',
               },
               React.createElement(RotateCcw, { size: 15 }),
               clearing ? 'Clearing Cache...' : 'Clear Cache & Reload'
@@ -412,8 +409,7 @@ export function lazyWithRetry<T extends ComponentType<any>>(
                 type: 'button',
                 onClick: handleRetry,
                 disabled: retrying || clearing,
-                className:
-                  'inline-flex items-center gap-2 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50',
+                className: 'cs-btn-secondary !px-4 !py-2.5 !text-sm !rounded-xl',
               },
               React.createElement(RefreshCw, {
                 size: 15,

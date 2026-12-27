@@ -188,26 +188,34 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      style={{ backgroundColor: 'var(--color-overlay)' }}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="hr-form-modal-title"
     >
       <div
-        className="w-full sm:max-w-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+        className="sm-glass-card sm-modal-enter w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50/80 dark:bg-slate-950/50">
+        <div
+          className="px-5 py-4 border-b flex items-center justify-between gap-3"
+          style={{
+            borderColor: 'var(--color-border-subtle)',
+            backgroundColor: 'var(--color-surface-card)',
+          }}
+        >
           <div>
             <h2
               id="hr-form-modal-title"
-              className="text-base font-extrabold text-slate-900 dark:text-white"
+              className="text-base font-extrabold"
+              style={{ color: 'var(--color-text-primary)' }}
             >
               {isEdit ? `Edit HR Profile · ${initialProfile?.hrId}` : 'Add New HR Profile'}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
               {isEdit
                 ? 'Update profile, contract timeline, or employment status.'
                 : 'Assigns the next HR-0001 sequence ID automatically on save.'}
@@ -217,7 +225,8 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close form"
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition cursor-pointer"
+            className="p-2 rounded-xl transition cursor-pointer"
+            style={{ color: 'var(--color-text-muted)' }}
           >
             <X size={18} />
           </button>
@@ -226,15 +235,29 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
         {/* Form */}
         <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-5 space-y-5">
           {error && (
-            <div className="rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300">
+            <div
+              className="rounded-xl border px-3.5 py-2.5 flex items-start gap-2 text-xs"
+              style={{
+                backgroundColor: 'var(--color-danger-bg)',
+                borderColor: 'var(--color-danger-border)',
+                color: 'var(--color-danger-text)',
+              }}
+            >
               <AlertCircle size={15} className="shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
           )}
 
           {/* Photo Row (ImageKit via uploadImage) */}
-          <div className="flex flex-wrap items-center gap-4 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40">
-            <div className="w-16 h-16 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-gradient-to-br from-slate-800 to-slate-950 text-amber-300 flex items-center justify-center font-bold text-lg shrink-0">
+          <div className="cs-sub-surface flex flex-wrap items-center gap-4 p-3.5 rounded-xl">
+            <div
+              className="w-16 h-16 rounded-2xl overflow-hidden border flex items-center justify-center font-bold text-lg shrink-0"
+              style={{
+                backgroundColor: 'var(--color-surface-muted)',
+                borderColor: 'var(--color-border-primary)',
+                color: 'var(--color-gold-accent)',
+              }}
+            >
               {photoUrl ? (
                 <img
                   src={imgUrl(photoUrl, 'thumb')}
@@ -247,10 +270,10 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
               )}
             </div>
             <div className="flex-1 min-w-[200px] space-y-1.5">
-              <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+              <p className="text-xs font-bold" style={{ color: 'var(--color-text-primary)' }}>
                 Staff Portrait Photo
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
                 Uploaded securely via ImageKit (JPG, PNG, WebP up to 8 MB).
               </p>
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -265,7 +288,7 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
                   type="button"
                   disabled={uploadingPhoto}
                   onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="cs-btn-secondary min-h-[32px] px-3 py-1.5 text-xs"
                 >
                   {uploadingPhoto ? (
                     <>
@@ -283,7 +306,7 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setPhotoUrl('')}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition flex items-center gap-1 cursor-pointer"
+                    className="cs-btn-danger min-h-[32px] px-2.5 py-1.5 text-xs"
                   >
                     <Trash2 size={13} />
                     <span>Remove</span>
@@ -296,8 +319,8 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
           {/* Core Identity */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="sm:col-span-2">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Full Name <span className="text-rose-500">*</span>
+              <label className="cs-label">
+                Full Name <span style={{ color: 'var(--color-danger-text)' }}>*</span>
               </label>
               <input
                 type="text"
@@ -305,13 +328,13 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="e.g. Ayesha Rahman"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+                className="cs-input"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Phone Number (Unique) <span className="text-rose-500">*</span>
+              <label className="cs-label">
+                Phone Number (Unique) <span style={{ color: 'var(--color-danger-text)' }}>*</span>
               </label>
               <input
                 type="tel"
@@ -319,84 +342,81 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="01XXXXXXXXX"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+                className="cs-input font-mono tabular-nums"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Email Address
-              </label>
+              <label className="cs-label">Email Address</label>
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="staff@company.com"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+                className="cs-input"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Emergency Contact Name
-              </label>
+              <label className="cs-label">Emergency Contact Name</label>
               <input
                 type="text"
                 value={emergencyContactName}
                 onChange={(e) => setEmergencyContactName(e.target.value)}
                 placeholder="Contact person"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+                className="cs-input"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Emergency Contact Phone
-              </label>
+              <label className="cs-label">Emergency Contact Phone</label>
               <input
                 type="tel"
                 value={emergencyContactPhone}
                 onChange={(e) => setEmergencyContactPhone(e.target.value)}
                 placeholder="01XXXXXXXXX"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+                className="cs-input font-mono tabular-nums"
               />
             </div>
           </div>
 
           {/* Joining, Contract & Status */}
-          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 space-y-3.5">
+          <div className="cs-sub-surface rounded-xl p-4 space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                <Calendar size={14} className="text-teal-600 dark:text-teal-400" />
+              <div
+                className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider"
+                style={{ color: 'var(--color-text-primary)' }}
+              >
+                <Calendar size={14} style={{ color: 'var(--color-gold-accent)' }} />
                 <span>Dates &amp; Contract Duration</span>
               </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                Tenure preview: <strong>{tenurePreview}</strong>
+              <span className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--color-text-muted)' }}>
+                Tenure preview: <strong style={{ color: 'var(--color-text-primary)' }}>{tenurePreview}</strong>
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                  Joining Date <span className="text-rose-500">*</span>
+                <label className="cs-label">
+                  Joining Date <span style={{ color: 'var(--color-danger-text)' }}>*</span>
                 </label>
                 <input
                   type="date"
                   required
                   value={joiningDate}
                   onChange={(e) => setJoiningDate(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 tabular-nums"
+                  className="cs-input font-mono tabular-nums"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                  Employment Status <span className="text-rose-500">*</span>
+                <label className="cs-label">
+                  Employment Status <span style={{ color: 'var(--color-danger-text)' }}>*</span>
                 </label>
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value as HrStaffStatus)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-semibold text-slate-900 dark:text-slate-100"
+                  className="cs-input font-semibold"
                 >
                   {HR_STATUS_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
@@ -407,42 +427,48 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                  Contract Start Date <span className="text-rose-500">*</span>
+                <label className="cs-label">
+                  Contract Start Date <span style={{ color: 'var(--color-danger-text)' }}>*</span>
                 </label>
                 <input
                   type="date"
                   required
                   value={contractStartDate}
                   onChange={(e) => setContractStartDate(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 tabular-nums"
+                  className="cs-input font-mono tabular-nums"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                  Contract End Date <span className="text-rose-500">*</span>
+                <label className="cs-label">
+                  Contract End Date <span style={{ color: 'var(--color-danger-text)' }}>*</span>
                 </label>
                 <input
                   type="date"
                   required
                   value={contractEndDate}
                   onChange={(e) => setContractEndDate(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 tabular-nums"
+                  className="cs-input font-mono tabular-nums"
                 />
               </div>
 
-              <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/70 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 px-3.5 py-2 text-xs">
-                <span className="text-slate-500 dark:text-slate-400">
+              <div
+                className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs"
+                style={{
+                  backgroundColor: 'var(--color-surface-card)',
+                  borderColor: 'var(--color-border-subtle)',
+                }}
+              >
+                <span style={{ color: 'var(--color-text-muted)' }}>
                   Contract Duration (auto-calculated):{' '}
-                  <strong className="text-slate-900 dark:text-slate-100 tabular-nums">
+                  <strong className="font-mono tabular-nums" style={{ color: 'var(--color-text-primary)' }}>
                     {contractMonths > 0
                       ? `${contractMonths} ${contractMonths === 1 ? 'month' : 'months'}`
                       : 'End date must be after start date'}
                   </strong>
                 </span>
                 {contractWillShowExpired && (
-                  <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                  <span className="font-semibold" style={{ color: 'var(--color-danger-text)' }}>
                     End date is past — displayed as Contract Expired
                   </span>
                 )}
@@ -451,10 +477,13 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
           </div>
 
           {/* Optional Link to Existing App User */}
-          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60 p-4 space-y-2.5">
+          <div className="cs-sub-surface rounded-xl p-4 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                <Link2 size={14} className="text-slate-400" />
+              <div
+                className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider"
+                style={{ color: 'var(--color-text-primary)' }}
+              >
+                <Link2 size={14} style={{ color: 'var(--color-gold-accent)' }} />
                 <span>Link Existing App User (Optional)</span>
               </div>
               {cachedUsers.length === 0 && (
@@ -462,7 +491,8 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
                   type="button"
                   disabled={loadingUsers}
                   onClick={handleLoadAppUsers}
-                  className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer disabled:opacity-50"
+                  className="text-[11px] font-semibold hover:underline cursor-pointer disabled:opacity-50"
+                  style={{ color: 'var(--color-gold-accent)' }}
                 >
                   {loadingUsers ? 'Loading app users...' : 'Load App Users'}
                 </button>
@@ -472,13 +502,11 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
             <select
               value={linkedUserUid}
               onChange={(e) => handleLinkedUserChange(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
+              className="cs-input text-xs"
             >
               <option value="">No linked app user</option>
               {linkedUserUid && !cachedUsers.some((u) => u.id === linkedUserUid) && (
-                <option value={linkedUserUid}>
-                  {linkedUserName || linkedUserUid}
-                </option>
+                <option value={linkedUserUid}>{linkedUserName || linkedUserUid}</option>
               )}
               {cachedUsers.map((u) => (
                 <option key={u.id} value={u.id}>
@@ -486,25 +514,23 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
                 </option>
               ))}
             </select>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
               Links for reference only. Does not create login accounts or store sensitive payroll data.
             </p>
           </div>
 
           {/* Footer */}
-          <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-end gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={saving}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer disabled:opacity-50"
-            >
+          <div
+            className="pt-3 border-t flex items-center justify-end gap-2.5"
+            style={{ borderColor: 'var(--color-border-subtle)' }}
+          >
+            <button type="button" onClick={onClose} disabled={saving} className="cs-btn-secondary">
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving || uploadingPhoto}
-              className="px-5 py-2 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-amber-400 text-xs font-bold transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              className="cs-btn-primary"
             >
               {saving && <Loader2 size={14} className="animate-spin" />}
               <span>{saving ? 'Saving...' : isEdit ? 'Save Changes' : 'Save HR Profile'}</span>

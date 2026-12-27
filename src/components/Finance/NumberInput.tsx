@@ -90,7 +90,7 @@ export const NumberInput: React.FC<NumberInputProps> = ({
   return (
     <div className="relative flex items-center w-full">
       {prefix && (
-        <span className="pointer-events-none absolute left-2.5 text-xs font-mono font-semibold text-slate-500 dark:text-slate-400">
+        <span className="pointer-events-none absolute left-2.5 text-xs font-mono font-semibold text-[var(--color-text-muted)]">
           {prefix}
         </span>
       )}
@@ -105,9 +105,9 @@ export const NumberInput: React.FC<NumberInputProps> = ({
         onChange={handleChange}
         onBlur={handleBlur}
         placeholder={placeholder ?? (allowNull ? 'Empty' : formatNumberPlain(0, format))}
-        className={`w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950/80 ${
+        className={`w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] ${
           prefix ? 'pl-6 pr-2.5' : 'px-2.5'
-        } py-1.5 text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37]/60 focus:border-[#D4AF37] disabled:opacity-60 disabled:cursor-not-allowed transition-colors ${className}`}
+        } py-1.5 text-xs font-mono tabular-nums text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:ring-2 focus:ring-gold-500/40 focus:border-gold-500 disabled:opacity-60 disabled:cursor-not-allowed transition-colors ${className}`}
       />
     </div>
   );

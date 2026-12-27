@@ -773,7 +773,7 @@ export default function SplashAndAuth({
               <img 
                 src="/gz_logo.jpg" 
                 alt="GadgetZu" 
-                className="w-4.5 h-4.5 object-contain rounded bg-white p-0.5" 
+                className="w-4.5 h-4.5 object-contain rounded bg-[var(--color-text-primary)]/90 p-0.5" 
                 onError={(e) => {
                   e.currentTarget.onerror = null;
                   e.currentTarget.src = "/gz_logo.jpg";
@@ -785,7 +785,7 @@ export default function SplashAndAuth({
               <img 
                 src="/rtx_logo.jpg" 
                 alt="RTX Gadget" 
-                className="w-4.5 h-4.5 object-contain rounded bg-white p-0.5" 
+                className="w-4.5 h-4.5 object-contain rounded bg-[var(--color-text-primary)]/90 p-0.5" 
                 onError={(e) => {
                   e.currentTarget.onerror = null;
                   e.currentTarget.src = "/rtx_logo.jpg";
@@ -886,7 +886,7 @@ export default function SplashAndAuth({
                     <img
                       src={imgUrl(brand.logoUrl, 'thumb')}
                       alt={brand.name}
-                      className="w-4 h-4 rounded object-contain bg-white p-0.5"
+                      className="w-4 h-4 rounded object-contain bg-[var(--color-text-primary)]/90 p-0.5"
                       onError={(e) => {
                         e.currentTarget.style.display = 'none';
                       }}

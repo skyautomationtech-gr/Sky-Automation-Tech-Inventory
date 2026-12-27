@@ -49,17 +49,17 @@ export function MultiSelectChips<T extends string | number = string>({
               inline-flex items-center font-sans font-semibold transition-all duration-150 cursor-pointer select-none active:scale-[0.98] border
               ${sizeClasses[size]}
               ${isSelected
-                ? 'bg-[#d4af37] border-[#d4af37] text-[#0f172b] shadow-2xs font-bold'
-                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300 dark:bg-[#151f36]/80 dark:border-white/10 dark:text-[#e8ecf5] dark:hover:bg-[#1c2944]'
+                ? 'bg-[var(--color-gold-accent)] border-[var(--color-gold-accent)] text-[var(--color-gold-text-on-accent)] shadow-2xs font-bold'
+                : 'bg-[var(--color-surface-card)] border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)] hover:text-[var(--color-text-primary)]'
               }
             `}
           >
-            {isSelected && <Check className="w-3 h-3 text-[#0f172b] stroke-[3]" />}
+            {isSelected && <Check className="w-3 h-3 text-[var(--color-gold-text-on-accent)] stroke-[3]" />}
             {option.icon && !isSelected && <span className="shrink-0">{option.icon}</span>}
             <span>{option.label}</span>
             {option.count !== undefined && (
-              <span className={`text-[10px] font-mono px-1 py-0.2 rounded-full ${
-                isSelected ? 'bg-black/15 text-[#0f172b]' : 'bg-slate-100 dark:bg-white/8 text-slate-500 dark:text-[#94a3b8]'
+              <span className={`text-[10px] font-mono tabular-nums px-1 py-0.2 rounded-full ${
+                isSelected ? 'bg-black/15 text-[var(--color-gold-text-on-accent)]' : 'bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]'
               }`}>
                 {option.count}
               </span>
@@ -86,9 +86,9 @@ export const RemovableChip: React.FC<RemovableChipProps> = ({
   variant = 'default',
 }) => {
   const variantStyles = {
-    default: 'bg-slate-100 text-slate-800 border-slate-200 dark:bg-white/6 dark:text-[#e8ecf5] dark:border-white/10',
-    gold: 'bg-[#d4af37]/15 text-[#93741e] border-[#d4af37]/38 dark:text-[#e6c35a]',
-    danger: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/14 dark:text-rose-300 dark:border-rose-400/30',
+    default: 'bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] border-[var(--color-border-primary)]',
+    gold: 'bg-[var(--color-gold-accent)]/15 text-[var(--color-gold-accent)] border-[var(--color-gold-accent)]/38',
+    danger: 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]',
   };
 
   return (

@@ -299,12 +299,11 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
   ];
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8">
-      <div className="flex flex-col lg:flex-row gap-8">
-        
-        {/* Sidebar Tabs */}
-        <div className="lg:w-64 shrink-0 space-y-1">
-          {tabs.map(tab => {
+    <div className="max-w-6xl mx-auto px-3 sm:px-4 py-6 sm:py-8 sm-page-enter">
+      <div className="flex flex-col lg:flex-row gap-6 lg:gap-8">
+        {/* Sidebar / Mobile Scrollable Tabs */}
+        <div className="lg:w-64 shrink-0 flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+          {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
@@ -314,34 +313,67 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
                 onClick={() => {
                   setActiveTab(tab.id);
                 }}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all cursor-pointer relative z-20 ${
-                  isActive 
-                    ? 'bg-[#D4AF37] text-slate-950 shadow-md ring-1 ring-amber-400/20' 
-                    : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 dark:text-slate-400'
-                }`}
+                className="shrink-0 lg:w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all cursor-pointer relative z-20 border"
+                style={
+                  isActive
+                    ? {
+                        backgroundColor: 'var(--color-gold-accent)',
+                        borderColor: 'var(--color-gold-accent)',
+                        color: 'var(--color-gold-text-on-accent)',
+                        boxShadow: 'var(--shadow-card)',
+                      }
+                    : {
+                        backgroundColor: 'var(--color-surface-card)',
+                        borderColor: 'var(--color-border-subtle)',
+                        color: 'var(--color-text-secondary)',
+                      }
+                }
               >
-                <Icon size={18} className={isActive ? 'text-slate-950' : 'text-slate-400'} />
-                {tab.label}
+                <Icon
+                  size={17}
+                  style={{
+                    color: isActive ? 'var(--color-gold-text-on-accent)' : 'var(--color-text-muted)',
+                  }}
+                />
+                <span className="whitespace-nowrap">{tab.label}</span>
               </button>
             );
           })}
         </div>
 
         {/* Content Area */}
-        <div className="flex-1 space-y-6">
-          <Card className="p-6">
-            
+        <div className="flex-1 min-w-0 space-y-6">
+          <div className="sm-glass-card rounded-2xl p-5 sm:p-6">
             {activeTab === 'personal' && (
-              <div className="space-y-8 animate-fade-in">
+              <div className="space-y-8 sm-page-enter">
                 <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Personal Information</h3>
-                  <p className="text-xs text-slate-500">Update your basic profile details and contact information.</p>
+                  <span
+                    className="text-[10px] font-mono font-bold uppercase tracking-widest block mb-1"
+                    style={{ color: 'var(--color-gold-accent)' }}
+                  >
+                    OPERATOR PROFILE
+                  </span>
+                  <h3 className="text-lg font-bold mb-1" style={{ color: 'var(--color-text-primary)' }}>
+                    Personal Information
+                  </h3>
+                  <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
+                    Update your basic profile details and contact information.
+                  </p>
                 </div>
 
                 {/* Profile Photo */}
-                <div className="flex items-center gap-6 pb-8 border-b border-slate-100 dark:border-slate-800">
+                <div
+                  className="flex flex-wrap items-center gap-5 sm:gap-6 pb-8 border-b"
+                  style={{ borderColor: 'var(--color-border-subtle)' }}
+                >
                   <div className="relative group">
-                    <div className="w-24 h-24 rounded-3xl bg-slate-100 dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 flex items-center justify-center overflow-hidden shadow-sm">
+                    <div
+                      className="w-24 h-24 rounded-3xl border-2 flex items-center justify-center overflow-hidden shadow-sm"
+                      style={{
+                        backgroundColor: 'var(--color-surface-muted)',
+                        borderColor: 'var(--color-border-primary)',
+                      }}
+                    >
                       {photoUrl ? (
                         <img
                           src={photoUrl.startsWith('blob:') ? photoUrl : imgUrl(photoUrl, 'thumb')}
@@ -349,49 +381,90 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <span className="text-4xl font-black text-slate-300 uppercase">{name?.charAt(0) || 'U'}</span>
+                        <span
+                          className="text-4xl font-black uppercase"
+                          style={{ color: 'var(--color-gold-accent)' }}
+                        >
+                          {name?.charAt(0) || 'U'}
+                        </span>
                       )}
                       {uploadingPhoto && (
-                        <div className="absolute inset-0 bg-slate-950/40 flex items-center justify-center">
-                          <RefreshCw size={24} className="text-white animate-spin" />
+                        <div
+                          className="absolute inset-0 flex items-center justify-center"
+                          style={{ backgroundColor: 'var(--color-overlay)' }}
+                        >
+                          <RefreshCw size={24} className="animate-spin" style={{ color: 'var(--color-gold-accent)' }} />
                         </div>
                       )}
                     </div>
-                    <button 
+                    <button
+                      type="button"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={uploadingPhoto}
-                      className="absolute -bottom-2 -right-2 p-2 bg-slate-900 text-white rounded-xl shadow-lg border border-slate-700 hover:bg-slate-800 transition-colors cursor-pointer"
+                      aria-label="Upload profile photo"
+                      className="absolute -bottom-2 -right-2 p-2 rounded-xl shadow-lg border transition-colors cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--color-gold-accent)',
+                        borderColor: 'var(--color-border-primary)',
+                        color: 'var(--color-gold-text-on-accent)',
+                      }}
                     >
                       <Camera size={16} />
                     </button>
-                    <input 
-                      type="file" 
-                      ref={fileInputRef} 
-                      onChange={handlePhotoUpload} 
-                      className="hidden" 
-                      accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif" 
-                      onClick={(e) => { (e.target as any).value = null; }} // Reset to allow same file re-upload
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handlePhotoUpload}
+                      className="hidden"
+                      accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif"
+                      onClick={(e) => {
+                        (e.target as any).value = null;
+                      }}
                     />
                   </div>
-                  <div className="space-y-1">
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">Profile Photo</h4>
-                    <p className="text-[11px] text-slate-400 max-w-[260px]">JPG, PNG, WebP, GIF, or HEIC up to 8 MB. Auto-compressed before upload.</p>
+                  <div className="space-y-1.5">
+                    <h4 className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                      Profile Photo
+                    </h4>
+                    <p className="text-[11px] max-w-[260px]" style={{ color: 'var(--color-text-muted)' }}>
+                      JPG, PNG, WebP, GIF, or HEIC up to 8 MB. Auto-compressed before upload.
+                    </p>
                     {uploadingPhoto && (
-                      <div className="flex items-center gap-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                      <div
+                        className="flex items-center gap-2 text-[11px] font-semibold tabular-nums"
+                        style={{ color: 'var(--color-gold-accent)' }}
+                      >
                         <span>{photoProgress < 18 ? 'Compressing...' : `Uploading ${photoProgress}%`}</span>
-                        <div className="w-24 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                          <div className="h-full bg-[#D4AF37]" style={{ width: `${Math.max(8, photoProgress)}%` }} />
+                        <div
+                          className="w-24 h-1.5 rounded-full overflow-hidden"
+                          style={{ backgroundColor: 'var(--color-surface-muted)' }}
+                        >
+                          <div
+                            className="h-full"
+                            style={{
+                              width: `${Math.max(8, photoProgress)}%`,
+                              backgroundColor: 'var(--color-gold-accent)',
+                            }}
+                          />
                         </div>
                       </div>
                     )}
                     {photoError && (
-                      <div className="flex items-center gap-2 text-[11px] text-rose-600 dark:text-rose-400">
+                      <div
+                        className="flex items-center gap-2 text-[11px]"
+                        style={{ color: 'var(--color-danger-text)' }}
+                      >
                         <span>{photoError}</span>
                         {pendingPhotoFile && (
                           <button
                             type="button"
                             onClick={() => void runPhotoUpload(pendingPhotoFile)}
-                            className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold cursor-pointer"
+                            className="px-2 py-0.5 rounded font-bold cursor-pointer border"
+                            style={{
+                              backgroundColor: 'var(--color-warning-bg)',
+                              borderColor: 'var(--color-warning-border)',
+                              color: 'var(--color-warning-text)',
+                            }}
                           >
                             Retry
                           </button>
@@ -401,73 +474,93 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Full Name</label>
+                    <label className="cs-label mb-0">Full Name</label>
                     <div className="relative">
-                      <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                      <Input 
-                        value={name} 
-                        onChange={e => setName(e.target.value)} 
-                        className="pl-10" 
-                        placeholder="e.g. Tanvir Ahmed" 
+                      <User
+                        className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        size={16}
+                        style={{ color: 'var(--color-text-muted)' }}
+                      />
+                      <Input
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className="pl-10"
+                        placeholder="e.g. Tanvir Ahmed"
                       />
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Phone Number</label>
+                    <label className="cs-label mb-0">Phone Number</label>
                     <div className="relative">
-                      <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                      <Input 
-                        value={phone} 
-                        onChange={e => setPhone(e.target.value)} 
-                        className="pl-10" 
-                        placeholder="01XXXXXXXXX" 
+                      <Phone
+                        className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        size={16}
+                        style={{ color: 'var(--color-text-muted)' }}
+                      />
+                      <Input
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        className="pl-10 font-mono tabular-nums"
+                        placeholder="01XXXXXXXXX"
                       />
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Email Address (Read-only)</label>
+                    <label className="cs-label mb-0">Email Address (Read-only)</label>
                     <div className="relative">
-                      <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-300 dark:text-slate-600" size={16} />
-                      <Input value={user.email} disabled className="pl-10 opacity-60 bg-slate-50 dark:bg-slate-800" />
+                      <Mail
+                        className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        size={16}
+                        style={{ color: 'var(--color-text-muted)' }}
+                      />
+                      <Input value={user.email} disabled className="pl-10 opacity-70" />
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Date of Birth</label>
+                    <label className="cs-label mb-0">Date of Birth</label>
                     <div className="relative">
-                      <Calendar className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                      <Input 
-                        type="date" 
-                        value={dob} 
-                        onChange={e => setDob(e.target.value)} 
-                        className="pl-10" 
+                      <Calendar
+                        className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        size={16}
+                        style={{ color: 'var(--color-text-muted)' }}
+                      />
+                      <Input
+                        type="date"
+                        value={dob}
+                        onChange={(e) => setDob(e.target.value)}
+                        className="pl-10 font-mono tabular-nums"
                       />
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Gender</label>
-                    <Select 
-                      value={gender} 
-                      onChange={val => setGender(val)}
+                    <label className="cs-label mb-0">Gender</label>
+                    <Select
+                      value={gender}
+                      onChange={(val) => setGender(val)}
                       options={[
                         { value: '', label: 'Select Gender' },
                         { value: 'Male', label: 'Male' },
                         { value: 'Female', label: 'Female' },
                         { value: 'Other', label: 'Other' },
-                        { value: 'N/A', label: 'Prefer not to say' }
+                        { value: 'N/A', label: 'Prefer not to say' },
                       ]}
                     />
                   </div>
                   <div className="md:col-span-2 space-y-1.5">
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Present Address</label>
+                    <label className="cs-label mb-0">Present Address</label>
                     <div className="relative">
-                      <MapPin className="absolute left-3.5 top-3 text-slate-400" size={16} />
-                      <Textarea 
-                        value={address} 
-                        onChange={e => setAddress(e.target.value)} 
-                        className="pl-10 min-h-[100px]" 
-                        placeholder="Your current location..." 
+                      <MapPin
+                        className="absolute left-3.5 top-3 pointer-events-none"
+                        size={16}
+                        style={{ color: 'var(--color-text-muted)' }}
+                      />
+                      <Textarea
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        className="pl-10 min-h-[100px]"
+                        placeholder="Your current location..."
                       />
                     </div>
                   </div>
@@ -476,44 +569,104 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
             )}
 
             {activeTab === 'employment' && (
-              <div className="space-y-6 animate-fade-in">
-                <div className="flex items-center justify-between">
+              <div className="space-y-6 sm-page-enter">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Employment Information</h3>
-                    <p className="text-xs text-slate-500">Your role and department details within the organization.</p>
+                    <h3 className="text-lg font-bold mb-1" style={{ color: 'var(--color-text-primary)' }}>
+                      Employment Information
+                    </h3>
+                    <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
+                      Your role and department details within the organization.
+                    </p>
                   </div>
                   <Badge variant="outline" className="flex items-center gap-1.5 py-1 px-3">
-                    <Lock size={12} className="text-slate-400" />
+                    <Lock size={12} />
                     Managed by Admin
                   </Badge>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-100 dark:border-slate-800/50">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Employee ID</p>
-                    <p className="text-sm font-black text-slate-700 dark:text-slate-200">{user.employeeId || 'N/A'}</p>
+                  <div className="cs-sub-surface p-4 rounded-xl">
+                    <p
+                      className="text-[10px] font-bold uppercase tracking-widest mb-1"
+                      style={{ color: 'var(--color-text-muted)' }}
+                    >
+                      Employee ID
+                    </p>
+                    <p
+                      className="text-sm font-black font-mono tabular-nums"
+                      style={{ color: 'var(--color-text-primary)' }}
+                    >
+                      {user.employeeId || 'N/A'}
+                    </p>
                   </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-100 dark:border-slate-800/50">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Department</p>
-                    <p className="text-sm font-black text-slate-700 dark:text-slate-200">{user.department || 'N/A'}</p>
+                  <div className="cs-sub-surface p-4 rounded-xl">
+                    <p
+                      className="text-[10px] font-bold uppercase tracking-widest mb-1"
+                      style={{ color: 'var(--color-text-muted)' }}
+                    >
+                      Department
+                    </p>
+                    <p className="text-sm font-black" style={{ color: 'var(--color-text-primary)' }}>
+                      {user.department || 'N/A'}
+                    </p>
                   </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-100 dark:border-slate-800/50">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Designation</p>
-                    <p className="text-sm font-black text-slate-700 dark:text-slate-200">{user.designation || 'N/A'}</p>
+                  <div className="cs-sub-surface p-4 rounded-xl">
+                    <p
+                      className="text-[10px] font-bold uppercase tracking-widest mb-1"
+                      style={{ color: 'var(--color-text-muted)' }}
+                    >
+                      Designation
+                    </p>
+                    <p className="text-sm font-black" style={{ color: 'var(--color-text-primary)' }}>
+                      {user.designation || 'N/A'}
+                    </p>
                   </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-100 dark:border-slate-800/50">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Assigned Role</p>
-                    <p className="text-sm font-black text-[#D4AF37] uppercase">{user.role}</p>
+                  <div className="cs-sub-surface p-4 rounded-xl">
+                    <p
+                      className="text-[10px] font-bold uppercase tracking-widest mb-1"
+                      style={{ color: 'var(--color-text-muted)' }}
+                    >
+                      Assigned Role
+                    </p>
+                    <p
+                      className="text-sm font-black uppercase font-mono"
+                      style={{ color: 'var(--color-gold-accent)' }}
+                    >
+                      {user.role}
+                    </p>
                   </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-100 dark:border-slate-800/50">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Joined Date</p>
-                    <p className="text-sm font-black text-slate-700 dark:text-slate-200">{user.joiningDate || 'N/A'}</p>
+                  <div className="cs-sub-surface p-4 rounded-xl">
+                    <p
+                      className="text-[10px] font-bold uppercase tracking-widest mb-1"
+                      style={{ color: 'var(--color-text-muted)' }}
+                    >
+                      Joined Date
+                    </p>
+                    <p
+                      className="text-sm font-black font-mono tabular-nums"
+                      style={{ color: 'var(--color-text-primary)' }}
+                    >
+                      {user.joiningDate || 'N/A'}
+                    </p>
                   </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-100 dark:border-slate-800/50">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Selling Brand Access</p>
+                  <div className="cs-sub-surface p-4 rounded-xl">
+                    <p
+                      className="text-[10px] font-bold uppercase tracking-widest mb-1"
+                      style={{ color: 'var(--color-text-muted)' }}
+                    >
+                      Selling Brand Access
+                    </p>
                     <div className="flex flex-wrap gap-1.5 mt-1">
                       {user.role === 'superadmin' || user.role === 'admin' ? (
-                        <span className="text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 px-2 py-0.5 rounded">
+                        <span
+                          className="text-[10px] font-bold border px-2 py-0.5 rounded"
+                          style={{
+                            backgroundColor: 'var(--color-warning-bg)',
+                            borderColor: 'var(--color-warning-border)',
+                            color: 'var(--color-warning-text)',
+                          }}
+                        >
                           All Selling Sub-Brands (Auto)
                         </span>
                       ) : (
@@ -539,115 +692,192 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
             )}
 
             {activeTab === 'security' && (
-              <div className="space-y-10 animate-fade-in">
-                
+              <div className="space-y-10 sm-page-enter">
                 {/* 2FA Toggle */}
-                <div className="pb-8 border-b border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center justify-between">
+                <div className="pb-8 border-b" style={{ borderColor: 'var(--color-border-subtle)' }}>
+                  <div className="flex items-center justify-between gap-4">
                     <div className="flex items-start gap-4">
-                      <div className="p-3 bg-amber-50 dark:bg-amber-950/20 text-[#D4AF37] rounded-2xl">
+                      <div
+                        className="p-3 rounded-2xl border shrink-0"
+                        style={{
+                          backgroundColor: 'var(--color-warning-bg)',
+                          borderColor: 'var(--color-warning-border)',
+                          color: 'var(--color-gold-accent)',
+                        }}
+                      >
                         <Shield size={24} />
                       </div>
                       <div>
-                        <h4 className="text-base font-bold text-slate-900 dark:text-white">Two-Factor Authentication</h4>
-                        <p className="text-xs text-slate-500 mt-0.5">Secure your account with email OTP verification on each login.</p>
-                        <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-2 font-medium bg-amber-50 dark:bg-amber-950/30 px-2 py-1 rounded inline-block">
+                        <h4 className="text-base font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                          Two-Factor Authentication
+                        </h4>
+                        <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-muted)' }}>
+                          Secure your account with email OTP verification on each login.
+                        </p>
+                        <p
+                          className="text-[10px] mt-2 font-medium px-2.5 py-1 rounded-md border inline-block"
+                          style={{
+                            backgroundColor: 'var(--color-warning-bg)',
+                            borderColor: 'var(--color-warning-border)',
+                            color: 'var(--color-warning-text)',
+                          }}
+                        >
                           Note: Uses existing email verification system.
                         </p>
                       </div>
                     </div>
-                    <ToggleSwitch 
-                      checked={twoFactorEnabled} 
-                      onChange={setTwoFactorEnabled} 
-                    />
+                    <ToggleSwitch checked={twoFactorEnabled} onChange={setTwoFactorEnabled} />
                   </div>
                 </div>
 
                 {/* Password Change Form */}
                 <div>
-                  <h4 className="text-base font-bold text-slate-900 dark:text-white mb-6 flex items-center gap-2">
-                    <Lock size={18} className="text-slate-400" />
+                  <h4
+                    className="text-base font-bold mb-6 flex items-center gap-2"
+                    style={{ color: 'var(--color-text-primary)' }}
+                  >
+                    <Lock size={18} style={{ color: 'var(--color-gold-accent)' }} />
                     Change Account Password
                   </h4>
-                  <form onSubmit={handleChangePassword} className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-4xl">
+                  <form onSubmit={handleChangePassword} className="grid grid-cols-1 md:grid-cols-3 gap-5 max-w-4xl">
                     <div className="space-y-1.5">
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Current Password</label>
-                      <Input 
-                        type="password" 
-                        value={currentPassword} 
-                        onChange={e => setCurrentPassword(e.target.value)} 
-                        required 
+                      <label className="cs-label mb-0">Current Password</label>
+                      <Input
+                        type="password"
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        required
                         placeholder="••••••••"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">New Password</label>
-                      <Input 
-                        type="password" 
-                        value={newPassword} 
-                        onChange={e => setNewPassword(e.target.value)} 
-                        required 
+                      <label className="cs-label mb-0">New Password</label>
+                      <Input
+                        type="password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        required
                         placeholder="Min 6 chars"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Confirm New Password</label>
-                      <Input 
-                        type="password" 
-                        value={confirmPassword} 
-                        onChange={e => setConfirmPassword(e.target.value)} 
-                        required 
+                      <label className="cs-label mb-0">Confirm New Password</label>
+                      <Input
+                        type="password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        required
                         placeholder="••••••••"
                       />
                     </div>
                     <div className="md:col-span-3 flex justify-end">
-                      <Button type="submit" disabled={isSaving || !newPassword}>Update Password</Button>
+                      <Button type="submit" disabled={isSaving || !newPassword}>
+                        Update Password
+                      </Button>
                     </div>
                   </form>
                 </div>
 
                 {/* Login History */}
                 <div>
-                  <div className="flex items-center justify-between mb-6">
-                    <h4 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Clock size={18} className="text-slate-400" />
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                    <h4
+                      className="text-base font-bold flex items-center gap-2"
+                      style={{ color: 'var(--color-text-primary)' }}
+                    >
+                      <Clock size={18} style={{ color: 'var(--color-gold-accent)' }} />
                       Login History (Last 20)
                     </h4>
-                    <Button variant="ghost" size="sm" onClick={handleRevokeSessions} className="text-red-500 hover:text-red-600 font-bold">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleRevokeSessions}
+                      className="font-bold"
+                      style={{ color: 'var(--color-danger-text)' }}
+                    >
                       Sign Out Other Devices
                     </Button>
                   </div>
-                  
-                  <div className="bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-800 overflow-hidden">
-                    <table className="w-full text-left border-collapse">
+
+                  <div className="cs-sub-surface rounded-2xl overflow-x-auto">
+                    <table className="w-full text-left border-collapse min-w-[540px]">
                       <thead>
-                        <tr className="border-b border-slate-100 dark:border-slate-800 text-[10px] font-bold uppercase tracking-wider text-slate-400 bg-white/50 dark:bg-slate-900/50">
-                          <th className="py-3 px-4">Date & Time</th>
+                        <tr
+                          className="border-b text-[10px] font-bold uppercase tracking-wider"
+                          style={{
+                            borderColor: 'var(--color-border-subtle)',
+                            backgroundColor: 'var(--color-table-header-bg)',
+                            color: 'var(--color-text-muted)',
+                          }}
+                        >
+                          <th className="py-3 px-4">Date &amp; Time</th>
                           <th className="py-3 px-4">Device / Browser</th>
                           <th className="py-3 px-4">OS / Platform</th>
                           <th className="py-3 px-4">Status</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                      <tbody className="text-xs">
                         {loadingHistory ? (
-                          <tr><td colSpan={4} className="py-8 text-center text-slate-400 animate-pulse">Fetching records...</td></tr>
+                          <tr>
+                            <td colSpan={4} className="py-8 text-center" style={{ color: 'var(--color-text-muted)' }}>
+                              <div className="mx-auto w-48 h-4 rounded sm-skeleton" />
+                            </td>
+                          </tr>
                         ) : loginHistory.length === 0 ? (
-                          <tr><td colSpan={4} className="py-8 text-center text-slate-400 italic">No login records found.</td></tr>
+                          <tr>
+                            <td
+                              colSpan={4}
+                              className="py-8 text-center italic"
+                              style={{ color: 'var(--color-text-muted)' }}
+                            >
+                              No login records found.
+                            </td>
+                          </tr>
                         ) : (
                           loginHistory.map((log, idx) => (
-                            <tr key={log.id || idx} className="hover:bg-white dark:hover:bg-slate-800/50 transition-colors">
-                              <td className="py-3 px-4 font-bold text-slate-700 dark:text-slate-300">
-                                {new Date(log.timestamp).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                            <tr
+                              key={log.id || idx}
+                              className="border-b last:border-b-0 transition-colors"
+                              style={{ borderColor: 'var(--color-border-subtle)' }}
+                            >
+                              <td
+                                className="py-3 px-4 font-bold font-mono tabular-nums"
+                                style={{ color: 'var(--color-text-primary)' }}
+                              >
+                                {new Date(log.timestamp).toLocaleString('en-GB', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
                               </td>
                               <td className="py-3 px-4">
                                 <div className="flex items-center gap-2">
-                                  {log.userAgent?.includes('Mobile') ? <Smartphone size={14} className="text-slate-400" /> : <Monitor size={14} className="text-slate-400" />}
-                                  <span className="truncate max-w-[140px] text-slate-500" title={log.userAgent}>{log.userAgent?.split(') ')[1] || 'Web Browser'}</span>
+                                  {log.userAgent?.includes('Mobile') ? (
+                                    <Smartphone size={14} style={{ color: 'var(--color-text-muted)' }} />
+                                  ) : (
+                                    <Monitor size={14} style={{ color: 'var(--color-text-muted)' }} />
+                                  )}
+                                  <span
+                                    className="truncate max-w-[160px]"
+                                    style={{ color: 'var(--color-text-secondary)' }}
+                                    title={log.userAgent}
+                                  >
+                                    {log.userAgent?.split(') ')[1] || 'Web Browser'}
+                                  </span>
                                 </div>
                               </td>
-                              <td className="py-3 px-4 text-slate-500 font-mono text-[10px]">{log.platform || 'Unknown'}</td>
+                              <td
+                                className="py-3 px-4 font-mono text-[10px]"
+                                style={{ color: 'var(--color-text-muted)' }}
+                              >
+                                {log.platform || 'Unknown'}
+                              </td>
                               <td className="py-3 px-4">
-                                <Badge variant={log.status === 'success' ? 'success' : 'danger'} className="text-[9px] uppercase">{log.status}</Badge>
+                                <Badge variant={log.status === 'success' ? 'success' : 'danger'} className="text-[9px] uppercase">
+                                  {log.status}
+                                </Badge>
                               </td>
                             </tr>
                           ))
@@ -655,97 +885,172 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
                       </tbody>
                     </table>
                   </div>
-                  <p className="text-[10px] text-slate-400 mt-4 italic">Device revocation is best-effort and may take up to 24 hours to take full effect across all caches.</p>
-                </div>
-
-              </div>
-            )}
-
-            {activeTab === 'notifications' && (
-              <div className="space-y-8 animate-fade-in">
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Notification Preferences</h3>
-                  <p className="text-xs text-slate-500">Configure which system alerts you want to receive in-app.</p>
-                </div>
-
-                <div className="space-y-4">
-                  {[
-                    { key: 'orderUpdates', label: 'Order Status Updates', desc: 'Alerts when orders are confirmed, shipped or delivered.', roles: ['all'] },
-                    { key: 'lowStockAlerts', label: 'Low Stock Alerts', desc: 'Daily notification for products reaching reorder threshold.', roles: ['all'] },
-                    { key: 'pendingApprovals', label: 'Pending Approvals', desc: 'Alerts for new staff registration or deletion requests.', roles: ['admin', 'superadmin'] },
-                    { key: 'duePaymentReminders', label: 'Due Payment Reminders', desc: 'Alerts for invoices that have reached their due date.', roles: ['all'] },
-                    { key: 'systemAnnouncements', label: 'System Announcements', desc: 'Updates about new features or maintenance windows.', roles: ['all'] },
-                  ].filter(p => p.roles.includes('all') || p.roles.includes(user.role)).map(pref => (
-                    <div key={pref.key} className="flex items-center justify-between p-4 rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800">
-                      <div>
-                        <p className="text-sm font-bold text-slate-800 dark:text-slate-200">{pref.label}</p>
-                        <p className="text-[11px] text-slate-500">{pref.desc}</p>
-                      </div>
-                      <ToggleSwitch 
-                        checked={(notifPrefs as any)[pref.key]} 
-                        onChange={(val) => setNotifPrefs(prev => ({ ...prev, [pref.key]: val }))} 
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'account' && (
-              <div className="space-y-8 animate-fade-in">
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Account Management</h3>
-                  <p className="text-xs text-slate-500">Overview of your account lifecycle and authentication state.</p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                    <div>
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Account Status</p>
-                      <Badge variant={user.active !== false ? 'success' : 'danger'} className="text-xs py-1 px-3">
-                        {user.active !== false ? 'Verified Active' : 'Suspended'}
-                      </Badge>
-                    </div>
-                    <CheckCircle2 size={32} className="text-emerald-500 opacity-20" />
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Account Created By</p>
-                    <p className="text-sm font-bold text-slate-700 dark:text-slate-200">{user.createdBy || 'System / Auto'}</p>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Theme Preference</p>
-                    <div className="flex items-center gap-4 mt-1">
-                      <span className="text-sm font-bold capitalize text-slate-700 dark:text-slate-200">{user.themePreference || 'System Default'}</span>
-                      <ThemeToggle />
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">User UID (Ref)</p>
-                    <p className="text-[11px] font-mono text-slate-500 break-all">{user.id}</p>
-                  </div>
-                </div>
-
-                <div className="p-4 bg-blue-50 dark:bg-blue-950/20 rounded-xl border border-blue-100 dark:border-blue-900/30 flex gap-3">
-                  <AlertCircle size={18} className="text-blue-500 shrink-0" />
-                  <p className="text-[11px] text-blue-700 dark:text-blue-400 leading-relaxed">
-                    To permanently delete your account and all associated data, please contact the System Super Admin. Self-deletion is restricted for data integrity.
+                  <p className="text-[10px] mt-4 italic" style={{ color: 'var(--color-text-muted)' }}>
+                    Device revocation is best-effort and may take up to 24 hours to take full effect across all caches.
                   </p>
                 </div>
               </div>
             )}
 
-          </Card>
+            {activeTab === 'notifications' && (
+              <div className="space-y-8 sm-page-enter">
+                <div>
+                  <h3 className="text-lg font-bold mb-1" style={{ color: 'var(--color-text-primary)' }}>
+                    Notification Preferences
+                  </h3>
+                  <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
+                    Configure which system alerts you want to receive in-app.
+                  </p>
+                </div>
+
+                <div className="space-y-3">
+                  {[
+                    {
+                      key: 'orderUpdates',
+                      label: 'Order Status Updates',
+                      desc: 'Alerts when orders are confirmed, shipped or delivered.',
+                      roles: ['all'],
+                    },
+                    {
+                      key: 'lowStockAlerts',
+                      label: 'Low Stock Alerts',
+                      desc: 'Daily notification for products reaching reorder threshold.',
+                      roles: ['all'],
+                    },
+                    {
+                      key: 'pendingApprovals',
+                      label: 'Pending Approvals',
+                      desc: 'Alerts for new staff registration or deletion requests.',
+                      roles: ['admin', 'superadmin'],
+                    },
+                    {
+                      key: 'duePaymentReminders',
+                      label: 'Due Payment Reminders',
+                      desc: 'Alerts for invoices that have reached their due date.',
+                      roles: ['all'],
+                    },
+                    {
+                      key: 'systemAnnouncements',
+                      label: 'System Announcements',
+                      desc: 'Updates about new features or maintenance windows.',
+                      roles: ['all'],
+                    },
+                  ]
+                    .filter((p) => p.roles.includes('all') || p.roles.includes(user.role))
+                    .map((pref) => (
+                      <div key={pref.key} className="cs-sub-surface flex items-center justify-between gap-4 p-4 rounded-xl">
+                        <div>
+                          <p className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                            {pref.label}
+                          </p>
+                          <p className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
+                            {pref.desc}
+                          </p>
+                        </div>
+                        <ToggleSwitch
+                          checked={(notifPrefs as any)[pref.key]}
+                          onChange={(val) => setNotifPrefs((prev) => ({ ...prev, [pref.key]: val }))}
+                        />
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'account' && (
+              <div className="space-y-8 sm-page-enter">
+                <div>
+                  <h3 className="text-lg font-bold mb-1" style={{ color: 'var(--color-text-primary)' }}>
+                    Account Management
+                  </h3>
+                  <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
+                    Overview of your account lifecycle and authentication state.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="cs-sub-surface p-5 rounded-2xl flex items-center justify-between">
+                    <div>
+                      <p
+                        className="text-[10px] font-bold uppercase tracking-widest mb-1"
+                        style={{ color: 'var(--color-text-muted)' }}
+                      >
+                        Account Status
+                      </p>
+                      <Badge variant={user.active !== false ? 'success' : 'danger'} className="text-xs py-1 px-3">
+                        {user.active !== false ? 'Verified Active' : 'Suspended'}
+                      </Badge>
+                    </div>
+                    <CheckCircle2 size={32} style={{ color: 'var(--color-success-text)', opacity: 0.35 }} />
+                  </div>
+                  <div className="cs-sub-surface p-5 rounded-2xl">
+                    <p
+                      className="text-[10px] font-bold uppercase tracking-widest mb-1"
+                      style={{ color: 'var(--color-text-muted)' }}
+                    >
+                      Account Created By
+                    </p>
+                    <p className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                      {user.createdBy || 'System / Auto'}
+                    </p>
+                  </div>
+                  <div className="cs-sub-surface p-5 rounded-2xl">
+                    <p
+                      className="text-[10px] font-bold uppercase tracking-widest mb-1"
+                      style={{ color: 'var(--color-text-muted)' }}
+                    >
+                      Theme Preference
+                    </p>
+                    <div className="flex items-center gap-4 mt-1">
+                      <span className="text-sm font-bold capitalize" style={{ color: 'var(--color-text-primary)' }}>
+                        {user.themePreference || 'System Default'}
+                      </span>
+                      <ThemeToggle />
+                    </div>
+                  </div>
+                  <div className="cs-sub-surface p-5 rounded-2xl">
+                    <p
+                      className="text-[10px] font-bold uppercase tracking-widest mb-1"
+                      style={{ color: 'var(--color-text-muted)' }}
+                    >
+                      User UID (Ref)
+                    </p>
+                    <p className="text-[11px] font-mono break-all" style={{ color: 'var(--color-text-muted)' }}>
+                      {user.id}
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  className="p-4 rounded-xl border flex gap-3"
+                  style={{
+                    backgroundColor: 'var(--color-info-bg)',
+                    borderColor: 'var(--color-info-border)',
+                    color: 'var(--color-info-text)',
+                  }}
+                >
+                  <AlertCircle size={18} className="shrink-0" />
+                  <p className="text-[11px] leading-relaxed">
+                    To permanently delete your account and all associated data, please contact the System Super Admin. Self-deletion is restricted for data integrity.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Sticky Save Bar */}
           {isDirty && (
-            <div className="sticky bottom-6 z-10 bg-slate-900/90 dark:bg-[#D4AF37]/90 backdrop-blur-md p-4 rounded-2xl shadow-2xl flex items-center justify-between gap-4 animate-slide-up border border-slate-800 dark:border-amber-400/50">
-              <div className="flex items-center gap-2 text-white dark:text-slate-950">
-                <AlertCircle size={18} />
+            <div
+              className="sticky bottom-6 z-10 sm-glass-card sm-modal-enter backdrop-blur-md p-4 rounded-2xl shadow-2xl flex flex-wrap items-center justify-between gap-4 border"
+              style={{ borderColor: 'var(--color-gold-accent)' }}
+            >
+              <div className="flex items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
+                <AlertCircle size={18} style={{ color: 'var(--color-gold-accent)' }} />
                 <span className="text-xs font-bold">You have unsaved changes in your profile.</span>
               </div>
               <div className="flex items-center gap-3">
-                <Button 
-                  variant="ghost" 
+                <Button
+                  variant="ghost"
                   onClick={() => {
                     setName(user.name || '');
                     setPhone(user.phone || '');
@@ -758,15 +1063,10 @@ export default function ProfileSettingsView({ user, onRefreshUser }: ProfileSett
                       ...(user.notificationPrefs || {}),
                     });
                   }}
-                  className="text-white hover:bg-white/10 dark:text-slate-950 dark:hover:bg-slate-950/10"
                 >
                   Discard
                 </Button>
-                <Button 
-                  onClick={handleUpdateProfile} 
-                  disabled={isSaving}
-                  className="bg-[#D4AF37] text-slate-950 dark:bg-slate-950 dark:text-amber-400"
-                >
+                <Button onClick={handleUpdateProfile} disabled={isSaving}>
                   {isSaving ? 'Synchronizing...' : 'Save Changes'}
                 </Button>
               </div>

@@ -36,15 +36,15 @@ export const FinanceShell: React.FC<FinanceShellProps> = ({
   const pageTitleBn = FINANCE_PAGE_TITLES_BN[activeTab] || activeDef.label;
 
   return (
-    <div className="fin-canvas-mesh w-full min-h-full">
+    <div className="fin-canvas-mesh sm-page-enter w-full min-h-full">
       <div className="max-w-[1440px] mx-auto p-3 sm:p-5 md:p-6 lg:p-8 space-y-4 sm:space-y-5">
         {/* Minimal Page Header: Active Bangla Page Title & Refresh Action */}
-        <header className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-slate-950 text-[#D4AF37] border border-[#D4AF37]/45 flex items-center justify-center shadow-xs shrink-0">
-              <ActiveIcon size={15} />
+        <header className="sm-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-gold-500/15 text-gold-400 border border-gold-500/35 flex items-center justify-center shadow-xs shrink-0">
+              <ActiveIcon size={16} />
             </div>
-            <h1 className="text-[16px] sm:text-[18px] font-bold tracking-tight text-slate-900 dark:text-slate-50 truncate whitespace-nowrap">
+            <h1 className="text-[16px] sm:text-[18px] font-bold tracking-tight text-[var(--color-text-primary)] truncate whitespace-nowrap">
               {pageTitleBn}
             </h1>
           </div>
@@ -56,15 +56,15 @@ export const FinanceShell: React.FC<FinanceShellProps> = ({
               disabled={loading}
               aria-label="পুনরায় লোড করুন"
               title="পুনরায় লোড করুন"
-              className="fin-glass-card fin-btn-motion w-10 h-10 rounded-full inline-flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white disabled:opacity-50 cursor-pointer shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+              className="sm-btn-press w-10 h-10 rounded-full border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] inline-flex items-center justify-center text-[var(--color-text-secondary)] hover:text-gold-400 disabled:opacity-50 cursor-pointer shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500"
             >
-              <RefreshCw size={15} className={loading ? 'animate-spin text-[#D4AF37]' : ''} />
+              <RefreshCw size={15} className={loading ? 'animate-spin text-gold-400' : ''} />
             </button>
           )}
         </header>
 
         {/* Page Body */}
-        <div key={activeTab} className="fin-enter">{children}</div>
+        <div key={activeTab} className="sm-page-enter">{children}</div>
       </div>
     </div>
   );

@@ -182,14 +182,24 @@ export default function HrManagementView({
 
   if (!canViewHr) {
     return (
-      <div className="max-w-lg mx-auto my-12 rounded-2xl border border-rose-200/80 dark:border-rose-900/60 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md p-8 text-center space-y-3">
-        <div className="w-11 h-11 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+      <div
+        className="sm-glass-card max-w-lg mx-auto my-12 rounded-2xl border p-8 text-center space-y-3"
+        style={{ borderColor: 'var(--color-danger-border)' }}
+      >
+        <div
+          className="w-11 h-11 rounded-xl border flex items-center justify-center mx-auto"
+          style={{
+            backgroundColor: 'var(--color-danger-bg)',
+            borderColor: 'var(--color-danger-border)',
+            color: 'var(--color-danger-text)',
+          }}
+        >
           <Lock size={20} />
         </div>
-        <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+        <h2 className="text-base font-extrabold" style={{ color: 'var(--color-text-primary)' }}>
           Access Restricted
         </h2>
-        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+        <p className="text-xs leading-relaxed" style={{ color: 'var(--color-text-muted)' }}>
           You do not have permission to view HR Management. Ask your Super Admin to enable HR view access.
         </p>
       </div>
@@ -257,22 +267,38 @@ export default function HrManagementView({
   ];
 
   return (
-    <div className="space-y-5 pb-8">
+    <div className="space-y-5 pb-8 sm-page-enter">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="sm-glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              HR Management
-            </h1>
+            <span
+              className="text-[10px] font-mono font-bold uppercase tracking-widest"
+              style={{ color: 'var(--color-gold-accent)' }}
+            >
+              HUMAN RESOURCES
+            </span>
             {!canManageHr && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-300/80 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800/80 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              <span
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold"
+                style={{
+                  backgroundColor: 'var(--color-surface-muted)',
+                  borderColor: 'var(--color-border-primary)',
+                  color: 'var(--color-text-secondary)',
+                }}
+              >
                 <Eye size={12} />
                 <span>Read-only View</span>
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <h1
+            className="text-xl sm:text-2xl font-extrabold tracking-tight mt-0.5"
+            style={{ color: 'var(--color-text-primary)' }}
+          >
+            HR Management
+          </h1>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-muted)' }}>
             Staff profiles, joining tenure, and contract lifecycles · Asia/Dhaka ({formatDhakaDisplayDate(todayIso)})
           </p>
         </div>
@@ -282,7 +308,7 @@ export default function HrManagementView({
             type="button"
             disabled={refreshing || loading}
             onClick={() => void loadData(true)}
-            className="px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="cs-btn-secondary"
           >
             <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
             <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
@@ -292,7 +318,7 @@ export default function HrManagementView({
             <button
               type="button"
               onClick={() => setFormState({ open: true, mode: 'create', target: null })}
-              className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-amber-400 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+              className="cs-btn-primary"
             >
               <Plus size={15} />
               <span>Add HR Profile</span>
@@ -305,18 +331,16 @@ export default function HrManagementView({
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
         {statTiles.map((tile) => {
           const isSelected = statusFilter === tile.id;
-          const accentValueClass =
+          const accentValueColor =
             tile.tone === 'emerald'
-              ? 'text-emerald-600 dark:text-emerald-400'
-              : tile.tone === 'amber'
-              ? 'text-amber-600 dark:text-amber-400'
+              ? 'var(--color-success-text)'
+              : tile.tone === 'amber' || tile.tone === 'orange'
+              ? 'var(--color-warning-text)'
               : tile.tone === 'rose'
-              ? 'text-rose-600 dark:text-rose-400'
-              : tile.tone === 'orange'
-              ? 'text-orange-600 dark:text-orange-400'
+              ? 'var(--color-danger-text)'
               : tile.tone === 'muted'
-              ? 'text-slate-500 dark:text-slate-400'
-              : 'text-slate-900 dark:text-white';
+              ? 'var(--color-text-muted)'
+              : 'var(--color-text-primary)';
 
           return (
             <button
@@ -325,21 +349,28 @@ export default function HrManagementView({
               onClick={() =>
                 setStatusFilter((prev) => (prev === tile.id && tile.id !== 'all' ? 'all' : tile.id))
               }
-              className={`text-left rounded-2xl border p-3.5 transition cursor-pointer backdrop-blur-md ${
+              className="sm-glass-card text-left rounded-2xl p-3.5 transition cursor-pointer"
+              style={
                 isSelected
-                  ? 'border-teal-500/60 dark:border-teal-400/60 bg-teal-500/8 dark:bg-teal-500/12'
-                  : 'border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/75 hover:border-slate-300 dark:hover:border-slate-700'
-              }`}
+                  ? {
+                      borderColor: 'var(--color-gold-accent)',
+                      backgroundColor: 'var(--color-surface-card-hover)',
+                    }
+                  : undefined
+              }
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                <span className="text-[11px] font-semibold truncate" style={{ color: 'var(--color-text-muted)' }}>
                   {tile.label}
                 </span>
               </div>
-              <div className={`text-2xl font-extrabold tabular-nums mt-1 ${accentValueClass}`}>
+              <div
+                className="text-2xl font-extrabold font-mono tabular-nums mt-1"
+                style={{ color: accentValueColor }}
+              >
                 {loading ? '—' : tile.value}
               </div>
-              <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 truncate">
+              <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--color-text-muted)' }}>
                 {tile.hint}
               </div>
             </button>
@@ -347,37 +378,43 @@ export default function HrManagementView({
         })}
 
         {/* Total Active Reviews KPI (from reviewIndex, 0 extra reads) */}
-        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/75 backdrop-blur-md p-3.5">
+        <div className="sm-glass-card rounded-2xl p-3.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+            <span className="text-[11px] font-semibold truncate" style={{ color: 'var(--color-text-muted)' }}>
               Total Reviews
             </span>
           </div>
-          <div className="text-2xl font-extrabold tabular-nums mt-1 text-teal-600 dark:text-teal-400">
+          <div
+            className="text-2xl font-extrabold font-mono tabular-nums mt-1"
+            style={{ color: 'var(--color-gold-accent)' }}
+          >
             {loading ? '—' : reviewStats.totalActiveReviews}
           </div>
-          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 truncate">
+          <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--color-text-muted)' }}>
             Active (last 40d)
           </div>
         </div>
       </div>
 
       {/* Recent Reviews Panel (latest 10 from reviewIndex, 0 extra reads) */}
-      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/75 backdrop-blur-md p-4 space-y-3">
+      <div className="sm-glass-card rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <MessageSquare size={15} className="text-teal-600 dark:text-teal-400" />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+            <MessageSquare size={15} style={{ color: 'var(--color-gold-accent)' }} />
+            <h2
+              className="text-xs font-bold uppercase tracking-wider"
+              style={{ color: 'var(--color-text-primary)' }}
+            >
               Recent Reviews (Latest 10)
             </h2>
           </div>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+          <span className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
             Active 40-day window · Auto-expires permanently
           </span>
         </div>
 
         {reviewStats.recentReviews.length === 0 ? (
-          <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
+          <p className="text-xs py-2" style={{ color: 'var(--color-text-muted)' }}>
             No active HR reviews submitted in the last 40 days.
           </p>
         ) : (
@@ -396,21 +433,22 @@ export default function HrManagementView({
                       setDetailState({ profile: targetProfile, initialTab: 'reviews' });
                     }
                   }}
-                  className="text-left rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 hover:border-teal-500/45 dark:hover:border-teal-400/45 p-3 transition cursor-pointer space-y-1.5"
+                  className="cs-sub-surface text-left rounded-xl p-3 transition cursor-pointer space-y-1.5 hover:border-[var(--color-gold-accent)]"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                      <span className="text-xs font-bold truncate" style={{ color: 'var(--color-text-primary)' }}>
                         {item.hrName}
                       </span>
-                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                      <span className="text-[10px] font-mono shrink-0" style={{ color: 'var(--color-text-muted)' }}>
                         {item.hrId}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <StarRatingDisplay rating={item.rating} size={11} />
                       <span
-                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${chip.className}`}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border"
+                        style={chip.style}
                       >
                         <ChipIcon size={10} />
                         <span>{chip.label}</span>
@@ -418,11 +456,14 @@ export default function HrManagementView({
                     </div>
                   </div>
                   {item.snippet && (
-                    <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-1">
+                    <p className="text-xs line-clamp-1" style={{ color: 'var(--color-text-secondary)' }}>
                       {item.snippet}
                     </p>
                   )}
-                  <div className="text-[11px] text-slate-400 dark:text-slate-500 flex items-center gap-1.5 tabular-nums">
+                  <div
+                    className="text-[11px] flex items-center gap-1.5 tabular-nums"
+                    style={{ color: 'var(--color-text-muted)' }}
+                  >
                     <span>By {item.reviewerName}</span>
                     <span>·</span>
                     <span>{formatDhakaDisplayDate(itemDateIso)}</span>
@@ -435,25 +476,27 @@ export default function HrManagementView({
       </div>
 
       {/* Search & Status Filters (0 extra Firestore reads) */}
-      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/75 backdrop-blur-md p-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div className="sm-glass-card rounded-2xl p-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="relative flex-1 max-w-md">
           <Search
             size={15}
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            style={{ color: 'var(--color-text-muted)' }}
           />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name, phone, or HR ID (e.g. HR-0001)..."
-            className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+            className="cs-input pl-9 pr-8"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
               aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
+              style={{ color: 'var(--color-text-muted)' }}
             >
               <X size={14} />
             </button>
@@ -468,20 +511,23 @@ export default function HrManagementView({
                 key={chip.id}
                 type="button"
                 onClick={() => setStatusFilter(chip.id)}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 tabular-nums ${
+                className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 tabular-nums border"
+                style={
                   active
-                    ? 'bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950'
-                    : 'bg-slate-100/90 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
-                }`}
+                    ? {
+                        backgroundColor: 'var(--color-gold-accent)',
+                        borderColor: 'var(--color-gold-accent)',
+                        color: 'var(--color-gold-text-on-accent)',
+                      }
+                    : {
+                        backgroundColor: 'var(--color-surface-muted)',
+                        borderColor: 'var(--color-border-subtle)',
+                        color: 'var(--color-text-secondary)',
+                      }
+                }
               >
                 <span>{chip.label}</span>
-                <span
-                  className={`text-[10px] ${
-                    active ? 'opacity-85' : 'text-slate-400 dark:text-slate-500'
-                  }`}
-                >
-                  {chip.count}
-                </span>
+                <span className="text-[10px] font-mono opacity-80">{chip.count}</span>
               </button>
             );
           })}
@@ -490,8 +536,15 @@ export default function HrManagementView({
 
       {/* Error State */}
       {loadError && (
-        <div className="rounded-2xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/80 dark:bg-rose-950/30 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-300">
+        <div
+          className="rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+          style={{
+            backgroundColor: 'var(--color-danger-bg)',
+            borderColor: 'var(--color-danger-border)',
+            color: 'var(--color-danger-text)',
+          }}
+        >
+          <div className="flex items-start gap-2.5 text-xs">
             <AlertTriangle size={16} className="shrink-0 mt-0.5" />
             <div>
               <p className="font-bold">Could not load HR records</p>
@@ -501,7 +554,7 @@ export default function HrManagementView({
           <button
             type="button"
             onClick={() => void loadData(true)}
-            className="px-3.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 transition cursor-pointer self-start sm:self-auto"
+            className="cs-btn-danger self-start sm:self-auto"
           >
             Retry
           </button>
@@ -510,27 +563,38 @@ export default function HrManagementView({
 
       {/* Loading Skeleton */}
       {loading && staffList.length === 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 animate-pulse">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {Array.from({ length: 6 }).map((_, idx) => (
-            <div
-              key={idx}
-              className="h-44 rounded-2xl border border-slate-200/70 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60"
-            />
+            <div key={idx} className="sm-glass-card h-44 rounded-2xl p-4 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-xl sm-skeleton" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3.5 w-32 rounded sm-skeleton" />
+                  <div className="h-3 w-24 rounded sm-skeleton" />
+                </div>
+              </div>
+              <div className="h-12 w-full rounded-xl sm-skeleton" />
+            </div>
           ))}
         </div>
       ) : filteredStaff.length === 0 ? (
         /* Empty State */
-        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/75 backdrop-blur-md p-10 text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center mx-auto">
+        <div className="sm-glass-card rounded-2xl p-10 text-center space-y-3">
+          <div
+            className="w-12 h-12 rounded-2xl border flex items-center justify-center mx-auto"
+            style={{
+              backgroundColor: 'var(--color-surface-muted)',
+              borderColor: 'var(--color-border-primary)',
+              color: 'var(--color-text-muted)',
+            }}
+          >
             <Users size={22} />
           </div>
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              {staffList.length === 0
-                ? 'No HR profiles created yet'
-                : 'No HR profiles match your filters'}
+            <h3 className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
+              {staffList.length === 0 ? 'No HR profiles created yet' : 'No HR profiles match your filters'}
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+            <p className="text-xs max-w-md mx-auto" style={{ color: 'var(--color-text-muted)' }}>
               {staffList.length === 0
                 ? canManageHr
                   ? 'Add your first HR staff record to track joining dates, tenure, and contract end dates.'
@@ -546,7 +610,7 @@ export default function HrManagementView({
                   setSearch('');
                   setStatusFilter('all');
                 }}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                className="cs-btn-secondary"
               >
                 Reset Filters
               </button>
@@ -555,7 +619,7 @@ export default function HrManagementView({
               <button
                 type="button"
                 onClick={() => setFormState({ open: true, mode: 'create', target: null })}
-                className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold hover:bg-slate-800 dark:hover:bg-amber-400 transition flex items-center gap-1.5 cursor-pointer"
+                className="cs-btn-primary"
               >
                 <Plus size={14} />
                 <span>Create First HR Profile</span>
@@ -575,20 +639,25 @@ export default function HrManagementView({
             const remainingDays = getContractRemainingDays(profile.contractEndDate, todayIso);
             const endingSoon = isContractEndingSoon(profile, todayIso, 30);
             const canSeeCardReviews = canViewerSeeHrReviews(profile, user?.id);
-            const ratingSummary = canSeeCardReviews
-              ? getProfileRatingSummary(profile, user?.id)
-              : null;
+            const ratingSummary = canSeeCardReviews ? getProfileRatingSummary(profile, user?.id) : null;
 
             return (
               <article
                 key={profile.id}
                 onClick={() => setDetailState({ profile, initialTab: 'overview' })}
-                className="group rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/75 backdrop-blur-md p-4 hover:border-teal-500/45 dark:hover:border-teal-400/45 transition cursor-pointer flex flex-col justify-between gap-3.5"
+                className="sm-glass-card group rounded-2xl p-4 transition cursor-pointer flex flex-col justify-between gap-3.5 hover:border-[var(--color-gold-accent)]"
               >
                 {/* Top Card Info */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 rounded-xl overflow-hidden border border-slate-200/80 dark:border-slate-700 bg-gradient-to-br from-slate-800 to-slate-950 text-amber-300 flex items-center justify-center font-bold text-sm shrink-0">
+                    <div
+                      className="w-12 h-12 rounded-xl overflow-hidden border flex items-center justify-center font-bold text-sm shrink-0"
+                      style={{
+                        backgroundColor: 'var(--color-surface-muted)',
+                        borderColor: 'var(--color-border-primary)',
+                        color: 'var(--color-gold-accent)',
+                      }}
+                    >
                       {profile.photoUrl ? (
                         <img
                           src={imgUrl(profile.photoUrl, 'thumb')}
@@ -602,11 +671,17 @@ export default function HrManagementView({
                       )}
                     </div>
                     <div className="min-w-0 space-y-0.5">
-                      <h3 className="text-sm font-extrabold text-slate-900 dark:text-white truncate group-hover:text-teal-700 dark:group-hover:text-teal-300 transition-colors">
+                      <h3
+                        className="text-sm font-extrabold truncate transition-colors"
+                        style={{ color: 'var(--color-text-primary)' }}
+                      >
                         {profile.fullName}
                       </h3>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
-                        <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                      <div
+                        className="text-[11px] flex items-center gap-1.5 flex-wrap"
+                        style={{ color: 'var(--color-text-muted)' }}
+                      >
+                        <span className="font-mono font-bold" style={{ color: 'var(--color-text-secondary)' }}>
                           {profile.hrId}
                         </span>
                         <span>·</span>
@@ -619,7 +694,8 @@ export default function HrManagementView({
                   </div>
 
                   <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold shrink-0 ${badgeMeta.className}`}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold shrink-0"
+                    style={badgeMeta.style}
                   >
                     <StatusIcon size={11} />
                     <span>{badgeMeta.label}</span>
@@ -627,34 +703,51 @@ export default function HrManagementView({
                 </div>
 
                 {/* Hairline Metrics Strip */}
-                <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-slate-200/70 dark:border-slate-800/80 text-xs">
+                <div
+                  className="grid grid-cols-2 gap-2.5 pt-3 border-t text-xs"
+                  style={{ borderColor: 'var(--color-border-subtle)' }}
+                >
                   <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    <p
+                      className="text-[10px] font-semibold uppercase tracking-wider"
+                      style={{ color: 'var(--color-text-muted)' }}
+                    >
                       Joining &amp; Tenure
                     </p>
-                    <p className="font-bold text-slate-800 dark:text-slate-100 mt-0.5 tabular-nums truncate">
+                    <p
+                      className="font-bold font-mono mt-0.5 tabular-nums truncate"
+                      style={{ color: 'var(--color-text-primary)' }}
+                    >
                       {formatDhakaDisplayDate(profile.joiningDate)}
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    <p className="text-[11px] truncate" style={{ color: 'var(--color-text-muted)' }}>
                       {tenure}
                     </p>
                   </div>
 
                   <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    <p
+                      className="text-[10px] font-semibold uppercase tracking-wider"
+                      style={{ color: 'var(--color-text-muted)' }}
+                    >
                       Contract End
                     </p>
-                    <p className="font-bold text-slate-800 dark:text-slate-100 mt-0.5 tabular-nums truncate">
+                    <p
+                      className="font-bold font-mono mt-0.5 tabular-nums truncate"
+                      style={{ color: 'var(--color-text-primary)' }}
+                    >
                       {formatDhakaDisplayDate(profile.contractEndDate)}
                     </p>
                     <p
-                      className={`text-[11px] font-semibold tabular-nums truncate flex items-center gap-1 ${
-                        effectiveStatus === 'Contract Expired' || remainingDays < 0
-                          ? 'text-rose-600 dark:text-rose-400'
-                          : endingSoon
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-emerald-600 dark:text-emerald-400'
-                      }`}
+                      className="text-[11px] font-semibold font-mono tabular-nums truncate flex items-center gap-1"
+                      style={{
+                        color:
+                          effectiveStatus === 'Contract Expired' || remainingDays < 0
+                            ? 'var(--color-danger-text)'
+                            : endingSoon
+                            ? 'var(--color-warning-text)'
+                            : 'var(--color-success-text)',
+                      }}
                     >
                       <CalendarClock size={11} className="shrink-0" />
                       <span>{remainingLabel}</span>
@@ -664,14 +757,16 @@ export default function HrManagementView({
 
                 {/* Card Footer Actions & 40-Day Rating (0 extra reads) */}
                 <div
-                  className="pt-2.5 border-t border-slate-200/60 dark:border-slate-800/70 flex items-center justify-between gap-2 text-[11px]"
+                  className="pt-2.5 border-t flex items-center justify-between gap-2 text-[11px]"
+                  style={{ borderColor: 'var(--color-border-subtle)' }}
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <button
                       type="button"
                       onClick={() => setDetailState({ profile, initialTab: 'overview' })}
-                      className="font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer flex items-center gap-1 shrink-0"
+                      className="font-semibold hover:underline cursor-pointer flex items-center gap-1 shrink-0"
+                      style={{ color: 'var(--color-gold-accent)' }}
                     >
                       <ShieldCheck size={13} />
                       <span>View Profile</span>
@@ -681,15 +776,17 @@ export default function HrManagementView({
                       <button
                         type="button"
                         onClick={() => setDetailState({ profile, initialTab: 'reviews' })}
-                        className="text-[11px] text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 font-semibold flex items-center gap-1 truncate cursor-pointer tabular-nums"
+                        className="text-[11px] font-semibold flex items-center gap-1 truncate cursor-pointer font-mono tabular-nums"
+                        style={{ color: 'var(--color-text-secondary)' }}
                         title="Active reviews in the last 40 days"
                       >
                         <Star
                           size={12}
                           className={
-                            ratingSummary.averageRating !== null
-                              ? 'fill-amber-400 text-amber-500 shrink-0'
-                              : 'text-slate-400 shrink-0'
+                            ratingSummary.averageRating !== null ? 'fill-amber-400 text-amber-400 shrink-0' : 'shrink-0'
+                          }
+                          style={
+                            ratingSummary.averageRating === null ? { color: 'var(--color-text-muted)' } : undefined
                           }
                         />
                         <span>
@@ -704,10 +801,8 @@ export default function HrManagementView({
                   {canManageHr && (
                     <button
                       type="button"
-                      onClick={() =>
-                        setFormState({ open: true, mode: 'edit', target: profile })
-                      }
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700 font-semibold transition flex items-center gap-1 cursor-pointer shrink-0"
+                      onClick={() => setFormState({ open: true, mode: 'edit', target: profile })}
+                      className="cs-btn-secondary min-h-[28px] px-2.5 py-1 text-[11px] shrink-0"
                     >
                       <Edit3 size={12} />
                       <span>Edit</span>

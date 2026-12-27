@@ -84,17 +84,17 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const iconMap: Record<ToastType, React.ReactNode> = {
-    success: <CheckCircle2 className="w-4.5 h-4.5 text-emerald-400 shrink-0" />,
-    error: <AlertCircle className="w-4.5 h-4.5 text-rose-400 shrink-0" />,
-    warning: <AlertTriangle className="w-4.5 h-4.5 text-amber-400 shrink-0" />,
-    info: <Info className="w-4.5 h-4.5 text-sky-400 shrink-0" />,
+    success: <CheckCircle2 className="w-4.5 h-4.5 text-[var(--color-success-text)] shrink-0" />,
+    error: <AlertCircle className="w-4.5 h-4.5 text-[var(--color-danger-text)] shrink-0" />,
+    warning: <AlertTriangle className="w-4.5 h-4.5 text-[var(--color-warning-text)] shrink-0" />,
+    info: <Info className="w-4.5 h-4.5 text-[var(--color-info-text)] shrink-0" />,
   };
 
   const borderStyles: Record<ToastType, string> = {
-    success: 'border-l-4 border-l-emerald-400',
-    error: 'border-l-4 border-l-rose-400',
-    warning: 'border-l-4 border-l-amber-400',
-    info: 'border-l-4 border-l-sky-400',
+    success: 'border-[var(--color-success-border)]',
+    error: 'border-[var(--color-danger-border)]',
+    warning: 'border-[var(--color-warning-border)]',
+    info: 'border-[var(--color-info-border)]',
   };
 
   return (
@@ -106,9 +106,8 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           <div
             key={t.id}
             className={`
-              pointer-events-auto p-3.5 rounded-xl shadow-[0_14px_38px_rgba(2,6,23,0.52)] flex items-start gap-2.5
-              bg-white/95 dark:bg-[#151f36]/92 backdrop-blur-xl
-              border border-slate-200/90 dark:border-white/10
+              pointer-events-auto p-3.5 rounded-xl flex items-start gap-2.5
+              sm-glass-card border
               ${borderStyles[t.type]}
               animate-slideInRight
             `}
@@ -116,11 +115,11 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             {iconMap[t.type]}
             <div className="flex-1 min-w-0">
               {t.title && (
-                <h5 className="text-xs font-bold text-slate-900 dark:text-[#e8ecf5] font-sans">
+                <h5 className="text-xs font-bold text-[var(--color-text-primary)] font-sans">
                   {t.title}
                 </h5>
               )}
-              <p className="text-xs text-slate-600 dark:text-[#94a3b8] font-sans leading-snug mt-0.5">
+              <p className="text-xs text-[var(--color-text-secondary)] font-sans leading-snug mt-0.5">
                 {t.message}
               </p>
               {t.action && (
@@ -130,7 +129,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                     t.action?.onClick();
                     dismiss(t.id);
                   }}
-                  className="mt-1.5 text-xs font-bold text-[#d4af37] hover:text-[#e6c35a] hover:underline cursor-pointer"
+                  className="mt-1.5 text-xs font-bold text-[var(--color-gold-accent)] hover:text-[var(--color-gold-hover)] hover:underline cursor-pointer"
                 >
                   {t.action.label}
                 </button>
@@ -139,7 +138,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             <button
               type="button"
               onClick={() => dismiss(t.id)}
-              className="p-1 text-slate-400 dark:text-[#94a3b8] hover:text-slate-700 dark:hover:text-[#e8ecf5] rounded cursor-pointer shrink-0"
+              className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded cursor-pointer shrink-0 transition-colors"
               title="Dismiss"
             >
               <X className="w-3.5 h-3.5" />

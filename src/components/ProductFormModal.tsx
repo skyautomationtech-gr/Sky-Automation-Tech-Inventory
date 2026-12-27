@@ -1544,24 +1544,24 @@ export default function ProductFormModal({
   return createPortal(
     <div
       data-product-form-modal="true"
-      className="fixed inset-0 z-[80] flex justify-end bg-slate-950/60 backdrop-blur-xs"
+      className="fixed inset-0 z-[80] flex justify-end bg-[var(--color-overlay)] backdrop-blur-xs"
       onClick={() => !submitting && handleCancelForm()}
     >
       <div
-        className="w-full max-w-xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 h-full overflow-y-auto shadow-2xl flex flex-col border-l border-slate-200 dark:border-slate-800"
+        className="w-full max-w-xl bg-[var(--color-bg-primary)]/95 backdrop-blur-xl text-[var(--color-text-primary)] h-full overflow-y-auto shadow-2xl flex flex-col border-l border-[var(--glass-border)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky Drawer Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 sticky top-0 z-20 flex justify-between items-center gap-3">
+        <div className="px-6 py-4 border-b border-[var(--color-border-primary)] bg-[var(--color-surface-card)]/90 backdrop-blur-md sticky top-0 z-20 flex justify-between items-center gap-3">
           <div className="min-w-0">
-            <h2 className="text-base font-black text-slate-900 dark:text-white truncate">
+            <h2 className="text-base font-black text-[var(--color-text-primary)] truncate">
               {editModeProduct
                 ? isPendingEditContext
                   ? 'Edit Pending Product'
                   : 'Edit Catalog Product'
                 : 'Register New Product'}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+            <p className="text-xs text-[var(--color-text-muted)] mt-0.5 truncate">
               {isPendingEditContext
                 ? 'Saving updates keeps status pending until explicitly approved.'
                 : 'Complete all steps to submit inventory specification.'}
@@ -1571,7 +1571,7 @@ export default function ProductFormModal({
             type="button"
             disabled={submitting}
             onClick={handleCancelForm}
-            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors"
+            className="p-2 rounded-xl bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer transition-colors"
             title="Close (Esc)"
           >
             <X size={18} />
@@ -1581,7 +1581,7 @@ export default function ProductFormModal({
         {/* Main Wizard Body */}
         <form onSubmit={handleFormSubmit} className="p-6 flex-1 space-y-5">
           {isOffline && (
-            <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 p-3.5 rounded-xl text-xs font-semibold flex items-start gap-2">
+            <div className="bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[var(--color-warning-text)] p-3.5 rounded-xl text-xs font-semibold flex items-start gap-2">
               <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-500" />
               <span>
                 You are offline — changes are <strong>not saved yet</strong>. Reconnect to the internet before submitting.
@@ -1590,7 +1590,7 @@ export default function ProductFormModal({
           )}
 
           {submitting && slowWriteWarning && (
-            <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 p-3.5 rounded-xl text-xs font-semibold flex items-start gap-2">
+            <div className="bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[var(--color-warning-text)] p-3.5 rounded-xl text-xs font-semibold flex items-start gap-2">
               <Loader2 size={16} className="shrink-0 mt-0.5 text-amber-500 animate-spin" />
               <span>
                 Slow connection — <strong>not saved yet</strong>. Keep this form open and do not submit again; waiting for server confirmation.
@@ -1599,7 +1599,7 @@ export default function ProductFormModal({
           )}
 
           {formError && (
-            <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 p-3.5 rounded-xl text-xs font-semibold flex flex-col gap-2">
+            <div className="bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] p-3.5 rounded-xl text-xs font-semibold flex flex-col gap-2">
               <div className="flex items-start gap-2">
                 <AlertCircle size={16} className="shrink-0 mt-0.5 text-rose-500" />
                 <span>{formError}</span>
@@ -1609,7 +1609,7 @@ export default function ProductFormModal({
                   <button
                     type="button"
                     onClick={() => onViewExistingProduct(duplicateConflict.productId)}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold underline text-rose-800 dark:text-rose-200 hover:opacity-80 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold underline text-[var(--color-danger-text)] hover:opacity-80 cursor-pointer"
                   >
                     <ExternalLink size={13} />
                     <span>
@@ -1623,7 +1623,7 @@ export default function ProductFormModal({
           )}
 
           {formSuccess && (
-            <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-300 p-3.5 rounded-xl text-xs font-semibold flex items-center gap-2">
+            <div className="bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-[var(--color-success-text)] p-3.5 rounded-xl text-xs font-semibold flex items-center gap-2">
               <Check size={16} className="shrink-0 text-emerald-500" />
               <span>{formSuccess}</span>
             </div>
@@ -1632,9 +1632,9 @@ export default function ProductFormModal({
           {/* Step Indicator */}
           <div>
             <div className="hidden sm:flex items-center justify-between relative px-2 py-3">
-              <div className="absolute top-[29px] left-6 right-6 h-0.5 bg-slate-200 dark:bg-slate-800 rounded-full z-0" />
+              <div className="absolute top-[29px] left-6 right-6 h-0.5 bg-[var(--color-surface-card-hover)] rounded-full z-0" />
               <div
-                className="absolute top-[29px] left-6 h-0.5 bg-amber-400 rounded-full z-0 transition-all duration-300"
+                className="absolute top-[29px] left-6 h-0.5 bg-gold-500 rounded-full z-0 transition-all duration-300"
                 style={{ width: `${((wizardMaxStep - 1) / 4) * 86}%` }}
               />
               {[1, 2, 3, 4, 5].map((step) => {
@@ -1656,10 +1656,10 @@ export default function ProductFormModal({
                     <div
                       className={`size-7 rounded-full flex items-center justify-center font-black text-xs border transition-all ${
                         isActive
-                          ? 'bg-slate-900 dark:bg-[#D4AF37] text-amber-400 dark:text-slate-950 border-slate-900 dark:border-[#D4AF37] ring-4 ring-amber-400/20'
+                          ? 'bg-gold-500 text-dark-bg border-gold-500 ring-4 ring-gold-500/20 shadow-sm shadow-gold-500/25'
                           : isCompleted
-                          ? 'bg-amber-400 text-slate-950 border-amber-400'
-                          : 'bg-white dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
+                          ? 'bg-gold-500/20 text-gold-500 border-gold-500/40'
+                          : 'bg-[var(--color-surface-card)] text-[var(--color-text-muted)] border-[var(--color-border-primary)]'
                       }`}
                     >
                       {isCompleted && !isActive ? '✓' : step}
@@ -1667,8 +1667,8 @@ export default function ProductFormModal({
                     <span
                       className={`text-[10px] font-bold uppercase tracking-wider mt-1.5 ${
                         isActive
-                          ? 'text-slate-900 dark:text-white'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'text-[var(--color-text-primary)]'
+                          : 'text-[var(--color-text-muted)]'
                       }`}
                     >
                       {labels[step - 1]}
@@ -1678,7 +1678,7 @@ export default function ProductFormModal({
               })}
             </div>
 
-            <div className="sm:hidden flex justify-between items-center text-xs font-bold text-slate-600 dark:text-slate-300">
+            <div className="sm:hidden flex justify-between items-center text-xs font-bold text-[var(--color-text-secondary)]">
               <span>Step {wizardStep} of 5</span>
               <span>
                 {['Basic Info', 'Pricing & Thresholds', 'Variants & Stock', 'Photos & Barcode', 'Review & Save'][wizardStep - 1]}
@@ -1690,10 +1690,10 @@ export default function ProductFormModal({
           {wizardStep === 1 && (
             <div
               key="step-1"
-              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl space-y-4 animate-fade-in"
+              className="bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] p-5 rounded-2xl space-y-4 animate-fade-in"
             >
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
                   Product Display Name <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -1704,10 +1704,10 @@ export default function ProductFormModal({
                     if (stepErrors.name) setStepErrors((prev) => ({ ...prev, name: '' }));
                   }}
                   placeholder="e.g. Realme Neo 8 5G Anti-Shock Back Cover"
-                  className={`w-full bg-white dark:bg-slate-900 border rounded-xl py-2.5 px-3.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 ${
+                  className={`w-full bg-[var(--color-surface-card)] border rounded-xl py-2.5 px-3.5 text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 ${
                     stepErrors.name
                       ? 'border-rose-400 focus:ring-rose-400/20'
-                      : 'border-slate-200 dark:border-slate-700 focus:ring-amber-400/30'
+                      : 'border-[var(--color-border-primary)] focus:ring-amber-400/30'
                   }`}
                 />
                 {stepErrors.name && (
@@ -1717,7 +1717,7 @@ export default function ProductFormModal({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
                     Selling Sub-Brand <span className="text-rose-500">*</span>
                   </label>
                   <select
@@ -1726,10 +1726,10 @@ export default function ProductFormModal({
                       setFormSubBrand(e.target.value);
                       if (stepErrors.subBrand) setStepErrors((prev) => ({ ...prev, subBrand: '' }));
                     }}
-                    className={`w-full bg-white dark:bg-slate-900 border rounded-xl py-2.5 px-3 text-sm text-slate-900 dark:text-slate-100 cursor-pointer ${
+                    className={`w-full bg-[var(--color-surface-card)] border rounded-xl py-2.5 px-3 text-sm text-[var(--color-text-primary)] cursor-pointer ${
                       stepErrors.subBrand
                         ? 'border-rose-400 focus:ring-rose-400/20'
-                        : 'border-slate-200 dark:border-slate-700'
+                        : 'border-[var(--color-border-primary)]'
                     }`}
                   >
                     {isLegacySatCode(formSubBrand) && (
@@ -1756,7 +1756,7 @@ export default function ProductFormModal({
                       )}
                   </select>
                   {isLegacySatCode(editModeProduct?.subBrand) && (
-                    <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300 mt-1">
+                    <p className="text-[11px] font-medium text-[var(--color-warning-text)] mt-1">
                       Parent company SAT does not sell directly. Pick a selling sub-brand (existing SKU &amp; barcode stay unchanged).
                     </p>
                   )}
@@ -1766,7 +1766,7 @@ export default function ProductFormModal({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
                     SKU Code <span className="text-rose-500">*</span>
                   </label>
                   <div className="flex gap-1.5">
@@ -1779,17 +1779,17 @@ export default function ProductFormModal({
                         if (stepErrors.sku) setStepErrors((prev) => ({ ...prev, sku: '' }));
                       }}
                       placeholder={`${defaultSellingSubBrand}-GEN-PRO-001`}
-                      className={`flex-1 min-w-0 bg-white dark:bg-slate-900 border rounded-xl py-2.5 px-3 text-sm font-mono uppercase text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 ${
+                      className={`flex-1 min-w-0 bg-[var(--color-surface-card)] border rounded-xl py-2.5 px-3 text-sm font-mono uppercase text-[var(--color-text-primary)] focus:outline-none focus:ring-2 ${
                         stepErrors.sku
                           ? 'border-rose-400 focus:ring-rose-400/20'
-                          : 'border-slate-200 dark:border-slate-700 focus:ring-amber-400/30'
+                          : 'border-[var(--color-border-primary)] focus:ring-amber-400/30'
                       }`}
                     />
                     <button
                       type="button"
                       onClick={handleAutoGenerateSku}
                       title="Auto-generate SKU"
-                      className="px-2.5 bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold rounded-xl cursor-pointer transition-colors"
+                      className="px-2.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold rounded-xl cursor-pointer transition-colors"
                     >
                       <Settings size={14} />
                     </button>
@@ -1803,7 +1803,7 @@ export default function ProductFormModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-3">
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
                       Main Category <span className="text-rose-500">*</span>
                     </label>
                     <select
@@ -1816,7 +1816,7 @@ export default function ProductFormModal({
                         setFormCategory(val);
                         if (stepErrors.mainCategory) setStepErrors((prev) => ({ ...prev, mainCategory: '' }));
                       }}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2.5 px-3 text-sm text-slate-900 dark:text-slate-100 cursor-pointer"
+                      className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2.5 px-3 text-sm text-[var(--color-text-primary)] cursor-pointer"
                     >
                       <option value="">-- Select Main --</option>
                       {categories
@@ -1842,7 +1842,7 @@ export default function ProductFormModal({
                         : [];
                       return (
                         <>
-                          <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                          <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
                             Sub Category {availableSubCats.length > 0 && <span className="text-rose-500">*</span>}
                           </label>
                           <select
@@ -1853,7 +1853,7 @@ export default function ProductFormModal({
                               setFormChildCategory('');
                               if (stepErrors.subCategory) setStepErrors((prev) => ({ ...prev, subCategory: '' }));
                             }}
-                            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2.5 px-3 text-sm text-slate-900 dark:text-slate-100 disabled:opacity-50"
+                            className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2.5 px-3 text-sm text-[var(--color-text-primary)] disabled:opacity-50"
                           >
                             <option value="">
                               {formMainCategory
@@ -1889,7 +1889,7 @@ export default function ProductFormModal({
                         : [];
                       return (
                         <>
-                          <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                          <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
                             Child Category {availableChildCats.length > 0 && <span className="text-rose-500">*</span>}
                           </label>
                           <select
@@ -1899,7 +1899,7 @@ export default function ProductFormModal({
                               setFormChildCategory(e.target.value);
                               if (stepErrors.childCategory) setStepErrors((prev) => ({ ...prev, childCategory: '' }));
                             }}
-                            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2.5 px-3 text-sm text-slate-900 dark:text-slate-100 disabled:opacity-50"
+                            className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2.5 px-3 text-sm text-[var(--color-text-primary)] disabled:opacity-50"
                           >
                             <option value="">
                               {formSubCategory
@@ -1924,7 +1924,7 @@ export default function ProductFormModal({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
                     Brand {brands.length > 0 && <span className="text-rose-500">*</span>}
                   </label>
                   <select
@@ -1933,7 +1933,7 @@ export default function ProductFormModal({
                       setFormBrand(e.target.value);
                       if (stepErrors.brand) setStepErrors((prev) => ({ ...prev, brand: '' }));
                     }}
-                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2.5 px-3 text-sm text-slate-900 dark:text-slate-100 cursor-pointer"
+                    className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2.5 px-3 text-sm text-[var(--color-text-primary)] cursor-pointer"
                   >
                     <option value="">-- Select Brand --</option>
                     {formBrand && !brands.some((b) => b.name === formBrand) && (
@@ -1952,7 +1952,7 @@ export default function ProductFormModal({
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
                   Description
                 </label>
                 <textarea
@@ -1960,12 +1960,12 @@ export default function ProductFormModal({
                   value={formDescription}
                   onChange={(e) => setFormDescription(e.target.value)}
                   placeholder="Material, compatibility, key product specifications..."
-                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-400/30"
+                  className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3.5 text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-amber-400/30"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
                   Internal / Submission Notes
                 </label>
                 <textarea
@@ -1973,7 +1973,7 @@ export default function ProductFormModal({
                   value={formNotes}
                   onChange={(e) => setFormNotes(e.target.value)}
                   placeholder="Optional supplier note, packaging detail, or reviewer context..."
-                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-400/30"
+                  className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3.5 text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-amber-400/30"
                 />
               </div>
             </div>
@@ -1983,19 +1983,19 @@ export default function ProductFormModal({
           {wizardStep === 2 && (
             <div
               key="step-2"
-              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl space-y-4 animate-fade-in"
+              className="bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] p-5 rounded-2xl space-y-4 animate-fade-in"
             >
-              <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-800/50 text-[11px] text-amber-800 dark:text-amber-300">
+              <div className="p-3 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[11px] text-[var(--color-warning-text)]">
                 Default product-level price &amp; threshold. In Step 3, any variant can inherit these automatically or set its own custom price.
               </div>
               <div className={`grid ${hideCostFields ? 'grid-cols-1' : 'grid-cols-2'} gap-4`}>
                 {!hideCostFields && (
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
                       Default Purchase Price <span className="text-rose-500">*</span>
                     </label>
                     <div className="relative flex rounded-xl">
-                      <span className="inline-flex items-center rounded-l-xl border border-r-0 border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-3 text-slate-500 dark:text-slate-400 text-sm font-mono font-bold">
+                      <span className="inline-flex items-center rounded-l-xl border border-r-0 border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] px-3 text-[var(--color-text-muted)] text-sm font-mono font-bold">
                         ৳
                       </span>
                       <input
@@ -2005,7 +2005,7 @@ export default function ProductFormModal({
                           setFormCostPrice(e.target.value === '' ? '' : Number(e.target.value));
                           if (stepErrors.costPrice) setStepErrors((prev) => ({ ...prev, costPrice: '' }));
                         }}
-                        className="block w-full min-w-0 flex-1 rounded-r-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-2.5 px-3 text-sm font-mono text-slate-900 dark:text-slate-100"
+                        className="block w-full min-w-0 flex-1 rounded-r-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] py-2.5 px-3 text-sm font-mono text-[var(--color-text-primary)]"
                       />
                     </div>
                     {stepErrors.costPrice && (
@@ -2015,11 +2015,11 @@ export default function ProductFormModal({
                 )}
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
                     Default Selling Price <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative flex rounded-xl">
-                    <span className="inline-flex items-center rounded-l-xl border border-r-0 border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-3 text-slate-500 dark:text-slate-400 text-sm font-mono font-bold">
+                    <span className="inline-flex items-center rounded-l-xl border border-r-0 border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] px-3 text-[var(--color-text-muted)] text-sm font-mono font-bold">
                       ৳
                     </span>
                     <input
@@ -2029,7 +2029,7 @@ export default function ProductFormModal({
                         setFormSellingPrice(e.target.value === '' ? '' : Number(e.target.value));
                         if (stepErrors.sellingPrice) setStepErrors((prev) => ({ ...prev, sellingPrice: '' }));
                       }}
-                      className="block w-full min-w-0 flex-1 rounded-r-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-2.5 px-3 text-sm font-mono font-bold text-slate-900 dark:text-slate-100"
+                      className="block w-full min-w-0 flex-1 rounded-r-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] py-2.5 px-3 text-sm font-mono font-bold text-[var(--color-text-primary)]"
                     />
                   </div>
                   {stepErrors.sellingPrice && (
@@ -2039,26 +2039,26 @@ export default function ProductFormModal({
               </div>
 
               {!hideCostFields && Number(formSellingPrice) > 0 && (
-                <div className="p-3.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl space-y-2">
+                <div className="p-3.5 bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl space-y-2">
                   <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="text-slate-500 dark:text-slate-400">Calculated Profit:</span>
+                    <span className="text-[var(--color-text-muted)]">Calculated Profit:</span>
                     <span
                       className={`font-mono text-sm ${
-                        profitValue >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                        profitValue >= 0 ? 'text-[var(--color-success-text)]' : 'text-[var(--color-danger-text)]'
                       }`}
                     >
                       ৳{profitValue.toLocaleString()}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-xs font-bold border-t border-slate-100 dark:border-slate-800 pt-2">
-                    <span className="text-slate-500 dark:text-slate-400">Profit Margin:</span>
+                  <div className="flex items-center justify-between text-xs font-bold border-t border-[var(--color-border-subtle)] pt-2">
+                    <span className="text-[var(--color-text-muted)]">Profit Margin:</span>
                     <span
                       className={`px-2 py-0.5 rounded-md font-mono ${
                         marginPercent > 0
-                          ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400'
+                          ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)]'
                           : marginPercent < 0
-                          ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                          ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]'
+                          : 'bg-[var(--color-surface-muted)] text-[var(--color-text-primary)]'
                       }`}
                     >
                       {marginPercent}% {marginPercent > 0 ? 'Margin' : marginPercent < 0 ? 'Loss' : 'Break-even'}
@@ -2068,7 +2068,7 @@ export default function ProductFormModal({
               )}
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
                   Default Reorder Alert Threshold (Units)
                 </label>
                 <input
@@ -2078,7 +2078,7 @@ export default function ProductFormModal({
                     setFormReorderThreshold(e.target.value === '' ? '' : Number(e.target.value));
                     if (stepErrors.reorderThreshold) setStepErrors((prev) => ({ ...prev, reorderThreshold: '' }));
                   }}
-                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-2.5 px-3.5 text-sm font-mono text-slate-900 dark:text-slate-100"
+                  className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2.5 px-3.5 text-sm font-mono text-[var(--color-text-primary)]"
                 />
                 {stepErrors.reorderThreshold && (
                   <p className="text-xs font-semibold text-rose-500 mt-1">{stepErrors.reorderThreshold}</p>
@@ -2091,25 +2091,25 @@ export default function ProductFormModal({
           {wizardStep === 3 && (
             <div
               key="step-3"
-              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 rounded-2xl space-y-4 animate-fade-in"
+              className="bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] p-4 sm:p-5 rounded-2xl space-y-4 animate-fade-in"
             >
-              <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-200 dark:border-slate-700 pb-3">
+              <div className="flex flex-wrap justify-between items-center gap-2 border-b border-[var(--color-border-primary)] pb-3">
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                    <h3 className="text-sm font-black text-[var(--color-text-primary)]">
                       Variants &amp; Per-Variant Pricing ({formVariants.filter((v) => !v.inactive).length})
                     </h3>
                     {onOpenAttributeManagement && (
                       <button
                         type="button"
                         onClick={onOpenAttributeManagement}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--color-warning-text)] hover:underline cursor-pointer"
                       >
                         Manage <ExternalLink size={11} />
                       </button>
                     )}
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-[var(--color-text-muted)]">
                     Type to search or add new colors/models inline. Set per-variant prices or inherit defaults.
                   </p>
                 </div>
@@ -2119,8 +2119,8 @@ export default function ProductFormModal({
                     onClick={() => setShowCombGenerator((prev) => !prev)}
                     className={`text-xs font-bold px-2.5 py-1.5 rounded-lg flex items-center gap-1 border cursor-pointer transition-colors ${
                       showCombGenerator
-                        ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 border-slate-900 dark:border-slate-100'
-                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                        ? 'bg-gold-500 text-dark-bg border-gold-500 shadow-sm shadow-gold-500/20'
+                        : 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] border-[var(--color-border-primary)] hover:border-gold-500/60'
                     }`}
                   >
                     <Grid size={12} /> Generate Combinations
@@ -2129,7 +2129,7 @@ export default function ProductFormModal({
                     type="button"
                     onClick={addVariantField}
                     disabled={formVariants.length >= MAX_VARIANTS_PER_PRODUCT}
-                    className="text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-500 px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    className="text-xs font-bold text-dark-bg bg-gold-500 hover:bg-[var(--color-app-gold-hover)] px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     <Plus size={12} /> Add Variant
                   </button>
@@ -2138,15 +2138,15 @@ export default function ProductFormModal({
 
               {/* Generate Combinations Panel */}
               {showCombGenerator && (
-                <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700/70 space-y-3 shadow-xs">
+                <div className="p-3.5 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-warning-border)] space-y-3 shadow-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                    <span className="text-xs font-black uppercase tracking-wider text-[var(--color-warning-text)]">
                       Combination Generator
                     </span>
                     <button
                       type="button"
                       onClick={() => setShowCombGenerator(false)}
-                      className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                      className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
                     >
                       <X size={14} />
                     </button>
@@ -2154,10 +2154,10 @@ export default function ProductFormModal({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1.5">
+                      <span className="block text-[10px] font-bold uppercase text-[var(--color-text-muted)] mb-1.5">
                         Select Colors ({selectedCombColors.length})
                       </span>
-                      <div className="max-h-32 overflow-y-auto flex flex-wrap gap-1.5 p-2 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                      <div className="max-h-32 overflow-y-auto flex flex-wrap gap-1.5 p-2 rounded-lg bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)]">
                         {Array.from(
                           new Map(
                             [
@@ -2184,8 +2184,8 @@ export default function ProductFormModal({
                               }
                               className={`px-2 py-1 rounded-md text-[11px] font-semibold border cursor-pointer transition-colors ${
                                 checked
-                                  ? 'bg-amber-400 text-slate-950 border-amber-500'
-                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                  ? 'bg-gold-500 text-dark-bg border-amber-500'
+                                  : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)]'
                               }`}
                             >
                               {c.name}
@@ -2196,10 +2196,10 @@ export default function ProductFormModal({
                     </div>
 
                     <div>
-                      <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1.5">
+                      <span className="block text-[10px] font-bold uppercase text-[var(--color-text-muted)] mb-1.5">
                         Select Models / Sizes ({selectedCombModels.length})
                       </span>
-                      <div className="max-h-32 overflow-y-auto flex flex-wrap gap-1.5 p-2 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                      <div className="max-h-32 overflow-y-auto flex flex-wrap gap-1.5 p-2 rounded-lg bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)]">
                         {Array.from(
                           new Map(
                             [
@@ -2226,8 +2226,8 @@ export default function ProductFormModal({
                               }
                               className={`px-2 py-1 rounded-md text-[11px] font-semibold border cursor-pointer transition-colors ${
                                 checked
-                                  ? 'bg-amber-400 text-slate-950 border-amber-500'
-                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                  ? 'bg-gold-500 text-dark-bg border-amber-500'
+                                  : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)]'
                               }`}
                             >
                               {m.name}
@@ -2240,7 +2240,7 @@ export default function ProductFormModal({
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
                     <div>
-                      <label className="text-[10px] font-bold uppercase text-slate-500 block">
+                      <label className="text-[10px] font-bold uppercase text-[var(--color-text-muted)] block">
                         Default Qty
                       </label>
                       <input
@@ -2248,15 +2248,15 @@ export default function ProductFormModal({
                         min={0}
                         value={combDefaultStock}
                         onChange={(e) => setCombDefaultStock(Math.max(0, Number(e.target.value) || 0))}
-                        className="mt-1 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg py-1.5 px-2.5 text-xs font-mono"
+                        className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg py-1.5 px-2.5 text-xs font-mono"
                       />
                     </div>
-                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer pb-1.5">
+                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-text-primary)] cursor-pointer pb-1.5">
                       <input
                         type="checkbox"
                         checked={combUseProductPrice}
                         onChange={(e) => setCombUseProductPrice(e.target.checked)}
-                        className="rounded border-slate-300"
+                        className="rounded border-[var(--color-border-primary)]"
                       />
                       Use product price
                     </label>
@@ -2264,7 +2264,7 @@ export default function ProductFormModal({
                       <>
                         {!hideCostFields && (
                           <div>
-                            <label className="text-[10px] font-bold uppercase text-slate-500 block">
+                            <label className="text-[10px] font-bold uppercase text-[var(--color-text-muted)] block">
                               Cost (৳)
                             </label>
                             <input
@@ -2273,12 +2273,12 @@ export default function ProductFormModal({
                               placeholder={String(formCostPrice || 0)}
                               value={combCustomCostPrice}
                               onChange={(e) => setCombCustomCostPrice(e.target.value)}
-                              className="mt-1 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg py-1.5 px-2 text-xs font-mono"
+                              className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg py-1.5 px-2 text-xs font-mono"
                             />
                           </div>
                         )}
                         <div>
-                          <label className="text-[10px] font-bold uppercase text-slate-500 block">
+                          <label className="text-[10px] font-bold uppercase text-[var(--color-text-muted)] block">
                             Sell (৳)
                           </label>
                           <input
@@ -2287,7 +2287,7 @@ export default function ProductFormModal({
                             placeholder={String(formSellingPrice || 0)}
                             value={combCustomSellPrice}
                             onChange={(e) => setCombCustomSellPrice(e.target.value)}
-                            className="mt-1 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg py-1.5 px-2 text-xs font-mono"
+                            className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg py-1.5 px-2 text-xs font-mono"
                           />
                         </div>
                       </>
@@ -2295,9 +2295,9 @@ export default function ProductFormModal({
                   </div>
 
                   <div className="flex items-center justify-between pt-1">
-                    <span className="text-[11px] text-slate-500 font-medium">
+                    <span className="text-[11px] text-[var(--color-text-muted)] font-medium">
                       Will generate up to{' '}
-                      <strong className="text-slate-900 dark:text-white">
+                      <strong className="text-[var(--color-text-primary)]">
                         {selectedCombColors.length * selectedCombModels.length}
                       </strong>{' '}
                       combinations (max {MAX_VARIANTS_PER_PRODUCT} total).
@@ -2305,7 +2305,7 @@ export default function ProductFormModal({
                     <button
                       type="button"
                       onClick={handleGenerateCombinations}
-                      className="px-3 py-1.5 bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold rounded-lg text-xs cursor-pointer"
+                      className="px-3 py-1.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold rounded-lg text-xs cursor-pointer"
                     >
                       Generate ({selectedCombColors.length * selectedCombModels.length})
                     </button>
@@ -2315,11 +2315,11 @@ export default function ProductFormModal({
 
               {/* Bulk Quick Apply Strip (shows when >= 2 active variants) */}
               {formVariants.filter((v) => !v.inactive).length >= 2 && (
-                <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div className="p-3 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                   <div className="flex items-end gap-1.5">
                     {!hideCostFields && (
                       <div className="flex-1 min-w-0">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase block">
+                        <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase block">
                           Cost (৳)
                         </label>
                         <input
@@ -2328,12 +2328,12 @@ export default function ProductFormModal({
                           placeholder="All"
                           value={bulkApplyCostPrice}
                           onChange={(e) => setBulkApplyCostPrice(e.target.value)}
-                          className="mt-0.5 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg py-1.5 px-2 text-xs font-mono"
+                          className="mt-0.5 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg py-1.5 px-2 text-xs font-mono"
                         />
                       </div>
                     )}
                     <div className="flex-1 min-w-0">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase block">
+                      <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase block">
                         Sell (৳)
                       </label>
                       <input
@@ -2342,13 +2342,13 @@ export default function ProductFormModal({
                         placeholder="All"
                         value={bulkApplySellPrice}
                         onChange={(e) => setBulkApplySellPrice(e.target.value)}
-                        className="mt-0.5 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg py-1.5 px-2 text-xs font-mono"
+                        className="mt-0.5 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg py-1.5 px-2 text-xs font-mono"
                       />
                     </div>
                     <button
                       type="button"
                       onClick={handleBulkApplyPriceToAll}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-white font-bold text-[11px] hover:bg-slate-800 shrink-0 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg bg-gold-500 text-dark-bg font-bold text-[11px] hover:bg-[var(--color-app-gold-hover)] shrink-0 cursor-pointer"
                     >
                       Apply price to all
                     </button>
@@ -2356,7 +2356,7 @@ export default function ProductFormModal({
 
                   <div className="flex items-end gap-1.5">
                     <div className="flex-1 min-w-0">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase block">
+                      <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase block">
                         Stock Qty
                       </label>
                       <input
@@ -2365,13 +2365,13 @@ export default function ProductFormModal({
                         placeholder="Qty for all"
                         value={bulkApplyQty}
                         onChange={(e) => setBulkApplyQty(e.target.value)}
-                        className="mt-0.5 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg py-1.5 px-2 text-xs font-mono"
+                        className="mt-0.5 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg py-1.5 px-2 text-xs font-mono"
                       />
                     </div>
                     <button
                       type="button"
                       onClick={handleBulkApplyQuantityToAll}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-white font-bold text-[11px] hover:bg-slate-800 shrink-0 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg bg-gold-500 text-dark-bg font-bold text-[11px] hover:bg-[var(--color-app-gold-hover)] shrink-0 cursor-pointer"
                     >
                       Apply quantity to all
                     </button>
@@ -2380,7 +2380,7 @@ export default function ProductFormModal({
               )}
 
               {stepErrors.variants && (
-                <p className="text-xs font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/30 p-3 rounded-xl">
+                <p className="text-xs font-bold text-[var(--color-danger-text)] bg-[var(--color-danger-bg)] p-3 rounded-xl">
                   {stepErrors.variants}
                 </p>
               )}
@@ -2402,27 +2402,27 @@ export default function ProductFormModal({
                     return (
                       <div
                         key={variant.id}
-                        className="p-3 bg-slate-100/80 dark:bg-slate-900/50 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-between gap-2 opacity-80"
+                        className="p-3 bg-[var(--color-surface-muted)] rounded-xl border border-dashed border-[var(--color-border-primary)] flex items-center justify-between gap-2 opacity-80"
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300">
-                            <Archive size={13} className="text-slate-400 shrink-0" />
+                          <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-text-secondary)]">
+                            <Archive size={13} className="text-[var(--color-text-muted)] shrink-0" />
                             <span className="truncate">
                               {variant.color} / {variant.model}
                               {variant.variantNote ? ` (${variant.variantNote})` : ''}
                             </span>
-                            <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-[10px] font-bold uppercase text-slate-500">
+                            <span className="px-1.5 py-0.5 rounded bg-[var(--color-surface-card-hover)] text-[10px] font-bold uppercase text-[var(--color-text-muted)]">
                               Archived
                             </span>
                           </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
+                          <p className="text-[11px] text-[var(--color-text-muted)] mt-0.5">
                             Hidden from new orders while preserving historical reports.
                           </p>
                         </div>
                         <button
                           type="button"
                           onClick={() => reactivateVariant(variant.id)}
-                          className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:border-amber-400 flex items-center gap-1 cursor-pointer shrink-0"
+                          className="px-2.5 py-1 rounded-lg bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[11px] font-bold text-[var(--color-text-primary)] hover:border-amber-400 flex items-center gap-1 cursor-pointer shrink-0"
                         >
                           <RotateCcw size={11} /> Reactivate
                         </button>
@@ -2433,25 +2433,25 @@ export default function ProductFormModal({
                   return (
                     <div
                       key={variant.id}
-                      className={`p-3.5 bg-white dark:bg-slate-900 rounded-xl border space-y-3 ${
+                      className={`p-3.5 bg-[var(--color-surface-card)] rounded-xl border space-y-3 ${
                         stepErrors[`variant-dup-${variant.id}`]
                           ? 'border-rose-400 ring-2 ring-rose-400/20'
-                          : 'border-slate-200 dark:border-slate-700'
+                          : 'border-[var(--color-border-primary)]'
                       }`}
                     >
                       <div className="flex flex-wrap justify-between items-center gap-2">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-black text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                          <span className="text-xs font-black text-[var(--color-text-secondary)] uppercase tracking-wider">
                             Variant #{index + 1}
                           </span>
                           {variant.variantSku && (
-                            <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono text-slate-600 dark:text-slate-300">
+                            <span className="px-1.5 py-0.5 rounded bg-[var(--color-surface-muted)] text-[10px] font-mono text-[var(--color-text-secondary)]">
                               {variant.variantSku}
                             </span>
                           )}
                         </div>
                         <div className="flex items-center gap-2">
-                          <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer">
+                          <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-text-secondary)] cursor-pointer">
                             <input
                               type="checkbox"
                               checked={inheritsProductPrice}
@@ -2463,7 +2463,7 @@ export default function ProductFormModal({
                                   costPrice: Number(formCostPrice || 0),
                                 });
                               }}
-                              className="rounded border-slate-300"
+                              className="rounded border-[var(--color-border-primary)]"
                             />
                             Same price as product
                           </label>
@@ -2471,7 +2471,7 @@ export default function ProductFormModal({
                             type="button"
                             onClick={() => duplicateVariantField(variant)}
                             title="Duplicate Variant"
-                            className="p-1 text-slate-400 hover:text-amber-500 cursor-pointer"
+                            className="p-1 text-[var(--color-text-muted)] hover:text-amber-500 cursor-pointer"
                           >
                             <Copy size={14} />
                           </button>
@@ -2480,7 +2480,7 @@ export default function ProductFormModal({
                               type="button"
                               disabled={checkingVariantId === variant.id}
                               onClick={() => void handleRequestRemoveVariant(variant)}
-                              className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer disabled:opacity-40"
+                              className="p-1 text-[var(--color-text-muted)] hover:text-rose-500 cursor-pointer disabled:opacity-40"
                               title="Remove or Archive Variant"
                             >
                               {checkingVariantId === variant.id ? (
@@ -2495,7 +2495,7 @@ export default function ProductFormModal({
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase">
+                          <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
                             Color / Finish <span className="text-rose-500">*</span>
                           </label>
                           <AttributeCombobox
@@ -2524,7 +2524,7 @@ export default function ProductFormModal({
                         </div>
 
                         <div>
-                          <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase">
+                          <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
                             Model / Size <span className="text-rose-500">*</span>
                           </label>
                           <AttributeCombobox
@@ -2555,7 +2555,7 @@ export default function ProductFormModal({
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase">
+                          <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
                             Variant Note (Optional)
                           </label>
                           <input
@@ -2570,12 +2570,12 @@ export default function ProductFormModal({
                                 variants: '',
                               }));
                             }}
-                            className="mt-1 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs text-slate-900 dark:text-slate-100"
+                            className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-xs text-[var(--color-text-primary)]"
                           />
                         </div>
 
                         <div>
-                          <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase">
+                          <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
                             Variant SKU (Editable)
                           </label>
                           <input
@@ -2587,7 +2587,7 @@ export default function ProductFormModal({
                                 variantSku: e.target.value.toUpperCase(),
                               })
                             }
-                            className="mt-1 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs font-mono uppercase text-slate-900 dark:text-slate-100"
+                            className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-xs font-mono uppercase text-[var(--color-text-primary)]"
                           />
                         </div>
                       </div>
@@ -2596,7 +2596,7 @@ export default function ProductFormModal({
                       <div className={`grid ${hideCostFields ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'} gap-2.5`}>
                         {!hideCostFields && (
                           <div>
-                            <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase">
+                            <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
                               Purchase Price (৳)
                             </label>
                             <input
@@ -2610,7 +2610,7 @@ export default function ProductFormModal({
                                   costPrice: e.target.value === '' ? 0 : Number(e.target.value),
                                 })
                               }
-                              className="mt-1 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-2.5 text-xs font-mono text-slate-900 dark:text-slate-100 disabled:opacity-60"
+                              className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-2.5 text-xs font-mono text-[var(--color-text-primary)] disabled:opacity-60"
                             />
                             {stepErrors[`variant-cost-${variant.id}`] && (
                               <p className="text-[10px] font-semibold text-rose-500 mt-0.5">
@@ -2621,7 +2621,7 @@ export default function ProductFormModal({
                         )}
 
                         <div>
-                          <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase">
+                          <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
                             Selling Price (৳)
                           </label>
                           <input
@@ -2635,7 +2635,7 @@ export default function ProductFormModal({
                                 sellingPrice: e.target.value === '' ? 0 : Number(e.target.value),
                               })
                             }
-                            className="mt-1 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-2.5 text-xs font-mono font-bold text-slate-900 dark:text-slate-100 disabled:opacity-60"
+                            className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-2.5 text-xs font-mono font-bold text-[var(--color-text-primary)] disabled:opacity-60"
                           />
                           {stepErrors[`variant-sell-${variant.id}`] && (
                             <p className="text-[10px] font-semibold text-rose-500 mt-0.5">
@@ -2645,7 +2645,7 @@ export default function ProductFormModal({
                         </div>
 
                         <div>
-                          <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase">
+                          <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
                             Stock Qty
                           </label>
                           <input
@@ -2657,7 +2657,7 @@ export default function ProductFormModal({
                                 stock: e.target.value === '' ? 0 : Number(e.target.value),
                               })
                             }
-                            className="mt-1 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-2.5 text-xs font-mono font-bold text-slate-900 dark:text-slate-100"
+                            className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-2.5 text-xs font-mono font-bold text-[var(--color-text-primary)]"
                           />
                           {stepErrors[`variant-stock-${variant.id}`] && (
                             <p className="text-[10px] font-semibold text-rose-500 mt-0.5">
@@ -2667,7 +2667,7 @@ export default function ProductFormModal({
                         </div>
 
                         <div>
-                          <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase">
+                          <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
                             Low-Stock Alert
                           </label>
                           <input
@@ -2681,20 +2681,20 @@ export default function ProductFormModal({
                                   e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)),
                               })
                             }
-                            className="mt-1 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-2.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                            className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-2.5 text-xs font-mono text-[var(--color-text-primary)]"
                           />
                         </div>
                       </div>
 
                       {!hideCostFields && effectiveSell > 0 && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] border-t border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500 font-medium">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] border-t border-[var(--color-border-subtle)]">
+                          <span className="text-[var(--color-text-muted)] font-medium">
                             Profit:{' '}
                             <strong
                               className={`font-mono ${
                                 vProfit >= 0
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-rose-600 dark:text-rose-400'
+                                  ? 'text-[var(--color-success-text)]'
+                                  : 'text-[var(--color-danger-text)]'
                               }`}
                             >
                               ৳{vProfit.toLocaleString()}
@@ -2703,10 +2703,10 @@ export default function ProductFormModal({
                           <span
                             className={`px-2 py-0.5 rounded font-mono font-bold ${
                               vMargin > 0
-                                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400'
+                                ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)]'
                                 : vMargin < 0
-                                ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]'
+                                : 'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]'
                             }`}
                           >
                             {vMargin}% {vMargin < 0 ? 'Loss' : 'Margin'}
@@ -2715,7 +2715,7 @@ export default function ProductFormModal({
                       )}
 
                       {!hideCostFields && isLoss && (
-                        <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                        <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[11px] font-semibold text-[var(--color-danger-text)]">
                           <AlertTriangle size={13} className="shrink-0" />
                           <span>Selling price (৳{effectiveSell}) is lower than purchase price (৳{effectiveCost}).</span>
                         </div>
@@ -2737,15 +2737,15 @@ export default function ProductFormModal({
           {wizardStep === 4 && (
             <div
               key="step-4"
-              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl space-y-4 animate-fade-in"
+              className="bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] p-5 rounded-2xl space-y-4 animate-fade-in"
             >
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
                       Product Photos ({photoItems.length})
                     </label>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <p className="text-[11px] text-[var(--color-text-muted)]">
                       Drag or use arrows to reorder. First photo is Cover. Continue stays unlocked while uploading.
                     </p>
                   </div>
@@ -2753,13 +2753,13 @@ export default function ProductFormModal({
                     {(() => {
                       const totalCompressedBytes = photoItems.reduce((s, p) => s + (p.sizeBytes || 0), 0);
                       return totalCompressedBytes > 0 ? (
-                        <span className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-800 font-mono font-bold text-slate-700 dark:text-slate-300">
+                        <span className="px-2 py-0.5 rounded-md bg-[var(--color-surface-card-hover)] font-mono font-bold text-[var(--color-text-primary)]">
                           {formatBytesCompact(totalCompressedBytes)} uploaded
                         </span>
                       ) : null;
                     })()}
                     {uploadingImages && (
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-400">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--color-warning-text)]">
                         <Loader2 size={13} className="animate-spin" />
                         Uploading in background...
                       </span>
@@ -2768,7 +2768,7 @@ export default function ProductFormModal({
                 </div>
 
                 {photoFallbackNotice && (
-                  <div className="mb-3 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-[11px] text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                  <div className="mb-3 p-2.5 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[11px] text-[var(--color-warning-text)] flex items-start gap-2">
                     <AlertCircle size={14} className="shrink-0 mt-0.5" />
                     <span>{photoFallbackNotice}</span>
                   </div>
@@ -2794,18 +2794,18 @@ export default function ProductFormModal({
                           setDragPhotoIdx(null);
                         }}
                         onDragEnd={() => setDragPhotoIdx(null)}
-                        className={`relative group aspect-square rounded-xl overflow-hidden border bg-white dark:bg-slate-900 transition-all ${
+                        className={`relative group aspect-square rounded-xl overflow-hidden border bg-[var(--color-surface-card)] transition-all ${
                           isFailed
                             ? 'border-rose-500 ring-2 ring-rose-500/30'
                             : isActiveUpload
                             ? 'border-amber-400'
                             : dragPhotoIdx === idx
                             ? 'border-amber-500 opacity-60 scale-95'
-                            : 'border-slate-200 dark:border-slate-700'
+                            : 'border-[var(--color-border-primary)]'
                         }`}
                       >
                         {brokenImgIndexes[idx] ? (
-                          <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-slate-100 dark:bg-slate-800 text-slate-400">
+                          <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]">
                             <ImageOff size={18} />
                             <span className="text-[10px] mt-1 font-semibold">Load error</span>
                           </div>
@@ -2822,7 +2822,7 @@ export default function ProductFormModal({
                         )}
 
                         {idx === 0 && (
-                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[9px] font-black uppercase shadow-xs">
+                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-gold-500 text-dark-bg text-[9px] font-black uppercase shadow-xs">
                             Cover
                           </span>
                         )}
@@ -2832,7 +2832,7 @@ export default function ProductFormModal({
                             title={item.fallbackUsed ? 'Compact <=40KB fallback' : 'Upload complete'}
                             className={`absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold flex items-center gap-0.5 shadow-xs ${
                               item.fallbackUsed
-                                ? 'bg-amber-500/90 text-slate-950'
+                                ? 'bg-amber-500/90 text-dark-bg'
                                 : 'bg-emerald-600/90 text-white'
                             }`}
                           >
@@ -2842,10 +2842,10 @@ export default function ProductFormModal({
                         )}
 
                         {isActiveUpload && (
-                          <div className="absolute inset-x-0 top-7 mx-1.5 px-2 py-1 rounded-lg bg-slate-950/80 text-white text-[10px] font-mono font-bold text-center shadow">
+                          <div className="absolute inset-x-0 top-7 mx-1.5 px-2 py-1 rounded-lg bg-[var(--color-overlay)] text-white text-[10px] font-mono font-bold text-center shadow">
                             <div className="w-full h-1 bg-slate-700 rounded-full overflow-hidden mb-1">
                               <div
-                                className="h-full bg-amber-400 transition-all duration-150"
+                                className="h-full bg-gold-500 transition-all duration-150"
                                 style={{ width: `${item.progress}%` }}
                               />
                             </div>
@@ -2854,7 +2854,7 @@ export default function ProductFormModal({
                         )}
 
                         {isFailed && (
-                          <div className="absolute inset-0 bg-slate-950/80 p-2 flex flex-col items-center justify-center text-center text-white gap-1.5">
+                          <div className="absolute inset-0 bg-[var(--color-overlay)] p-2 flex flex-col items-center justify-center text-center text-white gap-1.5">
                             <AlertCircle size={16} className="text-rose-400 shrink-0" />
                             <span className="text-[9px] font-mono text-rose-300 leading-tight line-clamp-2">
                               {item.errorCode || 'Failed'}
@@ -2863,7 +2863,7 @@ export default function ProductFormModal({
                               <button
                                 type="button"
                                 onClick={() => retryPhotoUpload(item.id)}
-                                className="px-2 py-1 rounded bg-amber-400 hover:bg-amber-500 text-slate-950 text-[10px] font-black inline-flex items-center gap-1 cursor-pointer"
+                                className="px-2 py-1 rounded bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg text-[10px] font-black inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <RefreshCw size={10} /> Retry
                               </button>
@@ -2879,9 +2879,9 @@ export default function ProductFormModal({
                         )}
 
                         {!isFailed && (
-                          <div className="absolute inset-x-0 bottom-0 p-1 bg-slate-950/75 flex items-center justify-between gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                          <div className="absolute inset-x-0 bottom-0 p-1 bg-[var(--color-overlay)] flex items-center justify-between gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                             <div className="flex items-center gap-0.5">
-                              <span className="p-0.5 text-slate-300 cursor-grab hidden sm:inline-flex" title="Drag to reorder">
+                              <span className="p-0.5 text-[var(--color-text-secondary)] cursor-grab hidden sm:inline-flex" title="Drag to reorder">
                                 <GripVertical size={12} />
                               </span>
                               <button
@@ -2889,7 +2889,7 @@ export default function ProductFormModal({
                                 disabled={idx === 0}
                                 onClick={() => moveImage(idx, idx - 1)}
                                 title="Move Left"
-                                className="p-1 rounded text-white hover:bg-white/20 disabled:opacity-30 cursor-pointer"
+                                className="p-1 rounded text-white hover:bg-[var(--color-surface-card)]/90 disabled:opacity-30 cursor-pointer"
                               >
                                 <ChevronLeft size={13} />
                               </button>
@@ -2898,7 +2898,7 @@ export default function ProductFormModal({
                                 disabled={idx === photoItems.length - 1}
                                 onClick={() => moveImage(idx, idx + 1)}
                                 title="Move Right"
-                                className="p-1 rounded text-white hover:bg-white/20 disabled:opacity-30 cursor-pointer"
+                                className="p-1 rounded text-white hover:bg-[var(--color-surface-card)]/90 disabled:opacity-30 cursor-pointer"
                               >
                                 <ChevronRight size={13} />
                               </button>
@@ -2907,7 +2907,7 @@ export default function ProductFormModal({
                                   type="button"
                                   onClick={() => setAsPrimaryImage(idx)}
                                   title="Make Cover Photo"
-                                  className="p-1 rounded text-amber-300 hover:bg-white/20 cursor-pointer"
+                                  className="p-1 rounded text-amber-300 hover:bg-[var(--color-surface-card)]/90 cursor-pointer"
                                 >
                                   <Star size={12} />
                                 </button>
@@ -2927,12 +2927,12 @@ export default function ProductFormModal({
                     );
                   })}
 
-                  <label className="aspect-square rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-amber-400 hover:bg-amber-50/50 dark:hover:bg-amber-950/20 flex flex-col items-center justify-center text-slate-500 dark:text-slate-400 cursor-pointer transition-colors">
+                  <label className="aspect-square rounded-xl border-2 border-dashed border-[var(--color-border-primary)] hover:border-amber-400 hover:bg-[var(--color-warning-bg)] flex flex-col items-center justify-center text-[var(--color-text-muted)] cursor-pointer transition-colors">
                     <Upload size={18} />
                     <span className="text-[10px] font-bold mt-1 uppercase tracking-wider">
                       Add Photo
                     </span>
-                    <span className="text-[9px] text-slate-400 mt-0.5">Max 8 MB</span>
+                    <span className="text-[9px] text-[var(--color-text-muted)] mt-0.5">Max 8 MB</span>
                     <input
                       type="file"
                       className="hidden"
@@ -2943,21 +2943,21 @@ export default function ProductFormModal({
                   </label>
                 </div>
 
-                <p className="mt-2.5 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                <p className="mt-2.5 text-[11px] text-[var(--color-text-muted)] leading-relaxed">
                   Note: Removing a photo unlinks it from this product in the ERP. Previously uploaded Cloudinary files remain in your media library because browser code never stores a Cloudinary API secret.
                 </p>
               </div>
 
-              <div className="border-t border-slate-200 dark:border-slate-700 pt-3.5 space-y-2">
+              <div className="border-t border-[var(--color-border-primary)] pt-3.5 space-y-2">
                 <div className="flex justify-between items-center">
-                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  <span className="text-xs font-bold text-[var(--color-text-muted)] uppercase tracking-wider">
                     Live Barcode Tag Preview
                   </span>
-                  <span className="text-[10px] font-mono font-bold text-amber-600 dark:text-amber-400">
+                  <span className="text-[10px] font-mono font-bold text-[var(--color-warning-text)]">
                     {editModeProduct?.barcodeValue || formSku || 'TEMP-SKU'}
                   </span>
                 </div>
-                <div className="bg-white p-4 rounded-xl border border-slate-200 flex justify-center">
+                <div className="p-4 rounded-xl border border-[var(--color-border-primary)] flex justify-center" style={{ backgroundColor: '#f8fafc' }}>
                   <Barcode
                     value={editModeProduct?.barcodeValue || formSku || 'TEMP-SKU-CODE'}
                     height={44}
@@ -2974,24 +2974,24 @@ export default function ProductFormModal({
           {wizardStep === 5 && (
             <div
               key="step-5"
-              className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl space-y-3 text-sm animate-fade-in"
+              className="bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] p-5 rounded-2xl space-y-3 text-sm animate-fade-in"
             >
-              <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2">
-                <h4 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+              <div className="bg-[var(--color-surface-card)] p-4 rounded-xl border border-[var(--color-border-primary)] space-y-2">
+                <h4 className="text-xs font-bold text-[var(--color-text-muted)] uppercase tracking-wider">
                   Product Summary
                 </h4>
                 <div className="grid grid-cols-2 gap-3 text-xs">
                   <div>
-                    <span className="text-slate-400 block">Name</span>
-                    <span className="font-bold text-slate-900 dark:text-white">{formName}</span>
+                    <span className="text-[var(--color-text-muted)] block">Name</span>
+                    <span className="font-bold text-[var(--color-text-primary)]">{formName}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block">SKU</span>
-                    <span className="font-mono font-bold text-slate-900 dark:text-white">{formSku}</span>
+                    <span className="text-[var(--color-text-muted)] block">SKU</span>
+                    <span className="font-mono font-bold text-[var(--color-text-primary)]">{formSku}</span>
                   </div>
                   <div className="col-span-2">
-                    <span className="text-slate-400 block">Category Path</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                    <span className="text-[var(--color-text-muted)] block">Category Path</span>
+                    <span className="font-semibold text-[var(--color-text-primary)]">
                       {buildCategoryPathLabel({
                         mainCategory: formMainCategory,
                         subCategory: formSubCategory,
@@ -3000,28 +3000,28 @@ export default function ProductFormModal({
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block">Brand &amp; Selling Sub-Brand</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                    <span className="text-[var(--color-text-muted)] block">Brand &amp; Selling Sub-Brand</span>
+                    <span className="font-semibold text-[var(--color-text-primary)]">
                       {formBrand || 'Generic'} ({formatBrandBadgeMeta(formSubBrand, subBrands, companySettings).label})
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block">Reorder Threshold</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                    <span className="text-[var(--color-text-muted)] block">Reorder Threshold</span>
+                    <span className="font-semibold text-[var(--color-text-primary)]">
                       {formReorderThreshold} units
                     </span>
                   </div>
                   {!hideCostFields && (
                     <div>
-                      <span className="text-slate-400 block">Default Purchase Price</span>
-                      <span className="font-mono font-bold text-slate-900 dark:text-white">
+                      <span className="text-[var(--color-text-muted)] block">Default Purchase Price</span>
+                      <span className="font-mono font-bold text-[var(--color-text-primary)]">
                         ৳{Number(formCostPrice || 0).toLocaleString()}
                       </span>
                     </div>
                   )}
                   <div>
-                    <span className="text-slate-400 block">Selling Price (Range)</span>
-                    <span className="font-mono font-bold text-slate-900 dark:text-white">
+                    <span className="text-[var(--color-text-muted)] block">Selling Price (Range)</span>
+                    <span className="font-mono font-bold text-[var(--color-text-primary)]">
                       {formatPriceRange(
                         getProductSellingPriceRange({
                           sellingPrice: Number(formSellingPrice || 0),
@@ -3032,27 +3032,27 @@ export default function ProductFormModal({
                   </div>
                 </div>
                 {formDescription.trim() && (
-                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
-                    <span className="text-slate-400 block">Description</span>
-                    <p className="text-slate-700 dark:text-slate-300 mt-0.5">{formDescription}</p>
+                  <div className="pt-2 border-t border-[var(--color-border-subtle)] text-xs">
+                    <span className="text-[var(--color-text-muted)] block">Description</span>
+                    <p className="text-[var(--color-text-primary)] mt-0.5">{formDescription}</p>
                   </div>
                 )}
                 {formNotes.trim() && (
-                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
-                    <span className="text-slate-400 block">Notes</span>
-                    <p className="text-slate-700 dark:text-slate-300 mt-0.5">{formNotes}</p>
+                  <div className="pt-2 border-t border-[var(--color-border-subtle)] text-xs">
+                    <span className="text-[var(--color-text-muted)] block">Notes</span>
+                    <p className="text-[var(--color-text-primary)] mt-0.5">{formNotes}</p>
                   </div>
                 )}
               </div>
 
-              <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2">
-                <h4 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+              <div className="bg-[var(--color-surface-card)] p-4 rounded-xl border border-[var(--color-border-primary)] space-y-2">
+                <h4 className="text-xs font-bold text-[var(--color-text-muted)] uppercase tracking-wider">
                   Variants ({formVariants.filter((v) => !v.inactive).length} active) • Total{' '}
                   {formVariants.filter((v) => !v.inactive).reduce((s, v) => s + (Number(v.stock) || 0), 0)} pcs
                 </h4>
-                <div className="overflow-x-auto max-h-[210px] border border-slate-100 dark:border-slate-800 rounded-lg">
+                <div className="overflow-x-auto max-h-[210px] border border-[var(--color-border-subtle)] rounded-lg">
                   <table className="w-full text-left border-collapse text-[11px]">
-                    <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500 uppercase font-mono">
+                    <thead className="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] uppercase font-mono">
                       <tr>
                         <th className="py-1.5 px-2.5">Variant</th>
                         <th className="py-1.5 px-2">SKU</th>
@@ -3062,7 +3062,7 @@ export default function ProductFormModal({
                         <th className="py-1.5 px-2.5 text-right">Qty</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    <tbody className="divide-y divide-[var(--color-border-subtle)]">
                       {formVariants.map((v, i) => {
                         const effSell =
                           v.sameAsProductPrice !== false
@@ -3075,31 +3075,31 @@ export default function ProductFormModal({
                         const { marginPercent: vMargin } = computeVariantProfitMargin(effSell, effCost);
                         return (
                           <tr key={v.id} className={v.inactive ? 'opacity-50 line-through' : ''}>
-                            <td className="py-1.5 px-2.5 font-semibold text-slate-800 dark:text-slate-200">
+                            <td className="py-1.5 px-2.5 font-semibold text-[var(--color-text-primary)]">
                               #{i + 1}: {v.color} / {v.model}
                               {v.variantNote ? (
-                                <span className="block text-[10px] text-slate-400 font-normal">
+                                <span className="block text-[10px] text-[var(--color-text-muted)] font-normal">
                                   {v.variantNote}
                                 </span>
                               ) : null}
                             </td>
-                            <td className="py-1.5 px-2 font-mono text-slate-500">
+                            <td className="py-1.5 px-2 font-mono text-[var(--color-text-muted)]">
                               {v.variantSku || `${formSku}-V${i + 1}`}
                             </td>
                             {!hideCostFields && (
-                              <td className="py-1.5 px-2 text-right font-mono text-slate-600 dark:text-slate-300">
+                              <td className="py-1.5 px-2 text-right font-mono text-[var(--color-text-secondary)]">
                                 ৳{effCost.toLocaleString()}
                               </td>
                             )}
-                            <td className="py-1.5 px-2 text-right font-mono font-bold text-slate-900 dark:text-white">
+                            <td className="py-1.5 px-2 text-right font-mono font-bold text-[var(--color-text-primary)]">
                               ৳{effSell.toLocaleString()}
                             </td>
                             {!hideCostFields && (
-                              <td className="py-1.5 px-2 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                              <td className="py-1.5 px-2 text-right font-mono font-semibold text-[var(--color-success-text)]">
                                 {vMargin}%
                               </td>
                             )}
-                            <td className="py-1.5 px-2.5 text-right font-mono font-bold text-slate-900 dark:text-white">
+                            <td className="py-1.5 px-2.5 text-right font-mono font-bold text-[var(--color-text-primary)]">
                               {v.inactive ? 'Archived' : `${v.stock} pcs`}
                             </td>
                           </tr>
@@ -3111,19 +3111,19 @@ export default function ProductFormModal({
               </div>
 
               {photoItems.length > 0 && (
-                <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="bg-[var(--color-surface-card)] p-4 rounded-xl border border-[var(--color-border-primary)] space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                    <h4 className="text-xs font-bold text-[var(--color-text-muted)] uppercase tracking-wider">
                       Photos ({photoItems.length})
                     </h4>
                     {uploadingImages && (
-                      <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                      <span className="text-[11px] font-semibold text-[var(--color-warning-text)] flex items-center gap-1">
                         <Loader2 size={12} className="animate-spin" />
                         Uploading in background...
                       </span>
                     )}
                     {hasFailedImages && (
-                      <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                      <span className="text-[11px] font-bold text-[var(--color-danger-text)]">
                         Failed photo must be retried or removed
                       </span>
                     )}
@@ -3138,11 +3138,11 @@ export default function ProductFormModal({
                               : imgUrl(p.thumbUrl || p.url || p.previewUrl, 'thumb')
                           }
                           alt={`Thumb ${idx + 1}`}
-                          className="w-12 h-12 object-cover rounded-lg border border-slate-200 dark:border-slate-700"
+                          className="w-12 h-12 object-cover rounded-lg border border-[var(--color-border-primary)]"
                           referrerPolicy="no-referrer"
                         />
                         {(p.status === 'preparing' || p.status === 'uploading') && (
-                          <span className="absolute inset-x-0 bottom-0 bg-slate-950/80 text-amber-300 text-[9px] font-mono text-center rounded-b-lg">
+                          <span className="absolute inset-x-0 bottom-0 bg-[var(--color-overlay)] text-amber-300 text-[9px] font-mono text-center rounded-b-lg">
                             {p.progress}%
                           </span>
                         )}
@@ -3158,8 +3158,8 @@ export default function ProductFormModal({
               )}
 
               {waitingForUploads && (
-                <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl p-3 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-bold text-amber-800 dark:text-amber-300">
+                <div className="bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] rounded-xl p-3 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-bold text-[var(--color-warning-text)]">
                     <span className="flex items-center gap-1.5">
                       <Loader2 size={14} className="animate-spin" />
                       Finishing photo upload...
@@ -3170,7 +3170,7 @@ export default function ProductFormModal({
                       )}%
                     </span>
                   </div>
-                  <div className="w-full h-1.5 bg-amber-200/70 dark:bg-amber-900 rounded-full overflow-hidden">
+                  <div className="w-full h-1.5 bg-[var(--color-warning-bg)] rounded-full overflow-hidden">
                     <div
                       className="h-full bg-amber-500 transition-all duration-150"
                       style={{
@@ -3187,13 +3187,13 @@ export default function ProductFormModal({
         </form>
 
         {/* Sticky Footer */}
-        <div className="p-5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80 flex items-center justify-between gap-2.5 sticky bottom-0">
+        <div className="p-5 border-t border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] flex items-center justify-between gap-2.5 sticky bottom-0">
           {wizardStep > 1 ? (
             <button
               type="button"
               disabled={submitting || waitingForUploads}
               onClick={handlePrevStep}
-              className="px-4 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl text-xs hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="px-4 py-2.5 bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] font-bold rounded-xl text-xs hover:bg-[var(--color-surface-muted)] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <ArrowLeft size={14} /> Back
             </button>
@@ -3202,7 +3202,7 @@ export default function ProductFormModal({
               type="button"
               disabled={submitting || waitingForUploads}
               onClick={handleCancelForm}
-              className="px-4 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold rounded-xl text-xs hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50"
+              className="px-4 py-2.5 bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] font-bold rounded-xl text-xs hover:bg-[var(--color-surface-muted)] cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>
@@ -3235,7 +3235,7 @@ export default function ProductFormModal({
                 type="button"
                 disabled={submitting}
                 onClick={handleNextStep}
-                className="px-5 py-2.5 bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-5 py-2.5 bg-gold-500 dark:bg-[var(--color-surface-muted)] hover:bg-[var(--color-app-gold-hover)] dark:hover:bg-[var(--color-surface-card)] text-dark-bg font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 Continue <ArrowRight size={14} />
               </button>
@@ -3244,7 +3244,7 @@ export default function ProductFormModal({
                 type="button"
                 disabled={submitting || waitingForUploads || hasFailedImages || isOffline}
                 onClick={(e) => handleFormSubmit(e as any)}
-                className="px-5 py-2.5 bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-5 py-2.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {waitingForUploads ? (
                   <>
@@ -3282,23 +3282,23 @@ export default function ProductFormModal({
       {/* Archive Variant With History Confirmation */}
       {archiveVariantConfirm && (
         <div
-          className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-xs"
           onClick={(e) => {
             e.stopPropagation();
             setArchiveVariantConfirm(null);
           }}
         >
           <div
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-2xl"
+            className="sm-modal-enter sm-glass-card border border-[var(--glass-border)] rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-2.5">
               <Archive size={18} className="text-amber-500 shrink-0 mt-0.5" />
               <div>
-                <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                <h3 className="text-sm font-black text-[var(--color-text-primary)]">
                   Archive Variant Instead of Deleting?
                 </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+                <p className="text-xs text-[var(--color-text-secondary)] mt-1 leading-relaxed">
                   <strong>
                     {archiveVariantConfirm.variant.color} / {archiveVariantConfirm.variant.model}
                   </strong>{' '}
@@ -3311,14 +3311,14 @@ export default function ProductFormModal({
               <button
                 type="button"
                 onClick={() => setArchiveVariantConfirm(null)}
-                className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold cursor-pointer"
+                className="px-4 py-2 bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] rounded-xl text-xs font-bold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={confirmArchiveVariant}
-                className="px-4 py-2 bg-amber-400 hover:bg-amber-500 text-slate-950 rounded-xl text-xs font-bold cursor-pointer"
+                className="px-4 py-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg rounded-xl text-xs font-bold cursor-pointer"
               >
                 Archive Variant
               </button>
@@ -3330,25 +3330,25 @@ export default function ProductFormModal({
       {/* Discard Confirmation */}
       {showDiscardConfirm && (
         <div
-          className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-xs"
           onClick={(e) => {
             e.stopPropagation();
             setShowDiscardConfirm(false);
           }}
         >
           <div
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-2xl"
+            className="sm-modal-enter sm-glass-card border border-[var(--glass-border)] rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-sm font-black text-slate-900 dark:text-white">Discard Unsaved Changes?</h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+            <h3 className="text-sm font-black text-[var(--color-text-primary)]">Discard Unsaved Changes?</h3>
+            <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
               Your edits have not been saved yet. Closing now will discard them.
             </p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowDiscardConfirm(false)}
-                className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold cursor-pointer"
+                className="px-4 py-2 bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] rounded-xl text-xs font-bold cursor-pointer"
               >
                 Keep Editing
               </button>
