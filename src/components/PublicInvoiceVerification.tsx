@@ -149,16 +149,16 @@ export const PublicInvoiceVerification: React.FC<PublicInvoiceVerificationProps>
     : customerPhone;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between py-6 px-4 sm:px-6 font-sans">
+    <div className="min-h-screen bg-[#0f172b] text-[#e8ecf5] flex flex-col justify-between py-6 px-4 sm:px-6 font-sans">
       {/* Top Banner / Verification Badge */}
       <div className="max-w-md w-full mx-auto space-y-4">
         {/* Verification Status Card */}
-        <div className="bg-slate-900/90 border border-emerald-500/40 rounded-3xl p-5 shadow-2xl shadow-emerald-950/40 text-center relative overflow-hidden backdrop-blur-md">
+        <div className="sm-glass-card border-emerald-500/40 rounded-3xl p-5 shadow-2xl shadow-emerald-950/40 text-center relative overflow-hidden">
           <div className="absolute -top-16 -right-16 w-36 h-36 bg-emerald-500/10 rounded-full blur-2xl" />
           <div className="absolute -bottom-16 -left-16 w-36 h-36 bg-blue-500/10 rounded-full blur-2xl" />
           
           <div className="flex items-center justify-center gap-3 mb-3">
-            <div className="w-12 h-12 rounded-xl bg-white p-1 border border-emerald-500/40 shadow-md flex items-center justify-center overflow-hidden">
+            <div className="w-12 h-12 rounded-xl bg-white/95 p-1 border border-emerald-500/40 shadow-md flex items-center justify-center overflow-hidden">
               <img 
                 src={getImageUrl(brandMeta.logoUrl, { width: 160 })} 
                 alt={brandMeta.name} 
@@ -339,7 +339,7 @@ export const PublicInvoiceVerification: React.FC<PublicInvoiceVerificationProps>
 
       {/* Footer & Dismiss / Staff Login */}
       <div className="max-w-md w-full mx-auto pt-6 pb-2 text-center space-y-3">
-        <p className="text-[10px] text-slate-500 font-mono">
+        <p className="text-[10px] text-slate-400 font-mono">
           {APP_NAME} © {new Date().getFullYear()} • Secure QR Verification
         </p>
 

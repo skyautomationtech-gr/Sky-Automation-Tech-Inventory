@@ -49,13 +49,6 @@ service cloud.firestore {
       return isOwnerEmailSuperAdmin() || (isActiveUser() && userRole() in ['superadmin', 'super_admin', 'admin']);
     }
 
-    function hasCompanySettingsDoc() {
-      return exists(/databases/$(database)/documents/settings/company);
-    }
-
-    function companySettingsData() {
-      return get(/databases/$(database)/documents/settings/company).data;
-    }
 
     // Active-user gate (attendance/check-in enforcement permanently removed)
     function isWorkingOrExempt() {
@@ -1750,6 +1743,69 @@ service cloud.firestore {
           isValidHrReviewCreate(request.resource.data);
         allow update, delete: if false;
       }
+    }
+
+    // ==========================================
+    // VIEWER (MOBILE SALES) CATALOG MIRROR & CONFIG
+    // Zero extra get()/exists() calls — reuses existing role helpers.
+    // ==========================================
+    function isValidStaffCatalogDoc(data, productId) {
+      return !hasForbiddenCostFields(data) &&
+        !data.keys().hasAny([
+          'costPrice', 'purchasePrice', 'landedCostTotal', 'unitLandedCost',
+          'profit', 'supplierId', 'supplierName', 'notes'
+        ]) &&
+        data.keys().hasOnly([
+          'productId', 'name', 'sku', 'brand', 'category', 'model',
+          'imageUrl', 'subBrand', 'variants', 'totalStock',
+          'firstPrice', 'lastPrice', 'active', 'updatedAt'
+        ]) &&
+        data.productId == productId &&
+        data.active is bool &&
+        data.totalStock is number &&
+        data.totalStock >= 0 &&
+        data.variants is list;
+    }
+
+    match /staff_catalog/{productId} {
+      allow read: if isWorkingOrExempt();
+      allow create: if isWorkingOrExempt() &&
+        isValidId(productId) &&
+        isValidStaffCatalogDoc(request.resource.data, productId) &&
+        (
+          isAdminWorking() ||
+          (
+            request.resource.data.active == false &&
+            !('firstPrice' in request.resource.data) &&
+            !('lastPrice' in request.resource.data)
+          )
+        );
+      allow update: if isWorkingOrExempt() &&
+        isValidId(productId) &&
+        isValidStaffCatalogDoc(request.resource.data, productId) &&
+        (
+          isAdminWorking() ||
+          (
+            (
+              hasPreOrderPerm('preOrderReceiveStock') ||
+              hasPreOrderPerm('preOrderConvertSale') ||
+              hasPreOrderPerm('preOrderUpdateStatus')
+            ) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['variants', 'totalStock', 'updatedAt']) &&
+            request.resource.data.get('firstPrice', null) == resource.data.get('firstPrice', null) &&
+            request.resource.data.get('lastPrice', null) == resource.data.get('lastPrice', null) &&
+            request.resource.data.active == resource.data.active
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /staff_config/{configId} {
+      allow read: if isWorkingOrExempt();
+      allow create, update: if isSuperAdmin() &&
+        isValidId(configId) &&
+        request.resource.data.keys().hasOnly(['templates', 'updatedAt', 'updatedBy']);
+      allow delete: if false;
     }
   }
 }

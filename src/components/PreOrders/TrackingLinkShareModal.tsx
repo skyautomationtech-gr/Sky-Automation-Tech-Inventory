@@ -125,7 +125,7 @@ export const TrackingLinkShareModal: React.FC<TrackingLinkShareModalProps> = ({
     >
       <div className="space-y-4">
         {!baseUrlValid && (
-          <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2">
+          <div className="p-3 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
               <strong>Public Base URL not configured:</strong> Set a valid{' '}
@@ -135,7 +135,7 @@ export const TrackingLinkShareModal: React.FC<TrackingLinkShareModalProps> = ({
         )}
 
         {isDisabled && (
-          <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+          <div className="p-3 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)] flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
               This tracking link is currently <strong>disabled</strong>. Visitors opening it will see the unavailable/expired page until re-enabled by an Admin.
@@ -144,12 +144,12 @@ export const TrackingLinkShareModal: React.FC<TrackingLinkShareModalProps> = ({
         )}
 
         {/* URL Box + Copy + Preview */}
-        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-2">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+        <div className="p-3 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-border-primary)] space-y-2">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
             Secret Customer Tracking URL
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex-1 min-w-[200px] px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-800 dark:text-slate-200 truncate select-all">
+            <div className="flex-1 min-w-[200px] px-3 py-2 rounded-lg bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] font-mono text-xs text-[var(--color-text-primary)] truncate select-all">
               {trackingUrl || 'Unavailable (configure publicAppUrl or generate token)'}
             </div>
             <Button
@@ -157,7 +157,7 @@ export const TrackingLinkShareModal: React.FC<TrackingLinkShareModalProps> = ({
               variant="secondary"
               size="sm"
               disabled={!trackingUrl}
-              leftIcon={copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+              leftIcon={copiedUrl ? <Check className="w-3.5 h-3.5 text-[var(--color-success-text)]" /> : <Copy className="w-3.5 h-3.5" />}
               onClick={handleCopyUrl}
             >
               {copiedUrl ? 'Copied' : 'Copy Link'}
@@ -167,9 +167,9 @@ export const TrackingLinkShareModal: React.FC<TrackingLinkShareModalProps> = ({
                 href={trackingUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-800 text-white text-xs font-semibold hover:bg-slate-800 transition-colors"
+                className="sm-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] text-xs font-semibold hover:bg-[var(--color-surface-card-hover)] transition-colors"
               >
-                <ExternalLink className="w-3.5 h-3.5 text-[#D4AF37]" />
+                <ExternalLink className="w-3.5 h-3.5 text-gold-400" />
                 Preview
               </a>
             )}
@@ -179,16 +179,16 @@ export const TrackingLinkShareModal: React.FC<TrackingLinkShareModalProps> = ({
         {/* Two-column layout: QR Code + Message Composer */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
           {/* QR Card */}
-          <div className="md:col-span-5 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/40 flex flex-col items-center text-center gap-3">
-            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
-              <QrCode className="w-3.5 h-3.5 text-[#D4AF37]" />
+          <div className="md:col-span-5 p-4 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-input-bg)] flex flex-col items-center text-center gap-3">
+            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
+              <QrCode className="w-3.5 h-3.5 text-gold-400" />
               Scan to Track
             </div>
             {trackingUrl ? (
               <>
                 <div
                   ref={qrWrapperRef}
-                  className="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs"
+                  className="p-3 bg-white rounded-xl border border-[var(--color-border-primary)] shadow-2xs"
                 >
                   <LazyQRCodeSVG
                     value={trackingUrl}
@@ -199,10 +199,10 @@ export const TrackingLinkShareModal: React.FC<TrackingLinkShareModalProps> = ({
                   />
                 </div>
                 <div className="text-xs">
-                  <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                  <div className="font-mono font-bold text-[var(--color-text-primary)]">
                     {order.preOrderNumber}
                   </div>
-                  <div className="text-[11px] text-slate-500 truncate max-w-[200px]">
+                  <div className="text-[11px] text-[var(--color-text-muted)] truncate max-w-[200px]">
                     {formatPreOrderProductLabel(order)}
                   </div>
                 </div>
@@ -217,7 +217,7 @@ export const TrackingLinkShareModal: React.FC<TrackingLinkShareModalProps> = ({
                 </Button>
               </>
             ) : (
-              <div className="py-10 text-xs text-slate-400">
+              <div className="py-10 text-xs text-[var(--color-text-muted)]">
                 QR code becomes available once a valid HTTPS URL & token are configured.
               </div>
             )}
@@ -226,17 +226,17 @@ export const TrackingLinkShareModal: React.FC<TrackingLinkShareModalProps> = ({
           {/* WhatsApp / SMS Composer */}
           <div className="md:col-span-7 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                 Customer Share Message
               </span>
-              <div className="inline-flex bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-xs">
+              <div className="inline-flex bg-[var(--color-input-bg)] border border-[var(--color-border-primary)] p-0.5 rounded-lg text-xs">
                 <button
                   type="button"
                   onClick={() => setTemplateLang('en')}
-                  className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                  className={`sm-btn-press px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
                     templateLang === 'en'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500'
+                      ? 'bg-gold-500 text-[#0f172b] shadow-2xs'
+                      : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                   }`}
                 >
                   English
@@ -244,10 +244,10 @@ export const TrackingLinkShareModal: React.FC<TrackingLinkShareModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setTemplateLang('bn')}
-                  className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                  className={`sm-btn-press px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
                     templateLang === 'bn'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500'
+                      ? 'bg-gold-500 text-[#0f172b] shadow-2xs'
+                      : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                   }`}
                 >
                   বাংলা
@@ -266,7 +266,7 @@ export const TrackingLinkShareModal: React.FC<TrackingLinkShareModalProps> = ({
                 type="button"
                 variant="secondary"
                 size="sm"
-                leftIcon={copiedMsg ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                leftIcon={copiedMsg ? <Check className="w-3.5 h-3.5 text-[var(--color-success-text)]" /> : <Copy className="w-3.5 h-3.5" />}
                 onClick={handleCopyMessage}
               >
                 {copiedMsg ? 'Copied Message' : 'Copy Message'}
@@ -278,16 +278,16 @@ export const TrackingLinkShareModal: React.FC<TrackingLinkShareModalProps> = ({
                     href={waHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+                    className="sm-btn-press inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors"
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
                     Send on WhatsApp
                   </a>
                   <a
                     href={smsHref}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
+                    className="sm-btn-press inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] text-xs font-semibold transition-colors"
                   >
-                    <Smartphone className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    <Smartphone className="w-3.5 h-3.5 text-gold-400" />
                     Send SMS
                   </a>
                 </>

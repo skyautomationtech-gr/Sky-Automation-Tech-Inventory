@@ -164,25 +164,25 @@ export const PreOrderStatusDialog: React.FC<PreOrderStatusDialogProps> = ({
       size="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="p-3 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-border-primary)] flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2">
-            <span className="text-slate-500">Current Stage:</span>
+            <span className="text-[var(--color-text-muted)]">Current Stage:</span>
             <PreOrderStatusBadge status={order.status} size="xs" />
           </div>
-          <div className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+          <div className="font-mono font-semibold text-[var(--color-text-primary)]">
             Due: {formatBDT(order.dueAmount)}
           </div>
         </div>
 
-        <div className="p-2.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-2">
-          <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+        <div className="p-2.5 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[11px] text-[var(--color-text-secondary)] flex items-center gap-2">
+          <Lock className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" />
           <span>
             <strong>Received in Stock</strong> is updated automatically via the <em>Receive Stock</em> action when inventory arrives at the BD warehouse.
           </span>
         </div>
 
         {isCancelSelected && onOpenCancelReconcile && (
-          <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="p-3 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex flex-wrap items-center justify-between gap-2">
             <span>
               Cancellations with deposits, supplier payments, or stock use the guided reconciliation workflow.
             </span>
@@ -201,7 +201,7 @@ export const PreOrderStatusDialog: React.FC<PreOrderStatusDialogProps> = ({
         )}
 
         {statusOptions.length === 0 ? (
-          <div className="p-4 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-500">
+          <div className="p-4 rounded-xl border border-dashed border-[var(--color-border-primary)] text-center text-xs text-[var(--color-text-muted)]">
             {order.status === 'Cancelled' && (order.refundedAmount || 0) <= 0 && (order.advancePaid || 0) > 0
               ? 'This order was cancelled with paid deposits. Record a refund in the Payments tab first to unlock "Refunded".'
               : `No further transitions are available from "${order.status}".`}
@@ -222,7 +222,7 @@ export const PreOrderStatusDialog: React.FC<PreOrderStatusDialogProps> = ({
             </FormField>
 
             {cancelBlockedForStaff && (
-              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-center gap-2">
+              <div className="p-3 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-center gap-2">
                 <ShieldAlert className="w-4 h-4 shrink-0" />
                 <span>
                   Verified payment of {formatBDT(order.advancePaid)} exists. Only an Admin or Super Admin can cancel this pre-order.
@@ -231,7 +231,7 @@ export const PreOrderStatusDialog: React.FC<PreOrderStatusDialogProps> = ({
             )}
 
             {isDeliveredWithDue && (
-              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 space-y-2.5">
+              <div className="p-3 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)] space-y-2.5">
                 <div className="flex items-center gap-2 font-semibold">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>
@@ -245,7 +245,7 @@ export const PreOrderStatusDialog: React.FC<PreOrderStatusDialogProps> = ({
                         type="checkbox"
                         checked={allowUnpaidOverride}
                         onChange={(e) => setAllowUnpaidOverride(e.target.checked)}
-                        className="rounded border-slate-300 text-[#D4AF37] focus:ring-[#D4AF37]"
+                        className="rounded border-[var(--color-border-primary)] accent-gold-500 text-gold-500 focus:ring-gold-500"
                       />
                       <span>Admin Override: allow Delivered with unpaid balance (logged in Audit)</span>
                     </label>
@@ -300,12 +300,12 @@ export const PreOrderStatusDialog: React.FC<PreOrderStatusDialogProps> = ({
               />
             </FormField>
 
-            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+            <label className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)] cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={notifyCustomer}
                 onChange={(e) => setNotifyCustomer(e.target.checked)}
-                className="rounded border-slate-300 text-[#D4AF37] focus:ring-[#D4AF37]"
+                className="rounded border-[var(--color-border-primary)] accent-gold-500 text-gold-500 focus:ring-gold-500"
               />
               <span>Flag for customer notification (queued for SMS/WhatsApp Alerts module)</span>
             </label>
@@ -313,13 +313,13 @@ export const PreOrderStatusDialog: React.FC<PreOrderStatusDialogProps> = ({
         )}
 
         {errorMsg && (
-          <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+          <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--color-border-subtle)]">
           <Button type="button" variant="secondary" disabled={submitting} onClick={onClose}>
             Cancel
           </Button>

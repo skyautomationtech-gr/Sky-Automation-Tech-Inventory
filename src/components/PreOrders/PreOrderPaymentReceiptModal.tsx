@@ -232,15 +232,7 @@ export const PreOrderPaymentReceiptModal: React.FC<PreOrderPaymentReceiptModalPr
       }
     >
       {/* STRICT BLACK & WHITE HEX-ONLY RECEIPT SURFACE (ZERO OKLCH) */}
-      <div
-        style={{
-          backgroundColor: '#f3f4f6',
-          padding: '16px',
-          borderRadius: '10px',
-          border: '1px solid #d1d5db',
-          overflowX: 'auto',
-        }}
-      >
+      <div className="p-4 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-border-primary)] overflow-x-auto">
         <div
           id="preorder-receipt-print-area"
           style={{

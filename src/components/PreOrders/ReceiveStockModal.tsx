@@ -406,28 +406,28 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Order Progress Banner */}
-        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 grid grid-cols-4 gap-2 text-xs text-center">
+        <div className="p-3 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-border-primary)] grid grid-cols-4 gap-2 text-xs text-center">
           <div>
-            <div className="text-slate-400">Total Ordered</div>
-            <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
+            <div className="text-[var(--color-text-muted)]">Total Ordered</div>
+            <div className="font-mono font-bold text-[var(--color-text-primary)]">
               {totalOrdered} pcs
             </div>
           </div>
           <div>
-            <div className="text-slate-400">Prev Good</div>
-            <div className="font-mono font-bold text-emerald-600">
+            <div className="text-[var(--color-text-muted)]">Prev Good</div>
+            <div className="font-mono font-bold text-[var(--color-success-text)]">
               {totalPrevGood} pcs
             </div>
           </div>
           <div>
-            <div className="text-slate-400">Prev Damaged</div>
-            <div className="font-mono font-bold text-rose-600">
+            <div className="text-[var(--color-text-muted)]">Prev Damaged</div>
+            <div className="font-mono font-bold text-[var(--color-danger-text)]">
               {totalPrevDamaged} pcs
             </div>
           </div>
           <div>
-            <div className="text-slate-400">Remaining</div>
-            <div className="font-mono font-bold text-[#93741E] dark:text-[#E2C255]">
+            <div className="text-[var(--color-text-muted)]">Remaining</div>
+            <div className="font-mono font-bold text-gold-400">
               {totalRemaining} pcs
             </div>
           </div>
@@ -436,7 +436,7 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
         {/* Quick Fill Toolbar for Multi-Item Orders */}
         {lines.length > 1 && (
           <div className="flex items-center justify-between text-xs px-1">
-            <span className="font-semibold text-slate-600 dark:text-slate-300">
+            <span className="font-semibold text-[var(--color-text-secondary)]">
               Line Items ({lines.length}) — enter received quantity per item (partial shipments supported)
             </span>
             <div className="flex items-center gap-2">
@@ -451,11 +451,11 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
                     }))
                   )
                 }
-                className="text-xs font-semibold text-[#B89628] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-gold-400 hover:underline cursor-pointer"
               >
                 Fill All Remaining
               </button>
-              <span className="text-slate-300 dark:text-slate-700">|</span>
+              <span className="text-[var(--color-border-primary)]">|</span>
               <button
                 type="button"
                 onClick={() =>
@@ -467,7 +467,7 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
                     }))
                   )
                 }
-                className="text-xs font-semibold text-slate-500 hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:underline cursor-pointer"
               >
                 Clear All
               </button>
@@ -493,8 +493,8 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
                 key={line.itemId}
                 className={`p-3.5 rounded-xl border space-y-3 ${
                   fullyAccounted
-                    ? 'border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/30 dark:bg-emerald-950/10 opacity-75'
-                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                    ? 'border-[var(--color-success-border)] bg-[var(--color-success-bg)] opacity-75'
+                    : 'border-[var(--color-border-primary)] bg-[var(--color-surface-card)]'
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -505,14 +505,14 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
                         alt={line.productName}
                         loading="lazy"
                         decoding="async"
-                        className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                        className="w-9 h-9 rounded-lg object-cover border border-[var(--color-border-primary)] shrink-0"
                       />
                     )}
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                      <div className="text-xs font-bold text-[var(--color-text-primary)] truncate">
                         #{idx + 1} · {line.productName}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-2">
+                      <div className="text-[11px] text-[var(--color-text-muted)] flex flex-wrap items-center gap-2">
                         {[line.model, line.variant, line.color].filter(Boolean).join(' / ') || 'Standard'}
                         {line.sku ? <span className="font-mono">• {line.sku}</span> : null}
                       </div>
@@ -567,7 +567,7 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
                     </div>
 
                     {privateCost && lineCost && (
-                      <div className="px-2.5 py-1.5 rounded-lg bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-900/40 text-[11px] font-mono text-amber-900 dark:text-amber-200 flex flex-wrap gap-x-4 gap-y-1">
+                      <div className="px-2.5 py-1.5 rounded-lg bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[11px] font-mono text-[var(--color-warning-text)] flex flex-wrap gap-x-4 gap-y-1">
                         <span>
                           Unit Landed: <strong>{formatBDT(lineCost.unitLandedCost)}</strong>
                         </span>
@@ -575,7 +575,7 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
                           Good Inv: <strong>{formatBDT(lineCost.totalGoodLandedCost)}</strong>
                         </span>
                         {lineCost.damagedCostLoss > 0 && (
-                          <span className="text-rose-700 dark:text-rose-300">
+                          <span className="text-[var(--color-danger-text)]">
                             Loss: <strong>{formatBDT(lineCost.damagedCostLoss)}</strong>
                           </span>
                         )}
@@ -583,16 +583,16 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
                     )}
 
                     {/* Target Catalog Product Toggle per line */}
-                    <div className="space-y-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+                    <div className="space-y-2 pt-1 border-t border-[var(--color-border-subtle)]">
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
                           disabled={Boolean(line.lockedProductId)}
                           onClick={() => updateLine(line.itemId, { mode: 'existing' })}
-                          className={`flex-1 py-1.5 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                          className={`sm-btn-press flex-1 py-1.5 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${
                             line.mode === 'existing'
-                              ? 'border-[#D4AF37] bg-[#D4AF37]/10 text-[#93741E] dark:text-[#E2C255]'
-                              : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                              ? 'border-gold-500 bg-gold-500/15 text-gold-300'
+                              : 'border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)]'
                           }`}
                         >
                           <Link2 className="w-3 h-3" />
@@ -602,10 +602,10 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
                           type="button"
                           disabled={Boolean(line.lockedProductId)}
                           onClick={() => updateLine(line.itemId, { mode: 'new' })}
-                          className={`flex-1 py-1.5 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                          className={`sm-btn-press flex-1 py-1.5 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${
                             line.mode === 'new'
-                              ? 'border-[#D4AF37] bg-[#D4AF37]/10 text-[#93741E] dark:text-[#E2C255]'
-                              : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                              ? 'border-gold-500 bg-gold-500/15 text-gold-300'
+                              : 'border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)]'
                           }`}
                         >
                           <PackagePlus className="w-3 h-3" />
@@ -697,10 +697,10 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
 
         {/* Combined Reservation + Landed Cost Preview */}
         {costSummary && (
-          <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 text-xs space-y-1.5">
+          <div className="p-3 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-                <Boxes className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <span className="font-semibold text-[var(--color-warning-text)] flex items-center gap-1.5">
+                <Boxes className="w-3.5 h-3.5 text-gold-400" />
                 Combined Receipt &amp; Landed Cost Summary
               </span>
               <Badge variant="gold" size="xs">
@@ -708,7 +708,7 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
               </Badge>
             </div>
             {privateCost ? (
-              <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-[11px] text-amber-900 dark:text-amber-200">
+              <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-[11px] text-[var(--color-text-primary)]">
                 <div>
                   Receiving Good: <strong>{costSummary.totalGoodQty} pcs</strong>
                 </div>
@@ -716,13 +716,13 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
                   Good Inventory Cost: <strong>{formatBDT(costSummary.totalGoodLandedCost)}</strong>
                 </div>
                 {costSummary.totalDamagedCostLoss > 0 && (
-                  <div className="text-rose-700 dark:text-rose-300">
+                  <div className="text-[var(--color-danger-text)]">
                     Loss Posting: <strong>{formatBDT(costSummary.totalDamagedCostLoss)}</strong>
                   </div>
                 )}
               </div>
             ) : (
-              <div className="text-[11px] text-amber-800 dark:text-amber-300">
+              <div className="text-[11px] text-[var(--color-text-secondary)]">
                 Good units ({totalInputGood} pcs) will be added to warehouse stock and reserved for this customer.
               </div>
             )}
@@ -739,7 +739,7 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
         </FormField>
 
         {!isSuperAdmin && anyNewProduct && (
-          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-2">
+          <div className="p-2.5 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[11px] text-[var(--color-warning-text)] flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 shrink-0" />
             <span>
               Auto-created products enter Product Management as <strong>Pending Review</strong> until Super Admin approval, while remaining reserved for this Pre-Order.
@@ -748,13 +748,13 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
         )}
 
         {errorMsg && (
-          <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+          <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--color-border-subtle)]">
           <Button
             type="button"
             variant="secondary"

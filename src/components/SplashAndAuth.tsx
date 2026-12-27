@@ -1043,14 +1043,14 @@ export default function SplashAndAuth({
                     Enter 6-Digit OTP Verification Code
                   </label>
                   <div className="relative">
-                    <KeyRound className="absolute top-3.5 left-3.5 text-slate-500" size={18} />
+                    <KeyRound className="absolute top-3.5 left-3.5 text-slate-400" size={18} />
                     <input
                       type="text"
                       maxLength={6}
                       placeholder="6-digit code"
                       value={userEnteredOtp}
                       onChange={(e) => setUserEnteredOtp(e.target.value.replace(/\D/g, ''))}
-                      className="pl-11 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-[#D4AF37] focus:border-transparent text-center text-xl tracking-widest font-mono font-bold"
+                      className="pl-11 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-gold-500 focus:border-transparent text-center text-xl tracking-widest font-mono font-bold"
                       required
                     />
                   </div>
@@ -1094,12 +1094,12 @@ export default function SplashAndAuth({
                 {isForgotPassword ? (
                   <div className="space-y-5">
                     <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-                      <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#D4AF37]">
+                      <span className="text-xs font-mono font-bold uppercase tracking-wider text-gold-400">
                         Step {forgotStep} of 3 — Password Recovery
                       </span>
                       <div className="flex gap-1.5">
                         {[1, 2, 3].map(s => (
-                          <div key={s} className={`w-6 h-1.5 rounded-full transition-all ${forgotStep >= s ? 'bg-[#D4AF37]' : 'bg-slate-800'}`} />
+                          <div key={s} className={`w-6 h-1.5 rounded-full transition-all ${forgotStep >= s ? 'bg-gold-500' : 'bg-slate-800'}`} />
                         ))}
                       </div>
                     </div>
@@ -1114,13 +1114,13 @@ export default function SplashAndAuth({
                             Account Email <span className="text-red-400">*</span>
                           </label>
                           <div className="mt-1 relative">
-                            <Mail className="absolute top-3.5 left-3 text-slate-500" size={18} />
+                            <Mail className="absolute top-3.5 left-3 text-slate-400" size={18} />
                             <input
                               type="email"
                               placeholder="you@example.com"
                               value={email}
                               onChange={(e) => setEmail(e.target.value)}
-                              className="pl-10 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="pl-10 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                               required
                             />
                           </div>
@@ -1186,7 +1186,7 @@ export default function SplashAndAuth({
                               setLoading(false);
                             }
                           }}
-                          className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-[#D4AF37] bg-[#0f172b]/80 border border-white/10 hover:bg-slate-800 transition-all cursor-pointer"
+                          className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-gold-400 bg-[#0f172b]/80 border border-white/10 hover:bg-slate-800 transition-all cursor-pointer"
                         >
                           Send Password Reset Email Link
                         </button>
@@ -1208,7 +1208,7 @@ export default function SplashAndAuth({
                             placeholder="6-digit code"
                             value={forgotUserEnteredOtp}
                             onChange={(e) => setForgotUserEnteredOtp(e.target.value.replace(/\D/g, ''))}
-                            className="w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white text-center font-mono tracking-widest text-xl focus:ring-2 focus:ring-[#D4AF37]"
+                            className="w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white text-center font-mono tracking-widest text-xl focus:ring-2 focus:ring-gold-500"
                           />
                         </div>
                         <div className="flex items-center justify-between text-xs">
@@ -1239,7 +1239,7 @@ export default function SplashAndAuth({
                                 setLoading(false);
                               }
                             }}
-                            className="text-[#D4AF37] hover:underline disabled:opacity-50 cursor-pointer"
+                            className="text-gold-400 hover:underline disabled:opacity-50 cursor-pointer"
                           >
                             {forgotCooldown > 0 ? `Resend Code in ${forgotCooldown}s` : 'Resend Verification Code'}
                           </button>
@@ -1325,7 +1325,7 @@ export default function SplashAndAuth({
                         <h4 className="text-lg font-bold text-white">Password Reset Email Sent</h4>
                         <div className="text-xs text-slate-300 leading-relaxed text-left bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-2">
                           <p>
-                            Check the inbox for <strong className="text-[#D4AF37]">{email}</strong> and follow the link to choose a new password.
+                            Check the inbox for <strong className="text-gold-400">{email}</strong> and follow the link to choose a new password.
                           </p>
                           <p>Once your password is updated, return here to sign in.</p>
                         </div>
@@ -1373,12 +1373,12 @@ export default function SplashAndAuth({
                   /* STEP-BY-STEP EMPLOYEE REGISTRATION WIZARD */
                   <div className="space-y-5">
                     <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-                      <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#D4AF37]">
+                      <span className="text-xs font-mono font-bold uppercase tracking-wider text-gold-400">
                         Step {signupStep} of 3 — Employee Registration
                       </span>
                       <div className="flex gap-1.5">
                         {[1, 2, 3].map(s => (
-                          <div key={s} className={`w-8 h-1.5 rounded-full transition-all ${signupStep >= s ? 'bg-[#D4AF37]' : 'bg-slate-800'}`} />
+                          <div key={s} className={`w-8 h-1.5 rounded-full transition-all ${signupStep >= s ? 'bg-gold-500' : 'bg-slate-800'}`} />
                         ))}
                       </div>
                     </div>
@@ -1386,7 +1386,7 @@ export default function SplashAndAuth({
                     {signupStep === 1 && (
                       <div className="space-y-4">
                         <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                          <User size={14} className="text-[#D4AF37]" /> Section 1 — Personal Information
+                          <User size={14} className="text-gold-400" /> Section 1 — Personal Information
                         </h3>
                         <div>
                           <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -1397,7 +1397,7 @@ export default function SplashAndAuth({
                             placeholder="Your Full Name"
                             value={fullName}
                             onChange={(e) => setFullName(e.target.value)}
-                            className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                            className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                           />
                         </div>
                         <div>
@@ -1409,7 +1409,7 @@ export default function SplashAndAuth({
                             placeholder="https://example.com/photo.jpg"
                             value={photoUrl}
                             onChange={(e) => setPhotoUrl(e.target.value)}
-                            className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                            className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                           />
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1421,7 +1421,7 @@ export default function SplashAndAuth({
                               type="date"
                               value={dob}
                               onChange={(e) => setDob(e.target.value)}
-                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                             />
                           </div>
                           <div>
@@ -1431,7 +1431,7 @@ export default function SplashAndAuth({
                             <select
                               value={gender}
                               onChange={(e) => setGender(e.target.value)}
-                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                             >
                               <option value="Male">Male</option>
                               <option value="Female">Female</option>
@@ -1448,7 +1448,7 @@ export default function SplashAndAuth({
                             placeholder="National ID Number"
                             value={nidNumber}
                             onChange={(e) => setNidNumber(e.target.value)}
-                            className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                            className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                           />
                         </div>
                         <div className="pt-2">
@@ -1478,7 +1478,7 @@ export default function SplashAndAuth({
                     {signupStep === 2 && (
                       <div className="space-y-4">
                         <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                          <Phone size={14} className="text-[#D4AF37]" /> Section 2 — Contact & Email Verification
+                          <Phone size={14} className="text-gold-400" /> Section 2 — Contact & Email Verification
                         </h3>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
@@ -1490,7 +1490,7 @@ export default function SplashAndAuth({
                               placeholder="01700000000"
                               value={phone}
                               onChange={(e) => setPhone(e.target.value)}
-                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                             />
                           </div>
                           <div>
@@ -1502,7 +1502,7 @@ export default function SplashAndAuth({
                               placeholder="01800000000"
                               value={alternativeMobile}
                               onChange={(e) => setAlternativeMobile(e.target.value)}
-                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                             />
                           </div>
                         </div>
@@ -1518,7 +1518,7 @@ export default function SplashAndAuth({
                               value={email}
                               disabled={emailOtpVerified}
                               onChange={(e) => setEmail(e.target.value)}
-                              className="flex-1 bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37] disabled:opacity-50"
+                              className="flex-1 bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500 disabled:opacity-50"
                             />
                             {!emailOtpVerified && (
                               <button
@@ -1560,7 +1560,7 @@ export default function SplashAndAuth({
                         </div>
 
                         {signupOtpSent && !emailOtpVerified && (
-                          <div className="p-3 bg-slate-950 border border-[#D4AF37]/40 rounded-xl space-y-2">
+                          <div className="p-3 bg-[var(--color-input-bg)] border border-gold-500/40 rounded-xl space-y-2">
                             <div className="flex gap-2">
                               <input
                                 type="text"
@@ -1568,7 +1568,7 @@ export default function SplashAndAuth({
                                 placeholder="6-digit code"
                                 value={signupUserEnteredOtp}
                                 onChange={(e) => setSignupUserEnteredOtp(e.target.value.replace(/\D/g, ''))}
-                                className="flex-1 bg-slate-900 border border-slate-800 rounded-xl py-2 px-3 text-white font-mono text-center tracking-widest text-sm"
+                                className="flex-1 bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-white font-mono text-center tracking-widest text-sm focus:outline-hidden focus:ring-2 focus:ring-gold-500"
                               />
                               <button
                                 type="button"
@@ -1636,7 +1636,7 @@ export default function SplashAndAuth({
                                   setSignupCooldown(45);
                                   setInfoMessage('New OTP code sent!');
                                 }}
-                                className="text-[#D4AF37] hover:underline disabled:opacity-50 cursor-pointer"
+                                className="text-gold-400 hover:underline disabled:opacity-50 cursor-pointer"
                               >
                                 {signupCooldown > 0 ? `Resend Code in ${signupCooldown}s` : 'Resend Verification Code'}
                               </button>
@@ -1654,7 +1654,7 @@ export default function SplashAndAuth({
                               placeholder="Current address..."
                               value={presentAddress}
                               onChange={(e) => setPresentAddress(e.target.value)}
-                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37] resize-none"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500 resize-none"
                             />
                           </div>
                           <div>
@@ -1666,7 +1666,7 @@ export default function SplashAndAuth({
                               placeholder="Permanent address..."
                               value={permanentAddress}
                               onChange={(e) => setPermanentAddress(e.target.value)}
-                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37] resize-none"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500 resize-none"
                             />
                           </div>
                         </div>
@@ -1704,7 +1704,7 @@ export default function SplashAndAuth({
                     {signupStep === 3 && (
                       <div className="space-y-4">
                         <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                          <Briefcase size={14} className="text-[#D4AF37]" /> Section 3 — Employment Request & Credentials
+                          <Briefcase size={14} className="text-gold-400" /> Section 3 — Employment Request & Credentials
                         </h3>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
@@ -1714,7 +1714,7 @@ export default function SplashAndAuth({
                             <select
                               value={requestedDepartment}
                               onChange={(e) => setRequestedDepartment(e.target.value)}
-                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                             >
                               <option value="Sales">Sales & Distribution</option>
                               <option value="Warehouse">Warehouse & Inventory</option>
@@ -1732,7 +1732,7 @@ export default function SplashAndAuth({
                               placeholder="e.g. Senior Executive"
                               value={designation}
                               onChange={(e) => setDesignation(e.target.value)}
-                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                             />
                           </div>
                         </div>
@@ -1745,7 +1745,7 @@ export default function SplashAndAuth({
                             <select
                               value={requestedBranch}
                               onChange={(e) => setRequestedBranch(e.target.value)}
-                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                             >
                               <option value="">Select Branch...</option>
                               {branchesList.map(b => (
@@ -1761,7 +1761,7 @@ export default function SplashAndAuth({
                               type="date"
                               value={requestedJoiningDate}
                               onChange={(e) => setRequestedJoiningDate(e.target.value)}
-                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                             />
                           </div>
                           <div>
@@ -1771,7 +1771,7 @@ export default function SplashAndAuth({
                             <select
                               value={requestedEmploymentType}
                               onChange={(e) => setRequestedEmploymentType(e.target.value)}
-                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                             >
                               <option value="Full-Time">Full-Time</option>
                               <option value="Part-Time">Part-Time</option>
@@ -1789,7 +1789,7 @@ export default function SplashAndAuth({
                             <select
                               value={requestedRole}
                               onChange={(e) => setRequestedRole(e.target.value as any)}
-                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                             >
                               <option value="staff">Staff (Operator)</option>
                               <option value="manager">Manager</option>
@@ -1818,8 +1818,8 @@ export default function SplashAndAuth({
                                     }}
                                     className={`py-2 px-2 text-center rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                       isSelected
-                                        ? 'bg-[#D4AF37]/20 text-amber-300 border border-[#D4AF37]'
-                                        : 'bg-slate-950 text-slate-400 border border-slate-800 hover:border-slate-700'
+                                        ? 'bg-gold-500/20 text-gold-300 border border-gold-500'
+                                        : 'bg-[var(--color-input-bg)] text-slate-400 border border-white/10 hover:border-white/20'
                                     }`}
                                   >
                                     {brand.name} ({brand.shortCode})
@@ -1840,7 +1840,7 @@ export default function SplashAndAuth({
                               placeholder="••••••••"
                               value={password}
                               onChange={(e) => setPassword(e.target.value)}
-                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                             />
                           </div>
                           <div>
@@ -1852,7 +1852,7 @@ export default function SplashAndAuth({
                               placeholder="••••••••"
                               value={confirmPassword}
                               onChange={(e) => setConfirmPassword(e.target.value)}
-                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-[#D4AF37]"
+                              className="mt-1 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-2.5 px-3 text-white text-sm focus:ring-2 focus:ring-gold-500"
                             />
                           </div>
                         </div>
@@ -1885,7 +1885,7 @@ export default function SplashAndAuth({
                           setSignupStep(1);
                           setError('');
                         }}
-                        className="text-xs text-[#D4AF37] hover:underline cursor-pointer"
+                        className="text-xs text-gold-400 hover:underline cursor-pointer"
                       >
                         Already have an account? Sign In
                       </button>
@@ -1899,13 +1899,13 @@ export default function SplashAndAuth({
                         Email Address
                       </label>
                       <div className="mt-1.5 relative">
-                        <Mail className="absolute top-3.5 left-3.5 text-slate-500" size={18} />
+                        <Mail className="absolute top-3.5 left-3.5 text-slate-400" size={18} />
                         <input
                           type="email"
                           placeholder="you@example.com"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
-                          className="pl-11 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-[#D4AF37] focus:border-transparent font-medium"
+                          className="pl-11 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-gold-500 focus:border-transparent font-medium"
                           required
                         />
                       </div>
@@ -1924,25 +1924,25 @@ export default function SplashAndAuth({
                             setError('');
                             setInfoMessage('');
                           }}
-                          className="text-xs text-[#D4AF37] hover:underline cursor-pointer font-semibold"
+                          className="text-xs text-gold-400 hover:underline cursor-pointer font-semibold"
                         >
                           Forgot Password?
                         </button>
                       </div>
                       <div className="mt-1.5 relative">
-                        <Lock className="absolute top-3.5 left-3.5 text-slate-500" size={18} />
+                        <Lock className="absolute top-3.5 left-3.5 text-slate-400" size={18} />
                         <input
                           type={showPassword ? 'text' : 'password'}
                           placeholder="••••••••"
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
-                          className="pl-11 pr-11 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-[#D4AF37] focus:border-transparent font-medium"
+                          className="pl-11 pr-11 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-gold-500 focus:border-transparent font-medium"
                           required
                         />
                         <button
                           type="button"
                           onClick={() => setShowPassword(!showPassword)}
-                          className="absolute top-3.5 right-3.5 text-slate-500 hover:text-slate-300 transition-colors cursor-pointer"
+                          className="absolute top-3.5 right-3.5 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
                           title={showPassword ? 'Hide password' : 'Show password'}
                         >
                           {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -1975,7 +1975,7 @@ export default function SplashAndAuth({
                           setSignupStep(1);
                           setError('');
                         }}
-                        className="text-xs text-[#D4AF37] hover:underline font-bold cursor-pointer"
+                        className="text-xs text-gold-400 hover:underline font-bold cursor-pointer"
                       >
                         Need a new employee account? Register Now →
                       </button>

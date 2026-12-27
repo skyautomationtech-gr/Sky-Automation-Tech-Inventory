@@ -219,15 +219,15 @@ export const ConvertToSaleModal: React.FC<ConvertToSaleModalProps> = ({
     >
       {createdResult ? (
         <div className="space-y-4 py-2">
-          <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-2 text-center">
-            <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
-            <div className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
+          <div className="p-4 rounded-xl bg-[var(--color-success-bg)] border border-[var(--color-success-border)] space-y-2 text-center">
+            <CheckCircle2 className="w-8 h-8 text-[var(--color-success-text)] mx-auto" />
+            <div className="text-sm font-bold text-[var(--color-success-text)]">
               Sale &amp; Invoice Created Successfully
             </div>
-            <div className="font-mono text-lg font-black text-slate-900 dark:text-white">
+            <div className="font-mono text-lg font-black text-[var(--color-text-primary)]">
               {createdResult.invoiceNumber}
             </div>
-            <p className="text-xs text-emerald-700 dark:text-emerald-300">
+            <p className="text-xs text-[var(--color-text-secondary)]">
               Reserved stock has been deducted, customer advance transferred, and remaining due ({formatBDT(createdResult.order?.amountDue || 0)}) can now be collected via Invoices / Due Payments.
             </p>
           </div>
@@ -240,8 +240,8 @@ export const ConvertToSaleModal: React.FC<ConvertToSaleModalProps> = ({
       ) : (
         <form onSubmit={handleConfirm} className="space-y-4">
           {blockedLegacySat && (
-            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+            <div className="p-3 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
                 <div className="font-bold">Legacy SAT Brand Must Be Reassigned</div>
                 <p className="mt-0.5">
@@ -252,8 +252,8 @@ export const ConvertToSaleModal: React.FC<ConvertToSaleModalProps> = ({
           )}
 
           {blockedPendingReceipt && (
-            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+            <div className="p-3 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)] flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
                 <div className="font-bold">All items must be received before conversion</div>
                 <p className="mt-0.5">
@@ -267,9 +267,9 @@ export const ConvertToSaleModal: React.FC<ConvertToSaleModalProps> = ({
             </div>
           )}
 
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-2.5 text-xs">
+          <div className="p-3.5 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-border-primary)] space-y-2.5 text-xs">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-800 dark:text-slate-100">
+              <span className="font-bold text-[var(--color-text-primary)]">
                 {formatPreOrderProductLabel(order)} ({sellQtyTotal} pcs across {convertibleLines.length} line{convertibleLines.length === 1 ? '' : 's'})
               </span>
               <Badge variant="gold" size="xs">
@@ -278,9 +278,9 @@ export const ConvertToSaleModal: React.FC<ConvertToSaleModalProps> = ({
             </div>
 
             {convertibleLines.length > 0 && (
-              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+              <div className="rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] overflow-hidden">
                 <table className="w-full text-[11px] text-left">
-                  <thead className="bg-slate-50 dark:bg-slate-950/60 text-slate-500">
+                  <thead className="bg-[var(--color-table-header-bg)] text-[var(--color-text-muted)]">
                     <tr>
                       <th className="px-2.5 py-1.5">Item</th>
                       <th className="px-2.5 py-1.5 text-right">Qty</th>
@@ -288,28 +288,28 @@ export const ConvertToSaleModal: React.FC<ConvertToSaleModalProps> = ({
                       <th className="px-2.5 py-1.5 text-right">Line Total</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  <tbody className="divide-y divide-[var(--color-border-subtle)]">
                     {convertibleLines.map((line) => (
                       <tr key={line.itemId}>
                         <td className="px-2.5 py-1.5">
-                          <div className="font-medium text-slate-800 dark:text-slate-100">
+                          <div className="font-medium text-[var(--color-text-primary)]">
                             {line.productName}
                           </div>
                           {(line.model || line.variant || line.color) && (
-                            <div className="text-[10px] text-slate-400">
+                            <div className="text-[10px] text-[var(--color-text-muted)]">
                               {[line.model, line.variant, line.color]
                                 .filter(Boolean)
                                 .join(' / ')}
                             </div>
                           )}
                         </td>
-                        <td className="px-2.5 py-1.5 text-right font-mono font-bold">
+                        <td className="px-2.5 py-1.5 text-right font-mono font-bold text-[var(--color-text-primary)]">
                           {line.sellQty}
                         </td>
-                        <td className="px-2.5 py-1.5 text-right font-mono">
+                        <td className="px-2.5 py-1.5 text-right font-mono text-[var(--color-text-secondary)]">
                           {formatBDT(line.sellingUnitPrice)}
                         </td>
-                        <td className="px-2.5 py-1.5 text-right font-mono font-bold">
+                        <td className="px-2.5 py-1.5 text-right font-mono font-bold text-[var(--color-text-primary)]">
                           {formatBDT(line.sellQty * line.sellingUnitPrice)}
                         </td>
                       </tr>
@@ -320,51 +320,51 @@ export const ConvertToSaleModal: React.FC<ConvertToSaleModalProps> = ({
             )}
 
             {breakdown && (
-              <div className="grid grid-cols-2 gap-y-1.5 pt-2 border-t border-slate-200/70 dark:border-slate-800 font-mono">
-                <span className="text-slate-500">Items Subtotal:</span>
-                <span className="text-right font-medium">
+              <div className="grid grid-cols-2 gap-y-1.5 pt-2 border-t border-[var(--color-border-subtle)] font-mono">
+                <span className="text-[var(--color-text-muted)]">Items Subtotal:</span>
+                <span className="text-right font-medium text-[var(--color-text-primary)]">
                   {formatBDT(breakdown.subtotal)}
                 </span>
                 {breakdown.deliveryCharge > 0 && (
                   <>
-                    <span className="text-slate-500">Delivery Charge:</span>
-                    <span className="text-right">
+                    <span className="text-[var(--color-text-muted)]">Delivery Charge:</span>
+                    <span className="text-right text-[var(--color-text-primary)]">
                       +{formatBDT(breakdown.deliveryCharge)}
                     </span>
                   </>
                 )}
                 {breakdown.discount > 0 && (
                   <>
-                    <span className="text-slate-500">Discount:</span>
-                    <span className="text-right text-rose-600">
+                    <span className="text-[var(--color-text-muted)]">Discount:</span>
+                    <span className="text-right text-[var(--color-danger-text)]">
                       -{formatBDT(breakdown.discount)}
                     </span>
                   </>
                 )}
-                <span className="text-slate-500 font-semibold">Order Total:</span>
-                <span className="text-right font-bold">
+                <span className="text-[var(--color-text-secondary)] font-semibold">Order Total:</span>
+                <span className="text-right font-bold text-[var(--color-text-primary)]">
                   {formatBDT(breakdown.totalAmount)}
                 </span>
-                <span className="text-slate-500">Verified Advance Applied:</span>
-                <span className="text-right font-bold text-emerald-600">
+                <span className="text-[var(--color-text-muted)]">Verified Advance Applied:</span>
+                <span className="text-right font-bold text-[var(--color-success-text)]">
                   - {formatBDT(breakdown.advanceApplied)}
                 </span>
-                <span className="text-slate-500">Remaining Due on Invoice:</span>
-                <span className="text-right font-bold text-amber-700 dark:text-amber-400">
+                <span className="text-[var(--color-text-muted)]">Remaining Due on Invoice:</span>
+                <span className="text-right font-bold text-[var(--color-warning-text)]">
                   {formatBDT(breakdown.remainingDue)}
                 </span>
                 {privateCost && (
                   <>
-                    <span className="text-slate-500">Recognized Landed COGS:</span>
-                    <span className="text-right text-slate-600 dark:text-slate-300">
+                    <span className="text-[var(--color-text-muted)]">Recognized Landed COGS:</span>
+                    <span className="text-right text-[var(--color-text-secondary)]">
                       {formatBDT(breakdown.totalCogs)}
                     </span>
-                    <span className="text-slate-500">Realized Gross Profit:</span>
+                    <span className="text-[var(--color-text-muted)]">Realized Gross Profit:</span>
                     <span
                       className={`text-right font-bold ${
                         breakdown.recognizedProfit >= 0
-                          ? 'text-emerald-600'
-                          : 'text-rose-600'
+                          ? 'text-[var(--color-success-text)]'
+                          : 'text-[var(--color-danger-text)]'
                       }`}
                     >
                       {formatBDT(breakdown.recognizedProfit)}
@@ -375,7 +375,7 @@ export const ConvertToSaleModal: React.FC<ConvertToSaleModalProps> = ({
             )}
           </div>
 
-          <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 text-[11px] text-blue-800 dark:text-blue-200 flex items-start gap-2">
+          <div className="p-2.5 rounded-xl bg-[var(--color-info-bg)] border border-[var(--color-info-border)] text-[11px] text-[var(--color-info-text)] flex items-start gap-2">
             <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <span>
               Converting creates one Sales Order &amp; Invoice, moves customer advance from Liability into recognized Sales Income (৳0 cash change), deducts reserved stock, and locks pre-order price &amp; quantities.
@@ -417,13 +417,13 @@ export const ConvertToSaleModal: React.FC<ConvertToSaleModalProps> = ({
           </FormField>
 
           {errorMsg && (
-            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+            <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--color-border-subtle)]">
             <Button
               type="button"
               variant="secondary"

@@ -258,7 +258,7 @@ export const CancelReconcileModal: React.FC<CancelReconcileModalProps> = ({
       size="lg"
     >
       {isConverted ? (
-        <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 space-y-2">
+        <div className="p-4 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] space-y-2">
           <div className="font-bold flex items-center gap-1.5">
             <ShieldAlert className="w-4 h-4" />
             Already Converted to Sales Order ({order.convertedInvoiceNumber})
@@ -270,23 +270,23 @@ export const CancelReconcileModal: React.FC<CancelReconcileModalProps> = ({
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Items Summary */}
-          <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-2 text-xs">
+          <div className="p-3 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-input-bg)] space-y-2 text-xs">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-700 dark:text-slate-200">
+              <span className="font-bold text-[var(--color-text-primary)]">
                 {formatPreOrderProductLabel(order)}
               </span>
-              <span className="font-mono text-[11px] text-slate-500">
+              <span className="font-mono text-[11px] text-[var(--color-text-muted)]">
                 {orderItems.length} item(s) · {totalOrderedQty} ordered · {stockReceivedQty} received
               </span>
             </div>
             {orderItems.length > 1 && (
-              <div className="space-y-1 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+              <div className="space-y-1 pt-1 border-t border-[var(--color-border-subtle)]">
                 {orderItems.map((it) => {
                   const rec = Math.max(0, Number(it.receivedQty) || 0);
                   return (
                     <div
                       key={it.itemId}
-                      className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300"
+                      className="flex items-center justify-between text-[11px] text-[var(--color-text-secondary)]"
                     >
                       <span className="truncate pr-2">
                         {it.productName}
@@ -312,9 +312,9 @@ export const CancelReconcileModal: React.FC<CancelReconcileModalProps> = ({
           </FormField>
 
           {/* 1. Customer Advance Reconciliation */}
-          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-3">
+          <div className="p-3.5 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-input-bg)] space-y-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              <span className="font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
                 1. Customer Advance Settlement
               </span>
               <Badge variant={verifiedNetPaid > 0 ? 'warning' : 'neutral'} size="xs">
@@ -323,7 +323,7 @@ export const CancelReconcileModal: React.FC<CancelReconcileModalProps> = ({
             </div>
 
             {verifiedNetPaid <= 0 ? (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[var(--color-text-muted)]">
                 No verified customer advance held on this order.
               </p>
             ) : (
@@ -354,14 +354,14 @@ export const CancelReconcileModal: React.FC<CancelReconcileModalProps> = ({
                       type="button"
                       disabled={!opt.allowed}
                       onClick={() => setCustomerResolution(opt.id)}
-                      className={`p-2.5 rounded-xl border text-left text-xs cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      className={`sm-btn-press p-2.5 rounded-xl border text-left text-xs cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                         customerResolution === opt.id
-                          ? 'border-[#D4AF37] bg-[#D4AF37]/10 text-slate-900 dark:text-white'
-                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          ? 'border-gold-500 bg-gold-500/15 text-[var(--color-text-primary)]'
+                          : 'border-[var(--color-border-primary)] bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)]'
                       }`}
                     >
                       <div className="font-bold">{opt.label}</div>
-                      <div className="text-[11px] text-slate-400">{opt.desc}</div>
+                      <div className="text-[11px] text-[var(--color-text-muted)]">{opt.desc}</div>
                     </button>
                   ))}
                 </div>
@@ -431,9 +431,9 @@ export const CancelReconcileModal: React.FC<CancelReconcileModalProps> = ({
 
           {/* 2. Supplier Money Reconciliation */}
           {totalSupplierExposure > 0 && (
-            <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-3">
+            <div className="p-3.5 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-input-bg)] space-y-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                <span className="font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
                   2. Supplier / Transit Cost Reconciliation
                 </span>
                 <Badge variant="gold" size="xs">
@@ -482,9 +482,9 @@ export const CancelReconcileModal: React.FC<CancelReconcileModalProps> = ({
 
           {/* 3. Received Stock Reconciliation */}
           {stockReceivedQty > 0 && (
-            <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-2.5">
+            <div className="p-3.5 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-input-bg)] space-y-2.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                <span className="font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
                   3. Reserved Stock Disposition ({stockReceivedQty} pcs received)
                 </span>
               </div>
@@ -511,13 +511,13 @@ export const CancelReconcileModal: React.FC<CancelReconcileModalProps> = ({
           )}
 
           {errorMsg && (
-            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+            <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--color-border-subtle)]">
             <Button
               type="button"
               variant="secondary"

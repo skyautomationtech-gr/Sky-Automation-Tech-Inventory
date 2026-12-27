@@ -37,7 +37,9 @@ import {
 } from 'lucide-react';
 import { exportProductsToCSV, exportBrandsToCSV, exportCategoriesToCSV, exportProductsToExcel } from '../utils/excelExport';
 import { ResellerSyncModal } from './ResellerSyncModal';
+import { RebuildStaffCatalogModal } from './RebuildStaffCatalogModal';
 import ProductFormModal from './ProductFormModal';
+import { STAFF_CATALOG_WARNING_EVENT } from '../utils/staffCatalog';
 import PendingProductReviewModal from './PendingProductReviewModal';
 import ProductStockHistoryTab from './ProductStockHistoryTab';
 import Barcode from './Barcode';
@@ -618,10 +620,23 @@ export default function ProductManagement({
   // General Status State
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
+  const [formWarning, setFormWarning] = useState('');
+
+  useEffect(() => {
+    const handleMirrorWarning = (e: Event) => {
+      const msg = (e as CustomEvent<{ message?: string }>)?.detail?.message;
+      if (msg) {
+        setFormWarning(msg);
+      }
+    };
+    window.addEventListener(STAFF_CATALOG_WARNING_EVENT, handleMirrorWarning);
+    return () => window.removeEventListener(STAFF_CATALOG_WARNING_EVENT, handleMirrorWarning);
+  }, []);
 
   // Bulk CSV Upload State
   const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
   const [isResellerSyncModalOpen, setIsResellerSyncModalOpen] = useState(false);
+  const [isRebuildCatalogModalOpen, setIsRebuildCatalogModalOpen] = useState(false);
   const [csvError, setCsvError] = useState('');
   const [csvSuccess, setCsvSuccess] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -2288,6 +2303,22 @@ export default function ProductManagement({
             </button>
           </div>
 
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setIsRebuildCatalogModalOpen(true)}
+              className="flex items-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-bold border cursor-pointer transition-colors"
+              style={{
+                backgroundColor: 'rgba(212, 175, 55, 0.12)',
+                borderColor: 'rgba(212, 175, 55, 0.35)',
+                color: 'var(--color-gold-accent)',
+              }}
+              title="Rebuild Viewer staff_catalog mirror (Super Admin)"
+            >
+              <RefreshCw size={13} />
+              Rebuild staff catalog
+            </button>
+          )}
           <button
             onClick={() => setIsResellerSyncModalOpen(true)}
             className="flex items-center gap-1.5 py-1.5 px-3 bg-[var(--color-info-bg)] hover:bg-[var(--color-info-bg)] border border-[var(--color-info-border)] text-xs font-bold text-[var(--color-info-text)] rounded-xl cursor-pointer transition-colors"
@@ -2312,12 +2343,28 @@ export default function ProductManagement({
       )}
 
       {/* GLOBAL ALERTS */}
-      {(formError || formSuccess) && (
+      {(formError || formWarning || formSuccess) && (
         <div className="space-y-2">
           {formError && (
             <div className="bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] p-4 rounded-2xl text-sm flex items-start gap-2 animate-in fade-in slide-in-from-top-1 duration-200">
               <AlertCircle size={16} className="text-red-500 flex-shrink-0" />
               <p className="font-semibold">{formError}</p>
+            </div>
+          )}
+          {formWarning && (
+            <div className="bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[var(--color-warning-text)] p-4 rounded-2xl text-sm flex items-start justify-between gap-2 animate-in fade-in slide-in-from-top-1 duration-200">
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+                <p className="font-semibold">{formWarning}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFormWarning('')}
+                className="shrink-0 p-1 rounded-lg opacity-75 hover:opacity-100 cursor-pointer"
+                aria-label="Dismiss warning"
+              >
+                <X size={14} />
+              </button>
             </div>
           )}
           {formSuccess && (
@@ -4233,13 +4280,13 @@ export default function ProductManagement({
                     value={newColorName}
                     onChange={(e) => setNewColorName(e.target.value)}
                     placeholder="e.g. Space Black"
-                    className="mt-1 w-full p-2.5 bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg text-sm focus:bg-[var(--color-surface-card)] focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37] transition-all"
+                    className="mt-1 w-full p-2.5 bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg text-sm focus:bg-[var(--color-surface-card)] focus:outline-hidden focus:ring-2 focus:ring-gold-500 transition-all"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={!newColorName.trim()}
-                  className="w-full flex items-center justify-center gap-2 bg-[#16161b] hover:bg-[var(--color-app-gold-hover)] text-[#D4AF37] p-2.5 rounded-lg text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="sm-btn-press w-full flex items-center justify-center gap-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-[#0f172b] p-2.5 rounded-lg text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   <Plus size={16} /> Add Color
                 </button>
@@ -4283,13 +4330,13 @@ export default function ProductManagement({
                     value={newModelName}
                     onChange={(e) => setNewModelName(e.target.value)}
                     placeholder="e.g. 256GB / XL / Standard"
-                    className="mt-1 w-full p-2.5 bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg text-sm focus:bg-[var(--color-surface-card)] focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37] transition-all"
+                    className="mt-1 w-full p-2.5 bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg text-sm focus:bg-[var(--color-surface-card)] focus:outline-hidden focus:ring-2 focus:ring-gold-500 transition-all"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={!newModelName.trim()}
-                  className="w-full flex items-center justify-center gap-2 bg-[#16161b] hover:bg-[var(--color-app-gold-hover)] text-[#D4AF37] p-2.5 rounded-lg text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="sm-btn-press w-full flex items-center justify-center gap-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-[#0f172b] p-2.5 rounded-lg text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   <Plus size={16} /> Add Model/Size
                 </button>
@@ -5854,6 +5901,13 @@ export default function ProductManagement({
         isOpen={isResellerSyncModalOpen}
         onClose={() => setIsResellerSyncModalOpen(false)}
         products={effectiveProducts}
+      />
+
+      {/* Super Admin Rebuild Viewer Staff Catalog Mirror Modal */}
+      <RebuildStaffCatalogModal
+        isOpen={isRebuildCatalogModalOpen}
+        onClose={() => setIsRebuildCatalogModalOpen(false)}
+        isSuperAdmin={isSuperAdmin}
       />
 
     </div>

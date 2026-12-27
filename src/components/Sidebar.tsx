@@ -332,7 +332,7 @@ export default function Sidebar({
   const renderBadgeCount = (sub: SidebarSubItem, isActive: boolean) => {
     if (!sub.badgeCount || sub.badgeCount <= 0) return null;
     const toneClasses = isActive
-      ? 'bg-black/15 text-[var(--color-gold-text-on-accent)] border-black/25 dark:bg-[#F7E396]/15 dark:text-[#F7E396] dark:border-[#D4AF37]/40'
+      ? 'bg-black/15 text-[var(--color-gold-text-on-accent)] border-black/25 dark:bg-gold-300/15 dark:text-gold-300 dark:border-gold-500/40'
       : sub.badgeTone === 'danger'
         ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]'
         : sub.badgeTone === 'amber'

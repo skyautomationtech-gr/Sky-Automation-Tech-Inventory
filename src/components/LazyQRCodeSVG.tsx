@@ -25,7 +25,7 @@ export const LazyQRCodeSVG: React.FC<LazyQRCodeSVGProps> = ({
     fallback={
       <div
         style={{ width: size, height: size }}
-        className="rounded-lg bg-slate-100 dark:bg-slate-800 animate-pulse"
+        className="rounded-lg sm-skeleton bg-[var(--color-surface-muted)]"
         aria-label="Loading QR code"
       />
     }

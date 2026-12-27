@@ -106,6 +106,7 @@ import {
 } from '../utils/companySettingsHelpers';
 import { CompanySettingsBackupModule } from './CompanySettingsBackupModule';
 import { CompanySettingsGeneralModule } from './CompanySettingsGeneralModule';
+import { ViewerOrderMessageEditor } from './ViewerOrderMessageEditor';
 
 interface CompanySettingsViewProps {
   user: UserProfile | null;
@@ -2635,6 +2636,11 @@ export default function CompanySettingsView({
                     </div>
                   </div>
                 </div>
+
+                {/* Viewer (Mobile Sales) Order Message Templates — Super Admin only, 0 reads on mount */}
+                {isSuperAdmin && (
+                  <ViewerOrderMessageEditor isSuperAdmin={isSuperAdmin} actorUid={user?.id} />
+                )}
               </div>
             )}
 

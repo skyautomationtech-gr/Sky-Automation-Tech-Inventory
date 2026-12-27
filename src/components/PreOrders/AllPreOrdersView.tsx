@@ -349,9 +349,9 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
       return <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />;
     }
     return sortDir === 'asc' ? (
-      <ArrowUp className="w-3.5 h-3.5 text-[#D4AF37]" />
+      <ArrowUp className="w-3.5 h-3.5 text-gold-400" />
     ) : (
-      <ArrowDown className="w-3.5 h-3.5 text-[#D4AF37]" />
+      <ArrowDown className="w-3.5 h-3.5 text-gold-400" />
     );
   };
 
@@ -414,11 +414,11 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
   if (!canView) {
     return (
       <Card padding="lg" className="max-w-xl mx-auto mt-8 text-center">
-        <AlertCircle className="w-10 h-10 text-rose-500 mx-auto mb-3" />
-        <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+        <AlertCircle className="w-10 h-10 text-rose-400 mx-auto mb-3" />
+        <h2 className="text-base font-bold text-[var(--color-text-primary)]">
           Access Restricted
         </h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+        <p className="text-sm text-[var(--color-text-muted)] mt-1">
           Your role does not currently have permission to view Pre-Orders (`preOrderView`).
         </p>
       </Card>
@@ -426,14 +426,14 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
   }
 
   return (
-    <div className="max-w-[1600px] mx-auto space-y-5">
+    <div className="max-w-[1600px] mx-auto space-y-5 sm-page-enter">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight">
+          <h1 className="text-xl font-bold text-[var(--color-text-primary)] font-display tracking-tight">
             All Pre-Orders
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
             Track customer pre-orders, advance deposits, remaining dues, and supplier procurement
           </p>
         </div>
@@ -457,7 +457,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                 variant="secondary"
                 size="sm"
                 onClick={() => setShowIntegrityModal(true)}
-                leftIcon={<ShieldCheck className="w-3.5 h-3.5 text-[#D4AF37]" />}
+                leftIcon={<ShieldCheck className="w-3.5 h-3.5 text-gold-400" />}
               >
                 Integrity Check
               </Button>
@@ -487,14 +487,14 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
       </div>
 
       {initialFilter?.label && (
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-900 dark:text-amber-200">
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)]">
           <span>
             Dashboard Filter Preset: <strong>{initialFilter.label}</strong>
           </span>
           <button
             type="button"
             onClick={resetFilters}
-            className="inline-flex items-center gap-1 font-semibold text-[#B89628] hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1 font-semibold text-gold-400 hover:underline cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
             Clear Preset
@@ -522,28 +522,28 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
             <button
               type="button"
               onClick={() => setStatusMenuOpen((o) => !o)}
-              className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-between cursor-pointer hover:border-slate-300 dark:hover:border-slate-600"
+              className="w-full h-9 px-3 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-input-bg)] text-xs font-medium text-[var(--color-text-primary)] flex items-center justify-between cursor-pointer hover:border-gold-500/60 focus:outline-none focus:border-gold-500"
             >
               <span className="truncate flex items-center gap-1.5">
-                <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <Filter className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" />
                 {selectedStatuses.length === 0
                   ? 'All Statuses'
                   : `${selectedStatuses.length} Status${selectedStatuses.length > 1 ? 'es' : ''}`}
               </span>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <ChevronDown className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" />
             </button>
 
             {statusMenuOpen && (
-              <div className="absolute left-0 mt-1.5 w-64 z-40 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-2 space-y-1 max-h-72 overflow-y-auto scrollbar-thin">
-                <div className="flex items-center justify-between px-2 py-1 border-b border-slate-100 dark:border-slate-800 mb-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="sm-dropdown-enter sm-glass-card absolute left-0 mt-1.5 w-64 z-40 rounded-xl border border-[var(--color-border-primary)] shadow-2xl p-2 space-y-1 max-h-72 overflow-y-auto scrollbar-thin">
+                <div className="flex items-center justify-between px-2 py-1 border-b border-[var(--color-border-subtle)] mb-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                     Filter Statuses
                   </span>
                   {selectedStatuses.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setSelectedStatuses([])}
-                      className="text-[11px] font-semibold text-[#B89628] hover:underline cursor-pointer"
+                      className="text-[11px] font-semibold text-gold-400 hover:underline cursor-pointer"
                     >
                       Clear
                     </button>
@@ -554,13 +554,13 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                   return (
                     <label
                       key={st}
-                      className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer text-xs text-slate-700 dark:text-slate-200"
+                      className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[var(--color-surface-card-hover)] cursor-pointer text-xs text-[var(--color-text-primary)]"
                     >
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleStatusFilter(st)}
-                        className="rounded border-slate-300 text-[#D4AF37] focus:ring-[#D4AF37]"
+                        className="rounded border-[var(--color-border-primary)] text-gold-500 focus:ring-gold-500 accent-[#d4af37]"
                       />
                       <span className="truncate">{st}</span>
                     </label>
@@ -603,10 +603,10 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
             <button
               type="button"
               onClick={() => setOverdueOnly((v) => !v)}
-              className={`flex-1 h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              className={`flex-1 h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer sm-btn-press ${
                 overdueOnly
-                  ? 'bg-rose-600 text-white border-rose-600'
-                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-rose-300'
+                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/60'
+                  : 'bg-[var(--color-input-bg)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)] hover:border-rose-500/50'
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
@@ -616,7 +616,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
         </div>
 
         {/* Second row: Supplier, Date From, Date To, Reset */}
-        <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+        <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-[var(--color-border-subtle)]">
           <div className="w-56">
             <Select
               options={[
@@ -633,7 +633,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
             />
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-500">
+          <div className="flex items-center gap-2 text-xs text-[var(--color-text-muted)]">
             <span className="font-medium">Order Date:</span>
             <Input
               type="date"
@@ -671,7 +671,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
 
       {/* Optional Index Fallback Notice */}
       {indexNotice && (
-        <div className="px-4 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
+        <div className="px-4 py-2.5 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)] flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{indexNotice}</span>
         </div>
@@ -679,10 +679,10 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
 
       {/* Error State */}
       {error && (
-        <Card padding="md" className="border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/20">
+        <Card padding="md" className="border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-sm text-rose-800 dark:text-rose-200">
-              <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+            <div className="flex items-center gap-2.5 text-sm text-[var(--color-danger-text)]">
+              <AlertCircle className="w-5 h-5 shrink-0" />
               <span>{error}</span>
             </div>
             <Button type="button" variant="secondary" size="sm" onClick={fetchPage}>
@@ -696,13 +696,13 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
       <Card padding="none" className="overflow-hidden">
         <div className="overflow-x-auto max-h-[68vh] scrollbar-thin">
           <table className="w-full text-left border-collapse min-w-[1160px]">
-            <thead className="sticky top-0 z-20 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <thead className="sticky top-0 z-20 bg-[var(--color-table-header-bg)] backdrop-blur-sm border-b border-[var(--color-border-primary)] text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
               <tr>
                 <th className="px-4 py-3 whitespace-nowrap">
                   <button
                     type="button"
                     onClick={() => handleSort('preOrderNumber')}
-                    className="inline-flex items-center gap-1 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                    className="inline-flex items-center gap-1 hover:text-[var(--color-text-primary)] cursor-pointer"
                   >
                     Pre-Order No {renderSortIcon('preOrderNumber')}
                   </button>
@@ -714,7 +714,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSort('totalAmount')}
-                    className="inline-flex items-center gap-1 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer ml-auto"
+                    className="inline-flex items-center gap-1 hover:text-[var(--color-text-primary)] cursor-pointer ml-auto"
                   >
                     Total {renderSortIcon('totalAmount')}
                   </button>
@@ -724,7 +724,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSort('dueAmount')}
-                    className="inline-flex items-center gap-1 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer ml-auto"
+                    className="inline-flex items-center gap-1 hover:text-[var(--color-text-primary)] cursor-pointer ml-auto"
                   >
                     Due {renderSortIcon('dueAmount')}
                   </button>
@@ -733,7 +733,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSort('estimatedDeliveryDate')}
-                    className="inline-flex items-center gap-1 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                    className="inline-flex items-center gap-1 hover:text-[var(--color-text-primary)] cursor-pointer"
                   >
                     Expected Arrival {renderSortIcon('estimatedDeliveryDate')}
                   </button>
@@ -744,7 +744,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSort('createdAt')}
-                    className="inline-flex items-center gap-1 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                    className="inline-flex items-center gap-1 hover:text-[var(--color-text-primary)] cursor-pointer"
                   >
                     Created {renderSortIcon('createdAt')}
                   </button>
@@ -753,7 +753,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+            <tbody className="divide-y divide-[var(--color-border-subtle)] text-xs">
               {loading ? (
                 Array.from({ length: 6 }).map((_, idx) => (
                   <tr key={idx}>
@@ -766,15 +766,15 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                 <tr>
                   <td colSpan={12} className="px-6 py-14 text-center">
                     <div className="max-w-sm mx-auto space-y-3">
-                      <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
+                      <div className="w-12 h-12 rounded-2xl bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] flex items-center justify-center mx-auto">
                         <Package className="w-6 h-6" />
                       </div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      <h3 className="text-sm font-bold text-[var(--color-text-primary)]">
                         {hasActiveFilters
                           ? 'No matching Pre-Orders found'
                           : 'No Pre-Orders created yet'}
                       </h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-[var(--color-text-muted)]">
                         {hasActiveFilters
                           ? 'Try adjusting your search keywords, date range, or status filters.'
                           : 'Create your first customer pre-order to begin tracking China imports and advance deposits.'}
@@ -826,7 +826,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                     <React.Fragment key={row.id}>
                     <tr
                       onClick={() => setActiveDrawerId(row.id)}
-                      className="hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
+                      className="hover:bg-[var(--color-table-row-hover)] transition-colors cursor-pointer"
                     >
                       <td className="px-4 py-3 whitespace-nowrap">
                         <button
@@ -835,17 +835,17 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                             e.stopPropagation();
                             setActiveDrawerId(row.id);
                           }}
-                          className="font-mono font-bold text-[#93741E] dark:text-[#E2C255] hover:underline cursor-pointer"
+                          className="font-mono font-bold text-gold-400 hover:underline cursor-pointer"
                         >
                           {row.preOrderNumber}
                         </button>
                       </td>
 
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[160px]">
+                        <div className="font-semibold text-[var(--color-text-primary)] truncate max-w-[160px]">
                           {row.customerName}
                         </div>
-                        <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                        <div className="text-[11px] font-mono text-[var(--color-text-muted)]">
                           {row.customerPhone}
                         </div>
                       </td>
@@ -858,18 +858,18 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                               alt={primaryItem?.productName || row.productName}
                               loading="lazy"
                               decoding="async"
-                              className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                              className="w-8 h-8 rounded-lg object-cover border border-[var(--color-border-primary)] shrink-0"
                             />
                           ) : (
-                            <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center shrink-0">
+                            <div className="w-8 h-8 rounded-lg bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] flex items-center justify-center shrink-0">
                               <Package className="w-4 h-4" />
                             </div>
                           )}
                           <div className="min-w-0 flex-1">
-                            <div className="font-medium text-slate-900 dark:text-slate-100 truncate">
+                            <div className="font-medium text-[var(--color-text-primary)] truncate">
                               {formatPreOrderProductLabel(row)}
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-1.5">
+                            <div className="text-[11px] text-[var(--color-text-muted)] flex flex-wrap items-center gap-1.5">
                               <span>
                                 {rowItems.length} item{rowItems.length > 1 ? 's' : ''} ·{' '}
                                 <span className="font-mono font-bold">{totalQty}</span> pcs
@@ -887,7 +887,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                                       [row.id]: !prev[row.id],
                                     }));
                                   }}
-                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[var(--color-surface-muted)] text-[10px] font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] cursor-pointer"
                                 >
                                   {isExpanded ? 'Hide items' : `+${rowItems.length - 1} lines`}
                                   <ChevronDown
@@ -907,34 +907,34 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                           <PreOrderStatusBadge status={row.status} size="xs" />
                           {partiallyReceived && <PartiallyReceivedTag />}
                           {row.convertedInvoiceNumber && (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)]">
                               {row.convertedInvoiceNumber}
                             </span>
                           )}
                           {!row.convertedSaleId && totalReceived > 0 && (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800">
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]">
                               Reserved: {totalReceived}/{totalQty}
                             </span>
                           )}
                           {row.status === 'Cancelled' &&
                             (row.advancePaid || 0) - (row.refundedAmount || 0) > 0 && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800">
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)]">
                                 Refund required
                               </span>
                             )}
                         </div>
                       </td>
 
-                      <td className="px-4 py-3 whitespace-nowrap text-right font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                      <td className="px-4 py-3 whitespace-nowrap text-right font-mono font-bold tabular-nums text-[var(--color-text-primary)]">
                         {formatBDT(row.totalAmount)}
                       </td>
 
                       <td className="px-4 py-3 whitespace-nowrap text-right font-mono tabular-nums">
-                        <div className="font-semibold text-emerald-700 dark:text-emerald-400">
+                        <div className="font-semibold text-emerald-400">
                           {formatBDT(row.advancePaid)}
                         </div>
                         {(row.pendingAmount || 0) > 0 && (
-                          <div className="text-[10px] text-amber-600 dark:text-amber-400">
+                          <div className="text-[10px] text-amber-400">
                             +{formatBDT(row.pendingAmount)} pending
                           </div>
                         )}
@@ -944,8 +944,8 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                         <span
                           className={
                             row.dueAmount > 0
-                              ? 'text-amber-700 dark:text-amber-400'
-                              : 'text-slate-400'
+                              ? 'text-amber-400'
+                              : 'text-[var(--color-text-muted)]'
                           }
                         >
                           {formatBDT(row.dueAmount)}
@@ -954,7 +954,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
 
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-slate-700 dark:text-slate-300">
+                          <span className="font-mono text-[var(--color-text-secondary)]">
                             {row.estimatedDeliveryDate || '—'}
                           </span>
                           {overdue && <OverdueTag />}
@@ -962,11 +962,11 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                       </td>
 
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="text-slate-800 dark:text-slate-200 truncate max-w-[140px]">
+                        <div className="text-[var(--color-text-primary)] truncate max-w-[140px]">
                           {row.supplierName || '—'}
                         </div>
                         {row.supplierOrderRef && (
-                          <div className="text-[10px] font-mono text-slate-400 truncate max-w-[140px]">
+                          <div className="text-[10px] font-mono text-[var(--color-text-muted)] truncate max-w-[140px]">
                             {row.supplierOrderRef}
                           </div>
                         )}
@@ -976,7 +976,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                         <SubBrandBadge subBrand={row.subBrand} subBrands={subBrands} />
                       </td>
 
-                      <td className="px-4 py-3 whitespace-nowrap font-mono text-slate-500 dark:text-slate-400">
+                      <td className="px-4 py-3 whitespace-nowrap font-mono text-[var(--color-text-muted)]">
                         {new Date(row.createdAt).toLocaleDateString('en-GB', {
                           day: '2-digit',
                           month: 'short',
@@ -1008,7 +1008,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                               e.stopPropagation();
                               setOpenMenuRowId((prev) => (prev === row.id ? null : row.id));
                             }}
-                            className="w-7 h-7 rounded-md inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            className="w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] cursor-pointer"
                             aria-label={`Actions for ${row.preOrderNumber}`}
                           >
                             <MoreVertical className="w-3.5 h-3.5" />
@@ -1018,7 +1018,7 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                         {openMenuRowId === row.id && (
                           <div
                             onMouseDown={(e) => e.stopPropagation()}
-                            className="absolute right-4 top-11 z-40 w-44 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-1 text-left"
+                            className="sm-dropdown-enter sm-glass-card absolute right-4 top-11 z-40 w-44 rounded-xl border border-[var(--color-border-primary)] shadow-2xl p-1 text-left"
                           >
                             <button
                               type="button"
@@ -1027,9 +1027,9 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                                 setDrawerEditMode(false);
                                 setActiveDrawerId(row.id);
                               }}
-                              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] cursor-pointer"
                             >
-                              <Eye className="w-3.5 h-3.5 text-slate-400" />
+                              <Eye className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
                               View Details
                             </button>
                             {canEdit &&
@@ -1041,9 +1041,9 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                                     setDrawerEditMode(true);
                                     setActiveDrawerId(row.id);
                                   }}
-                                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] cursor-pointer"
                                 >
-                                  <Edit3 className="w-3.5 h-3.5 text-[#D4AF37]" />
+                                  <Edit3 className="w-3.5 h-3.5 text-gold-400" />
                                   Edit Pre-Order
                                 </button>
                               )}
@@ -1056,9 +1056,9 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                                     setOpenMenuRowId(null);
                                     setStatusTargetOrder(row);
                                   }}
-                                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] cursor-pointer"
                                 >
-                                  <ArrowRightLeft className="w-3.5 h-3.5 text-sky-600" />
+                                  <ArrowRightLeft className="w-3.5 h-3.5 text-sky-400" />
                                   Update Status
                                 </button>
                               )}
@@ -1067,11 +1067,11 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                       </td>
                     </tr>
                     {isExpanded && hasMultipleLines && (
-                      <tr className="bg-slate-50/70 dark:bg-slate-950/40">
+                      <tr className="bg-[var(--color-surface-muted)]/35">
                         <td colSpan={12} className="px-6 py-2.5">
-                          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                          <div className="rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] overflow-hidden">
                             <table className="w-full text-[11px] text-left">
-                              <thead className="bg-slate-50 dark:bg-slate-950/60 text-slate-500 uppercase tracking-wider">
+                              <thead className="bg-[var(--color-table-header-bg)] text-[var(--color-text-muted)] uppercase tracking-wider">
                                 <tr>
                                   <th className="px-3 py-1.5">Line Item</th>
                                   <th className="px-3 py-1.5">Variant / Color / Model</th>
@@ -1081,34 +1081,34 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
                                   <th className="px-3 py-1.5 text-right">Line Total</th>
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                              <tbody className="divide-y divide-[var(--color-border-subtle)]">
                                 {rowItems.map((it) => {
                                   const varText = [it.model, it.variant, it.color]
                                     .filter(Boolean)
                                     .join(' / ');
                                   return (
                                     <tr key={it.itemId}>
-                                      <td className="px-3 py-1.5 font-medium text-slate-800 dark:text-slate-100">
+                                      <td className="px-3 py-1.5 font-medium text-[var(--color-text-primary)]">
                                         {it.productName}
                                         {it.sku ? (
-                                          <span className="ml-1.5 font-mono text-[10px] text-slate-400">
+                                          <span className="ml-1.5 font-mono text-[10px] text-[var(--color-text-muted)]">
                                             ({it.sku})
                                           </span>
                                         ) : null}
                                       </td>
-                                      <td className="px-3 py-1.5 text-slate-500 dark:text-slate-400">
+                                      <td className="px-3 py-1.5 text-[var(--color-text-secondary)]">
                                         {varText || '—'}
                                       </td>
-                                      <td className="px-3 py-1.5 text-right font-mono font-semibold">
+                                      <td className="px-3 py-1.5 text-right font-mono font-semibold text-[var(--color-text-primary)]">
                                         {it.qty}
                                       </td>
-                                      <td className="px-3 py-1.5 text-right font-mono text-slate-600 dark:text-slate-300">
+                                      <td className="px-3 py-1.5 text-right font-mono text-[var(--color-text-secondary)]">
                                         {it.receivedQty || 0}/{it.qty}
                                       </td>
-                                      <td className="px-3 py-1.5 text-right font-mono">
+                                      <td className="px-3 py-1.5 text-right font-mono text-[var(--color-text-primary)]">
                                         {formatBDT(it.sellingUnitPrice)}
                                       </td>
-                                      <td className="px-3 py-1.5 text-right font-mono font-bold text-slate-900 dark:text-slate-100">
+                                      <td className="px-3 py-1.5 text-right font-mono font-bold text-[var(--color-text-primary)]">
                                         {formatBDT(it.lineTotal ?? it.qty * it.sellingUnitPrice)}
                                       </td>
                                     </tr>
@@ -1129,8 +1129,8 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
         </div>
 
         {/* Cursor Pagination Footer */}
-        <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+        <div className="px-4 py-3 border-t border-[var(--color-border-subtle)] bg-[var(--color-table-header-bg)]/60 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-[var(--color-text-muted)]">
             <span>Rows per page:</span>
             <div className="w-20">
               <Select

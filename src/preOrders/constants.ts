@@ -162,80 +162,80 @@ export const PRE_ORDER_STATUS_META: Record<PreOrderStatus, PreOrderStatusMeta> =
   'Advance Received': {
     label: 'Advance Received',
     badgeClass:
-      'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/80',
-    dotClass: 'bg-amber-500',
+      'bg-amber-500/15 text-amber-300 border-amber-400/35',
+    dotClass: 'bg-amber-400',
   },
   'Order Confirmed': {
     label: 'Order Confirmed',
     badgeClass:
-      'bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/80',
-    dotClass: 'bg-blue-500',
+      'bg-blue-500/15 text-blue-300 border-blue-400/35',
+    dotClass: 'bg-blue-400',
   },
   'Ordered from China': {
     label: 'Ordered from China',
     badgeClass:
-      'bg-indigo-50 text-indigo-800 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800/80',
-    dotClass: 'bg-indigo-500',
+      'bg-indigo-500/15 text-indigo-300 border-indigo-400/35',
+    dotClass: 'bg-indigo-400',
   },
   'China Warehouse': {
     label: 'China Warehouse',
     badgeClass:
-      'bg-violet-50 text-violet-800 border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800/80',
-    dotClass: 'bg-violet-500',
+      'bg-violet-500/15 text-violet-300 border-violet-400/35',
+    dotClass: 'bg-violet-400',
   },
   'International Shipment': {
     label: 'International Shipment',
     badgeClass:
-      'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/80',
-    dotClass: 'bg-sky-500',
+      'bg-sky-500/15 text-sky-300 border-sky-400/35',
+    dotClass: 'bg-sky-400',
   },
   'Customs Clearance': {
     label: 'Customs Clearance',
     badgeClass:
-      'bg-orange-50 text-orange-800 border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-800/80',
-    dotClass: 'bg-orange-500',
+      'bg-orange-500/15 text-orange-300 border-orange-400/35',
+    dotClass: 'bg-orange-400',
   },
   'Arrived in Bangladesh': {
     label: 'Arrived in Bangladesh',
     badgeClass:
-      'bg-teal-50 text-teal-800 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800/80',
-    dotClass: 'bg-teal-500',
+      'bg-teal-500/15 text-teal-300 border-teal-400/35',
+    dotClass: 'bg-teal-400',
   },
   'Received in Stock': {
     label: 'Received in Stock',
     badgeClass:
-      'bg-cyan-50 text-cyan-800 border-cyan-200 dark:bg-cyan-950/40 dark:text-cyan-300 dark:border-cyan-800/80',
-    dotClass: 'bg-cyan-500',
+      'bg-cyan-500/15 text-cyan-300 border-cyan-400/35',
+    dotClass: 'bg-cyan-400',
   },
   'Ready for Delivery': {
     label: 'Ready for Delivery',
     badgeClass:
-      'bg-lime-50 text-lime-800 border-lime-200 dark:bg-lime-950/40 dark:text-lime-300 dark:border-lime-800/80',
-    dotClass: 'bg-lime-500',
+      'bg-lime-500/15 text-lime-300 border-lime-400/35',
+    dotClass: 'bg-lime-400',
   },
   'Out for Delivery': {
     label: 'Out for Delivery',
     badgeClass:
-      'bg-yellow-50 text-yellow-800 border-yellow-200 dark:bg-yellow-950/40 dark:text-yellow-300 dark:border-yellow-800/80',
-    dotClass: 'bg-yellow-500',
+      'bg-yellow-500/15 text-yellow-300 border-yellow-400/35',
+    dotClass: 'bg-yellow-400',
   },
   Delivered: {
     label: 'Delivered',
     badgeClass:
-      'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/80',
-    dotClass: 'bg-emerald-500',
+      'bg-emerald-500/15 text-emerald-300 border-emerald-400/35',
+    dotClass: 'bg-emerald-400',
   },
   Cancelled: {
     label: 'Cancelled',
     badgeClass:
-      'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/80',
-    dotClass: 'bg-rose-500',
+      'bg-rose-500/15 text-rose-300 border-rose-400/35',
+    dotClass: 'bg-rose-400',
   },
   Refunded: {
     label: 'Refunded',
     badgeClass:
-      'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
-    dotClass: 'bg-slate-500',
+      'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)]',
+    dotClass: 'bg-slate-400',
   },
 };
 

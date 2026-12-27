@@ -3338,7 +3338,7 @@ export default function OrderManagement({
                             disabled={editingOrder.source === 'pre_order'}
                             value={editDiscountAmount}
                             onChange={(e) => setEditDiscountAmount(e.target.value)}
-                            className="w-28 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-lg py-1 px-2 text-right text-[var(--color-success-text)] font-mono font-bold focus:outline-hidden focus:border-emerald-400 text-xs disabled:opacity-50"
+                            className="w-28 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-lg py-1 px-2 text-right text-[var(--color-success-text)] font-mono font-bold focus:outline-hidden focus:border-gold-500 text-xs disabled:opacity-50"
                           />
                         </div>
 
@@ -3359,7 +3359,7 @@ export default function OrderManagement({
                             disabled={editingOrder.source === 'pre_order'}
                             value={editAmountPaid}
                             onChange={(e) => setEditAmountPaid(e.target.value)}
-                            className="w-28 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-lg py-1 px-2 text-right text-[var(--color-success-text)] font-mono font-bold focus:outline-hidden focus:border-emerald-400 text-xs disabled:opacity-50"
+                            className="w-28 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-lg py-1 px-2 text-right text-[var(--color-success-text)] font-mono font-bold focus:outline-hidden focus:border-gold-500 text-xs disabled:opacity-50"
                           />
                         </div>
 

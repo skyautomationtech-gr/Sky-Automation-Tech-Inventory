@@ -1363,7 +1363,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     ? 'bg-linear-to-r from-emerald-600 to-emerald-500'
                     : item.type === 'loss'
                     ? 'bg-linear-to-r from-rose-600 to-rose-500'
-                    : 'bg-linear-to-r from-amber-600 to-[#D4AF37]';
+                    : 'bg-linear-to-r from-amber-600 to-gold-500';
 
                 return (
                   <button

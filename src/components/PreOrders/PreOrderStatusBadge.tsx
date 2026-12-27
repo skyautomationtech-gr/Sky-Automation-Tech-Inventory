@@ -11,7 +11,7 @@ export const PreOrderStatusBadge: React.FC<{
   const meta = PRE_ORDER_STATUS_META[status] || {
     label: status,
     badgeClass:
-      'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+      'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)]',
     dotClass: 'bg-slate-400',
   };
 
@@ -44,7 +44,7 @@ export const PartiallyReceivedTag: React.FC<{
   className?: string;
 }> = ({ receivedQty, totalQty, className = '' }) => (
   <span
-    className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800 whitespace-nowrap shrink-0 ${className}`}
+    className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] whitespace-nowrap shrink-0 ${className}`}
   >
     Partially Received
     {typeof receivedQty === 'number' && typeof totalQty === 'number'
@@ -79,19 +79,19 @@ export const PaymentStateBadge: React.FC<{
   const map: Record<PreOrderPaymentState, { label: string; cls: string }> = {
     unpaid: {
       label: 'Unpaid',
-      cls: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+      cls: 'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)]',
     },
     partially_paid: {
       label: 'Partially Paid',
-      cls: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800',
+      cls: 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border-[var(--color-warning-border)]',
     },
     fully_paid: {
       label: 'Fully Paid',
-      cls: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800',
+      cls: 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]',
     },
     refunded: {
       label: 'Refunded',
-      cls: 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800',
+      cls: 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]',
     },
   };
   const cfg = map[state] || map.unpaid;

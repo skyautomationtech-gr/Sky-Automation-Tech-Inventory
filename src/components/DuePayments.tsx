@@ -347,54 +347,54 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
   }, [brandScopedOrders]);
 
   return (
-    <div className="space-y-6 w-full max-w-[1920px] mx-auto pb-10">
+    <div className="sm-page-enter space-y-6 w-full max-w-[1920px] mx-auto pb-10">
       
       {/* Toast Notifications */}
       {error && (
-        <div className="flex items-center gap-3 bg-rose-500/10 text-rose-600 dark:text-rose-400 p-4 rounded-2xl border border-rose-500/20 text-xs font-semibold">
+        <div className="flex items-center gap-3 bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] p-4 rounded-2xl border border-[var(--color-danger-border)] text-xs font-semibold">
           <AlertTriangle size={16} className="shrink-0" />
           <p className="flex-1">{error}</p>
-          <button onClick={() => setError('')} className="hover:opacity-70"><X size={14} /></button>
+          <button onClick={() => setError('')} className="hover:opacity-70 cursor-pointer"><X size={14} /></button>
         </div>
       )}
       {success && (
-        <div className="flex items-center gap-3 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 p-4 rounded-2xl border border-emerald-500/20 text-xs font-semibold">
+        <div className="flex items-center gap-3 bg-[var(--color-success-bg)] text-[var(--color-success-text)] p-4 rounded-2xl border border-[var(--color-success-border)] text-xs font-semibold">
           <CheckCircle size={16} className="shrink-0" />
           <p className="flex-1">{success}</p>
-          <button onClick={() => setSuccess('')} className="hover:opacity-70"><X size={14} /></button>
+          <button onClick={() => setSuccess('')} className="hover:opacity-70 cursor-pointer"><X size={14} /></button>
         </div>
       )}
 
       {/* Page Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
+      <div className="sm-glass-card flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl p-5">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-            <Coins size={22} className="text-gold-500" />
+          <h1 className="text-xl font-bold text-[var(--color-text-primary)] tracking-tight flex items-center gap-2">
+            <Coins size={22} className="text-gold-400" />
             Due Payments & Accounts Receivable
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-xs text-[var(--color-text-muted)] mt-1">
             Track customer outstanding balances, record payment settlements, and analyze aging receivables.
           </p>
         </div>
 
         {/* Segmented Tab Bar */}
-        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+        <div className="flex items-center gap-1 bg-[var(--color-input-bg)] p-1 rounded-xl border border-[var(--color-border-primary)]">
           <button
             onClick={() => setActiveTab('still_due')}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            className={`sm-btn-press px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'still_due'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-gold-500 text-[#0f172b] shadow-xs'
+                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)]'
             }`}
           >
             Still Due ({stillDueOrders.length})
           </button>
           <button
             onClick={() => setActiveTab('recently_settled')}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            className={`sm-btn-press px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'recently_settled'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-gold-500 text-[#0f172b] shadow-xs'
+                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)]'
             }`}
           >
             Recently Settled
@@ -404,52 +404,52 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
 
       {/* Aging Summary Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Outstanding Due</span>
-          <div className="text-2xl font-black text-slate-900 dark:text-white mt-1 tabular-nums font-mono">
+        <div className="sm-glass-card rounded-2xl p-5">
+          <span className="text-xs font-medium text-[var(--color-text-muted)]">Total Outstanding Due</span>
+          <div className="text-2xl font-black text-[var(--color-text-primary)] mt-1 tabular-nums font-mono">
             ৳ {totalReceivable.toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">Across {stillDueOrders.length} active orders</div>
+          <div className="text-[11px] text-[var(--color-text-muted)] mt-1">Across {stillDueOrders.length} active orders</div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
-          <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">0 - 30 Days Current</span>
-          <div className="text-2xl font-black text-slate-900 dark:text-white mt-1 tabular-nums font-mono">
+        <div className="sm-glass-card rounded-2xl p-5 border-[var(--color-success-border)]">
+          <span className="text-xs font-medium text-[var(--color-success-text)]">0 - 30 Days Current</span>
+          <div className="text-2xl font-black text-[var(--color-text-primary)] mt-1 tabular-nums font-mono">
             ৳ {due0to30Amt.toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">{aging0to30.length} orders</div>
+          <div className="text-[11px] text-[var(--color-text-muted)] mt-1">{aging0to30.length} orders</div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
-          <span className="text-xs font-medium text-amber-600 dark:text-amber-400">30 - 60 Days Aging</span>
-          <div className="text-2xl font-black text-slate-900 dark:text-white mt-1 tabular-nums font-mono">
+        <div className="sm-glass-card rounded-2xl p-5 border-[var(--color-warning-border)]">
+          <span className="text-xs font-medium text-[var(--color-warning-text)]">30 - 60 Days Aging</span>
+          <div className="text-2xl font-black text-[var(--color-text-primary)] mt-1 tabular-nums font-mono">
             ৳ {due30to60Amt.toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">{aging30to60.length} orders</div>
+          <div className="text-[11px] text-[var(--color-text-muted)] mt-1">{aging30to60.length} orders</div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
-          <span className="text-xs font-medium text-rose-600 dark:text-rose-400">60+ Days Critical</span>
-          <div className="text-2xl font-black text-slate-900 dark:text-white mt-1 tabular-nums font-mono">
+        <div className="sm-glass-card rounded-2xl p-5 border-[var(--color-danger-border)]">
+          <span className="text-xs font-medium text-[var(--color-danger-text)]">60+ Days Critical</span>
+          <div className="text-2xl font-black text-[var(--color-text-primary)] mt-1 tabular-nums font-mono">
             ৳ {due60PlusAmt.toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">{aging60Plus.length} orders overdue</div>
+          <div className="text-[11px] text-[var(--color-text-muted)] mt-1">{aging60Plus.length} orders overdue</div>
         </div>
       </div>
 
       {/* Filter & Table Container */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm min-h-[500px]">
+      <div className="sm-glass-card rounded-2xl p-6 min-h-[500px]">
         
         {/* Search & Filter Bar */}
         <div className="flex flex-col md:flex-row items-center justify-between gap-4 mb-6">
           <div className="relative w-full md:w-80">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]" size={15} />
             <input
               type="text"
               placeholder="Search by customer, phone, order ID..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 text-xs rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none"
+              className="w-full pl-9 pr-4 py-2 text-xs rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
             />
           </div>
 
@@ -457,7 +457,7 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
             <select
               value={subBrandFilter}
               onChange={(e) => setSubBrandFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer"
+              className="px-3 py-2 text-xs font-semibold rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500 cursor-pointer"
             >
               <option value="">All Selling Sub-Brands</option>
               {filterBrandOptions.map((sb) => (
@@ -472,7 +472,7 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold">
+              <tr className="border-b border-[var(--color-border-primary)] text-[var(--color-text-muted)] font-semibold">
                 <th className="pb-3 pl-2">Order ID</th>
                 <th className="pb-3">Customer</th>
                 <th className="pb-3">Age (Days)</th>
@@ -482,17 +482,17 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                 <th className="pb-3 text-center">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="divide-y divide-[var(--color-border-subtle)]">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">Loading receivable registers...</td>
+                  <td colSpan={7} className="py-12 text-center text-[var(--color-text-muted)]">Loading receivable registers...</td>
                 </tr>
               ) : paginatedOrders.length > 0 ? (
                 paginatedOrders.map(order => {
                   const days = getDaysSinceOrder(order.createdAt);
                   return (
-                    <tr key={order.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="py-3 pl-2 font-mono font-bold text-slate-900 dark:text-white">
+                    <tr key={order.id} className="hover:bg-[var(--color-table-row-hover)] transition-colors">
+                      <td className="py-3 pl-2 font-mono font-bold text-[var(--color-text-primary)]">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span>#{order.id.slice(-6).toUpperCase()}</span>
                           {(() => {
@@ -508,37 +508,37 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                           })()}
                         </div>
                         {order.source === 'pre_order' && order.preOrderNumber && (
-                          <span className="inline-block mt-0.5 px-1.5 py-0.5 text-[9px] font-bold rounded bg-amber-100 text-amber-800 border border-amber-200">
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 text-[9px] font-bold rounded bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]">
                             PO: {order.preOrderNumber}
                           </span>
                         )}
                       </td>
                       <td className="py-3">
-                        <div className="font-bold text-slate-900 dark:text-white">{order.customerName}</div>
-                        <div className="text-[10px] text-slate-400">{order.customerPhone}</div>
+                        <div className="font-bold text-[var(--color-text-primary)]">{order.customerName}</div>
+                        <div className="text-[10px] text-[var(--color-text-muted)]">{order.customerPhone}</div>
                       </td>
                       <td className="py-3">
-                        <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${
-                          days >= 60 ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400' :
-                          days >= 30 ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400' :
-                          'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                        <span className={`px-2 py-0.5 text-[10px] font-bold rounded-md border whitespace-nowrap ${
+                          days >= 60 ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]' :
+                          days >= 30 ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border-[var(--color-warning-border)]' :
+                          'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]'
                         }`}>
                           {days} days
                         </span>
                       </td>
-                      <td className="py-3 text-right font-semibold text-slate-700 dark:text-slate-300 tabular-nums font-mono">
+                      <td className="py-3 text-right font-semibold text-[var(--color-text-secondary)] tabular-nums font-mono">
                         ৳ {order.totalAmount.toLocaleString()}
                       </td>
-                      <td className="py-3 text-right font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums font-mono">
+                      <td className="py-3 text-right font-semibold text-[var(--color-success-text)] tabular-nums font-mono">
                         ৳ {order.amountPaid.toLocaleString()}
                       </td>
-                      <td className="py-3 text-right font-black text-rose-600 dark:text-rose-400 tabular-nums font-mono">
+                      <td className="py-3 text-right font-black text-[var(--color-danger-text)] tabular-nums font-mono">
                         <div>৳ {order.amountDue.toLocaleString()}</div>
                         {(() => {
                           const calc = computeStaffCourierDue(order);
                           if (!calc.isOwnDelivery && calc.codAmount > 0) {
                             return (
-                              <div className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
+                              <div className="text-[10px] font-bold text-[var(--color-info-text)] mt-0.5">
                                 Courier due: ৳{calc.courierRemit.toLocaleString()}
                               </div>
                             );
@@ -551,14 +551,14 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                           {order.amountDue > 0 && (
                             <button
                               onClick={() => setSelectedOrderForPayment(order)}
-                              className="px-3 py-1 bg-gold-400 hover:bg-gold-500 text-slate-950 text-xs font-bold rounded-lg cursor-pointer transition-colors"
+                              className="sm-btn-press px-3 py-1 bg-gold-500 hover:bg-gold-400 text-[#0f172b] text-xs font-bold rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0"
                             >
                               Settle Payment
                             </button>
                           )}
                           <button
                             onClick={() => setSelectedOrderForDetails(order)}
-                            className="px-3 py-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                            className="sm-btn-press px-3 py-1 bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] text-xs font-semibold rounded-lg hover:bg-[var(--color-surface-card-hover)] cursor-pointer whitespace-nowrap shrink-0"
                           >
                             Details
                           </button>
@@ -569,14 +569,14 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                 })
               ) : (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400 italic">No matching due payment records found</td>
+                  <td colSpan={7} className="py-12 text-center text-[var(--color-text-muted)] italic">No matching due payment records found</td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
         {filteredOrders.length > pageSize && (
-          <div className="flex items-center justify-between gap-2 pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
+          <div className="flex items-center justify-between gap-2 pt-4 mt-4 border-t border-[var(--color-border-subtle)] text-xs text-[var(--color-text-muted)]">
             <span>
               Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filteredOrders.length)} of {filteredOrders.length}
             </span>
@@ -585,16 +585,16 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                 type="button"
                 disabled={safePage <= 1}
                 onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 cursor-pointer font-semibold"
+                className="sm-btn-press px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] disabled:opacity-40 cursor-pointer font-semibold"
               >
                 Prev
               </button>
-              <span className="font-mono font-bold">Page {safePage}/{totalPages}</span>
+              <span className="font-mono font-bold text-[var(--color-text-primary)]">Page {safePage}/{totalPages}</span>
               <button
                 type="button"
                 disabled={safePage >= totalPages}
                 onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 cursor-pointer font-semibold"
+                className="sm-btn-press px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] disabled:opacity-40 cursor-pointer font-semibold"
               >
                 Next
               </button>
@@ -606,36 +606,36 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
 
       {/* Record Payment Slide-Over Right Drawer */}
       {selectedOrderForPayment && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-end">
-          <div className="bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 w-full max-w-md h-full p-6 overflow-y-auto shadow-2xl flex flex-col justify-between">
+        <div className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-xs flex justify-end">
+          <div className="sm-modal-enter bg-[var(--color-surface-card)] border-l border-[var(--color-border-primary)] w-full max-w-md h-full p-6 overflow-y-auto shadow-2xl flex flex-col justify-between">
             <div>
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">Record Settlement Payment</h3>
-                <button onClick={() => setSelectedOrderForPayment(null)} className="text-slate-400 hover:text-slate-600">
+              <div className="flex items-center justify-between pb-4 border-b border-[var(--color-border-subtle)]">
+                <h3 className="text-base font-bold text-[var(--color-text-primary)]">Record Settlement Payment</h3>
+                <button onClick={() => setSelectedOrderForPayment(null)} className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer">
                   <X size={18} />
                 </button>
               </div>
 
-              <div className="mt-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-700 space-y-2 text-xs">
+              <div className="mt-4 p-4 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-border-primary)] space-y-2 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Customer:</span>
-                  <span className="font-bold text-slate-900 dark:text-white">{selectedOrderForPayment.customerName}</span>
+                  <span className="text-[var(--color-text-muted)]">Customer:</span>
+                  <span className="font-bold text-[var(--color-text-primary)]">{selectedOrderForPayment.customerName}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Order ID:</span>
-                  <span className="font-mono font-bold text-slate-900 dark:text-white">#{selectedOrderForPayment.id.slice(-6).toUpperCase()}</span>
+                  <span className="text-[var(--color-text-muted)]">Order ID:</span>
+                  <span className="font-mono font-bold text-[var(--color-text-primary)]">#{selectedOrderForPayment.id.slice(-6).toUpperCase()}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Outstanding Due:</span>
-                  <span className="font-black text-rose-600 dark:text-rose-400 font-mono">৳ {selectedOrderForPayment.amountDue.toLocaleString()}</span>
+                  <span className="text-[var(--color-text-muted)]">Outstanding Due:</span>
+                  <span className="font-black text-[var(--color-danger-text)] font-mono">৳ {selectedOrderForPayment.amountDue.toLocaleString()}</span>
                 </div>
                 {(() => {
                   const calc = computeStaffCourierDue(selectedOrderForPayment);
                   if (!calc.isOwnDelivery && calc.codAmount > 0) {
                     return (
-                      <div className="flex justify-between pt-1.5 border-t border-slate-200/70 dark:border-slate-700/70">
-                        <span className="text-indigo-600 dark:text-indigo-400 font-semibold">Courier due ({calc.courierName}):</span>
-                        <span className="font-bold text-indigo-600 dark:text-indigo-400 font-mono">৳ {calc.courierRemit.toLocaleString()}</span>
+                      <div className="flex justify-between pt-1.5 border-t border-[var(--color-border-subtle)]">
+                        <span className="text-[var(--color-info-text)] font-semibold">Courier due ({calc.courierName}):</span>
+                        <span className="font-bold text-[var(--color-info-text)] font-mono">৳ {calc.courierRemit.toLocaleString()}</span>
                       </div>
                     );
                   }
@@ -645,23 +645,23 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
 
               <form onSubmit={handleRecordPaymentSubmit} className="mt-6 space-y-4 text-xs">
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Payment Amount (BDT)</label>
+                  <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">Payment Amount (BDT)</label>
                   <input
                     type="number"
                     placeholder={`Max ৳${selectedOrderForPayment.amountDue}`}
                     value={paymentAmount}
                     onChange={(e) => setPaymentAmount(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none"
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Payment Method</label>
+                  <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">Payment Method</label>
                   <select
                     value={paymentMethod}
                     onChange={(e: any) => setPaymentMethod(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none cursor-pointer"
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500 cursor-pointer"
                   >
                     <option value="Cash">Cash</option>
                     <option value="bKash">bKash</option>
@@ -673,7 +673,7 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
 
                 {paymentMethod !== 'Cash' && (
                   <div>
-                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">
                       Transaction ID / Ref (Duplicate Protected)
                     </label>
                     <input
@@ -681,7 +681,7 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                       placeholder="e.g. BKASH TrxID or Bank Ref"
                       value={paymentRef}
                       onChange={(e) => setPaymentRef(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none font-mono"
+                      className="w-full px-3 py-2 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500 font-mono"
                     />
                   </div>
                 )}
@@ -690,13 +690,13 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                   <button
                     type="button"
                     onClick={() => setSelectedOrderForPayment(null)}
-                    className="px-4 py-2 rounded-xl font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                    className="sm-btn-press px-4 py-2 rounded-xl font-bold bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] border border-[var(--color-border-primary)] cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-xl font-bold bg-gold-400 hover:bg-gold-500 text-slate-950"
+                    className="sm-btn-press px-4 py-2 rounded-xl font-bold bg-gold-500 hover:bg-gold-400 text-[#0f172b] cursor-pointer"
                   >
                     Save Settlement
                   </button>
@@ -709,27 +709,27 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
 
       {/* Payment Details Modal */}
       {selectedOrderForDetails && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Payment History Details</h3>
-              <button onClick={() => setSelectedOrderForDetails(null)} className="text-slate-400 hover:text-slate-600">
+        <div className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="sm-modal-enter sm-glass-card rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--color-border-subtle)]">
+              <h3 className="text-base font-bold text-[var(--color-text-primary)]">Payment History Details</h3>
+              <button onClick={() => setSelectedOrderForDetails(null)} className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer">
                 <X size={18} />
               </button>
             </div>
 
             <div className="text-xs space-y-3">
-              <div className="font-bold text-slate-900 dark:text-white">{selectedOrderForDetails.customerName}</div>
+              <div className="font-bold text-[var(--color-text-primary)]">{selectedOrderForDetails.customerName}</div>
               <div className="space-y-1">
                 {selectedOrderForDetails.paymentHistory && selectedOrderForDetails.paymentHistory.length > 0 ? (
                   selectedOrderForDetails.paymentHistory.map((ph, idx) => (
-                    <div key={idx} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-700">
+                    <div key={idx} className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-border-primary)]">
                       <div>
-                        <div className="font-bold text-slate-900 dark:text-white">৳ {ph.amount.toLocaleString()} ({ph.label || ph.method})</div>
-                        <div className="text-[10px] text-slate-400">{new Date(ph.date).toLocaleString()} by {ph.recordedBy || 'Operator'}</div>
+                        <div className="font-bold text-[var(--color-text-primary)]">৳ {ph.amount.toLocaleString()} ({ph.label || ph.method})</div>
+                        <div className="text-[10px] text-[var(--color-text-muted)]">{new Date(ph.date).toLocaleString()} by {ph.recordedBy || 'Operator'}</div>
                       </div>
                       {ph.isPreOrderAdvance ? (
-                        <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-amber-100 text-amber-800 border border-amber-200">
+                        <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]">
                           PO Advance
                         </span>
                       ) : (
@@ -742,7 +742,7 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                             method: ph.method,
                             date: ph.date
                           })}
-                          className="p-1 text-rose-500 hover:text-rose-700 cursor-pointer"
+                          className="p-1 text-[var(--color-danger-text)] hover:opacity-80 cursor-pointer"
                         >
                           <Trash2 size={15} />
                         </button>
@@ -750,7 +750,7 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                     </div>
                   ))
                 ) : (
-                  <div className="text-slate-400 italic">No partial payments recorded yet</div>
+                  <div className="text-[var(--color-text-muted)] italic">No partial payments recorded yet</div>
                 )}
               </div>
             </div>
@@ -760,23 +760,23 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
 
       {/* Delete Payment Confirm */}
       {deletePaymentConfirm && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">Confirm Delete Payment</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+        <div className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="sm-modal-enter sm-glass-card rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <h3 className="text-base font-bold text-[var(--color-text-primary)]">Confirm Delete Payment</h3>
+            <p className="text-xs text-[var(--color-text-muted)]">
               Delete payment of ৳{deletePaymentConfirm.amount.toLocaleString()} ({deletePaymentConfirm.method})? The due balance will be restored.
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 onClick={() => setDeletePaymentConfirm(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                className="sm-btn-press px-4 py-2 rounded-xl text-xs font-bold bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border border-[var(--color-border-primary)] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 onClick={handleConfirmDeletePayment}
                 disabled={deletingPayment}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white"
+                className="sm-btn-press px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
               >
                 {deletingPayment ? 'Deleting...' : 'Delete Payment'}
               </button>

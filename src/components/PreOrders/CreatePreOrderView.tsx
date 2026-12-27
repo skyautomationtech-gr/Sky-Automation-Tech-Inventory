@@ -1443,14 +1443,14 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
 
   if (!canCreate) {
     return (
-      <Card padding="lg" className="max-w-xl mx-auto mt-8 text-center">
-        <div className="w-12 h-12 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto mb-3">
+      <Card padding="lg" className="max-w-xl mx-auto mt-8 text-center sm-page-enter">
+        <div className="w-12 h-12 rounded-xl bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] flex items-center justify-center mx-auto mb-3">
           <Lock className="w-5 h-5" />
         </div>
-        <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+        <h2 className="text-base font-bold text-[var(--color-text-primary)]">
           Permission Required
         </h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+        <p className="text-sm text-[var(--color-text-muted)] mt-1">
           Your role does not currently have permission to create Pre-Orders (`preOrderCreate`).
         </p>
         <div className="mt-5">
@@ -1463,23 +1463,23 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
   }
 
   return (
-    <form onSubmit={handleSavePreOrder} className="max-w-[1440px] mx-auto pb-24 space-y-6">
+    <form onSubmit={handleSavePreOrder} className="max-w-[1440px] mx-auto pb-24 space-y-6 sm-page-enter">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => (isDirty ? setShowCancelConfirm(true) : onCancel())}
-            className="w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+            className="w-9 h-9 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] flex items-center justify-center text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)] cursor-pointer transition-colors sm-btn-press"
             title="Back to All Pre-Orders"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
-            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight">
+            <h1 className="text-xl font-bold text-[var(--color-text-primary)] font-display tracking-tight">
               Create Pre-Order
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
               Supports multiple products &amp; variants in a single <span className="font-mono font-semibold">PO-0001</span> • No stock deduction on creation
             </p>
           </div>
@@ -1497,16 +1497,16 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
         <div className="xl:col-span-8 space-y-5">
           {/* SECTION 1 — CUSTOMER */}
           <Card padding="md">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-[var(--color-border-subtle)]">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-[#D4AF37]/15 text-[#93741E] dark:text-[#E2C255] flex items-center justify-center">
+                <div className="w-7 h-7 rounded-lg bg-gold-500/15 text-gold-400 flex items-center justify-center">
                   <Phone className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <h2 className="text-sm font-bold text-[var(--color-text-primary)]">
                     1. Customer Information
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-[var(--color-text-muted)]">
                     Enter Bangladesh mobile number first to auto-detect existing customers
                   </p>
                 </div>
@@ -1585,12 +1585,12 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                     }}
                     placeholder="01XXXXXXXXX"
                   />
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                  <label className="inline-flex items-center gap-2 text-xs text-[var(--color-text-secondary)] cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={whatsappSameAsPhone}
                       onChange={(e) => setWhatsappSameAsPhone(e.target.checked)}
-                      className="rounded border-slate-300 text-[#D4AF37] focus:ring-[#D4AF37]"
+                      className="rounded border-[var(--color-border-primary)] accent-gold-500"
                     />
                     Same as phone number
                   </label>
@@ -1617,21 +1617,21 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
 
           {/* SECTION 2 — MULTI-PRODUCT & VARIANT ORDER ITEMS */}
           <Card padding="md">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-4 border-b border-[var(--color-border-subtle)]">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <div className="w-7 h-7 rounded-lg bg-[var(--color-info-bg)] text-[var(--color-info-text)] flex items-center justify-center">
                   <Package className="w-4 h-4" />
                 </div>
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    <h2 className="text-sm font-bold text-[var(--color-text-primary)]">
                       2. Order Items ({lines.length})
                     </h2>
                     <Badge variant="neutral" size="xs">
                       {financials.qty} unit{financials.qty === 1 ? '' : 's'} total
                     </Badge>
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-[var(--color-text-muted)]">
                     Add one or multiple products, colors, models, or variants to this Pre-Order (max {MAX_PRE_ORDER_ITEMS})
                   </p>
                 </div>
@@ -1643,14 +1643,14 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                 size="sm"
                 onClick={handleAddLine}
                 disabled={lines.length >= MAX_PRE_ORDER_ITEMS}
-                leftIcon={<Plus className="w-3.5 h-3.5 text-[#D4AF37]" />}
+                leftIcon={<Plus className="w-3.5 h-3.5 text-gold-400" />}
               >
                 Add Another Product
               </Button>
             </div>
 
             {fieldErrors.items && (
-              <div className="mb-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+              <div className="mb-3 p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{fieldErrors.items}</span>
               </div>
@@ -1671,26 +1671,26 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                 return (
                   <div
                     key={line.itemId}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/40 p-4 space-y-4"
+                    className="rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] p-4 space-y-4"
                   >
                     {/* Line Card Header */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200/70 dark:border-slate-800">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--color-border-subtle)]">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-slate-900 dark:bg-slate-800 text-[#D4AF37] font-mono text-xs font-bold shrink-0">
+                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-gold-500 text-[#0f172b] font-mono text-xs font-bold shrink-0">
                           {idx + 1}
                         </span>
-                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate max-w-[240px] sm:max-w-xs">
+                        <span className="text-xs font-bold text-[var(--color-text-primary)] truncate max-w-[240px] sm:max-w-xs">
                           {line.productName.trim() || `Item #${idx + 1}`}
                         </span>
                         {(line.variant || line.color) && (
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          <span className="text-[11px] text-[var(--color-text-muted)] truncate">
                             ({[line.variant, line.color].filter(Boolean).join(' • ')})
                           </span>
                         )}
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 px-2 py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 tabular-nums">
+                        <span className="font-mono text-xs font-bold text-[var(--color-text-primary)] px-2 py-1 rounded-md bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] tabular-nums">
                           Line: {formatBDT(lineTotal)}
                         </span>
 
@@ -1699,7 +1699,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                           onClick={() => handleMoveLine(idx, -1)}
                           disabled={idx === 0}
                           title="Move up"
-                          className="w-7 h-7 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                          className="w-7 h-7 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed sm-btn-press"
                         >
                           <ArrowUp className="w-3.5 h-3.5" />
                         </button>
@@ -1708,7 +1708,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                           onClick={() => handleMoveLine(idx, 1)}
                           disabled={idx === lines.length - 1}
                           title="Move down"
-                          className="w-7 h-7 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                          className="w-7 h-7 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed sm-btn-press"
                         >
                           <ArrowDown className="w-3.5 h-3.5" />
                         </button>
@@ -1717,7 +1717,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                           onClick={() => handleDuplicateLine(idx)}
                           disabled={lines.length >= MAX_PRE_ORDER_ITEMS}
                           title="Duplicate item line (great for adding another color/variant)"
-                          className="h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:border-[#D4AF37] cursor-pointer disabled:opacity-35"
+                          className="h-7 px-2 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--color-text-secondary)] hover:border-gold-500/60 hover:text-[var(--color-text-primary)] cursor-pointer disabled:opacity-35 sm-btn-press"
                         >
                           <Copy className="w-3 h-3" />
                           Duplicate
@@ -1727,7 +1727,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                             type="button"
                             onClick={() => handleRequestRemoveLine(line.itemId)}
                             title="Remove item line"
-                            className="w-7 h-7 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 flex items-center justify-center hover:bg-rose-100 dark:hover:bg-rose-950/60 cursor-pointer"
+                            className="w-7 h-7 rounded-lg border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] flex items-center justify-center cursor-pointer sm-btn-press"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1737,9 +1737,9 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
 
                     {/* Optional Duplicate Detection Helper */}
                     {showDuplicateBanner && dupInfo && (
-                      <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                      <div className="p-2.5 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)] flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <GitMerge className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                          <GitMerge className="w-4 h-4 shrink-0" />
                           <span>
                             Same product/variant as <strong>Item #{dupInfo.targetIdx + 1}</strong>. Merge quantity or keep separate?
                           </span>
@@ -1771,7 +1771,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                     )}
 
                     {/* Optional Link to existing catalog product */}
-                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                    <div className="p-3 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)]">
                       <FormField
                         label="Link to Existing Catalog Product (Optional)"
                         hint={
@@ -1781,7 +1781,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                         }
                       >
                         <div className="flex items-center gap-2">
-                          <Link2 className="w-4 h-4 text-slate-400 shrink-0" />
+                          <Link2 className="w-4 h-4 text-[var(--color-text-muted)] shrink-0" />
                           <Select
                             options={productLinkOptions}
                             value={line.linkedProductId}
@@ -1794,7 +1794,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                       </FormField>
 
                       {line.linkedProductId && prodVariants.length > 0 && (
-                        <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                        <div className="mt-3 pt-3 border-t border-[var(--color-border-subtle)]">
                           <FormField label="Product Variant (Color / Model / Size)">
                             <Select
                               options={prodVariants.map((v) => {
@@ -1912,7 +1912,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                                 qty: Math.max(1, (Number(line.qty) || 1) - 1),
                               })
                             }
-                            className="w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                            className="w-9 h-9 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] flex items-center justify-center text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] cursor-pointer sm-btn-press"
                             aria-label="Decrease quantity"
                           >
                             <Minus className="w-4 h-4" />
@@ -1935,7 +1935,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                                 qty: (Number(line.qty) || 1) + 1,
                               })
                             }
-                            className="w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                            className="w-9 h-9 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] flex items-center justify-center text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] cursor-pointer sm-btn-press"
                             aria-label="Increase quantity"
                           >
                             <Plus className="w-4 h-4" />
@@ -1995,8 +1995,8 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                       >
                         <div className="flex flex-wrap items-center gap-3">
                           {line.imagePreview ? (
-                            <div className="flex items-center gap-3 p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
-                              <div className="relative w-16 h-16 rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 shrink-0">
+                            <div className="flex items-center gap-3 p-2 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)]">
+                              <div className="relative w-16 h-16 rounded-lg overflow-hidden bg-[var(--color-surface-muted)] shrink-0">
                                 <img
                                   src={
                                     line.imagePreview.startsWith('blob:')
@@ -2018,7 +2018,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                               <div className="min-w-[140px] max-w-[240px] space-y-1">
                                 {(line.uploadStatus === 'preparing' || line.uploadStatus === 'uploading') && (
                                   <>
-                                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-warning-text)]">
                                       <Loader2 className="w-3 h-3 animate-spin" />
                                       <span>
                                         {line.uploadStatus === 'preparing'
@@ -2026,16 +2026,16 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                                           : `Uploading ${line.uploadProgress}%`}
                                       </span>
                                     </div>
-                                    <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                                    <div className="w-full h-1.5 rounded-full bg-[var(--color-surface-muted)] overflow-hidden">
                                       <div
-                                        className="h-full bg-[#D4AF37] transition-all duration-150"
+                                        className="h-full bg-gold-500 transition-all duration-150"
                                         style={{ width: `${Math.max(8, line.uploadProgress)}%` }}
                                       />
                                     </div>
                                   </>
                                 )}
                                 {line.uploadStatus === 'done' && (
-                                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-success-text)]">
                                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                                     <span>
                                       {line.fallbackUsed
@@ -2048,7 +2048,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                                 )}
                                 {line.uploadStatus === 'failed' && (
                                   <div className="space-y-1">
-                                    <div className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 truncate">
+                                    <div className="text-[11px] font-semibold text-[var(--color-danger-text)] truncate">
                                       Failed ({line.uploadErrorCode || 'error'})
                                     </div>
                                     <div className="flex items-center gap-1.5">
@@ -2056,7 +2056,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                                         <button
                                           type="button"
                                           onClick={() => void startLineBackgroundUpload(line.itemId, line.imageFile!)}
-                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 text-[10px] font-bold hover:bg-amber-200 cursor-pointer"
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] text-[10px] font-bold cursor-pointer"
                                         >
                                           <RotateCcw className="w-2.5 h-2.5" />
                                           Retry
@@ -2065,7 +2065,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => handleClearLineImage(line.itemId)}
-                                        className="px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 text-[10px] font-bold hover:bg-rose-200 cursor-pointer"
+                                        className="px-2 py-0.5 rounded bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] text-[10px] font-bold cursor-pointer"
                                       >
                                         Remove
                                       </button>
@@ -2073,15 +2073,15 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                                   </div>
                                 )}
                                 {line.imageFile && (
-                                  <div className="text-[10px] text-slate-400 truncate">
+                                  <div className="text-[10px] text-[var(--color-text-muted)] truncate">
                                     {line.imageFile.name}
                                   </div>
                                 )}
                               </div>
                             </div>
                           ) : (
-                            <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-[#D4AF37] text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition-colors">
-                              <ImagePlus className="w-4 h-4 text-[#D4AF37]" />
+                            <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-[var(--color-border-primary)] bg-[var(--color-surface-card)] hover:border-gold-500 text-xs font-semibold text-[var(--color-text-primary)] cursor-pointer transition-colors">
+                              <ImagePlus className="w-4 h-4 text-gold-400" />
                               Upload Photo
                               <input
                                 type="file"
@@ -2102,9 +2102,9 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                 type="button"
                 onClick={handleAddLine}
                 disabled={lines.length >= MAX_PRE_ORDER_ITEMS}
-                className="w-full py-2.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-[#D4AF37] bg-slate-50/70 dark:bg-slate-950/30 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                className="w-full py-2.5 rounded-xl border border-dashed border-[var(--color-border-primary)] hover:border-gold-500 bg-[var(--color-surface-muted)] text-xs font-semibold text-[var(--color-text-primary)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 sm-btn-press"
               >
-                <Plus className="w-4 h-4 text-[#D4AF37]" />
+                <Plus className="w-4 h-4 text-gold-400" />
                 Add Another Product or Variant ({lines.length}/{MAX_PRE_ORDER_ITEMS})
               </button>
             </div>
@@ -2112,16 +2112,16 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
 
           {/* SECTION 3 — ORDER CHARGES & TOTALS */}
           <Card padding="md">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-[var(--color-border-subtle)]">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <div className="w-7 h-7 rounded-lg bg-[var(--color-success-bg)] text-[var(--color-success-text)] flex items-center justify-center">
                   <Wallet className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <h2 className="text-sm font-bold text-[var(--color-text-primary)]">
                     3. Order Charges &amp; Totals
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-[var(--color-text-muted)]">
                     Order-level shipping estimate, customer delivery charge, and discount across all {lines.length} line item(s)
                   </p>
                 </div>
@@ -2170,37 +2170,37 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
               </FormField>
             </div>
 
-            <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            <div className="mt-4 pt-4 border-t border-[var(--color-border-subtle)] grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="p-2.5 rounded-lg bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)]">
+                <span className="text-[11px] font-medium text-[var(--color-text-muted)]">
                   Items Subtotal ({financials.qty} pcs)
                 </span>
-                <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                <div className="text-sm font-bold font-mono tabular-nums text-[var(--color-text-primary)] mt-0.5">
                   {formatBDT(financials.subtotal)}
                 </div>
               </div>
-              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              <div className="p-2.5 rounded-lg bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)]">
+                <span className="text-[11px] font-medium text-[var(--color-text-muted)]">
                   Total Amount
                 </span>
-                <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                <div className="text-sm font-bold font-mono tabular-nums text-[var(--color-text-primary)] mt-0.5">
                   {formatBDT(financials.totalAmount)}
                 </div>
               </div>
-              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              <div className="p-2.5 rounded-lg bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)]">
+                <span className="text-[11px] font-medium text-[var(--color-text-muted)]">
                   Remaining Due
                 </span>
-                <div className="text-sm font-bold font-mono tabular-nums text-amber-700 dark:text-amber-400 mt-0.5">
+                <div className="text-sm font-bold font-mono tabular-nums text-[var(--color-warning-text)] mt-0.5">
                   {formatBDT(financials.dueAmount)}
                 </div>
               </div>
               {canViewProfit && (
-                <div className="p-2.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/70">
-                  <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                <div className="p-2.5 rounded-lg bg-[var(--color-success-bg)] border border-[var(--color-success-border)]">
+                  <span className="text-[11px] font-medium text-[var(--color-success-text)]">
                     Expected Profit
                   </span>
-                  <div className="text-sm font-bold font-mono tabular-nums text-emerald-800 dark:text-emerald-200 mt-0.5">
+                  <div className="text-sm font-bold font-mono tabular-nums text-[var(--color-success-text)] mt-0.5">
                     {formatBDT(financials.expectedProfit)}{' '}
                     <span className="text-xs font-semibold">
                       ({financials.expectedProfitPercent}%)
@@ -2213,16 +2213,16 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
 
           {/* SECTION 4 — ADVANCE PAYMENT */}
           <Card padding="md">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-[var(--color-border-subtle)]">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                <div className="w-7 h-7 rounded-lg bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] flex items-center justify-center">
                   <CreditCard className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <h2 className="text-sm font-bold text-[var(--color-text-primary)]">
                     4. Advance Payment
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-[var(--color-text-muted)]">
                     Recorded as a customer deposit liability — never booked as sales revenue until fulfillment
                   </p>
                 </div>
@@ -2305,8 +2305,8 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                   >
                     <div className="flex flex-wrap items-center gap-3">
                       {receiptPreview ? (
-                        <div className="flex items-center gap-3 p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
-                          <div className="relative w-16 h-16 rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 shrink-0">
+                        <div className="flex items-center gap-3 p-2 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)]">
+                          <div className="relative w-16 h-16 rounded-lg overflow-hidden bg-[var(--color-surface-muted)] shrink-0">
                             <img
                               src={receiptPreview}
                               alt="Receipt preview"
@@ -2324,7 +2324,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                           <div className="min-w-[140px] max-w-[240px] space-y-1">
                             {(receiptUploadStatus === 'preparing' || receiptUploadStatus === 'uploading') && (
                               <>
-                                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-warning-text)]">
                                   <Loader2 className="w-3 h-3 animate-spin" />
                                   <span>
                                     {receiptUploadStatus === 'preparing'
@@ -2332,16 +2332,16 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                                       : `Uploading ${receiptUploadProgress}%`}
                                   </span>
                                 </div>
-                                <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                                <div className="w-full h-1.5 rounded-full bg-[var(--color-surface-muted)] overflow-hidden">
                                   <div
-                                    className="h-full bg-[#D4AF37] transition-all duration-150"
+                                    className="h-full bg-gold-500 transition-all duration-150"
                                     style={{ width: `${Math.max(8, receiptUploadProgress)}%` }}
                                   />
                                 </div>
                               </>
                             )}
                             {receiptUploadStatus === 'done' && (
-                              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-success-text)]">
                                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                                 <span>
                                   {receiptFallbackUsed
@@ -2354,7 +2354,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                             )}
                             {receiptUploadStatus === 'failed' && (
                               <div className="space-y-1">
-                                <div className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                                <div className="text-[11px] font-semibold text-[var(--color-danger-text)]">
                                   Failed ({receiptUploadErrorCode || 'error'}): {receiptUploadError}
                                 </div>
                                 <div className="flex items-center gap-1.5">
@@ -2362,7 +2362,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => void startReceiptBackgroundUpload(receiptFile)}
-                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 text-[10px] font-bold cursor-pointer"
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] text-[10px] font-bold cursor-pointer"
                                     >
                                       <RotateCcw className="w-2.5 h-2.5" />
                                       Retry
@@ -2371,7 +2371,7 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={handleClearReceipt}
-                                    className="px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 text-[10px] font-bold cursor-pointer"
+                                    className="px-2 py-0.5 rounded bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] text-[10px] font-bold cursor-pointer"
                                   >
                                     Remove
                                   </button>
@@ -2379,15 +2379,15 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                               </div>
                             )}
                             {receiptFile && (
-                              <div className="text-[10px] text-slate-400 truncate">
+                              <div className="text-[10px] text-[var(--color-text-muted)] truncate">
                                 {receiptFile.name}
                               </div>
                             )}
                           </div>
                         </div>
                       ) : (
-                        <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-[#D4AF37] text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
-                          <Receipt className="w-4 h-4 text-[#D4AF37]" />
+                        <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-dashed border-[var(--color-border-primary)] hover:border-gold-500 text-xs font-semibold text-[var(--color-text-primary)] cursor-pointer transition-colors">
+                          <Receipt className="w-4 h-4 text-gold-400" />
                           Attach Receipt Image
                           <input
                             type="file"
@@ -2402,18 +2402,18 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
 
                   {canAutoVerifyCash ? (
                     <div className="sm:col-span-2">
-                      <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer select-none">
+                      <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--color-text-primary)] cursor-pointer select-none">
                         <input
                           type="checkbox"
                           checked={autoVerifyAdvance}
                           onChange={(e) => setAutoVerifyAdvance(e.target.checked)}
-                          className="rounded border-slate-300 text-[#D4AF37] focus:ring-[#D4AF37]"
+                          className="rounded border-[var(--color-border-primary)] accent-gold-500"
                         />
                         Auto-verify Cash advance immediately (Admin / Super Admin only — reduces Remaining Due right away)
                       </label>
                     </div>
                   ) : (
-                    <div className="sm:col-span-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2">
+                    <div className="sm:col-span-2 p-2.5 rounded-lg bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)] flex items-center gap-2">
                       <AlertCircle className="w-4 h-4 shrink-0" />
                       {paymentMethod !== 'Cash' ? (
                         <span>
@@ -2427,8 +2427,8 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                     </div>
                   )}
                   {initDuplicateNeedsOverride && isAdminActor && (
-                    <div className="sm:col-span-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 space-y-2">
-                      <div className="flex items-center gap-2 text-xs font-bold text-rose-800 dark:text-rose-200">
+                    <div className="sm:col-span-2 p-3 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] space-y-2">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-danger-text)]">
                         <AlertCircle className="w-4 h-4 shrink-0" />
                         Pending Duplicate Transaction ID Detected — Admin Override Required
                       </div>
@@ -2455,16 +2455,16 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
 
           {/* SECTION 5 — SUPPLIER & DATES */}
           <Card padding="md">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-[var(--color-border-subtle)]">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center">
+                <div className="w-7 h-7 rounded-lg bg-violet-500/15 text-violet-400 flex items-center justify-center">
                   <Calendar className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <h2 className="text-sm font-bold text-[var(--color-text-primary)]">
                     5. Supplier, Dates &amp; Notes
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-[var(--color-text-muted)]">
                     Assign supplier, procurement reference, expected arrival, and sub-brand
                   </p>
                 </div>
@@ -2578,9 +2578,9 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
 
         {/* RIGHT COLUMN (~30%) — STICKY LIVE ORDER SUMMARY */}
         <div className="xl:col-span-4 xl:sticky xl:top-4 space-y-4">
-          <Card padding="md" className="border-slate-200 dark:border-slate-800">
-            <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 font-display">
+          <Card padding="md" className="border-[var(--color-border-primary)]">
+            <div className="flex items-center justify-between pb-3 mb-3 border-b border-[var(--color-border-subtle)]">
+              <h3 className="text-sm font-bold text-[var(--color-text-primary)] font-display">
                 Order Summary
               </h3>
               <SubBrandBadge subBrand={subBrand} subBrands={subBrands} />
@@ -2588,16 +2588,16 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
 
             <div className="space-y-3 text-xs">
               <div className="flex items-start justify-between gap-3">
-                <span className="text-slate-500 dark:text-slate-400">Starting Status</span>
+                <span className="text-[var(--color-text-muted)]">Starting Status</span>
                 <PreOrderStatusBadge status={startStatus} size="xs" />
               </div>
 
               <div className="flex items-start justify-between gap-3">
-                <span className="text-slate-500 dark:text-slate-400">Customer</span>
-                <div className="text-right font-medium text-slate-900 dark:text-slate-100 truncate max-w-[60%]">
+                <span className="text-[var(--color-text-muted)]">Customer</span>
+                <div className="text-right font-medium text-[var(--color-text-primary)] truncate max-w-[60%]">
                   {customerName.trim() || 'Not entered'}
                   {isValidBdPhone(customerPhone) && (
-                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    <div className="text-[11px] font-mono text-[var(--color-text-muted)]">
                       {normalizeBdPhone(customerPhone)}
                     </div>
                   )}
@@ -2605,8 +2605,8 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
               </div>
 
               {/* Line Items Breakdown */}
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="pt-2 border-t border-[var(--color-border-subtle)] space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                   <span>Items ({lines.length})</span>
                   <span>{financials.qty} pcs</span>
                 </div>
@@ -2618,20 +2618,20 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                     return (
                       <div
                         key={line.itemId}
-                        className="flex items-start justify-between gap-2 py-1.5 px-2 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800/80"
+                        className="flex items-start justify-between gap-2 py-1.5 px-2 rounded-lg bg-[var(--color-surface-muted)] border border-[var(--color-border-subtle)]"
                       >
                         <div className="min-w-0">
-                          <div className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                          <div className="font-medium text-[var(--color-text-primary)] truncate">
                             {idx + 1}. {line.productName.trim() || 'Untitled item'}
                           </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                          <div className="text-[10px] text-[var(--color-text-muted)] truncate">
                             {line.qty} × {formatBDT(Number(line.sellingUnitPrice) || 0)}
                             {line.variant || line.color
                               ? ` • ${[line.variant, line.color].filter(Boolean).join(' / ')}`
                               : ''}
                           </div>
                         </div>
-                        <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 shrink-0 tabular-nums">
+                        <span className="font-mono font-semibold text-[var(--color-text-primary)] shrink-0 tabular-nums">
                           {formatBDT(lt)}
                         </span>
                       </div>
@@ -2640,66 +2640,66 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2 tabular-nums">
-                <div className="flex justify-between text-slate-600 dark:text-slate-300">
+              <div className="pt-3 border-t border-[var(--color-border-subtle)] space-y-2 tabular-nums">
+                <div className="flex justify-between text-[var(--color-text-secondary)]">
                   <span>Subtotal ({financials.qty} pcs)</span>
                   <span className="font-mono font-semibold">
                     {formatBDT(financials.subtotal)}
                   </span>
                 </div>
-                <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                <div className="flex justify-between text-[var(--color-text-secondary)]">
                   <span>Delivery Charge</span>
                   <span className="font-mono">{formatBDT(financials.deliveryCharge)}</span>
                 </div>
-                <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                <div className="flex justify-between text-[var(--color-text-secondary)]">
                   <span>Discount</span>
-                  <span className="font-mono text-rose-600 dark:text-rose-400">
+                  <span className="font-mono text-[var(--color-danger-text)]">
                     -{formatBDT(financials.discount)}
                   </span>
                 </div>
 
-                <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between items-baseline">
-                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <div className="pt-2 border-t border-[var(--color-border-primary)] flex justify-between items-baseline">
+                  <span className="text-sm font-bold text-[var(--color-text-primary)]">
                     Total Amount
                   </span>
-                  <span className="text-base font-bold font-mono text-slate-900 dark:text-slate-100">
+                  <span className="text-base font-bold font-mono text-[var(--color-text-primary)]">
                     {formatBDT(financials.totalAmount)}
                   </span>
                 </div>
 
-                <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                <div className="flex justify-between text-[var(--color-text-secondary)]">
                   <span>
                     Advance ({shouldVerify ? 'Verified' : parsedAdvance > 0 ? 'Pending Verify' : 'None'})
                   </span>
-                  <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                  <span className="font-mono font-semibold text-[var(--color-success-text)]">
                     {formatBDT(parsedAdvance)}
                   </span>
                 </div>
 
-                <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/70 flex justify-between items-center">
-                  <span className="font-semibold text-amber-900 dark:text-amber-300">
+                <div className="p-2.5 rounded-lg bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] flex justify-between items-center">
+                  <span className="font-semibold text-[var(--color-warning-text)]">
                     Remaining Due
                   </span>
-                  <span className="text-sm font-bold font-mono text-amber-800 dark:text-amber-200">
+                  <span className="text-sm font-bold font-mono text-[var(--color-warning-text)]">
                     {formatBDT(financials.dueAmount)}
                   </span>
                 </div>
               </div>
 
               {canViewProfit && (
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5 tabular-nums">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <div className="pt-3 border-t border-[var(--color-border-subtle)] space-y-1.5 tabular-nums">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                     Profitability (Restricted)
                   </div>
-                  <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                  <div className="flex justify-between text-[var(--color-text-secondary)]">
                     <span>China Cost ({financials.qty} units)</span>
                     <span className="font-mono">{formatBDT(totalChinaProductCost)}</span>
                   </div>
-                  <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                  <div className="flex justify-between text-[var(--color-text-secondary)]">
                     <span>Import Shipping</span>
                     <span className="font-mono">{formatBDT(parsedShipping || 0)}</span>
                   </div>
-                  <div className="flex justify-between font-bold text-emerald-700 dark:text-emerald-400 pt-1">
+                  <div className="flex justify-between font-bold text-[var(--color-success-text)] pt-1">
                     <span>Expected Profit</span>
                     <span className="font-mono">
                       {formatBDT(financials.expectedProfit)} ({financials.expectedProfitPercent}%)
@@ -2713,24 +2713,24 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
       </div>
 
       {/* Sticky Bottom Action Bar */}
-      <div className="sticky bottom-0 z-30 -mx-4 md:-mx-6 lg:-mx-8 px-4 md:px-6 lg:px-8 py-3.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shadow-lg">
-        <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+      <div className="sticky bottom-0 z-30 -mx-4 md:-mx-6 lg:-mx-8 px-4 md:px-6 lg:px-8 py-3.5 bg-[var(--color-surface-card)] backdrop-blur-md border-t border-[var(--color-border-primary)] flex flex-wrap items-center justify-between gap-3 shadow-lg">
+        <div className="flex items-center gap-3 text-xs text-[var(--color-text-muted)]">
           {submitStatusText ? (
             <div className="flex items-center gap-2.5">
-              <span className="font-medium text-[#93741E] dark:text-[#E2C255]">
+              <span className="font-medium text-gold-400">
                 {submitStatusText}
               </span>
               {submitWaitPercent > 0 && submitWaitPercent < 100 && (
-                <div className="w-28 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                <div className="w-28 h-1.5 rounded-full bg-[var(--color-surface-muted)] overflow-hidden">
                   <div
-                    className="h-full bg-[#D4AF37] transition-all duration-150"
+                    className="h-full bg-gold-500 transition-all duration-150"
                     style={{ width: `${submitWaitPercent}%` }}
                   />
                 </div>
               )}
             </div>
           ) : isDirty ? (
-            <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-medium">
+            <span className="inline-flex items-center gap-1.5 text-[var(--color-warning-text)] font-medium">
               <span className="w-2 h-2 rounded-full bg-amber-500" />
               Unsaved changes ({lines.length} item{lines.length === 1 ? '' : 's'})
             </span>
@@ -2819,8 +2819,8 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
         }
       >
         <div className="space-y-4">
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 pb-2 border-b border-slate-100 dark:border-slate-800">
-            <Building2 className="w-4 h-4 text-[#D4AF37]" />
+          <div className="flex items-center gap-2 text-xs text-[var(--color-text-muted)] pb-2 border-b border-[var(--color-border-subtle)]">
+            <Building2 className="w-4 h-4 text-gold-400" />
             Reusable across Inventory &amp; Pre-Order procurement
           </div>
           <FormField label="Supplier Name" required>

@@ -350,13 +350,13 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 sm-page-enter">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight">
+          <h1 className="text-xl font-bold text-[var(--color-text-primary)] font-display tracking-tight">
             Shipment Tracking
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
             Track China orders, international air/sea freight, customs clearance, arrival ETAs, and batch logistics updates.
           </p>
         </div>
@@ -372,14 +372,14 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
               Batch Update ({selectedOrdersList.length})
             </Button>
           )}
-          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-900">
+          <div className="inline-flex rounded-xl border border-[var(--color-border-primary)] p-0.5 bg-[var(--color-surface-muted)]">
             <button
               type="button"
               onClick={() => setViewMode('kanban')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors sm-btn-press ${
                 viewMode === 'kanban'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-500'
+                  ? 'bg-gold-500 text-[#0f172b] shadow-xs'
+                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
               }`}
             >
               <Kanban className="w-3.5 h-3.5" /> Board
@@ -387,10 +387,10 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('table')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors sm-btn-press ${
                 viewMode === 'table'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-500'
+                  ? 'bg-gold-500 text-[#0f172b] shadow-xs'
+                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
               }`}
             >
               <List className="w-3.5 h-3.5" /> Table
@@ -410,64 +410,64 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
 
       {/* 5 Summary Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 tabular-nums">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">
+        <div className="sm-glass-card rounded-xl p-3.5">
+          <div className="text-[11px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
             In China
           </div>
-          <div className="text-xl font-mono font-bold text-slate-900 dark:text-slate-100 mt-1">
+          <div className="text-xl font-mono font-bold text-[var(--color-text-primary)] mt-1">
             {summary.inChina}
           </div>
-          <div className="text-[11px] text-slate-400">Ordered / China WH</div>
+          <div className="text-[11px] text-[var(--color-text-muted)]">Ordered / China WH</div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">
+        <div className="sm-glass-card rounded-xl p-3.5">
+          <div className="text-[11px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
             In Transit
           </div>
-          <div className="text-xl font-mono font-bold text-indigo-700 dark:text-indigo-400 mt-1">
+          <div className="text-xl font-mono font-bold text-[var(--color-info-text)] mt-1">
             {summary.inTransit}
           </div>
-          <div className="text-[11px] text-slate-400">International Shipment</div>
+          <div className="text-[11px] text-[var(--color-text-muted)]">International Shipment</div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">
+        <div className="sm-glass-card rounded-xl p-3.5">
+          <div className="text-[11px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
             At Customs
           </div>
-          <div className="text-xl font-mono font-bold text-amber-700 dark:text-amber-400 mt-1">
+          <div className="text-xl font-mono font-bold text-[var(--color-warning-text)] mt-1">
             {summary.atCustoms}
           </div>
-          <div className="text-[11px] text-slate-400">Customs Clearance</div>
+          <div className="text-[11px] text-[var(--color-text-muted)]">Customs Clearance</div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">
+        <div className="sm-glass-card rounded-xl p-3.5">
+          <div className="text-[11px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
             Arrived BD
           </div>
-          <div className="text-xl font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-1">
+          <div className="text-xl font-mono font-bold text-[var(--color-success-text)] mt-1">
             {summary.arrived}
           </div>
-          <div className="text-[11px] text-slate-400">Arrived in Bangladesh</div>
+          <div className="text-[11px] text-[var(--color-text-muted)]">Arrived in Bangladesh</div>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/50 rounded-xl p-3.5">
-          <div className="text-[11px] font-semibold text-rose-500 uppercase tracking-wide">
+        <div className="sm-glass-card border-[var(--color-danger-border)] rounded-xl p-3.5">
+          <div className="text-[11px] font-semibold text-[var(--color-danger-text)] uppercase tracking-wide">
             Delayed
           </div>
-          <div className="text-xl font-mono font-bold text-rose-600 dark:text-rose-400 mt-1">
+          <div className="text-xl font-mono font-bold text-[var(--color-danger-text)] mt-1">
             {summary.delayed}
           </div>
-          <div className="text-[11px] text-slate-400">Overdue or pushed ETA</div>
+          <div className="text-[11px] text-[var(--color-text-muted)]">Overdue or pushed ETA</div>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+      <div className="sm-glass-card rounded-2xl p-4 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
           <div className="relative lg:col-span-2">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[var(--color-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search PO#, Tracking No, Supplier Order ID, Product..."
-              className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+              className="w-full h-9 pl-9 pr-3 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-input-bg)] text-xs text-[var(--color-text-primary)] placeholder:text-[var(--color-placeholder)] focus:outline-none focus:border-gold-500 focus:ring-2 focus:ring-gold-500/20"
             />
           </div>
 
@@ -518,7 +518,7 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <span className="text-slate-400">ETA From:</span>
+            <span className="text-[var(--color-text-muted)]">ETA From:</span>
             <Input
               type="date"
               value={etaFrom}
@@ -528,7 +528,7 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <span className="text-slate-400">To:</span>
+            <span className="text-[var(--color-text-muted)]">To:</span>
             <Input
               type="date"
               value={etaTo}
@@ -537,14 +537,14 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
             />
           </div>
 
-          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer select-none">
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] transition-colors cursor-pointer select-none">
             <input
               type="checkbox"
               checked={delayedOnly}
               onChange={(e) => setDelayedOnly(e.target.checked)}
-              className="rounded border-slate-300 text-[#D4AF37]"
+              className="rounded border-[var(--color-border-primary)] accent-gold-500"
             />
-            <span className="font-semibold text-rose-600 dark:text-rose-400">Delayed Only</span>
+            <span className="font-semibold text-[var(--color-danger-text)]">Delayed Only</span>
           </label>
 
           {(supplierFilter !== 'ALL' ||
@@ -596,19 +596,19 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
             return (
               <div
                 key={stage}
-                className="bg-slate-50/80 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-2.5 space-y-2.5 min-h-[260px]"
+                className="bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-2xl p-2.5 space-y-2.5 min-h-[260px]"
               >
                 <div className="flex items-center justify-between px-1.5 pt-1">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                  <span className="text-xs font-bold text-[var(--color-text-primary)] truncate">
                     {stage}
                   </span>
-                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200">
+                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)]">
                     {stageItems.length}
                   </span>
                 </div>
 
                 {stageItems.length === 0 ? (
-                  <div className="p-4 text-center text-[11px] text-slate-400 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
+                  <div className="p-4 text-center text-[11px] text-[var(--color-text-muted)] border border-dashed border-[var(--color-border-primary)] rounded-xl">
                     Empty
                   </div>
                 ) : (
@@ -627,10 +627,10 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
                         <div
                           key={ord.id}
                           onClick={() => setDrawerOrderId(ord.id)}
-                          className={`bg-white dark:bg-slate-900 border rounded-xl p-3 space-y-2 cursor-pointer transition-all hover:border-[#D4AF37]/80 ${
+                          className={`sm-glass-card border rounded-xl p-3 space-y-2 cursor-pointer transition-all hover:border-gold-500/70 sm-btn-press ${
                             checked
-                              ? 'border-[#D4AF37] ring-1 ring-[#D4AF37]/30'
-                              : 'border-slate-200 dark:border-slate-800'
+                              ? 'border-gold-500 ring-1 ring-gold-500/30'
+                              : 'border-[var(--color-border-primary)]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -641,26 +641,26 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
                                   checked={checked}
                                   onClick={(e) => e.stopPropagation()}
                                   onChange={() => toggleSelect(ord.id)}
-                                  className="rounded border-slate-300 text-[#D4AF37]"
+                                  className="rounded border-[var(--color-border-primary)] accent-gold-500"
                                 />
                               )}
-                              <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
+                              <span className="font-mono text-xs font-bold text-gold-400">
                                 {ord.preOrderNumber}
                               </span>
                             </div>
-                            <span className="text-[10px] font-mono font-semibold text-slate-500">
+                            <span className="text-[10px] font-mono font-semibold text-[var(--color-text-muted)]">
                               {orderItems.length > 1 ? `${orderItems.length} items · ` : ''}
                               Qty {totalQty}
                             </span>
                           </div>
 
-                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 line-clamp-2">
+                          <div className="text-xs font-semibold text-[var(--color-text-primary)] line-clamp-2">
                             {formatPreOrderProductLabel(ord)}
                           </div>
 
-                          <div className="text-[11px] text-slate-500 space-y-0.5">
+                          <div className="text-[11px] text-[var(--color-text-muted)] space-y-0.5">
                             <div className="truncate">
-                              Supplier: <span className="text-slate-700 dark:text-slate-300">{ord.supplierName || '—'}</span>
+                              Supplier: <span className="text-[var(--color-text-secondary)]">{ord.supplierName || '—'}</span>
                             </div>
                             <div className="truncate font-mono">
                               Track: {ord.trackingNumber || 'Pending'}
@@ -670,7 +670,7 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
                             </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center justify-between gap-1 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px]">
+                          <div className="flex flex-wrap items-center justify-between gap-1 pt-1.5 border-t border-[var(--color-border-subtle)] text-[10px]">
                             <Badge
                               variant={
                                 ord.customsStatus === 'Cleared'
@@ -700,10 +700,10 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
         </div>
       ) : (
         /* TABLE VIEW */
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+        <div className="sm-glass-card rounded-2xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 dark:bg-slate-950 text-slate-500 border-b border-slate-200 dark:border-slate-800">
+              <thead className="bg-[var(--color-table-header-bg)] text-[var(--color-table-header-text)] border-b border-[var(--color-border-primary)]">
                 <tr>
                   {canBatchAction && (
                     <th className="px-3 py-3 w-8">
@@ -720,7 +720,7 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
                             setSelectedIds(new Set());
                           }
                         }}
-                        className="rounded border-slate-300 text-[#D4AF37]"
+                        className="rounded border-[var(--color-border-primary)] accent-gold-500"
                       />
                     </th>
                   )}
@@ -735,7 +735,7 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
                   <th className="px-3.5 py-3 font-semibold">Stage</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
+              <tbody className="divide-y divide-[var(--color-border-subtle)] tabular-nums">
                 {filteredOrders.map((ord) => {
                   const etaBadge = getDaysDeltaBadge(
                     ord.estimatedDeliveryDate,
@@ -747,7 +747,7 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
                     <tr
                       key={ord.id}
                       onClick={() => setDrawerOrderId(ord.id)}
-                      className="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+                      className="hover:bg-[var(--color-table-row-hover)] cursor-pointer transition-colors"
                     >
                       {canBatchAction && (
                         <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
@@ -755,11 +755,11 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleSelect(ord.id)}
-                            className="rounded border-slate-300 text-[#D4AF37]"
+                            className="rounded border-[var(--color-border-primary)] accent-gold-500"
                           />
                         </td>
                       )}
-                      <td className="px-3.5 py-3 font-mono font-bold text-slate-900 dark:text-slate-100">
+                      <td className="px-3.5 py-3 font-mono font-bold text-gold-400">
                         {ord.preOrderNumber}
                       </td>
                       <td className="px-3.5 py-3">
@@ -769,10 +769,10 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
                             ord.totalQty ?? orderItems.reduce((s, it) => s + it.qty, 0);
                           return (
                             <>
-                              <div className="font-medium text-slate-900 dark:text-slate-100 max-w-[220px] truncate">
+                              <div className="font-medium text-[var(--color-text-primary)] max-w-[220px] truncate">
                                 {formatPreOrderProductLabel(ord)}
                               </div>
-                              <div className="text-[11px] text-slate-400">
+                              <div className="text-[11px] text-[var(--color-text-muted)]">
                                 {orderItems.length > 1
                                   ? `${orderItems.length} items · Qty ${totalQty}`
                                   : `Qty ${totalQty}`}
@@ -781,15 +781,15 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
                           );
                         })()}
                       </td>
-                      <td className="px-3.5 py-3">{ord.supplierName || '—'}</td>
+                      <td className="px-3.5 py-3 text-[var(--color-text-secondary)]">{ord.supplierName || '—'}</td>
                       <td className="px-3.5 py-3">
-                        <div className="font-medium">{ord.freightForwarder || ord.courier || '—'}</div>
-                        <div className="text-[11px] text-slate-400">{ord.shippingMethod || '—'}</div>
+                        <div className="font-medium text-[var(--color-text-primary)]">{ord.freightForwarder || ord.courier || '—'}</div>
+                        <div className="text-[11px] text-[var(--color-text-muted)]">{ord.shippingMethod || '—'}</div>
                       </td>
-                      <td className="px-3.5 py-3 font-mono">{ord.trackingNumber || '—'}</td>
-                      <td className="px-3.5 py-3 font-mono">{ord.shippedFromChinaAt || '—'}</td>
+                      <td className="px-3.5 py-3 font-mono text-[var(--color-text-secondary)]">{ord.trackingNumber || '—'}</td>
+                      <td className="px-3.5 py-3 font-mono text-[var(--color-text-secondary)]">{ord.shippedFromChinaAt || '—'}</td>
                       <td className="px-3.5 py-3">
-                        <div className="font-mono">{ord.estimatedDeliveryDate || '—'}</div>
+                        <div className="font-mono text-[var(--color-text-secondary)]">{ord.estimatedDeliveryDate || '—'}</div>
                         {etaBadge && (
                           <Badge variant={etaBadge.variant} size="xs">
                             {etaBadge.label}
@@ -831,11 +831,11 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
         size="md"
       >
         <form onSubmit={handleBatchSubmit} className="space-y-4">
-          <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)]">
             {selectedOrdersList.map((o) => (
               <span
                 key={o.id}
-                className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[11px] font-bold"
+                className="px-2 py-0.5 rounded bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] font-mono text-[11px] font-bold text-gold-400"
               >
                 {o.preOrderNumber}
               </span>
@@ -922,7 +922,7 @@ export const ShipmentTrackingView: React.FC<ShipmentTrackingViewProps> = ({
             </FormField>
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex justify-end gap-2 pt-3 border-t border-[var(--color-border-subtle)]">
             <Button
               type="button"
               variant="secondary"

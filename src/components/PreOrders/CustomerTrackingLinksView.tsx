@@ -481,13 +481,13 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
   if (!canView) {
     return (
       <Card padding="lg" className="max-w-xl mx-auto mt-8 text-center">
-        <div className="w-12 h-12 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto mb-3">
+        <div className="w-12 h-12 rounded-xl bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] flex items-center justify-center mx-auto mb-3">
           <Lock className="w-5 h-5" />
         </div>
-        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+        <h3 className="text-base font-bold text-[var(--color-text-primary)]">
           Access Restricted
         </h3>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-sm text-[var(--color-text-muted)] mt-1">
           Your role does not have permission to view Pre-Order Customer Tracking Links.
         </p>
       </Card>
@@ -495,15 +495,15 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 sm-page-enter">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-            <Link2 className="w-5 h-5 text-[#D4AF37]" />
+          <h1 className="text-xl font-bold text-[var(--color-text-primary)] tracking-tight flex items-center gap-2">
+            <Link2 className="w-5 h-5 text-gold-400" />
             Customer Tracking Links
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
             Manage secret 256-bit customer portal links, QR codes, courier visibility, and link expiry.
           </p>
         </div>
@@ -516,7 +516,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
                 variant="secondary"
                 size="sm"
                 isLoading={bulkGenerating}
-                leftIcon={<Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />}
+                leftIcon={<Sparkles className="w-3.5 h-3.5 text-gold-400" />}
                 onClick={() => setPendingBulkAction('generate')}
               >
                 Generate links for existing pre-orders
@@ -547,7 +547,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
 
       {/* Warning if publicAppUrl not configured */}
       {!baseUrlValid && (
-        <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-800 dark:text-rose-200">
+        <div className="p-3.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--color-danger-text)]">
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <div>
@@ -565,7 +565,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
       )}
 
       {indexNotice && (
-        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200">
+        <div className="p-3 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)]">
           {indexNotice}
         </div>
       )}
@@ -617,7 +617,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <tr className="border-b border-[var(--color-border-primary)] bg-[var(--color-table-header-bg)] text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                 <th className="py-3 px-4">Order</th>
                 <th className="py-3 px-4">Customer &amp; Product</th>
                 <th className="py-3 px-4">Order Status</th>
@@ -625,7 +625,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            <tbody className="divide-y divide-[var(--color-border-subtle)] text-xs">
               {loading ? (
                 Array.from({ length: 6 }).map((_, i) => (
                   <tr key={i}>
@@ -636,7 +636,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
                 ))
               ) : filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-500">
+                  <td colSpan={5} className="py-12 text-center text-[var(--color-text-muted)]">
                     No pre-orders match your current filters.
                   </td>
                 </tr>
@@ -655,32 +655,32 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
                   return (
                     <tr
                       key={order.id}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-900/50 transition-colors"
+                      className="hover:bg-[var(--color-table-row-hover)] transition-colors"
                     >
                       <td className="py-3 px-4 align-top whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => setDrawerOrderId(order.id)}
-                          className="font-mono font-bold text-[#93741E] dark:text-[#E2C255] hover:underline cursor-pointer"
+                          className="font-mono font-bold text-gold-400 hover:underline cursor-pointer"
                         >
                           {order.preOrderNumber}
                         </button>
                         <div className="flex items-center gap-1.5 mt-1">
                           <SubBrandBadge subBrand={order.subBrand} subBrands={subBrands} />
-                          <span className="text-[11px] font-mono text-slate-400">
+                          <span className="text-[11px] font-mono text-[var(--color-text-muted)]">
                             {order.orderDate || ''}
                           </span>
                         </div>
                       </td>
 
                       <td className="py-3 px-4 align-top">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                        <div className="font-semibold text-[var(--color-text-primary)]">
                           {order.customerName}
                         </div>
-                        <div className="text-[11px] font-mono text-slate-500">
+                        <div className="text-[11px] font-mono text-[var(--color-text-muted)]">
                           {order.customerPhone}
                         </div>
-                        <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-1">
+                        <div className="text-[11px] text-[var(--color-text-secondary)] mt-0.5 line-clamp-1">
                           {formatPreOrderProductLabel(order)} &times;
                           {order.totalQty ??
                             normalizePreOrderItems(order).reduce((s, it) => s + it.qty, 0)}
@@ -689,7 +689,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
 
                       <td className="py-3 px-4 align-top">
                         <PreOrderStatusBadge status={order.status} size="xs" />
-                        <div className="text-[11px] text-slate-400 mt-1 font-mono">
+                        <div className="text-[11px] text-[var(--color-text-muted)] mt-1 font-mono">
                           Sync: {formatShortDateTime(order.updatedAt)}
                         </div>
                       </td>
@@ -725,8 +725,8 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
                               title="Toggle whether customer sees courier name & tracking number"
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold border cursor-pointer transition-colors disabled:opacity-50 ${
                                 courierVisible
-                                  ? 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800'
-                                  : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
+                                  ? 'bg-[var(--color-info-bg)] text-[var(--color-info-text)] border-[var(--color-info-border)]'
+                                  : 'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)]'
                               }`}
                             >
                               {courierVisible ? (
@@ -742,7 +742,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
                               )}
                             </button>
                           ) : (
-                            <span className="text-[11px] text-slate-400">
+                            <span className="text-[11px] text-[var(--color-text-muted)]">
                               {courierVisible ? 'Courier shown' : 'Courier hidden'}
                             </span>
                           )}
@@ -758,7 +758,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
                             disabled={!baseUrlValid || linkState !== 'active'}
                             leftIcon={
                               copiedId === order.id ? (
-                                <Check className="w-3 h-3 text-emerald-500" />
+                                <Check className="w-3 h-3 text-emerald-400" />
                               ) : (
                                 <Copy className="w-3 h-3" />
                               )
@@ -773,7 +773,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
                             variant="secondary"
                             size="xs"
                             disabled={!token}
-                            leftIcon={<QrCode className="w-3 h-3 text-[#D4AF37]" />}
+                            leftIcon={<QrCode className="w-3 h-3 text-gold-400" />}
                             onClick={() => setShareOrder(order)}
                           >
                             Share / QR
@@ -784,7 +784,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
                               href={trackingUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold hover:border-[#D4AF37]/60"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] text-[var(--color-text-primary)] font-semibold hover:border-gold-500/60 sm-btn-press"
                               title="Open Customer Tracking Portal in a new tab"
                             >
                               <ExternalLink className="w-3 h-3" />
@@ -848,8 +848,8 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
         </div>
 
         {/* Pagination Footer */}
-        <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex items-center justify-between text-xs">
-          <span className="font-mono text-slate-500">
+        <div className="px-4 py-3 border-t border-[var(--color-border-subtle)] bg-[var(--color-table-header-bg)]/60 flex items-center justify-between text-xs">
+          <span className="font-mono text-[var(--color-text-muted)]">
             Showing {filteredItems.length} order(s) (Page {pageIndex + 1})
           </span>
           <div className="flex items-center gap-2">
@@ -921,7 +921,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
         size="sm"
       >
         <form onSubmit={handleConfirmRegenerate} className="space-y-4">
-          <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+          <div className="p-3 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)] flex items-start gap-2">
             <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
               <strong>Old link will immediately stop working.</strong> A new 256-bit secret link
@@ -970,7 +970,7 @@ export const CustomerTrackingLinksView: React.FC<CustomerTrackingLinksViewProps>
         size="sm"
       >
         <form onSubmit={handleConfirmToggleEnabled} className="space-y-4">
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300">
+          <div className="p-3 rounded-xl bg-[var(--color-surface-muted)]/60 border border-[var(--color-border-primary)] text-xs text-[var(--color-text-secondary)]">
             {toggleTarget?.enable
               ? 'Re-enabling will rebuild the sanitized tracking snapshot and allow anyone with the link to view live status and verified payment totals.'
               : 'Disabling immediately strips all order & customer details from the public document, leaving only { enabled: false }.'}

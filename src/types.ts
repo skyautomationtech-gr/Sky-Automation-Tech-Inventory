@@ -146,6 +146,10 @@ export interface Product {
   costPrice: number;
   sellingPrice: number;
   discountPrice?: number;
+  /** Optional Viewer (Mobile Sales) starting selling price in BDT */
+  firstPrice?: number | null;
+  /** Optional Viewer (Mobile Sales) floor selling price in BDT (sales below this blocked) */
+  lastPrice?: number | null;
   reorderThreshold: number;
   images: string[]; // Storage download URLs, Cloudinary URLs, or compact Data URLs
   imageUrls?: string[];

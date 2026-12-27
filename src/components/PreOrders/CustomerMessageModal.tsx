@@ -171,14 +171,14 @@ export const CustomerMessageModal: React.FC<CustomerMessageModalProps> = ({
           </FormField>
 
           <FormField label="Language">
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-border-primary)]">
               <button
                 type="button"
                 onClick={() => handleSelectTemplate(templateKey, 'en')}
-                className={`py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                className={`sm-btn-press py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                   language === 'en'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    ? 'bg-gold-500 text-[#0f172b] shadow-xs'
+                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                 }`}
               >
                 English
@@ -186,10 +186,10 @@ export const CustomerMessageModal: React.FC<CustomerMessageModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleSelectTemplate(templateKey, 'bn')}
-                className={`py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                className={`sm-btn-press py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                   language === 'bn'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    ? 'bg-gold-500 text-[#0f172b] shadow-xs'
+                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                 }`}
               >
                 বাংলা
@@ -210,15 +210,15 @@ export const CustomerMessageModal: React.FC<CustomerMessageModalProps> = ({
           />
         </FormField>
 
-        <div className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
-          <Info size={15} className="shrink-0 mt-0.5 text-amber-500" />
+        <div className="flex items-start gap-2.5 p-3 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-border-primary)] text-xs text-[var(--color-text-secondary)]">
+          <Info size={15} className="shrink-0 mt-0.5 text-gold-400" />
           <p className="leading-relaxed">
             No automatic WhatsApp or SMS gateway is active. Clicking below opens your device&apos;s WhatsApp or SMS app pre-filled and logs a{' '}
-            <span className="font-mono font-semibold">&quot;Message prepared/sent&quot;</span> entry in the order audit &amp; timeline.
+            <span className="font-mono font-semibold text-[var(--color-text-primary)]">&quot;Message prepared/sent&quot;</span> entry in the order audit &amp; timeline.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--color-border-subtle)]">
           <Button variant="ghost" onClick={onClose}>
             Close
           </Button>
@@ -226,7 +226,7 @@ export const CustomerMessageModal: React.FC<CustomerMessageModalProps> = ({
             <Button
               type="button"
               variant="secondary"
-              leftIcon={copied ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+              leftIcon={copied ? <Check size={14} className="text-[var(--color-success-text)]" /> : <Copy size={14} />}
               onClick={handleCopy}
               disabled={!messageText.trim() || logging}
             >
@@ -239,7 +239,7 @@ export const CustomerMessageModal: React.FC<CustomerMessageModalProps> = ({
                 recordLog('sms');
                 toast.success('SMS Opened', 'Prepared SMS & logged to order timeline.');
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white transition-colors"
+              className="sm-btn-press inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] transition-colors"
             >
               <MessageSquare size={14} />
               <span>Open SMS</span>
@@ -253,7 +253,7 @@ export const CustomerMessageModal: React.FC<CustomerMessageModalProps> = ({
                 recordLog('whatsapp');
                 toast.success('WhatsApp Opened', 'Prepared message & logged to order timeline.');
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors"
+              className="sm-btn-press inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-colors"
             >
               <MessageCircle size={14} />
               <span>Send via WhatsApp</span>

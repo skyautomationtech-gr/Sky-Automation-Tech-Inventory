@@ -61,6 +61,11 @@ import {
   type ProductChangePair,
 } from './dashboardSummary';
 import {
+  runWithNonBlockingStaffCatalogMirror,
+  updateStaffCatalogStockInTxn,
+  writeStaffCatalogMirrorInTxn,
+} from '../utils/staffCatalog';
+import {
   AccountingPosting,
   CancelCustomerResolution,
   CancelStockResolution,
@@ -7263,8 +7268,9 @@ export async function receivePreOrderStock(
 
   let result!: ReceivePreOrderStockResult;
 
-  await runTransaction(db, async (txn) => {
-    const preSnap = await txn.get(preOrderRef);
+  await runWithNonBlockingStaffCatalogMirror('receivePreOrderStock', (includeMirror) =>
+    runTransaction(db, async (txn) => {
+      const preSnap = await txn.get(preOrderRef);
     if (!preSnap.exists()) throw new Error('Pre-order not found.');
     const prelimOrder = withNormalizedPreOrderItems({ ...(preSnap.data() as PreOrder), id: preSnap.id });
     const orderItems = normalizePreOrderItems(prelimOrder);
@@ -7653,6 +7659,14 @@ export async function receivePreOrderStock(
         };
 
         txn.set(newProdRef, sanitizeData(newProductPayload));
+        if (includeMirror) {
+          writeStaffCatalogMirrorInTxn(
+            txn,
+            resolvedProductId,
+            { id: resolvedProductId, ...newProductPayload },
+            now
+          );
+        }
         dashInvChanges.push({
           productId: resolvedProductId,
           oldProduct: null,
@@ -7765,11 +7779,15 @@ export async function receivePreOrderStock(
           ? { costPrice: matchedLineBreakdown.unitLandedCost }
           : {}),
       };
+      const nextMergedProd = { ...state.prodData, id: pid, ...productPatch };
       txn.update(doc(db, 'products', pid), sanitizeData(productPatch));
+      if (includeMirror) {
+        updateStaffCatalogStockInTxn(txn, pid, nextMergedProd, now);
+      }
       dashInvChanges.push({
         productId: pid,
         oldProduct: { ...state.prodData, id: pid },
-        newProduct: { ...state.prodData, id: pid, ...productPatch },
+        newProduct: nextMergedProd,
       });
     }
     if (dashInvChanges.length > 0) {
@@ -7934,7 +7952,8 @@ export async function receivePreOrderStock(
       createdNewProduct: createdAnyNewProduct,
       productStatus: primaryProductStatus,
     };
-  });
+    })
+  );
 
   dbCache.products = null;
   dbCache.productsArchived = null;
@@ -7980,8 +7999,9 @@ export async function convertPreOrderToSale(
 
   let result!: ConvertPreOrderToSaleResult;
 
-  await runTransaction(db, async (txn) => {
-    const preSnap = await txn.get(preOrderRef);
+  await runWithNonBlockingStaffCatalogMirror('convertPreOrderToSale', (includeMirror) =>
+    runTransaction(db, async (txn) => {
+      const preSnap = await txn.get(preOrderRef);
     if (!preSnap.exists()) throw new Error('Pre-order not found.');
     const po = withNormalizedPreOrderItems({ ...(preSnap.data() as PreOrder), id: preSnap.id });
     const orderItems = normalizePreOrderItems(po);
@@ -8422,11 +8442,15 @@ export async function convertPreOrderToSale(
         reservedForPreOrders: nextProdReservations,
         stockStatus: nextStockStatus,
       };
+      const nextConvProd = { ...prodState.prodData, id: pid, ...prodPatch };
       txn.update(doc(db, 'products', pid), sanitizeData(prodPatch));
+      if (includeMirror) {
+        updateStaffCatalogStockInTxn(txn, pid, nextConvProd, now);
+      }
       convDashInvChanges.push({
         productId: pid,
         oldProduct: { ...prodState.prodData, id: pid },
-        newProduct: { ...prodState.prodData, id: pid, ...prodPatch },
+        newProduct: nextConvProd,
       });
     }
     if (convDashInvChanges.length > 0) {
@@ -8647,7 +8671,8 @@ export async function convertPreOrderToSale(
       preOrder: updatedConvertedOrder,
       alreadyConverted: false,
     };
-  });
+    })
+  );
 
   dbCache.orders = null;
   dbCache.invoices = null;
@@ -8724,8 +8749,10 @@ export async function cancelAndReconcilePreOrder(
   const finCancelRefundLedgerId = getPreOrderRefundLedgerId(preOrderId, finCancelRefundPaymentId);
   let postedFinanceOnCancel = false;
 
-  await runTransaction(db, async (txn) => {
-    const preSnap = await txn.get(preOrderRef);
+  await runWithNonBlockingStaffCatalogMirror('cancelAndReconcilePreOrder', (includeMirror) =>
+    runTransaction(db, async (txn) => {
+      postedFinanceOnCancel = false;
+      const preSnap = await txn.get(preOrderRef);
     if (!preSnap.exists()) throw new Error('Pre-order not found.');
     const po = withNormalizedPreOrderItems({ ...(preSnap.data() as PreOrder), id: preSnap.id });
     const poItems = normalizePreOrderItems(po);
@@ -9175,11 +9202,15 @@ export async function cancelAndReconcilePreOrder(
           stockStatus: nextStockStatus,
         };
 
+        const nextCancelProd = { ...state.prodData, id: pid, ...cancelProdPatch };
         txn.update(doc(db, 'products', pid), sanitizeData(cancelProdPatch));
+        if (includeMirror) {
+          updateStaffCatalogStockInTxn(txn, pid, nextCancelProd, now);
+        }
         cancelDashInvChanges.push({
           productId: pid,
           oldProduct: { ...state.prodData, id: pid },
-          newProduct: { ...state.prodData, id: pid, ...cancelProdPatch },
+          newProduct: nextCancelProd,
         });
       }
       if (cancelDashInvSummary && cancelDashInvChanges.length > 0) {
@@ -9340,7 +9371,8 @@ export async function cancelAndReconcilePreOrder(
       order: updatedCancelledOrder,
       cancellation: cancellationSummary,
     };
-  });
+    })
+  );
 
   dbCache.products = null;
   dbCache.productsArchived = null;

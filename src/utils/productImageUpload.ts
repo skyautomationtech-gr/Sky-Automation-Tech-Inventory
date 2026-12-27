@@ -253,6 +253,30 @@ export function buildProductFieldDiff(
       });
     }
   }
+  if (after.firstPrice !== undefined) {
+    const prevFp = before.firstPrice ?? null;
+    const nextFp = after.firstPrice ?? null;
+    if (prevFp !== nextFp) {
+      changes.push({
+        field: 'firstPrice',
+        label: 'First Price',
+        before: prevFp !== null ? `৳${Number(prevFp).toLocaleString()}` : 'Not set',
+        after: nextFp !== null ? `৳${Number(nextFp).toLocaleString()}` : 'Not set',
+      });
+    }
+  }
+  if (after.lastPrice !== undefined) {
+    const prevLp = before.lastPrice ?? null;
+    const nextLp = after.lastPrice ?? null;
+    if (prevLp !== nextLp) {
+      changes.push({
+        field: 'lastPrice',
+        label: 'Last Price',
+        before: prevLp !== null ? `৳${Number(prevLp).toLocaleString()}` : 'Not set',
+        after: nextLp !== null ? `৳${Number(nextLp).toLocaleString()}` : 'Not set',
+      });
+    }
+  }
   if (after.reorderThreshold !== undefined) {
     if (Number(before.reorderThreshold) !== Number(after.reorderThreshold)) {
       changes.push({

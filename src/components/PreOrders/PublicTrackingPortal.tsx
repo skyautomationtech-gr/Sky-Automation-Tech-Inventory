@@ -737,7 +737,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
 
   return (
     <div className={isDark ? 'dark' : ''}>
-      <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#070B14] dark:text-slate-100 transition-colors relative overflow-x-hidden">
+      <div className="min-h-screen bg-[var(--color-bg-primary)] text-[var(--color-text-primary)] transition-colors relative overflow-x-hidden">
         {/* Soft ambient accent backdrop */}
         <div
           aria-hidden="true"
@@ -774,7 +774,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
         <div className="relative z-10 max-w-lg lg:max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-28 lg:pb-10 space-y-4">
           {/* Top Utility Strip (Language & Theme toggles — zero ERP navigation) */}
           <div className="flex items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] min-w-0">
               <ShieldCheck
                 className="w-4 h-4 shrink-0"
                 style={{ color: accentHex }}
@@ -786,7 +786,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
               <button
                 type="button"
                 onClick={() => setLang((prev) => (prev === 'en' ? 'bn' : 'en'))}
-                className="min-h-[44px] px-3.5 rounded-xl glass-surface text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.97] transition-transform"
+                className="min-h-[44px] px-3.5 rounded-xl sm-glass-card text-xs font-semibold text-[var(--color-text-primary)] inline-flex items-center gap-1.5 cursor-pointer sm-btn-press"
                 aria-label="Toggle Language"
               >
                 <Globe className="w-3.5 h-3.5" style={{ color: accentHex }} />
@@ -796,10 +796,10 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
               <button
                 type="button"
                 onClick={() => setIsDark((d) => !d)}
-                className="min-h-[44px] w-[44px] rounded-xl glass-surface text-slate-600 dark:text-slate-300 inline-flex items-center justify-center cursor-pointer active:scale-[0.97] transition-transform"
+                className="min-h-[44px] w-[44px] rounded-xl sm-glass-card text-[var(--color-text-secondary)] inline-flex items-center justify-center cursor-pointer sm-btn-press"
                 aria-label="Toggle dark mode"
               >
-                {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+                {isDark ? <Sun className="w-4 h-4 text-gold-400" /> : <Moon className="w-4 h-4" />}
               </button>
             </div>
           </div>
@@ -807,16 +807,16 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
           {/* STATE 1: SHIMMER LOADING SKELETON */}
           {state.status === 'loading' && (
             <div className="space-y-4">
-              <div className="h-44 rounded-2xl bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 pt-shimmer-track" />
+              <div className="h-44 rounded-2xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] pt-shimmer-track" />
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <div className="lg:col-span-7 space-y-4">
-                  <div className="h-28 rounded-2xl bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 pt-shimmer-track" />
-                  <div className="h-36 rounded-2xl bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 pt-shimmer-track" />
-                  <div className="h-56 rounded-2xl bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 pt-shimmer-track" />
+                  <div className="h-28 rounded-2xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] pt-shimmer-track" />
+                  <div className="h-36 rounded-2xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] pt-shimmer-track" />
+                  <div className="h-56 rounded-2xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] pt-shimmer-track" />
                 </div>
                 <div className="lg:col-span-5 space-y-4">
-                  <div className="h-48 rounded-2xl bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 pt-shimmer-track" />
-                  <div className="h-44 rounded-2xl bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 pt-shimmer-track" />
+                  <div className="h-48 rounded-2xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] pt-shimmer-track" />
+                  <div className="h-44 rounded-2xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] pt-shimmer-track" />
                 </div>
               </div>
             </div>
@@ -824,13 +824,13 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
 
           {/* STATE 2: INVALID / DISABLED / EXPIRED */}
           {state.status === 'not_found' && (
-            <div className="max-w-lg mx-auto glass-surface rounded-2xl p-7 text-center space-y-4 shadow-sm pt-fade-up">
+            <div className="max-w-lg mx-auto sm-glass-card rounded-2xl p-7 text-center space-y-4 shadow-sm pt-fade-up">
               <InvalidLinkIllustration />
               <div className="space-y-2">
-                <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+                <h1 className="text-lg font-bold text-[var(--color-text-primary)]">
                   {c.notFoundTitle}
                 </h1>
-                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
                   {c.notFoundDesc}
                 </p>
               </div>
@@ -839,22 +839,22 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
 
           {/* STATE 3: NETWORK ERROR */}
           {state.status === 'network_error' && (
-            <div className="max-w-lg mx-auto glass-surface rounded-2xl border border-rose-200 dark:border-rose-900/60 p-7 text-center space-y-4 shadow-sm pt-fade-up">
-              <div className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+            <div className="max-w-lg mx-auto sm-glass-card rounded-2xl border border-[var(--color-danger-border)] p-7 text-center space-y-4 shadow-sm pt-fade-up">
+              <div className="w-14 h-14 rounded-2xl bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] flex items-center justify-center mx-auto">
                 <AlertCircle className="w-7 h-7" />
               </div>
               <div className="space-y-2">
-                <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+                <h1 className="text-lg font-bold text-[var(--color-text-primary)]">
                   {c.networkTitle}
                 </h1>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
+                <p className="text-sm text-[var(--color-text-secondary)]">
                   {state.message}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => fetchTracking(false)}
-                className="min-h-[44px] px-5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-sm font-semibold inline-flex items-center gap-2 cursor-pointer active:scale-[0.97] transition-transform"
+                className="min-h-[44px] px-5 rounded-xl bg-[var(--color-text-primary)] text-[var(--color-text-inverse)] text-sm font-semibold inline-flex items-center gap-2 cursor-pointer sm-btn-press"
               >
                 <RefreshCw className="w-4 h-4" />
                 {c.retry}
@@ -968,7 +968,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
               <>
                 {/* HERO HEADER */}
                 <section
-                  className="relative overflow-hidden rounded-2xl glass-surface p-4 sm:p-6 shadow-sm pt-fade-up"
+                  className="relative overflow-hidden rounded-2xl sm-glass-card p-4 sm:p-6 shadow-sm pt-fade-up"
                   style={{
                     borderColor: rgba(accentHex, isDark ? 0.35 : 0.25),
                     backgroundImage: `linear-gradient(135deg, ${rgba(
@@ -989,7 +989,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <div
-                          className="w-12 h-12 rounded-xl bg-white dark:bg-slate-950 p-1.5 border flex items-center justify-center shrink-0 overflow-hidden shadow-xs"
+                          className="w-12 h-12 rounded-xl bg-[var(--color-surface-card)] p-1.5 border flex items-center justify-center shrink-0 overflow-hidden shadow-xs"
                           style={{ borderColor: rgba(accentHex, 0.3) }}
                         >
                           <img
@@ -1010,12 +1010,12 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                           >
                             {c.trackYourOrder}
                           </div>
-                          <h1 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
+                          <h1 className="text-base sm:text-lg font-bold text-[var(--color-text-primary)] truncate">
                             {record.brandName}
                           </h1>
-                          <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                          <p className="text-xs text-[var(--color-text-secondary)] truncate">
                             {c.hello},{' '}
-                            <span className="font-semibold text-slate-900 dark:text-white">
+                            <span className="font-semibold text-[var(--color-text-primary)]">
                               {fullCustomerName}
                             </span>
                           </p>
@@ -1025,21 +1025,21 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                       {/* Order ID badge with copy button */}
                       <div className="flex items-center gap-2 shrink-0">
                         <div
-                          className="px-3 py-1.5 rounded-xl border bg-white/75 dark:bg-slate-950/60 backdrop-blur-xs"
+                          className="px-3 py-1.5 rounded-xl border bg-[var(--color-surface-card)] backdrop-blur-xs"
                           style={{ borderColor: rgba(accentHex, 0.32) }}
                         >
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                             {c.orderId}
                           </div>
                           <div className="flex items-center gap-2 mt-0.5">
-                            <span className="font-mono text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+                            <span className="font-mono text-sm font-bold text-[var(--color-text-primary)] tabular-nums">
                               {record.preOrderNo}
                             </span>
                             {record.preOrderNo && (
                               <button
                                 type="button"
                                 onClick={() => handleCopyText(record.preOrderNo!, 'order')}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer active:scale-[0.97] transition-transform"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] cursor-pointer sm-btn-press"
                                 aria-label="Copy Order ID"
                               >
                                 {copiedOrderId ? (
@@ -1062,7 +1062,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
 
                     {/* Large Current Status Glass Banner */}
                     <div
-                      className="rounded-xl p-3.5 sm:p-4 border bg-white/80 dark:bg-slate-950/65 backdrop-blur-sm flex items-start sm:items-center justify-between gap-3"
+                      className="rounded-xl p-3.5 sm:p-4 border bg-[var(--color-surface-card)] backdrop-blur-sm flex items-start sm:items-center justify-between gap-3"
                       style={{
                         borderColor: isCancelledOrRefunded
                           ? 'rgba(244, 63, 94, 0.35)'
@@ -1104,12 +1104,12 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                                 }}
                               />
                             )}
-                            <span className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-snug">
+                            <span className="text-sm sm:text-base font-bold text-[var(--color-text-primary)] leading-snug">
                               {stageLabel(status)}
                             </span>
                           </div>
                           {!isCancelledOrRefunded && (
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5 tabular-nums">
+                            <p className="text-xs text-[var(--color-text-muted)] mt-0.5 flex items-center gap-1.5 tabular-nums">
                               <CalendarClock className="w-3.5 h-3.5 shrink-0 opacity-75" />
                               <span>{expectedArrivalLine}</span>
                             </p>
@@ -1119,7 +1119,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
 
                       {!isCancelledOrRefunded && forwardIndex >= 0 && (
                         <div className="hidden sm:block text-right shrink-0">
-                          <div className="font-mono text-xs font-bold tabular-nums text-slate-700 dark:text-slate-200">
+                          <div className="font-mono text-xs font-bold tabular-nums text-[var(--color-text-secondary)]">
                             {c.stepOf(forwardIndex + 1, PRE_ORDER_FORWARD_FLOW.length)}
                           </div>
                         </div>
@@ -1134,46 +1134,46 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                   <div className="lg:col-span-7 space-y-4">
                     {/* 1. DELIVERY DETAILS CARD */}
                     <section
-                      className="glass-surface rounded-2xl p-4 sm:p-5 shadow-xs space-y-3 pt-fade-up lg:hover:-translate-y-0.5 transition-transform duration-200"
+                      className="sm-glass-card rounded-2xl p-4 sm:p-5 shadow-xs space-y-3 pt-fade-up lg:hover:-translate-y-0.5 transition-transform duration-200"
                       style={{ animationDelay: '40ms' }}
                     >
-                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                         <User className="w-3.5 h-3.5" style={{ color: accentHex }} />
                         <h3>{c.deliveryDetailsTitle}</h3>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                        <div className="rounded-xl bg-white/70 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800 px-3.5 py-2.5">
-                          <div className="text-[11px] font-medium text-slate-400">
+                        <div className="rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] px-3.5 py-2.5">
+                          <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
                             {c.recipientLabel}
                           </div>
-                          <div className="font-semibold text-slate-900 dark:text-white mt-0.5 break-words">
+                          <div className="font-semibold text-[var(--color-text-primary)] mt-0.5 break-words">
                             {fullCustomerName}
                           </div>
                         </div>
 
                         {phoneMasked && (
-                          <div className="rounded-xl bg-white/70 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800 px-3.5 py-2.5">
-                            <div className="text-[11px] font-medium text-slate-400">
+                          <div className="rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] px-3.5 py-2.5">
+                            <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
                               {c.phoneLabel}
                             </div>
-                            <div className="font-mono font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                            <div className="font-mono font-semibold text-[var(--color-text-primary)] mt-0.5 tabular-nums">
                               {phoneMasked}
                             </div>
                           </div>
                         )}
 
                         {deliveryAddress && (
-                          <div className="sm:col-span-2 rounded-xl bg-white/70 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800 px-3.5 py-2.5 flex items-start gap-2">
+                          <div className="sm:col-span-2 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] px-3.5 py-2.5 flex items-start gap-2">
                             <MapPin
                               className="w-4 h-4 shrink-0 mt-0.5"
                               style={{ color: accentHex }}
                             />
                             <div className="min-w-0">
-                              <div className="text-[11px] font-medium text-slate-400">
+                              <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
                                 {c.addressLabel}
                               </div>
-                              <div className="text-sm text-slate-800 dark:text-slate-100 mt-0.5 leading-snug break-words">
+                              <div className="text-sm text-[var(--color-text-primary)] mt-0.5 leading-snug break-words">
                                 {deliveryAddress}
                               </div>
                             </div>
@@ -1184,16 +1184,16 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
 
                     {/* 2. ORDERED ITEMS CARD */}
                     <section
-                      className="glass-surface rounded-2xl p-4 sm:p-5 shadow-xs space-y-3 pt-fade-up lg:hover:-translate-y-0.5 transition-transform duration-200"
+                      className="sm-glass-card rounded-2xl p-4 sm:p-5 shadow-xs space-y-3 pt-fade-up lg:hover:-translate-y-0.5 transition-transform duration-200"
                       style={{ animationDelay: '90ms' }}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                           <Package className="w-3.5 h-3.5" style={{ color: accentHex }} />
                           <h3>{c.orderedItemsTitle}</h3>
                         </div>
                         {lightboxPhotos.length > 0 && (
-                          <span className="text-[11px] text-slate-400 hidden sm:inline">
+                          <span className="text-[11px] text-[var(--color-text-muted)] hidden sm:inline">
                             {c.tapToZoom}
                           </span>
                         )}
@@ -1220,13 +1220,13 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                             return (
                               <div
                                 key={`${item.productName}-${idx}`}
-                                className="flex items-start gap-3.5 p-3 rounded-xl bg-white/70 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800"
+                                className="flex items-start gap-3.5 p-3 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)]"
                               >
                                 {hasWorkingImg ? (
                                   <button
                                     type="button"
                                     onClick={() => openPhotoViewer(fullSrc)}
-                                    className="relative w-[88px] h-[88px] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0 cursor-zoom-in group active:scale-[0.97] transition-transform"
+                                    className="relative w-[88px] h-[88px] rounded-xl overflow-hidden border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] shrink-0 cursor-zoom-in group sm-btn-press"
                                     aria-label={`View ${item.productName}`}
                                   >
                                     <img
@@ -1260,18 +1260,18 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
 
                                 <div className="min-w-0 flex-1 space-y-1.5">
                                   <div className="flex items-start justify-between gap-2">
-                                    <h2 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                                    <h2 className="text-sm font-bold text-[var(--color-text-primary)] leading-snug">
                                       {item.productName}
                                     </h2>
                                     {typeof item.lineTotal === 'number' && item.lineTotal > 0 && (
-                                      <span className="font-mono text-sm font-bold text-slate-900 dark:text-white shrink-0 tabular-nums">
+                                      <span className="font-mono text-sm font-bold text-[var(--color-text-primary)] shrink-0 tabular-nums">
                                         {formatBDT(item.lineTotal)}
                                       </span>
                                     )}
                                   </div>
 
                                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                                    <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 font-semibold tabular-nums">
+                                    <span className="px-2 py-0.5 rounded-md bg-[var(--color-surface-card)] border border-[var(--color-border-subtle)] text-[var(--color-text-primary)] font-semibold tabular-nums">
                                       {c.qty}: {item.qty || 1}
                                       {typeof item.sellingUnitPrice === 'number' &&
                                       item.sellingUnitPrice > 0
@@ -1279,17 +1279,17 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                                         : ''}
                                     </span>
                                     {item.variant && (
-                                      <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300">
+                                      <span className="px-2 py-0.5 rounded-md bg-[var(--color-surface-card)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)]">
                                         {item.variant}
                                       </span>
                                     )}
                                     {item.color && (
-                                      <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300">
+                                      <span className="px-2 py-0.5 rounded-md bg-[var(--color-surface-card)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)]">
                                         {item.color}
                                       </span>
                                     )}
                                     {item.model && (
-                                      <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 font-mono">
+                                      <span className="px-2 py-0.5 rounded-md bg-[var(--color-surface-card)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] font-mono">
                                         {item.model}
                                       </span>
                                     )}
@@ -1299,7 +1299,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                             );
                           })}
 
-                          <div className="text-xs font-medium text-slate-500 dark:text-slate-400 text-right tabular-nums">
+                          <div className="text-xs font-medium text-[var(--color-text-muted)] text-right tabular-nums">
                             {c.itemsCount(
                               itemsList.length,
                               record.totalQty ||
@@ -1309,14 +1309,14 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                           </div>
                         </div>
                       ) : (
-                        <div className="flex items-start gap-3.5 p-3 rounded-xl bg-white/70 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800">
+                        <div className="flex items-start gap-3.5 p-3 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)]">
                           {safeRootImg && !failedImgKeys['root-product'] ? (
                             <button
                               type="button"
                               onClick={() =>
                                 openPhotoViewer(imgUrl(safeRootFullImg || safeRootImg, 'full'))
                               }
-                              className="relative w-[88px] h-[88px] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0 cursor-zoom-in group active:scale-[0.97] transition-transform"
+                              className="relative w-[88px] h-[88px] rounded-xl overflow-hidden border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] shrink-0 cursor-zoom-in group sm-btn-press"
                               aria-label={`View ${record.productName || 'Ordered product'}`}
                             >
                               <img
@@ -1349,25 +1349,25 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                           )}
 
                           <div className="min-w-0 flex-1 space-y-2">
-                            <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-snug">
+                            <h2 className="text-sm sm:text-base font-bold text-[var(--color-text-primary)] leading-snug">
                               {record.productName}
                             </h2>
                             <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                              <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 font-semibold tabular-nums">
+                              <span className="px-2 py-0.5 rounded-md bg-[var(--color-surface-card)] border border-[var(--color-border-subtle)] text-[var(--color-text-primary)] font-semibold tabular-nums">
                                 {c.qty}: {record.qty || 1}
                               </span>
                               {record.variant && (
-                                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300">
+                                <span className="px-2 py-0.5 rounded-md bg-[var(--color-surface-card)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)]">
                                   {record.variant}
                                 </span>
                               )}
                               {record.color && (
-                                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300">
+                                <span className="px-2 py-0.5 rounded-md bg-[var(--color-surface-card)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)]">
                                   {record.color}
                                 </span>
                               )}
                               {record.model && (
-                                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 font-mono">
+                                <span className="px-2 py-0.5 rounded-md bg-[var(--color-surface-card)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] font-mono">
                                   {record.model}
                                 </span>
                               )}
@@ -1380,10 +1380,10 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                     {/* 3. ORDER PROGRESS CARD (OR CANCELLED / REFUNDED BANNER) */}
                     {isCancelledOrRefunded ? (
                       <section
-                        className="rounded-2xl bg-rose-50/90 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-900/70 p-4 sm:p-5 space-y-2 pt-fade-up"
+                        className="rounded-2xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] p-4 sm:p-5 space-y-2 pt-fade-up"
                         style={{ animationDelay: '140ms' }}
                       >
-                        <div className="flex items-center gap-2.5 text-rose-800 dark:text-rose-200 font-bold text-sm sm:text-base">
+                        <div className="flex items-center gap-2.5 text-[var(--color-danger-text)] font-bold text-sm sm:text-base">
                           {status === 'Refunded' ? (
                             <RotateCcw className="w-5 h-5 shrink-0" />
                           ) : (
@@ -1394,7 +1394,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                           </span>
                         </div>
                         {Number(record.refundedAmount || 0) > 0 && (
-                          <p className="text-xs sm:text-sm text-rose-700 dark:text-rose-300 tabular-nums">
+                          <p className="text-xs sm:text-sm text-[var(--color-danger-text)] tabular-nums">
                             {c.refundedLabel}:{' '}
                             <strong className="font-mono">
                               {formatBDT(record.refundedAmount || 0)}
@@ -1404,11 +1404,11 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                       </section>
                     ) : (
                       <section
-                        className="glass-surface rounded-2xl p-4 sm:p-5 shadow-xs space-y-4 pt-fade-up lg:hover:-translate-y-0.5 transition-transform duration-200"
+                        className="sm-glass-card rounded-2xl p-4 sm:p-5 shadow-xs space-y-4 pt-fade-up lg:hover:-translate-y-0.5 transition-transform duration-200"
                         style={{ animationDelay: '140ms' }}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                             {c.progressTitle}
                           </h3>
                           {forwardIndex >= 0 && (
@@ -1422,7 +1422,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                         </div>
 
                         {/* Animated gradient progress track */}
-                        <div className="h-2 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                        <div className="h-2 rounded-full bg-[var(--color-surface-muted)] overflow-hidden">
                           <div
                             className="h-full rounded-full pt-progress-scale"
                             style={{
@@ -1445,10 +1445,10 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                                 key={stepName}
                                 className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border text-xs transition-colors ${
                                   active
-                                    ? 'font-bold text-slate-900 dark:text-white'
+                                    ? 'font-bold text-[var(--color-text-primary)]'
                                     : completed
-                                    ? 'bg-emerald-50/60 dark:bg-emerald-950/25 border-emerald-200/70 dark:border-emerald-900/50 text-emerald-800 dark:text-emerald-300 font-medium'
-                                    : 'bg-slate-50/60 dark:bg-slate-950/30 border-slate-200/50 dark:border-slate-800/70 text-slate-400 dark:text-slate-500'
+                                    ? 'bg-[var(--color-success-bg)] border-[var(--color-success-border)] text-[var(--color-success-text)] font-medium'
+                                    : 'bg-[var(--color-surface-muted)] border-[var(--color-border-subtle)] text-[var(--color-text-muted)]'
                                 }`}
                                 style={
                                   active
@@ -1473,7 +1473,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                                         ? 'bg-emerald-500 text-white'
                                         : active
                                         ? 'text-white'
-                                        : 'bg-slate-200/80 dark:bg-slate-800 text-slate-400 dark:text-slate-500'
+                                        : 'bg-[var(--color-surface-card)] text-[var(--color-text-muted)]'
                                     }`}
                                     style={active ? { backgroundColor: accentHex } : undefined}
                                   >
@@ -1495,10 +1495,10 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                     {/* Conditional Courier & Dispatch Tracking Card */}
                     {hasCourierInfo && (
                       <section
-                        className="glass-surface rounded-2xl p-4 sm:p-5 shadow-xs space-y-3 pt-fade-up"
+                        className="sm-glass-card rounded-2xl p-4 sm:p-5 shadow-xs space-y-3 pt-fade-up"
                         style={{ animationDelay: '170ms' }}
                       >
-                        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                           <Truck className="w-4 h-4" style={{ color: accentHex }} />
                           <span>{c.courierTitle}</span>
                         </div>
@@ -1507,16 +1507,16 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                           <div className="space-y-1 text-xs">
                             {record.courier && (
                               <div>
-                                <span className="text-slate-400">{c.courierLabel}: </span>
-                                <span className="font-semibold text-slate-900 dark:text-white">
+                                <span className="text-[var(--color-text-muted)]">{c.courierLabel}: </span>
+                                <span className="font-semibold text-[var(--color-text-primary)]">
                                   {record.courier}
                                 </span>
                               </div>
                             )}
                             {record.trackingNumber && (
                               <div className="flex items-center gap-2">
-                                <span className="text-slate-400">{c.trackingNoLabel}: </span>
-                                <span className="font-mono font-bold text-slate-900 dark:text-white">
+                                <span className="text-[var(--color-text-muted)]">{c.trackingNoLabel}: </span>
+                                <span className="font-mono font-bold text-[var(--color-text-primary)]">
                                   {record.trackingNumber}
                                 </span>
                                 <button
@@ -1524,7 +1524,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                                   onClick={() =>
                                     handleCopyText(record.trackingNumber!, 'tracking')
                                   }
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer active:scale-[0.97] transition-transform"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--color-surface-muted)] text-[11px] font-semibold text-[var(--color-text-primary)] cursor-pointer sm-btn-press"
                                 >
                                   {copiedTrackingNo ? (
                                     <>
@@ -1547,7 +1547,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                               href={safeCarrierUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="min-h-[44px] px-4 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 active:scale-[0.97] transition-transform"
+                              className="min-h-[44px] px-4 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 sm-btn-press"
                               style={{ backgroundColor: accentHex }}
                             >
                               {c.trackCourier}
@@ -1563,15 +1563,15 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                   <div className="lg:col-span-5 space-y-4">
                     {/* 4. LIVE UPDATES TIMELINE */}
                     <section
-                      className="glass-surface rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5 pt-fade-up lg:hover:-translate-y-0.5 transition-transform duration-200"
+                      className="sm-glass-card rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5 pt-fade-up lg:hover:-translate-y-0.5 transition-transform duration-200"
                       style={{ animationDelay: '120ms' }}
                     >
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                         {c.timelineTitle}
                       </h3>
 
                       {visibleTimeline.length === 0 ? (
-                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                        <p className="text-xs text-[var(--color-text-muted)] leading-relaxed">
                           {c.noUpdatesYet}
                         </p>
                       ) : (
@@ -1580,7 +1580,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                           {visibleTimeline.length > 1 && (
                             <span
                               aria-hidden="true"
-                              className="pt-line-draw absolute left-[7px] top-2 bottom-3 w-px bg-slate-200 dark:bg-slate-700"
+                              className="pt-line-draw absolute left-[7px] top-2 bottom-3 w-px bg-[var(--color-border-primary)]"
                             />
                           )}
 
@@ -1591,14 +1591,14 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                                 key={item.key}
                                 className={`relative pt-fade-up rounded-xl p-2.5 -ml-1 transition-colors ${
                                   isLatest
-                                    ? 'bg-white/85 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 shadow-xs'
+                                    ? 'bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] shadow-xs'
                                     : ''
                                 }`}
                                 style={{ animationDelay: `${Math.min(idx * 55, 280)}ms` }}
                               >
                                 <span
                                   aria-hidden="true"
-                                  className={`absolute -left-[16px] top-3.5 w-3 h-3 rounded-full ring-4 ring-slate-50 dark:ring-[#070B14] ${
+                                  className={`absolute -left-[16px] top-3.5 w-3 h-3 rounded-full ring-4 ring-[var(--color-bg-primary)] ${
                                     isLatest
                                       ? ''
                                       : item.kind === 'shipment'
@@ -1608,15 +1608,15 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                                   style={isLatest ? { backgroundColor: accentHex } : undefined}
                                 />
 
-                                <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white leading-snug">
+                                <div className="text-xs sm:text-sm font-semibold text-[var(--color-text-primary)] leading-snug">
                                   {item.title}
                                 </div>
                                 {item.message && (
-                                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
+                                  <p className="text-xs text-[var(--color-text-secondary)] mt-0.5 leading-relaxed">
                                     {item.message}
                                   </p>
                                 )}
-                                <p className="text-[11px] font-mono text-slate-400 mt-1 tabular-nums">
+                                <p className="text-[11px] font-mono text-[var(--color-text-muted)] mt-1 tabular-nums">
                                   {item.timestamp
                                     ? formatDateTimeShort(item.timestamp)
                                     : item.kind === 'shipment'
@@ -1633,7 +1633,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                         <button
                           type="button"
                           onClick={() => setShowAllTimeline((prev) => !prev)}
-                          className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-950/40 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-transform"
+                          className="w-full min-h-[44px] rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] text-xs font-semibold text-[var(--color-text-primary)] inline-flex items-center justify-center gap-1.5 cursor-pointer sm-btn-press"
                         >
                           {showAllTimeline ? (
                             <>
@@ -1653,7 +1653,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                     {/* Public Note & Warranty Policy (if present) */}
                     {(record.publicNote || record.warrantyPolicyText) && (
                       <section
-                        className="glass-surface rounded-2xl p-4 text-xs space-y-2.5 pt-fade-up"
+                        className="sm-glass-card rounded-2xl p-4 text-xs space-y-2.5 pt-fade-up"
                         style={{ animationDelay: '160ms' }}
                       >
                         {record.publicNote && (
@@ -1664,7 +1664,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                             >
                               {c.noteTitle}
                             </div>
-                            <p className="text-slate-700 dark:text-slate-200 leading-relaxed">
+                            <p className="text-[var(--color-text-primary)] leading-relaxed">
                               {record.publicNote}
                             </p>
                           </div>
@@ -1673,14 +1673,14 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                           <div
                             className={`space-y-1 ${
                               record.publicNote
-                                ? 'pt-2.5 border-t border-slate-200/70 dark:border-slate-800'
+                                ? 'pt-2.5 border-t border-[var(--color-border-subtle)]'
                                 : ''
                             }`}
                           >
-                            <div className="font-bold uppercase tracking-wider text-[11px] text-slate-500 dark:text-slate-400">
+                            <div className="font-bold uppercase tracking-wider text-[11px] text-[var(--color-text-muted)]">
                               {c.warrantyTitle}
                             </div>
-                            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                            <p className="text-[var(--color-text-secondary)] leading-relaxed">
                               {record.warrantyPolicyText}
                             </p>
                           </div>
@@ -1690,35 +1690,35 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
 
                     {/* 5. PAYMENT SUMMARY CARD */}
                     <section
-                      className="glass-surface rounded-2xl p-4 sm:p-5 shadow-xs space-y-4 pt-fade-up lg:hover:-translate-y-0.5 transition-transform duration-200"
+                      className="sm-glass-card rounded-2xl p-4 sm:p-5 shadow-xs space-y-4 pt-fade-up lg:hover:-translate-y-0.5 transition-transform duration-200"
                       style={{ animationDelay: '180ms' }}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                           {c.orderSummaryTitle}
                         </h3>
                         {totalAmount > 0 && (
-                          <span className="text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          <span className="text-xs font-mono font-semibold text-[var(--color-success-text)] tabular-nums">
                             {c.percentPaid(paidPct)}
                           </span>
                         )}
                       </div>
 
                       <div className="grid grid-cols-3 gap-2 tabular-nums">
-                        <div className="p-2.5 sm:p-3 rounded-xl bg-white/75 dark:bg-slate-950/55 border border-slate-200/70 dark:border-slate-800">
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        <div className="p-2.5 sm:p-3 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)]">
+                          <div className="text-[11px] text-[var(--color-text-muted)]">
                             {c.orderTotal}
                           </div>
-                          <div className="font-mono font-bold text-sm text-slate-900 dark:text-white mt-0.5">
+                          <div className="font-mono font-bold text-sm text-[var(--color-text-primary)] mt-0.5">
                             {formatBDT(countTotal)}
                           </div>
                         </div>
 
-                        <div className="p-2.5 sm:p-3 rounded-xl bg-emerald-50/75 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-900/60">
-                          <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                        <div className="p-2.5 sm:p-3 rounded-xl bg-[var(--color-success-bg)] border border-[var(--color-success-border)]">
+                          <div className="text-[11px] text-[var(--color-success-text)]">
                             {c.verifiedPaid}
                           </div>
-                          <div className="font-mono font-bold text-sm text-emerald-800 dark:text-emerald-300 mt-0.5">
+                          <div className="font-mono font-bold text-sm text-[var(--color-success-text)] mt-0.5">
                             {formatBDT(countPaid)}
                           </div>
                         </div>
@@ -1726,18 +1726,18 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                         <div
                           className={`p-2.5 sm:p-3 rounded-xl border ${
                             Number(record.dueAmount || 0) > 0
-                              ? 'bg-amber-50/80 dark:bg-amber-950/25 border-amber-300/60 dark:border-amber-800/60'
-                              : 'bg-white/75 dark:bg-slate-950/55 border-slate-200/70 dark:border-slate-800'
+                              ? 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)]'
+                              : 'bg-[var(--color-surface-muted)] border-[var(--color-border-primary)]'
                           }`}
                         >
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          <div className="text-[11px] text-[var(--color-text-muted)]">
                             {c.remainingDue}
                           </div>
                           <div
                             className={`font-mono font-bold text-sm mt-0.5 ${
                               Number(record.dueAmount || 0) > 0
-                                ? 'text-amber-700 dark:text-amber-300'
-                                : 'text-emerald-700 dark:text-emerald-400'
+                                ? 'text-[var(--color-warning-text)]'
+                                : 'text-[var(--color-success-text)]'
                             }`}
                           >
                             {formatBDT(countDue)}
@@ -1747,7 +1747,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
 
                       {/* % Paid Animated Bar */}
                       {totalAmount > 0 && (
-                        <div className="h-2 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                        <div className="h-2 rounded-full bg-[var(--color-surface-muted)] overflow-hidden">
                           <div
                             className="h-full rounded-full pt-progress-scale"
                             style={{
@@ -1759,24 +1759,24 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                       )}
 
                       {Number(record.refundedAmount || 0) > 0 && (
-                        <div className="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 flex items-center justify-between text-xs tabular-nums">
-                          <span className="font-medium text-rose-700 dark:text-rose-300">
+                        <div className="px-3 py-2 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] flex items-center justify-between text-xs tabular-nums">
+                          <span className="font-medium text-[var(--color-danger-text)]">
                             {c.refundedLabel}
                           </span>
-                          <span className="font-mono font-bold text-rose-800 dark:text-rose-200">
+                          <span className="font-mono font-bold text-[var(--color-danger-text)]">
                             {formatBDT(record.refundedAmount)}
                           </span>
                         </div>
                       )}
 
                       {/* Verified Payment History */}
-                      <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-2.5">
-                        <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      <div className="pt-2 border-t border-[var(--color-border-subtle)] space-y-2.5">
+                        <div className="text-xs font-semibold text-[var(--color-text-primary)]">
                           {c.paymentHistoryTitle}
                         </div>
 
                         {!record.paymentHistory || record.paymentHistory.length === 0 ? (
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                          <p className="text-xs text-[var(--color-text-muted)]">
                             {c.noPaymentsYet}
                           </p>
                         ) : (
@@ -1788,21 +1788,21 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                               return (
                                 <div
                                   key={`${p.date}-${idx}`}
-                                  className="flex items-center justify-between gap-3 py-2 px-3 rounded-xl bg-white/70 dark:bg-slate-950/50 border border-slate-200/60 dark:border-slate-800 text-xs tabular-nums"
+                                  className="flex items-center justify-between gap-3 py-2 px-3 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] text-xs tabular-nums"
                                 >
                                   <div className="min-w-0">
-                                    <div className="font-semibold text-slate-800 dark:text-slate-100">
+                                    <div className="font-semibold text-[var(--color-text-primary)]">
                                       {typeCfg[lang]} &bull; {p.method}
                                     </div>
-                                    <div className="text-[11px] font-mono text-slate-400">
+                                    <div className="text-[11px] font-mono text-[var(--color-text-muted)]">
                                       {formatDateTimeShort(p.date)}
                                     </div>
                                   </div>
                                   <div
                                     className={`font-mono font-bold shrink-0 ${
                                       isRefund
-                                        ? 'text-rose-600 dark:text-rose-400'
-                                        : 'text-emerald-700 dark:text-emerald-400'
+                                        ? 'text-[var(--color-danger-text)]'
+                                        : 'text-[var(--color-success-text)]'
                                     }`}
                                   >
                                     {isRefund ? '-' : ''}
@@ -1814,7 +1814,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                           </div>
                         )}
 
-                        <p className="text-[11px] text-slate-400 leading-relaxed">
+                        <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed">
                           {c.pendingNote}
                         </p>
                       </div>
@@ -1823,7 +1823,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                     {/* 6. HELP CARD — DESKTOP VIEW */}
                     {(waHref || supportPhone || supportEmail) && (
                       <section
-                        className="hidden lg:block glass-surface rounded-2xl p-5 shadow-xs space-y-3 pt-fade-up"
+                        className="hidden lg:block sm-glass-card rounded-2xl p-5 shadow-xs space-y-3 pt-fade-up"
                         style={{ animationDelay: '220ms' }}
                       >
                         <div className="flex items-start gap-2.5">
@@ -1834,10 +1834,10 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                             <Headphones className="w-4 h-4" />
                           </div>
                           <div>
-                            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                            <h3 className="text-sm font-bold text-[var(--color-text-primary)]">
                               {c.supportTitle}
                             </h3>
-                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                            <p className="text-xs text-[var(--color-text-muted)]">
                               {c.supportSubtitle}
                             </p>
                           </div>
@@ -1849,7 +1849,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                               href={waHref}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="flex-1 min-w-[125px] min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 active:scale-[0.97] transition-all"
+                              className="flex-1 min-w-[125px] min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 sm-btn-press"
                             >
                               <MessageCircle className="w-4 h-4" />
                               {c.whatsappBtn}
@@ -1858,7 +1858,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                           {supportPhone && (
                             <a
                               href={`tel:${supportPhone.replace(/[^\d+]/g, '')}`}
-                              className="flex-1 min-w-[115px] min-h-[44px] px-4 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-2 active:scale-[0.97] transition-transform"
+                              className="flex-1 min-w-[115px] min-h-[44px] px-4 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-2 sm-btn-press"
                               style={{ backgroundColor: accentHex }}
                             >
                               <Phone className="w-4 h-4" />
@@ -1868,7 +1868,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                           {supportEmail && (
                             <a
                               href={`mailto:${supportEmail}`}
-                              className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/60 dark:bg-slate-950/50 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-white dark:hover:bg-slate-900 active:scale-[0.98] transition-all"
+                              className="w-full min-h-[40px] px-3 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[var(--color-surface-card-hover)] sm-btn-press"
                             >
                               <Mail className="w-3.5 h-3.5" />
                               {c.emailBtn}
@@ -1881,7 +1881,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                 </div>
 
                 {/* REFRESH STATUS BAR */}
-                <div className="flex items-center justify-between gap-2 px-1 pt-1 text-[11px] text-slate-400">
+                <div className="flex items-center justify-between gap-2 px-1 pt-1 text-[11px] text-[var(--color-text-muted)]">
                   <span className="font-mono tabular-nums">
                     {c.lastUpdated}: {formatDateTimeShort(record.updatedAt || lastFetchedAt)}
                   </span>
@@ -1889,7 +1889,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                     type="button"
                     disabled={isRefreshing}
                     onClick={() => fetchTracking(true)}
-                    className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-slate-900/80 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 active:scale-[0.97] transition-transform"
+                    className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 sm-btn-press"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
                     {isRefreshing ? c.refreshing : c.refresh}
@@ -1898,14 +1898,14 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
 
                 {/* MOBILE STICKY GLASS HELP BAR (compact <= 15% viewport height) */}
                 {(waHref || supportPhone || supportEmail) && (
-                  <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 glass-surface border-t border-slate-200/80 dark:border-slate-800/90 px-3 py-2 shadow-lg">
+                  <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 sm-glass-card border-t border-[var(--color-border-primary)] px-3 py-2 shadow-lg">
                     <div className="max-w-lg mx-auto flex items-center gap-2">
                       {waHref && (
                         <a
                           href={waHref}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex-1 min-h-[44px] px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform"
+                          className="flex-1 min-h-[44px] px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 sm-btn-press"
                         >
                           <MessageCircle className="w-4 h-4 shrink-0" />
                           <span>{c.whatsappBtn}</span>
@@ -1914,7 +1914,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                       {supportPhone && (
                         <a
                           href={`tel:${supportPhone.replace(/[^\d+]/g, '')}`}
-                          className="flex-1 min-h-[44px] px-3 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform"
+                          className="flex-1 min-h-[44px] px-3 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 sm-btn-press"
                           style={{ backgroundColor: accentHex }}
                         >
                           <Phone className="w-4 h-4 shrink-0" />
@@ -1925,7 +1925,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                         <a
                           href={`mailto:${supportEmail}`}
                           aria-label={c.emailBtn}
-                          className="min-h-[44px] w-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
+                          className="min-h-[44px] w-[44px] rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] text-[var(--color-text-primary)] inline-flex items-center justify-center shrink-0 sm-btn-press"
                         >
                           <Mail className="w-4 h-4" />
                         </a>
@@ -1938,7 +1938,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
           })()}
 
           {/* Neutral Brand Footer */}
-          <footer className="pt-2 text-center text-[11px] text-slate-400">
+          <footer className="pt-2 text-center text-[11px] text-[var(--color-text-muted)]">
             {c.poweredBy}
           </footer>
         </div>

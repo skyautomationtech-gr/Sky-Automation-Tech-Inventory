@@ -68,10 +68,10 @@ export const PreOrderIntegrityModal: React.FC<PreOrderIntegrityModalProps> = ({
                 key={sev}
                 type="button"
                 onClick={() => setFilterSeverity(sev)}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer capitalize ${
+                className={`sm-btn-press px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer capitalize ${
                   filterSeverity === sev
-                    ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#93741E] dark:text-[#E2C255]'
-                    : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                    ? 'border-gold-500 bg-gold-500/15 text-gold-300'
+                    : 'border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)]'
                 }`}
               >
                 {sev}
@@ -91,14 +91,14 @@ export const PreOrderIntegrityModal: React.FC<PreOrderIntegrityModalProps> = ({
         </div>
 
         {confirmOpen && !loading ? (
-          <div className="p-5 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/25 space-y-3 text-xs">
+          <div className="p-5 rounded-xl border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] space-y-3 text-xs">
             <div className="flex items-start gap-2.5">
-              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-5 h-5 text-[var(--color-warning-text)] shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <div className="font-bold text-amber-900 dark:text-amber-200">
+                <div className="font-bold text-[var(--color-warning-text)]">
                   Confirm Integrity Check
                 </div>
-                <p className="text-amber-800 dark:text-amber-300 leading-relaxed">
+                <p className="text-[var(--color-text-primary)] leading-relaxed">
                   This read-only audit <strong>will read about 1,400–1,600 documents</strong> (up to 200 pre-orders, 500 postings, 200 orders, 200 invoices, products, and 300 supplier payments). Payment/receipt/cost subcollections are read only for orders whose parent summary does not reconcile.
                 </p>
               </div>
@@ -118,54 +118,54 @@ export const PreOrderIntegrityModal: React.FC<PreOrderIntegrityModalProps> = ({
             <Skeleton className="h-32 w-full rounded-xl" />
           </div>
         ) : error ? (
-          <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+          <div className="p-4 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)]">
             {error}
           </div>
         ) : report ? (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-              <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50">
-                <div className="text-[11px] text-slate-400">Pre-Orders Audited</div>
-                <div className="text-lg font-mono font-bold text-slate-900 dark:text-white">
+              <div className="p-3 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-input-bg)]">
+                <div className="text-[11px] text-[var(--color-text-muted)]">Pre-Orders Audited</div>
+                <div className="text-lg font-mono font-bold text-[var(--color-text-primary)]">
                   {report.checkedCount}
                 </div>
               </div>
-              <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50">
-                <div className="text-[11px] text-slate-400">Total Findings</div>
-                <div className="text-lg font-mono font-bold text-slate-900 dark:text-white">
+              <div className="p-3 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-input-bg)]">
+                <div className="text-[11px] text-[var(--color-text-muted)]">Total Findings</div>
+                <div className="text-lg font-mono font-bold text-[var(--color-text-primary)]">
                   {report.issueCount}
                 </div>
               </div>
-              <div className="p-3 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50/70 dark:bg-rose-950/20">
-                <div className="text-[11px] text-rose-600 dark:text-rose-300">Errors</div>
-                <div className="text-lg font-mono font-bold text-rose-700 dark:text-rose-400">
+              <div className="p-3 rounded-xl border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]">
+                <div className="text-[11px] text-[var(--color-danger-text)]">Errors</div>
+                <div className="text-lg font-mono font-bold text-[var(--color-danger-text)]">
                   {report.errorCount}
                 </div>
               </div>
-              <div className="p-3 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20">
-                <div className="text-[11px] text-amber-700 dark:text-amber-300">Warnings</div>
-                <div className="text-lg font-mono font-bold text-amber-700 dark:text-amber-400">
+              <div className="p-3 rounded-xl border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)]">
+                <div className="text-[11px] text-[var(--color-warning-text)]">Warnings</div>
+                <div className="text-lg font-mono font-bold text-[var(--color-warning-text)]">
                   {report.warningCount}
                 </div>
               </div>
             </div>
 
             {filteredIssues.length === 0 ? (
-              <div className="p-8 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/20 text-center space-y-2">
-                <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
-                <div className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
+              <div className="p-8 rounded-xl border border-[var(--color-success-border)] bg-[var(--color-success-bg)] text-center space-y-2">
+                <CheckCircle2 className="w-8 h-8 text-[var(--color-success-text)] mx-auto" />
+                <div className="text-sm font-bold text-[var(--color-success-text)]">
                   Zero discrepancies detected
                 </div>
-                <p className="text-xs text-emerald-700 dark:text-emerald-300">
+                <p className="text-xs text-[var(--color-text-secondary)]">
                   All audited pre-order payment ledgers, stock reservations, sales conversions, and accounting postings reconcile cleanly.
                 </p>
               </div>
             ) : (
-              <div className="max-h-[420px] overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl">
+              <div className="max-h-[420px] overflow-y-auto divide-y divide-[var(--color-border-subtle)] border border-[var(--color-border-primary)] rounded-xl">
                 {filteredIssues.map((issue, idx) => (
                   <div
                     key={`${issue.preOrderId}_${issue.code}_${idx}`}
-                    className="p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white dark:bg-slate-900"
+                    className="p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[var(--color-surface-card)]"
                   >
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -183,19 +183,19 @@ export const PreOrderIntegrityModal: React.FC<PreOrderIntegrityModalProps> = ({
                               onSelectPreOrder(issue.preOrderId);
                             }
                           }}
-                          className="font-mono font-bold text-[#93741E] dark:text-[#E2C255] hover:underline cursor-pointer"
+                          className="font-mono font-bold text-gold-400 hover:underline cursor-pointer"
                         >
                           {issue.preOrderNumber}
                         </button>
-                        <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                        <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]">
                           {issue.code}
                         </span>
                       </div>
-                      <p className="text-slate-700 dark:text-slate-200">
+                      <p className="text-[var(--color-text-primary)]">
                         {issue.message}
                       </p>
                       {(issue.expected !== undefined || issue.actual !== undefined) && (
-                        <div className="text-[11px] font-mono text-slate-400">
+                        <div className="text-[11px] font-mono text-[var(--color-text-muted)]">
                           Expected: {String(issue.expected ?? '—')} • Actual:{' '}
                           {String(issue.actual ?? '—')}
                         </div>
@@ -208,9 +208,9 @@ export const PreOrderIntegrityModal: React.FC<PreOrderIntegrityModalProps> = ({
           </>
         ) : null}
 
-        <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400">
+        <div className="flex items-center justify-between pt-2 border-t border-[var(--color-border-subtle)] text-[11px] text-[var(--color-text-muted)]">
           <span className="flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
+            <ShieldCheck className="w-3.5 h-3.5 text-gold-400" />
             Read-only diagnostic; modifies zero records.
           </span>
           <Button variant="primary" size="sm" onClick={onClose}>

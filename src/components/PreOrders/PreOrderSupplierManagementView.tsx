@@ -384,12 +384,12 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
 
   if (!canAccess) {
     return (
-      <div className="p-8 rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50/70 dark:bg-rose-950/30 text-center max-w-lg mx-auto mt-10 space-y-3">
-        <Lock className="w-8 h-8 text-rose-500 mx-auto" />
-        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+      <div className="p-8 rounded-2xl border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] text-center max-w-lg mx-auto mt-10 space-y-3 sm-page-enter">
+        <Lock className="w-8 h-8 text-[var(--color-danger-text)] mx-auto" />
+        <h3 className="text-base font-bold text-[var(--color-text-primary)]">
           Supplier & China Cost Access Restricted
         </h3>
-        <p className="text-xs text-slate-600 dark:text-slate-300">
+        <p className="text-xs text-[var(--color-text-secondary)]">
           Your role does not include the <code className="font-mono">preOrderSupplier</code> permission. Contact an Admin or Super Admin for access.
         </p>
       </div>
@@ -397,15 +397,15 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 sm-page-enter">
       {!selectedSupplier ? (
         <>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight">
+              <h1 className="text-xl font-bold text-[var(--color-text-primary)] font-display tracking-tight">
                 Pre-Order & China Supplier Management
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
                 Reuses your SUP-0001 directory with sourcing platform details, per-supplier pre-order ledgers, and multi-order disbursements.
               </p>
             </div>
@@ -420,26 +420,26 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
           </div>
 
           {/* Filters */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-wrap items-center gap-3">
+          <div className="sm-glass-card rounded-2xl p-4 flex flex-wrap items-center gap-3">
             <div className="relative flex-1 min-w-[220px]">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[var(--color-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search SUP code, supplier name, phone, WeChat, city..."
-                className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                className="w-full h-9 pl-9 pr-3 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-input-bg)] text-xs text-[var(--color-text-primary)] placeholder:text-[var(--color-placeholder)] focus:outline-none focus:ring-2 focus:ring-gold-500/40 focus:border-gold-500"
               />
             </div>
 
-            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-950 text-xs">
+            <div className="inline-flex rounded-lg border border-[var(--color-border-primary)] p-0.5 bg-[var(--color-surface-muted)] text-xs">
               <button
                 type="button"
                 onClick={() => setChinaOnlyFilter('all')}
-                className={`px-3 py-1.5 rounded-md font-semibold cursor-pointer ${
+                className={`px-3 py-1.5 rounded-md font-semibold cursor-pointer transition-colors sm-btn-press ${
                   chinaOnlyFilter === 'all'
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-500'
+                    ? 'bg-gold-500 text-[#0f172b] shadow-xs'
+                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
                 }`}
               >
                 All ({suppliers.length})
@@ -447,10 +447,10 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
               <button
                 type="button"
                 onClick={() => setChinaOnlyFilter('china')}
-                className={`px-3 py-1.5 rounded-md font-semibold cursor-pointer ${
+                className={`px-3 py-1.5 rounded-md font-semibold cursor-pointer transition-colors sm-btn-press ${
                   chinaOnlyFilter === 'china'
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-500'
+                    ? 'bg-gold-500 text-[#0f172b] shadow-xs'
+                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
                 }`}
               >
                 China / Pre-Order ({suppliers.filter((s) => s.isChinaSupplier).length})
@@ -509,13 +509,13 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                     setSelectedSupplier(sup);
                     setDetailTab('profile');
                   }}
-                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 hover:border-[#D4AF37]/70 transition-all cursor-pointer flex flex-col justify-between gap-3 group"
+                  className="sm-glass-card rounded-2xl p-4 hover:border-gold-500/70 transition-all cursor-pointer flex flex-col justify-between gap-3 group"
                 >
                   <div className="space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                          <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]">
                             {sup.supplierCode || 'SUP'}
                           </span>
                           {sup.isChinaSupplier && (
@@ -529,11 +529,11 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                             </Badge>
                           )}
                         </div>
-                        <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100 mt-1.5 truncate group-hover:text-[#93741E] dark:group-hover:text-[#E2C255]">
+                        <h3 className="font-bold text-sm text-[var(--color-text-primary)] mt-1.5 truncate group-hover:text-gold-400 transition-colors">
                           {sup.name}
                         </h3>
                         {sup.contactPerson && (
-                          <div className="text-xs text-slate-500 truncate">
+                          <div className="text-xs text-[var(--color-text-muted)] truncate">
                             Contact: {sup.contactPerson}
                           </div>
                         )}
@@ -549,7 +549,7 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                             e.stopPropagation();
                             openEditModal(sup);
                           }}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          className="p-1.5 rounded-lg text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] cursor-pointer sm-btn-press"
                           title="Edit supplier"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
@@ -557,31 +557,31 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 dark:text-slate-300 pt-1 border-t border-slate-100 dark:border-slate-800">
+                    <div className="grid grid-cols-2 gap-2 text-[11px] text-[var(--color-text-secondary)] pt-1 border-t border-[var(--color-border-subtle)]">
                       <div className="truncate">
-                        <span className="text-slate-400">Phone:</span>{' '}
+                        <span className="text-[var(--color-text-muted)]">Phone:</span>{' '}
                         <span className="font-mono">{sup.phone || '—'}</span>
                       </div>
                       <div className="truncate">
-                        <span className="text-slate-400">WeChat:</span>{' '}
+                        <span className="text-[var(--color-text-muted)]">WeChat:</span>{' '}
                         <span className="font-mono">{sup.wechatId || '—'}</span>
                       </div>
                       <div className="col-span-2 truncate">
-                        <span className="text-slate-400">Location:</span>{' '}
+                        <span className="text-[var(--color-text-muted)]">Location:</span>{' '}
                         {[sup.city, sup.country].filter(Boolean).join(', ') || sup.address || '—'}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px]">
-                    <span className="text-slate-500">Click to open Pre-Order ledger</span>
+                  <div className="flex items-center justify-between pt-2 border-t border-[var(--color-border-subtle)] text-[11px]">
+                    <span className="text-[var(--color-text-muted)]">Click to open Pre-Order ledger</span>
                     {sup.shopUrl && (
                       <a
                         href={sup.shopUrl.startsWith('http') ? sup.shopUrl : `https://${sup.shopUrl}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1 font-semibold text-[#93741E] dark:text-[#E2C255] hover:underline"
+                        className="inline-flex items-center gap-1 font-semibold text-gold-400 hover:underline"
                       >
                         Store <ExternalLink className="w-3 h-3" />
                       </a>
@@ -608,10 +608,10 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
               </Button>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                  <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[var(--color-surface-muted)] text-[var(--color-text-primary)]">
                     {selectedSupplier.supplierCode || 'SUP'}
                   </span>
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                  <h2 className="text-lg font-bold text-[var(--color-text-primary)]">
                     {selectedSupplier.name}
                   </h2>
                   {selectedSupplier.isChinaSupplier && (
@@ -624,7 +624,7 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                     {selectedSupplier.status === 'inactive' ? 'Inactive' : 'Active'}
                   </Badge>
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
                   {[selectedSupplier.contactPerson, selectedSupplier.city, selectedSupplier.country]
                     .filter(Boolean)
                     .join(' • ') || 'Supplier Account'}
@@ -656,65 +656,65 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
 
           {/* 5 Summary Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 tabular-nums">
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
-              <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">
+            <div className="sm-glass-card rounded-xl p-3.5">
+              <div className="text-[11px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
                 Total Ordered Value
               </div>
-              <div className="text-lg font-mono font-bold text-slate-900 dark:text-slate-100 mt-1">
+              <div className="text-lg font-mono font-bold text-[var(--color-text-primary)] mt-1">
                 {detailLoading ? '...' : formatBDT(detailMetrics.totalOrderedValue)}
               </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">China unit cost × qty</div>
+              <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5">China unit cost × qty</div>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
-              <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">
+            <div className="sm-glass-card rounded-xl p-3.5">
+              <div className="text-[11px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
                 Total Paid to Supplier
               </div>
-              <div className="text-lg font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-1">
+              <div className="text-lg font-mono font-bold text-[var(--color-success-text)] mt-1">
                 {detailLoading ? '...' : formatBDT(detailMetrics.totalPaid)}
               </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">Net of reversals</div>
+              <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5">Net of reversals</div>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
-              <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">
+            <div className="sm-glass-card rounded-xl p-3.5">
+              <div className="text-[11px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
                 Supplier Balance Payable
               </div>
               <div
                 className={`text-lg font-mono font-bold mt-1 ${
                   detailMetrics.balancePayable > 0
-                    ? 'text-amber-700 dark:text-amber-400'
-                    : 'text-emerald-700 dark:text-emerald-400'
+                    ? 'text-[var(--color-warning-text)]'
+                    : 'text-[var(--color-success-text)]'
                 }`}
               >
                 {detailLoading ? '...' : formatBDT(detailMetrics.balancePayable)}
               </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">Ordered − Paid</div>
+              <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5">Ordered − Paid</div>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
-              <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">
+            <div className="sm-glass-card rounded-xl p-3.5">
+              <div className="text-[11px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
                 Active Orders
               </div>
-              <div className="text-lg font-mono font-bold text-slate-900 dark:text-slate-100 mt-1">
+              <div className="text-lg font-mono font-bold text-[var(--color-text-primary)] mt-1">
                 {detailLoading ? '...' : detailMetrics.activeOrders}
               </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">In pipeline / transit</div>
+              <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5">In pipeline / transit</div>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
-              <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">
+            <div className="sm-glass-card rounded-xl p-3.5">
+              <div className="text-[11px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
                 Delivered Orders
               </div>
-              <div className="text-lg font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-1">
+              <div className="text-lg font-mono font-bold text-[var(--color-success-text)] mt-1">
                 {detailLoading ? '...' : detailMetrics.deliveredOrders}
               </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">Completed</div>
+              <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5">Completed</div>
             </div>
           </div>
 
           {/* 4 Sub-tabs */}
-          <div className="flex items-center gap-1 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <div className="flex items-center gap-1 border-b border-[var(--color-border-primary)] overflow-x-auto">
             {(
               [
                 { id: 'profile', label: 'Profile', icon: <Building2 className="w-3.5 h-3.5" /> },
@@ -743,8 +743,8 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                   onClick={() => setDetailTab(tab.id)}
                   className={`inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'border-[#D4AF37] text-[#93741E] dark:text-[#E2C255]'
-                      : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                      ? 'border-gold-500 text-gold-400'
+                      : 'border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
                   }`}
                 >
                   {tab.icon}
@@ -760,43 +760,43 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
             <>
               {/* TAB 1: PROFILE */}
               {detailTab === 'profile' && (
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+                <div className="sm-glass-card rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
                   <div>
-                    <div className="text-slate-400">Supplier Code</div>
-                    <div className="font-mono font-bold mt-0.5">{selectedSupplier.supplierCode}</div>
+                    <div className="text-[var(--color-text-muted)]">Supplier Code</div>
+                    <div className="font-mono font-bold text-[var(--color-text-primary)] mt-0.5">{selectedSupplier.supplierCode}</div>
                   </div>
                   <div>
-                    <div className="text-slate-400">Contact Person</div>
-                    <div className="font-semibold mt-0.5">{selectedSupplier.contactPerson || '—'}</div>
+                    <div className="text-[var(--color-text-muted)]">Contact Person</div>
+                    <div className="font-semibold text-[var(--color-text-primary)] mt-0.5">{selectedSupplier.contactPerson || '—'}</div>
                   </div>
                   <div>
-                    <div className="text-slate-400">Phone</div>
-                    <div className="font-mono font-semibold mt-0.5">{selectedSupplier.phone || '—'}</div>
+                    <div className="text-[var(--color-text-muted)]">Phone</div>
+                    <div className="font-mono font-semibold text-[var(--color-text-primary)] mt-0.5">{selectedSupplier.phone || '—'}</div>
                   </div>
                   <div>
-                    <div className="text-slate-400">WhatsApp</div>
-                    <div className="font-mono mt-0.5">{selectedSupplier.whatsapp || '—'}</div>
+                    <div className="text-[var(--color-text-muted)]">WhatsApp</div>
+                    <div className="font-mono text-[var(--color-text-primary)] mt-0.5">{selectedSupplier.whatsapp || '—'}</div>
                   </div>
                   <div>
-                    <div className="text-slate-400">WeChat ID</div>
-                    <div className="font-mono mt-0.5">{selectedSupplier.wechatId || '—'}</div>
+                    <div className="text-[var(--color-text-muted)]">WeChat ID</div>
+                    <div className="font-mono text-[var(--color-text-primary)] mt-0.5">{selectedSupplier.wechatId || '—'}</div>
                   </div>
                   <div>
-                    <div className="text-slate-400">Email</div>
-                    <div className="mt-0.5">{selectedSupplier.email || '—'}</div>
+                    <div className="text-[var(--color-text-muted)]">Email</div>
+                    <div className="text-[var(--color-text-primary)] mt-0.5">{selectedSupplier.email || '—'}</div>
                   </div>
                   <div>
-                    <div className="text-slate-400">City / Country</div>
-                    <div className="mt-0.5">
+                    <div className="text-[var(--color-text-muted)]">City / Country</div>
+                    <div className="text-[var(--color-text-primary)] mt-0.5">
                       {[selectedSupplier.city, selectedSupplier.country].filter(Boolean).join(', ') || '—'}
                     </div>
                   </div>
                   <div>
-                    <div className="text-slate-400">Sourcing Platform</div>
-                    <div className="font-semibold mt-0.5">{selectedSupplier.platform || '—'}</div>
+                    <div className="text-[var(--color-text-muted)]">Sourcing Platform</div>
+                    <div className="font-semibold text-[var(--color-text-primary)] mt-0.5">{selectedSupplier.platform || '—'}</div>
                   </div>
                   <div>
-                    <div className="text-slate-400">Shop / Store Link</div>
+                    <div className="text-[var(--color-text-muted)]">Shop / Store Link</div>
                     <div className="mt-0.5">
                       {selectedSupplier.shopUrl ? (
                         <a
@@ -807,7 +807,7 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                           }
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[#93741E] dark:text-[#E2C255] font-semibold hover:underline"
+                          className="inline-flex items-center gap-1 text-gold-400 font-semibold hover:underline"
                         >
                           Open Store <ExternalLink className="w-3 h-3" />
                         </a>
@@ -817,12 +817,12 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                     </div>
                   </div>
                   <div className="sm:col-span-2 lg:col-span-3">
-                    <div className="text-slate-400">Address</div>
-                    <div className="mt-0.5">{selectedSupplier.address || '—'}</div>
+                    <div className="text-[var(--color-text-muted)]">Address</div>
+                    <div className="text-[var(--color-text-primary)] mt-0.5">{selectedSupplier.address || '—'}</div>
                   </div>
                   <div className="sm:col-span-2 lg:col-span-3">
-                    <div className="text-slate-400">Notes</div>
-                    <div className="mt-0.5 whitespace-pre-line text-slate-700 dark:text-slate-300">
+                    <div className="text-[var(--color-text-muted)]">Notes</div>
+                    <div className="mt-0.5 whitespace-pre-line text-[var(--color-text-secondary)]">
                       {selectedSupplier.notes || '—'}
                     </div>
                   </div>
@@ -831,15 +831,15 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
 
               {/* TAB 2: PRE-ORDERS */}
               {detailTab === 'preorders' && (
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+                <div className="sm-glass-card rounded-2xl overflow-hidden">
                   {supplierOrders.length === 0 ? (
-                    <div className="p-8 text-center text-xs text-slate-500">
+                    <div className="p-8 text-center text-xs text-[var(--color-text-muted)]">
                       No pre-orders linked to {selectedSupplier.name} yet.
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs text-left">
-                        <thead className="bg-slate-50 dark:bg-slate-950 text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                        <thead className="bg-[var(--color-table-header-bg)] text-[var(--color-table-header-text)] border-b border-[var(--color-border-primary)]">
                           <tr>
                             <th className="px-4 py-3 font-semibold">Pre-Order</th>
                             <th className="px-4 py-3 font-semibold">Product</th>
@@ -849,7 +849,7 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                             <th className="px-4 py-3 font-semibold">Status</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
+                        <tbody className="divide-y divide-[var(--color-border-subtle)] tabular-nums">
                           {supplierOrders.map((ord) => {
                             const priv = supplierCostsMap[ord.id];
                             const orderItems = normalizePreOrderItems(ord);
@@ -875,25 +875,25 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                                   setDrawerInitialTab('supplier');
                                   setDrawerOrderId(ord.id);
                                 }}
-                                className="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+                                className="hover:bg-[var(--color-table-row-hover)] cursor-pointer transition-colors"
                               >
-                                <td className="px-4 py-3 font-mono font-bold text-slate-900 dark:text-slate-100">
+                                <td className="px-4 py-3 font-mono font-bold text-[var(--color-text-primary)]">
                                   {ord.preOrderNumber}
                                 </td>
                                 <td className="px-4 py-3">
-                                  <div className="font-medium text-slate-800 dark:text-slate-200">
+                                  <div className="font-medium text-[var(--color-text-primary)]">
                                     {formatPreOrderProductLabel(ord)}
                                   </div>
-                                  <div className="text-[11px] text-slate-400">
+                                  <div className="text-[11px] text-[var(--color-text-muted)]">
                                     {ord.customerName}
                                     {orderItems.length > 1 ? ` · ${orderItems.length} items` : ''}
                                   </div>
                                 </td>
-                                <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-300">
+                                <td className="px-4 py-3 font-mono text-[var(--color-text-secondary)]">
                                   {ord.supplierOrderRef || priv?.supplierOrderRef || '—'}
                                 </td>
-                                <td className="px-4 py-3 text-right font-mono font-bold">{totalQty}</td>
-                                <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 dark:text-slate-100">
+                                <td className="px-4 py-3 text-right font-mono font-bold text-[var(--color-text-primary)]">{totalQty}</td>
+                                <td className="px-4 py-3 text-right font-mono font-bold text-[var(--color-text-primary)]">
                                   {formatBDT(chinaCost)}
                                 </td>
                                 <td className="px-4 py-3">
@@ -913,7 +913,7 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
               {detailTab === 'payments' && (
                 <div className="space-y-3">
                   {supplierPayments.length === 0 ? (
-                    <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center text-xs text-slate-500">
+                    <div className="sm-glass-card border-dashed rounded-2xl p-8 text-center text-xs text-[var(--color-text-muted)]">
                       No supplier payments recorded for {selectedSupplier.name} yet.
                     </div>
                   ) : (
@@ -923,15 +923,15 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                       return (
                         <div
                           key={pay.id}
-                          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums"
+                          className="sm-glass-card rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums"
                         >
                           <div className="space-y-1 min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                               <span
                                 className={`font-mono text-sm font-bold ${
                                   isReversal
-                                    ? 'text-rose-600 dark:text-rose-400'
-                                    : 'text-slate-900 dark:text-slate-100'
+                                    ? 'text-[var(--color-danger-text)]'
+                                    : 'text-[var(--color-text-primary)]'
                                 }`}
                               >
                                 {isReversal ? '-' : ''}
@@ -952,7 +952,7 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                               )}
                             </div>
 
-                            <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                            <div className="text-[11px] text-[var(--color-text-secondary)]">
                               Date: <span className="font-mono">{pay.date}</span>
                               {pay.referenceNo ? ` • Ref: ${pay.referenceNo}` : ''}
                               {' • '}Recorded by {pay.recordedByName}
@@ -963,19 +963,19 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                                 {pay.allocations.map((a) => (
                                   <span
                                     key={a.preOrderId}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-mono"
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] text-[11px] font-mono"
                                   >
                                     {a.preOrderNumber}: {formatBDT(a.amountBdt)}
                                   </span>
                                 ))}
                               </div>
                             ) : (
-                              <div className="text-[11px] text-slate-400">
+                              <div className="text-[11px] text-[var(--color-text-muted)]">
                                 Orders: {pay.preOrderNumber || 'Unallocated Advance'}
                               </div>
                             )}
 
-                            {pay.note && <div className="text-[11px] text-slate-500">{pay.note}</div>}
+                            {pay.note && <div className="text-[11px] text-[var(--color-text-muted)]">{pay.note}</div>}
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0">
@@ -984,9 +984,9 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                                 href={pay.receiptUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] text-xs font-semibold hover:bg-[var(--color-surface-card-hover)] sm-btn-press"
                               >
-                                <Paperclip className="w-3.5 h-3.5" />
+                                <Paperclip className="w-3.5 h-3.5 text-gold-400" />
                                 Receipt
                               </a>
                             )}
@@ -1011,15 +1011,15 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
 
               {/* TAB 4: SHIPMENTS */}
               {detailTab === 'shipments' && (
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+                <div className="sm-glass-card rounded-2xl overflow-hidden">
                   {supplierOrders.length === 0 ? (
-                    <div className="p-8 text-center text-xs text-slate-500">
+                    <div className="p-8 text-center text-xs text-[var(--color-text-muted)]">
                       No shipments found for this supplier.
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs text-left">
-                        <thead className="bg-slate-50 dark:bg-slate-950 text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                        <thead className="bg-[var(--color-table-header-bg)] text-[var(--color-table-header-text)] border-b border-[var(--color-border-primary)]">
                           <tr>
                             <th className="px-4 py-3 font-semibold">Pre-Order</th>
                             <th className="px-4 py-3 font-semibold">Method / Forwarder</th>
@@ -1029,7 +1029,7 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                             <th className="px-4 py-3 font-semibold">Status</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        <tbody className="divide-y divide-[var(--color-border-subtle)]">
                           {supplierOrders.map((ord) => {
                             const overdue = isPreOrderOverdue(
                               ord.estimatedDeliveryDate,
@@ -1043,31 +1043,31 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                                   setDrawerInitialTab('shipment');
                                   setDrawerOrderId(ord.id);
                                 }}
-                                className="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+                                className="hover:bg-[var(--color-table-row-hover)] cursor-pointer transition-colors"
                               >
                                 <td className="px-4 py-3">
-                                  <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                                  <div className="font-mono font-bold text-[var(--color-text-primary)]">
                                     {ord.preOrderNumber}
                                   </div>
-                                  <div className="text-[11px] text-slate-500">
+                                  <div className="text-[11px] text-[var(--color-text-muted)]">
                                     {formatPreOrderProductLabel(ord)}
                                   </div>
                                 </td>
-                                <td className="px-4 py-3">
+                                <td className="px-4 py-3 text-[var(--color-text-primary)]">
                                   <div className="inline-flex items-center gap-1 font-medium">
                                     {ord.shippingMethod === 'Sea' ? (
-                                      <Ship className="w-3.5 h-3.5 text-sky-500" />
+                                      <Ship className="w-3.5 h-3.5 text-sky-400" />
                                     ) : (
-                                      <Plane className="w-3.5 h-3.5 text-indigo-500" />
+                                      <Plane className="w-3.5 h-3.5 text-indigo-400" />
                                     )}
                                     {ord.shippingMethod || '—'}
                                   </div>
-                                  <div className="text-[11px] text-slate-400">
+                                  <div className="text-[11px] text-[var(--color-text-muted)]">
                                     {ord.freightForwarder || ord.courier || '—'}
                                   </div>
                                 </td>
-                                <td className="px-4 py-3 font-mono">{ord.trackingNumber || '—'}</td>
-                                <td className="px-4 py-3 font-mono">
+                                <td className="px-4 py-3 font-mono text-[var(--color-text-secondary)]">{ord.trackingNumber || '—'}</td>
+                                <td className="px-4 py-3 font-mono text-[var(--color-text-secondary)]">
                                   <div className="flex items-center gap-1.5">
                                     <span>{ord.estimatedDeliveryDate || '—'}</span>
                                     {(overdue || ord.isDelayed) && (
@@ -1118,7 +1118,7 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
       >
         <form onSubmit={handleSaveSupplier} className="space-y-4">
           {(duplicateCheck.duplicateByPhone || duplicateCheck.duplicateByName) && (
-            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 space-y-2">
+            <div className="p-3 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)] space-y-2">
               <div className="flex items-center gap-2 font-semibold">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>Existing supplier match found! Avoid creating duplicate suppliers:</span>
@@ -1167,20 +1167,20 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
                   type="checkbox"
                   checked={allowDuplicateSave}
                   onChange={(e) => setAllowDuplicateSave(e.target.checked)}
-                  className="rounded border-amber-400 text-[#D4AF37]"
+                  className="rounded border-[var(--color-warning-border)] accent-gold-500"
                 />
                 <span>Confirm create as a separate supplier anyway</span>
               </label>
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
-            <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)]">
+            <label className="flex items-center gap-2 text-xs font-semibold text-[var(--color-text-primary)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={fIsChinaSupplier}
                 onChange={(e) => setFIsChinaSupplier(e.target.checked)}
-                className="rounded border-slate-300 text-[#D4AF37] focus:ring-[#D4AF37]"
+                className="rounded border-[var(--color-border-primary)] accent-gold-500"
               />
               <span>China / Pre-Order Supplier</span>
             </label>
@@ -1283,13 +1283,13 @@ export const PreOrderSupplierManagementView: React.FC<PreOrderSupplierManagement
           </div>
 
           {formError && (
-            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+            <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 shrink-0" />
               <span>{formError}</span>
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--color-border-subtle)]">
             <Button
               type="button"
               variant="secondary"

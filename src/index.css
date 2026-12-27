@@ -1264,7 +1264,7 @@ textarea.cs-input {
 
 .fin-canvas-mesh :is(button, a, select, input, textarea, [role="switch"], [role="tab"], [role="menuitem"]):focus-visible,
 .fin-sheet-panel :is(button, a, select, input, textarea, [role="switch"], [role="tab"], [role="menuitem"]):focus-visible {
-  outline: 2px solid #D4AF37;
+  outline: 2px solid var(--color-app-gold);
   outline-offset: 2px;
 }
 

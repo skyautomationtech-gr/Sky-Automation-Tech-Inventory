@@ -675,7 +675,7 @@ export const FinanceSalesCollectionView: React.FC<FinanceTabCommonProps> = ({
                       </div>
                       <div className="h-2 rounded-full bg-dark-bg/85 overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-linear-to-r from-[#B89628] via-[#D4AF37] to-emerald-500 fin-bar-fill"
+                          className="h-full rounded-full bg-linear-to-r from-amber-600 via-gold-500 to-emerald-500 fin-bar-fill"
                           style={{ width: `${val > 0 ? Math.max(4, barPct) : 0}%` }}
                         />
                       </div>

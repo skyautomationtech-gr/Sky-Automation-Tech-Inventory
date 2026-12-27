@@ -468,18 +468,18 @@ export const ChunkErrorFallback: React.FC<ChunkErrorFallbackProps> = ({ onRetry 
       'div',
       {
         className:
-          'w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-4',
+          'w-16 h-16 rounded-2xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[var(--color-warning-text)] flex items-center justify-center mb-4',
       },
       React.createElement(AlertTriangle, { size: 32 })
     ),
     React.createElement(
       'h3',
-      { className: 'text-xl font-bold text-slate-900 dark:text-white mb-2' },
+      { className: 'text-xl font-bold text-[var(--color-text-primary)] mb-2' },
       'New Version Available / Cached Asset Outdated'
     ),
     React.createElement(
       'p',
-      { className: 'text-sm text-slate-600 dark:text-slate-300 max-w-md mb-6' },
+      { className: 'text-sm text-[var(--color-text-secondary)] max-w-md mb-6' },
       'The application was updated on the server. Your browser loaded an older cached script or chunk that is no longer available.'
     ),
     React.createElement(
@@ -494,7 +494,7 @@ export const ChunkErrorFallback: React.FC<ChunkErrorFallbackProps> = ({ onRetry 
             else window.location.reload();
           },
           className:
-            'inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs transition-colors cursor-pointer shadow-md',
+            'sm-btn-press inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-[#0f172b] font-bold text-xs transition-colors cursor-pointer shadow-md',
         },
         React.createElement(RefreshCw, { size: 15 }),
         'Reload App'
@@ -506,7 +506,7 @@ export const ChunkErrorFallback: React.FC<ChunkErrorFallbackProps> = ({ onRetry 
           disabled: clearing,
           onClick: handleClearCacheAndReload,
           className:
-            'inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-semibold text-xs transition-colors cursor-pointer',
+            'sm-btn-press inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] font-semibold text-xs transition-colors cursor-pointer',
         },
         clearing ? 'Clearing...' : 'Clear Cache & Reload'
       )

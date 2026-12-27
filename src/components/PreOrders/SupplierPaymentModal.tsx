@@ -462,9 +462,9 @@ export const RecordSupplierPaymentModal: React.FC<RecordSupplierPaymentModalProp
       size="lg"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 flex items-center justify-between gap-2">
+        <div className="p-3 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-border-primary)] text-xs text-[var(--color-text-secondary)] flex items-center justify-between gap-2">
           <span>
-            Category: <strong className="text-slate-900 dark:text-slate-100">Pre-Order Supplier Payment</strong> (isolated from General Accounting until Part 6)
+            Category: <strong className="text-[var(--color-text-primary)]">Pre-Order Supplier Payment</strong> (isolated from General Accounting until Part 6)
           </span>
           <Badge variant="gold" size="xs">BDT Accounting</Badge>
         </div>
@@ -561,17 +561,17 @@ export const RecordSupplierPaymentModal: React.FC<RecordSupplierPaymentModalProp
         )}
 
         {/* Order Allocation Picker */}
-        <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5 bg-slate-50/40 dark:bg-slate-950/30">
+        <div className="p-3.5 rounded-xl border border-[var(--color-border-primary)] space-y-2.5 bg-[var(--color-input-bg)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+              <div className="text-xs font-bold text-[var(--color-text-primary)]">
                 Allocate to Pre-Orders
               </div>
-              <div className="text-[11px] text-slate-500">
+              <div className="text-[11px] text-[var(--color-text-muted)]">
                 Link one or more Pre-Orders. Sum of allocations must match Total BDT.
               </div>
             </div>
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+            <label className="inline-flex items-center gap-1.5 text-xs text-[var(--color-text-secondary)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={allowUnallocated}
@@ -579,7 +579,7 @@ export const RecordSupplierPaymentModal: React.FC<RecordSupplierPaymentModalProp
                   setAllowUnallocated(e.target.checked);
                   if (e.target.checked) setAllocMap({});
                 }}
-                className="rounded border-slate-300 text-[#D4AF37] focus:ring-[#D4AF37]"
+                className="rounded border-[var(--color-border-primary)] accent-gold-500 text-gold-500 focus:ring-gold-500"
               />
               Unallocated advance
             </label>
@@ -588,11 +588,11 @@ export const RecordSupplierPaymentModal: React.FC<RecordSupplierPaymentModalProp
           {!allowUnallocated && (
             <>
               {allocatableOrders.length === 0 ? (
-                <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-200 dark:border-slate-800 rounded-lg">
+                <div className="p-4 text-center text-xs text-[var(--color-text-muted)] border border-dashed border-[var(--color-border-primary)] rounded-lg">
                   No active Pre-Orders found for this supplier. Check "Unallocated advance" above to record an advance payment.
                 </div>
               ) : (
-                <div className="max-h-52 overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900">
+                <div className="max-h-52 overflow-y-auto divide-y divide-[var(--color-border-subtle)] border border-[var(--color-border-primary)] rounded-lg bg-[var(--color-surface-card)]">
                   {allocatableOrders.map((ord) => {
                     const isChecked = allocMap[ord.id] !== undefined;
                     return (
@@ -605,18 +605,18 @@ export const RecordSupplierPaymentModal: React.FC<RecordSupplierPaymentModalProp
                             type="checkbox"
                             checked={isChecked}
                             onChange={() => toggleOrderAllocation(ord)}
-                            className="rounded border-slate-300 text-[#D4AF37] focus:ring-[#D4AF37]"
+                            className="rounded border-[var(--color-border-primary)] accent-gold-500 text-gold-500 focus:ring-gold-500"
                           />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                              <span className="font-mono font-bold text-[var(--color-text-primary)]">
                                 {ord.preOrderNumber}
                               </span>
                               <Badge variant="neutral" size="xs">
                                 {ord.status}
                               </Badge>
                             </div>
-                            <div className="text-[11px] text-slate-500 truncate">
+                            <div className="text-[11px] text-[var(--color-text-muted)] truncate">
                               {formatPreOrderProductLabel(ord)} (Qty{' '}
                               {ord.totalQty ??
                                 normalizePreOrderItems(ord).reduce((s, it) => s + it.qty, 0)}
@@ -645,20 +645,20 @@ export const RecordSupplierPaymentModal: React.FC<RecordSupplierPaymentModalProp
 
               {selectedOrderIds.length > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1 tabular-nums">
-                  <span className="text-slate-500">
+                  <span className="text-[var(--color-text-muted)]">
                     Allocated:{' '}
-                    <strong className="font-mono text-slate-900 dark:text-slate-100">
+                    <strong className="font-mono text-[var(--color-text-primary)]">
                       {formatBDT(fromPaisa(allocatedPaisa))}
                     </strong>{' '}
                     / {formatBDT(fromPaisa(totalBdtPaisa))}
                   </span>
                   {allocationDiffPaisa === 0 && totalBdtPaisa > 0 ? (
-                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
+                    <span className="inline-flex items-center gap-1 text-[var(--color-success-text)] font-semibold">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Matched
                     </span>
                   ) : (
-                    <span className="text-amber-700 dark:text-amber-400 font-semibold font-mono">
+                    <span className="text-[var(--color-warning-text)] font-semibold font-mono">
                       Difference: {formatBDT(fromPaisa(allocationDiffPaisa))}
                     </span>
                   )}
@@ -676,11 +676,11 @@ export const RecordSupplierPaymentModal: React.FC<RecordSupplierPaymentModalProp
                   <img
                     src={receiptPreviewUrl}
                     alt="Receipt preview"
-                    className="w-10 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                    className="w-10 h-10 rounded-lg object-cover border border-[var(--color-border-primary)] shrink-0"
                   />
                 )}
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-xs font-medium cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60 flex-1 truncate">
-                  <Paperclip className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-[var(--color-border-primary)] text-xs font-medium text-[var(--color-text-secondary)] cursor-pointer hover:bg-[var(--color-surface-card-hover)] flex-1 truncate">
+                  <Paperclip className="w-3.5 h-3.5 text-gold-400 shrink-0" />
                   <span className="truncate">{receiptName || 'Attach JPG/PNG/HEIC/PDF'}</span>
                   <input
                     type="file"
@@ -693,7 +693,7 @@ export const RecordSupplierPaymentModal: React.FC<RecordSupplierPaymentModalProp
                   <button
                     type="button"
                     onClick={handleClearReceipt}
-                    className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    className="p-2 rounded-lg text-[var(--color-danger-text)] hover:bg-[var(--color-danger-bg)] cursor-pointer"
                     title="Remove receipt"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -703,7 +703,7 @@ export const RecordSupplierPaymentModal: React.FC<RecordSupplierPaymentModalProp
               {receiptFile && (
                 <div className="text-[11px]">
                   {(receiptStatus === 'preparing' || receiptStatus === 'uploading') && (
-                    <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
+                    <div className="flex items-center gap-2 text-[var(--color-warning-text)]">
                       <Loader2 className="w-3 h-3 animate-spin" />
                       <span>
                         {receiptStatus === 'preparing'
@@ -713,7 +713,7 @@ export const RecordSupplierPaymentModal: React.FC<RecordSupplierPaymentModalProp
                     </div>
                   )}
                   {receiptStatus === 'done' && uploadedReceiptDoc && (
-                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
+                    <span className="inline-flex items-center gap-1 text-[var(--color-success-text)] font-semibold">
                       <CheckCircle2 className="w-3 h-3" />
                       {uploadedReceiptDoc.fallbackUsed
                         ? `Compact preview (${formatBytesCompact(uploadedReceiptDoc.fileSize)})`
@@ -721,14 +721,14 @@ export const RecordSupplierPaymentModal: React.FC<RecordSupplierPaymentModalProp
                     </span>
                   )}
                   {receiptStatus === 'failed' && (
-                    <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
+                    <div className="flex items-center gap-2 text-[var(--color-danger-text)]">
                       <span className="truncate">
                         Failed ({receiptErrorCode || 'err'}): {receiptError}
                       </span>
                       <button
                         type="button"
                         onClick={() => void startReceiptUpload(receiptFile)}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold shrink-0 cursor-pointer"
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] font-bold shrink-0 cursor-pointer"
                       >
                         <RotateCcw className="w-2.5 h-2.5" />
                         Retry
@@ -750,14 +750,14 @@ export const RecordSupplierPaymentModal: React.FC<RecordSupplierPaymentModalProp
         </div>
 
         {errorMsg && (
-          <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+          <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
-          <div className="text-xs text-[#93741E] dark:text-[#E2C255]">
+        <div className="flex items-center justify-between gap-2.5 pt-3 border-t border-[var(--color-border-subtle)]">
+          <div className="text-xs text-gold-400">
             {submitStatusText && (
               <span className="inline-flex items-center gap-1.5">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -848,15 +848,15 @@ export const ReverseSupplierPaymentModal: React.FC<ReverseSupplierPaymentModalPr
       size="sm"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+        <div className="p-3 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)] space-y-1">
           <div className="font-semibold">
             {payment.supplierName} — {formatBDT(payment.amountBdt)}
           </div>
-          <div className="text-[11px]">
+          <div className="text-[11px] text-[var(--color-text-secondary)]">
             Orders: {payment.preOrderNumber || 'Unallocated'} • {payment.method}{' '}
             {payment.referenceNo ? `(${payment.referenceNo})` : ''}
           </div>
-          <p className="text-[11px] pt-1">
+          <p className="text-[11px] pt-1 text-[var(--color-text-secondary)]">
             The original record stays visible with a "Reversed" badge and a balancing reversal entry is added to the ledger.
           </p>
         </div>
@@ -871,13 +871,13 @@ export const ReverseSupplierPaymentModal: React.FC<ReverseSupplierPaymentModalPr
         </FormField>
 
         {errorMsg && (
-          <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+          <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--color-border-subtle)]">
           <Button type="button" variant="secondary" disabled={submitting} onClick={onClose}>
             Cancel
           </Button>

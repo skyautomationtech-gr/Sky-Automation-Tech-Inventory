@@ -79,6 +79,12 @@ import {
   type ProductChangePair,
 } from './dashboardSummary';
 import {
+  parseOptionalPrice,
+  runWithNonBlockingStaffCatalogMirror,
+  updateStaffCatalogStockInTxn,
+  writeStaffCatalogMirrorInTxn,
+} from '../utils/staffCatalog';
+import {
   PRODUCT_BARCODE_INDEX_COLLECTION,
   PRODUCT_SKU_INDEX_COLLECTION,
   DuplicateProductKeyError,
@@ -772,6 +778,10 @@ export function normalizeProduct(id: string, data: any): Product {
   const sellingPrice = Number(data.sellingPrice ?? data.price ?? data.costPrice ?? 0);
   const costPrice = Number(data.costPrice ?? data.price ?? 0);
   const discountPrice = data.discountPrice !== undefined && data.discountPrice !== null ? Number(data.discountPrice) : undefined;
+  const parsedFirstPrice = parseOptionalPrice(data.firstPrice);
+  const firstPrice = parsedFirstPrice !== null && Number.isFinite(parsedFirstPrice) && parsedFirstPrice >= 0 ? parsedFirstPrice : null;
+  const parsedLastPrice = parseOptionalPrice(data.lastPrice);
+  const lastPrice = parsedLastPrice !== null && Number.isFinite(parsedLastPrice) && parsedLastPrice >= 0 ? parsedLastPrice : null;
   
   const mainCategory = data.mainCategory || data.category || 'General';
   const subCategory = data.subCategory || '';
@@ -893,6 +903,8 @@ export function normalizeProduct(id: string, data: any): Product {
     costPrice,
     sellingPrice,
     discountPrice,
+    firstPrice,
+    lastPrice,
     reorderThreshold,
     images,
     imageUrls,
@@ -2038,80 +2050,92 @@ export async function addProduct(
     let createdStockLog: StockLog | null = null;
     let alreadyExisted = false;
 
-    await runTransaction(db, async (txn) => {
-      // Idempotency guard: if retrying the same form session ID, return existing doc without duplicating writes/counters
-      if (idempotentDocId) {
-        const existingProdSnap = await txn.get(newProdRef);
-        if (existingProdSnap.exists()) {
-          alreadyExisted = true;
-          return;
-        }
-      }
-
-      const [prevInvSummary, indexSnaps] = await Promise.all([
-        readDashboardInventoryInTxn(txn),
-        Promise.all(
-          allUniqueEntries.map((entry) =>
-            txn.get(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId))
-          )
-        ),
-      ]);
-
-      for (let i = 0; i < allUniqueEntries.length; i += 1) {
-        const entry = allUniqueEntries[i];
-        const snap = indexSnaps[i];
-        if (snap && snap.exists()) {
-          const data = snap.data() as any;
-          const ownerId = String(data?.productId || '');
-          if (ownerId && ownerId !== newProdRef.id) {
-            throw new DuplicateProductKeyError({
-              kind: entry.kind,
-              value: entry.rawValue,
-              existingProductId: ownerId,
-              existingProductName: String(data?.productName || ''),
-            });
+    await runWithNonBlockingStaffCatalogMirror('addProduct', (includeMirror) =>
+      runTransaction(db, async (txn) => {
+        createdStockLog = null;
+        alreadyExisted = false;
+        // Idempotency guard: if retrying the same form session ID, return existing doc without duplicating writes/counters
+        if (idempotentDocId) {
+          const existingProdSnap = await txn.get(newProdRef);
+          if (existingProdSnap.exists()) {
+            alreadyExisted = true;
+            return;
           }
         }
-      }
 
-      txn.set(newProdRef, sanitizedProduct);
-      for (const entry of allUniqueEntries) {
-        const idxRef = doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId);
-        txn.set(idxRef, buildUniqueIndexPayload(entry, newProdRef.id, product.name, nowTs));
-      }
+        const [prevInvSummary, indexSnaps] = await Promise.all([
+          readDashboardInventoryInTxn(txn),
+          Promise.all(
+            allUniqueEntries.map((entry) =>
+              txn.get(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId))
+            )
+          ),
+        ]);
 
-      if (totalQty > 0) {
-        const logRef = doc(collection(db, 'stockLogs'));
-        const logPayload = sanitizeData({
-          productId: newProdRef.id,
-          productName: product.name,
-          type: 'in',
-          qty: totalQty,
-          reason: 'Opening Stock',
-          userId,
-          userName,
-          beforeQty: 0,
-          afterQty: totalQty,
-          refNo: 'OPEN-STOCK',
-          timestamp: nowTs,
-        });
-        txn.set(logRef, logPayload);
-        createdStockLog = { id: logRef.id, ...(logPayload as any) } as StockLog;
-      }
-      writeDashboardInventoryDeltaInTxn(
-        txn,
-        prevInvSummary,
-        [
-          {
+        for (let i = 0; i < allUniqueEntries.length; i += 1) {
+          const entry = allUniqueEntries[i];
+          const snap = indexSnaps[i];
+          if (snap && snap.exists()) {
+            const data = snap.data() as any;
+            const ownerId = String(data?.productId || '');
+            if (ownerId && ownerId !== newProdRef.id) {
+              throw new DuplicateProductKeyError({
+                kind: entry.kind,
+                value: entry.rawValue,
+                existingProductId: ownerId,
+                existingProductName: String(data?.productName || ''),
+              });
+            }
+          }
+        }
+
+        txn.set(newProdRef, sanitizedProduct);
+        if (includeMirror) {
+          writeStaffCatalogMirrorInTxn(
+            txn,
+            newProdRef.id,
+            { id: newProdRef.id, ...sanitizedProduct } as Product,
+            nowTs
+          );
+        }
+        for (const entry of allUniqueEntries) {
+          const idxRef = doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId);
+          txn.set(idxRef, buildUniqueIndexPayload(entry, newProdRef.id, product.name, nowTs));
+        }
+
+        if (totalQty > 0) {
+          const logRef = doc(collection(db, 'stockLogs'));
+          const logPayload = sanitizeData({
             productId: newProdRef.id,
-            oldProduct: null,
-            newProduct: { id: newProdRef.id, ...sanitizedProduct } as Product,
-          },
-        ],
-        userId || auth?.currentUser?.uid,
-        nowTs
-      );
-    });
+            productName: product.name,
+            type: 'in',
+            qty: totalQty,
+            reason: 'Opening Stock',
+            userId,
+            userName,
+            beforeQty: 0,
+            afterQty: totalQty,
+            refNo: 'OPEN-STOCK',
+            timestamp: nowTs,
+          });
+          txn.set(logRef, logPayload);
+          createdStockLog = { id: logRef.id, ...(logPayload as any) } as StockLog;
+        }
+        writeDashboardInventoryDeltaInTxn(
+          txn,
+          prevInvSummary,
+          [
+            {
+              productId: newProdRef.id,
+              oldProduct: null,
+              newProduct: { id: newProdRef.id, ...sanitizedProduct } as Product,
+            },
+          ],
+          userId || auth?.currentUser?.uid,
+          nowTs
+        );
+      })
+    );
 
     if (alreadyExisted) {
       return newProdRef.id;
@@ -2172,6 +2196,16 @@ export async function updateProduct(id: string, updatedFields: Partial<Product>)
     const affectsInventorySummary =
       affectsUniqueKeys ||
       payload.costPrice !== undefined ||
+      payload.sellingPrice !== undefined ||
+      payload.firstPrice !== undefined ||
+      payload.lastPrice !== undefined ||
+      payload.brand !== undefined ||
+      payload.subBrand !== undefined ||
+      payload.subBrandId !== undefined ||
+      payload.images !== undefined ||
+      payload.imageUrls !== undefined ||
+      payload.imageThumbs !== undefined ||
+      payload.totalStock !== undefined ||
       payload.reorderThreshold !== undefined ||
       payload.archived !== undefined ||
       payload.status !== undefined ||
@@ -2184,101 +2218,108 @@ export async function updateProduct(id: string, updatedFields: Partial<Product>)
 
     let capturedOldProd: Product | null = null;
     if (affectsInventorySummary) {
-      await runTransaction(db, async (txn) => {
-        const [oldSnap, prevInvSummary] = await Promise.all([
-          txn.get(docRef),
-          readDashboardInventoryInTxn(txn),
-        ]);
-        const oldProd = oldSnap.exists() ? ({ id, ...(oldSnap.data() as Product) } as Product) : null;
-        capturedOldProd = oldProd;
-        const mergedNew = oldProd ? ({ ...oldProd, ...sanitizedData, id } as Product) : null;
+      await runWithNonBlockingStaffCatalogMirror('updateProduct', (includeMirror) =>
+        runTransaction(db, async (txn) => {
+          capturedOldProd = null;
+          const [oldSnap, prevInvSummary] = await Promise.all([
+            txn.get(docRef),
+            readDashboardInventoryInTxn(txn),
+          ]);
+          const oldProd = oldSnap.exists() ? ({ id, ...(oldSnap.data() as Product) } as Product) : null;
+          capturedOldProd = oldProd;
+          const mergedNew = oldProd ? ({ ...oldProd, ...sanitizedData, id } as Product) : null;
 
-        let keysToClaim: UniqueKeyEntry[] = [];
-        let keysToRelease: UniqueKeyEntry[] = [];
-        let releaseSnaps: any[] = [];
+          let keysToClaim: UniqueKeyEntry[] = [];
+          let keysToRelease: UniqueKeyEntry[] = [];
+          let releaseSnaps: any[] = [];
 
-        if (affectsUniqueKeys && oldProd && mergedNew) {
-          const oldCollected = collectProductUniqueKeys(oldProd);
-          const newCollected = collectProductUniqueKeys(mergedNew);
-          const oldMap = new Map<string, UniqueKeyEntry>();
-          [...oldCollected.skuKeys, ...oldCollected.barcodeKeys].forEach((e) =>
-            oldMap.set(`${e.kind}:${e.docId}`, e)
-          );
-          const newMap = new Map<string, UniqueKeyEntry>();
-          [...newCollected.skuKeys, ...newCollected.barcodeKeys].forEach((e) =>
-            newMap.set(`${e.kind}:${e.docId}`, e)
-          );
+          if (affectsUniqueKeys && oldProd && mergedNew) {
+            const oldCollected = collectProductUniqueKeys(oldProd);
+            const newCollected = collectProductUniqueKeys(mergedNew);
+            const oldMap = new Map<string, UniqueKeyEntry>();
+            [...oldCollected.skuKeys, ...oldCollected.barcodeKeys].forEach((e) =>
+              oldMap.set(`${e.kind}:${e.docId}`, e)
+            );
+            const newMap = new Map<string, UniqueKeyEntry>();
+            [...newCollected.skuKeys, ...newCollected.barcodeKeys].forEach((e) =>
+              newMap.set(`${e.kind}:${e.docId}`, e)
+            );
 
-          keysToClaim = Array.from(newMap.entries())
-            .filter(([k]) => !oldMap.has(k))
-            .map(([, v]) => v);
-          keysToRelease = Array.from(oldMap.entries())
-            .filter(([k]) => !newMap.has(k))
-            .map(([, v]) => v);
+            keysToClaim = Array.from(newMap.entries())
+              .filter(([k]) => !oldMap.has(k))
+              .map(([, v]) => v);
+            keysToRelease = Array.from(oldMap.entries())
+              .filter(([k]) => !newMap.has(k))
+              .map(([, v]) => v);
 
-          if (keysToClaim.length > 0 || keysToRelease.length > 0) {
-            const [claimSnaps, relSnaps] = await Promise.all([
-              Promise.all(
-                keysToClaim.map((entry) =>
-                  txn.get(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId))
-                )
-              ),
-              Promise.all(
-                keysToRelease.map((entry) =>
-                  txn.get(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId))
-                )
-              ),
-            ]);
-            releaseSnaps = relSnaps;
+            if (keysToClaim.length > 0 || keysToRelease.length > 0) {
+              const [claimSnaps, relSnaps] = await Promise.all([
+                Promise.all(
+                  keysToClaim.map((entry) =>
+                    txn.get(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId))
+                  )
+                ),
+                Promise.all(
+                  keysToRelease.map((entry) =>
+                    txn.get(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId))
+                  )
+                ),
+              ]);
+              releaseSnaps = relSnaps;
 
-            for (let i = 0; i < keysToClaim.length; i += 1) {
-              const entry = keysToClaim[i];
-              const snap = claimSnaps[i];
-              if (snap && snap.exists()) {
-                const data = snap.data() as any;
-                const ownerId = String(data?.productId || '');
-                if (ownerId && ownerId !== id) {
-                  throw new DuplicateProductKeyError({
-                    kind: entry.kind,
-                    value: entry.rawValue,
-                    existingProductId: ownerId,
-                    existingProductName: String(data?.productName || ''),
-                  });
+              for (let i = 0; i < keysToClaim.length; i += 1) {
+                const entry = keysToClaim[i];
+                const snap = claimSnaps[i];
+                if (snap && snap.exists()) {
+                  const data = snap.data() as any;
+                  const ownerId = String(data?.productId || '');
+                  if (ownerId && ownerId !== id) {
+                    throw new DuplicateProductKeyError({
+                      kind: entry.kind,
+                      value: entry.rawValue,
+                      existingProductId: ownerId,
+                      existingProductName: String(data?.productName || ''),
+                    });
+                  }
                 }
               }
             }
           }
-        }
 
-        const nowTs = Date.now();
-        txn.update(docRef, sanitizedData);
+          const nowTs = Date.now();
+          txn.update(docRef, sanitizedData);
 
-        if (keysToClaim.length > 0 && mergedNew) {
-          for (const entry of keysToClaim) {
-            const idxRef = doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId);
-            txn.set(idxRef, buildUniqueIndexPayload(entry, id, mergedNew.name, nowTs));
+          if (includeMirror && mergedNew) {
+            writeStaffCatalogMirrorInTxn(txn, id, mergedNew, nowTs);
           }
-        }
-        if (keysToRelease.length > 0) {
-          for (let i = 0; i < keysToRelease.length; i += 1) {
-            const entry = keysToRelease[i];
-            const snap = releaseSnaps[i];
-            if (snap && snap.exists() && String(snap.data()?.productId || '') === id) {
-              txn.delete(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId));
+
+          if (keysToClaim.length > 0 && mergedNew) {
+            for (const entry of keysToClaim) {
+              const idxRef = doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId);
+              txn.set(idxRef, buildUniqueIndexPayload(entry, id, mergedNew.name, nowTs));
             }
           }
-        }
+          if (keysToRelease.length > 0) {
+            for (let i = 0; i < keysToRelease.length; i += 1) {
+              const entry = keysToRelease[i];
+              const snap = releaseSnaps[i];
+              if (snap && snap.exists() && String(snap.data()?.productId || '') === id) {
+                txn.delete(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId));
+              }
+            }
+          }
 
-        if (oldProd && mergedNew) {
-          writeDashboardInventoryDeltaInTxn(
-            txn,
-            prevInvSummary,
-            [{ productId: id, oldProduct: oldProd, newProduct: mergedNew }],
-            auth?.currentUser?.uid,
-            nowTs
-          );
-        }
-      });
+          if (oldProd && mergedNew) {
+            writeDashboardInventoryDeltaInTxn(
+              txn,
+              prevInvSummary,
+              [{ productId: id, oldProduct: oldProd, newProduct: mergedNew }],
+              auth?.currentUser?.uid,
+              nowTs
+            );
+          }
+        })
+      );
     } else {
       await updateDoc(docRef, sanitizedData);
     }
@@ -2307,24 +2348,31 @@ export async function archiveProduct(id: string): Promise<void> {
   const docRef = doc(db, 'products', id);
   try {
     let capturedOldProd: Product | null = null;
-    await runTransaction(db, async (txn) => {
-      const [oldSnap, prevInvSummary] = await Promise.all([
-        txn.get(docRef),
-        readDashboardInventoryInTxn(txn),
-      ]);
-      const oldProd = oldSnap.exists() ? ({ id, ...(oldSnap.data() as Product) } as Product) : null;
-      capturedOldProd = oldProd;
-      txn.update(docRef, { archived: true });
-      if (oldProd) {
-        writeDashboardInventoryDeltaInTxn(
-          txn,
-          prevInvSummary,
-          [{ productId: id, oldProduct: oldProd, newProduct: { ...oldProd, archived: true } }],
-          auth?.currentUser?.uid,
-          Date.now()
-        );
-      }
-    });
+    await runWithNonBlockingStaffCatalogMirror('archiveProduct', (includeMirror) =>
+      runTransaction(db, async (txn) => {
+        capturedOldProd = null;
+        const [oldSnap, prevInvSummary] = await Promise.all([
+          txn.get(docRef),
+          readDashboardInventoryInTxn(txn),
+        ]);
+        const oldProd = oldSnap.exists() ? ({ id, ...(oldSnap.data() as Product) } as Product) : null;
+        capturedOldProd = oldProd;
+        const nowTs = Date.now();
+        txn.update(docRef, { archived: true });
+        if (oldProd) {
+          if (includeMirror) {
+            writeStaffCatalogMirrorInTxn(txn, id, { ...oldProd, archived: true }, nowTs);
+          }
+          writeDashboardInventoryDeltaInTxn(
+            txn,
+            prevInvSummary,
+            [{ productId: id, oldProduct: oldProd, newProduct: { ...oldProd, archived: true } }],
+            auth?.currentUser?.uid,
+            nowTs
+          );
+        }
+      })
+    );
     perfTrackWrite('products/archiveProduct', 1);
 
     const basePrev = capturedOldProd || findProductInLocalCaches(id);
@@ -3771,8 +3819,10 @@ export async function updateOrderAndHandleStock(
     const orderDocRef = doc(db, 'orders', orderId);
     const updatedOrderProductsForCache: Product[] = [];
     
-    await runTransaction(db, async (transaction) => {
-      const newStatus = updatedOrder.status;
+    await runWithNonBlockingStaffCatalogMirror('updateOrderAndHandleStock', (includeMirror) =>
+      runTransaction(db, async (transaction) => {
+        updatedOrderProductsForCache.length = 0;
+        const newStatus = updatedOrder.status;
       const isStockDeducted = (status: OrderStatus) => ['Confirmed', 'Packed', 'Shipped', 'Delivered'].includes(status);
       
       const shouldDeduct = !isStockDeducted(oldStatus) && isStockDeducted(newStatus);
@@ -4003,6 +4053,9 @@ export async function updateOrderAndHandleStock(
       }
       dashInvChanges.forEach((chg) => {
         if (chg.newProduct) {
+          if (includeMirror) {
+            updateStaffCatalogStockInTxn(transaction, chg.productId, chg.newProduct, nowFin);
+          }
           updatedOrderProductsForCache.push(normalizeProduct(chg.productId, chg.newProduct));
         }
       });
@@ -4202,7 +4255,8 @@ export async function updateOrderAndHandleStock(
         { ...(prevOrderForDash || {}), ...sanitizedOrder, id: orderId } as Order,
         nowFin
       );
-    });
+      })
+    );
     invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
     dbCache.orders = null;
     dbCache.invoices = null;
@@ -4227,8 +4281,11 @@ export async function updateOrderFullDetails(
     let resultOrder: Order | null = null;
     const editedOrderProductsForCache: Product[] = [];
 
-    await runTransaction(db, async (transaction) => {
-      const orderSnap = await transaction.get(orderDocRef);
+    await runWithNonBlockingStaffCatalogMirror('updateOrderFullDetails', (includeMirror) =>
+      runTransaction(db, async (transaction) => {
+        editedOrderProductsForCache.length = 0;
+        resultOrder = null;
+        const orderSnap = await transaction.get(orderDocRef);
       if (!orderSnap.exists()) {
         throw new Error(`Order ${orderId} not found`);
       }
@@ -4348,8 +4405,12 @@ export async function updateOrderFullDetails(
           }
         }
       }
-      if (dashInvSummary && updatedProdStateMap.size > 0) {
+      if (updatedProdStateMap.size > 0) {
+        const mirrorNowTs = Date.now();
         updatedProdStateMap.forEach((nextProd, pid) => {
+          if (includeMirror) {
+            updateStaffCatalogStockInTxn(transaction, pid, nextProd, mirrorNowTs);
+          }
           editedOrderProductsForCache.push(normalizeProduct(pid, nextProd));
           const origSnap = productSnaps.get(pid);
           if (origSnap && origSnap.exists()) {
@@ -4360,8 +4421,8 @@ export async function updateOrderFullDetails(
             });
           }
         });
-        if (dashInvChanges.length > 0) {
-          writeDashboardInventoryDeltaInTxn(transaction, dashInvSummary, dashInvChanges, userId, Date.now());
+        if (dashInvSummary && dashInvChanges.length > 0) {
+          writeDashboardInventoryDeltaInTxn(transaction, dashInvSummary, dashInvChanges, userId, mirrorNowTs);
         }
       }
 
@@ -4411,7 +4472,8 @@ export async function updateOrderFullDetails(
           updatedAt: Date.now()
         }));
       }
-    });
+      })
+    );
 
     // Invalidate caches
     dbCache.orders = null;

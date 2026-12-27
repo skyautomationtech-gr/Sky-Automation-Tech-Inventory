@@ -445,11 +445,11 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
   if (!canView) {
     return (
       <Card padding="lg" className="max-w-xl mx-auto mt-8 text-center">
-        <AlertCircle className="w-10 h-10 text-rose-500 mx-auto mb-3" />
-        <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+        <AlertCircle className="w-10 h-10 text-rose-400 mx-auto mb-3" />
+        <h2 className="text-base font-bold text-[var(--color-text-primary)]">
           Access Restricted
         </h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+        <p className="text-sm text-[var(--color-text-muted)] mt-1">
           Your role does not currently have permission to view Pre-Order Payments (`preOrderView`).
         </p>
       </Card>
@@ -477,14 +477,14 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
   ];
 
   return (
-    <div className="max-w-[1600px] mx-auto space-y-5">
+    <div className="max-w-[1600px] mx-auto space-y-5 sm-page-enter">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 font-display tracking-tight">
+          <h1 className="text-xl font-bold text-[var(--color-text-primary)] font-display tracking-tight">
             Pre-Order Payment Management
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
             Append-only customer deposit ledger, payment verification queue, reversals, refunds & customer due tracking
           </p>
         </div>
@@ -498,7 +498,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
               isLoading={backfillingLocks}
               disabled={backfillingLocks}
               onClick={() => setShowBackfillConfirm(true)}
-              leftIcon={<Database className="w-3.5 h-3.5 text-[#D4AF37]" />}
+              leftIcon={<Database className="w-3.5 h-3.5 text-gold-400" />}
             >
               Backfill Txn Locks
             </Button>
@@ -641,7 +641,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
         </div>
 
         {activeTab !== 'due_list' && (
-          <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-[var(--color-border-subtle)] text-xs text-[var(--color-text-muted)]">
             <span className="font-medium">Payment Date:</span>
             <Input
               type="date"
@@ -663,15 +663,15 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
       </Card>
 
       {indexNotice && (
-        <div className="px-4 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
+        <div className="px-4 py-2.5 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)] flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{indexNotice}</span>
         </div>
       )}
 
       {error && (
-        <Card padding="md" className="border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/20">
-          <div className="flex items-center justify-between gap-3 text-sm text-rose-800 dark:text-rose-200">
+        <Card padding="md" className="border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]">
+          <div className="flex items-center justify-between gap-3 text-sm text-[var(--color-danger-text)]">
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
@@ -688,7 +688,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
         <Card padding="none" className="overflow-hidden">
           <div className="overflow-x-auto max-h-[65vh] scrollbar-thin">
             <table className="w-full text-left border-collapse min-w-[1180px]">
-              <thead className="sticky top-0 z-20 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <thead className="sticky top-0 z-20 bg-[var(--color-table-header-bg)] backdrop-blur-sm border-b border-[var(--color-border-primary)] text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                 <tr>
                   <th className="px-4 py-3 whitespace-nowrap">Date</th>
                   <th className="px-4 py-3 whitespace-nowrap">Pre-Order No</th>
@@ -703,7 +703,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                   <th className="px-4 py-3 whitespace-nowrap text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+              <tbody className="divide-y divide-[var(--color-border-subtle)] text-xs">
                 {loading ? (
                   Array.from({ length: 6 }).map((_, idx) => (
                     <tr key={idx}>
@@ -714,7 +714,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                   ))
                 ) : ledgerRows.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="px-6 py-12 text-center text-slate-500">
+                    <td colSpan={11} className="px-6 py-12 text-center text-[var(--color-text-muted)]">
                       {activeTab === 'pending'
                         ? 'No payments are currently awaiting verification.'
                         : 'No matching pre-order payment entries found.'}
@@ -734,9 +734,9 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                     return (
                       <tr
                         key={`${p.preOrderId}_${p.id}`}
-                        className="hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors"
+                        className="hover:bg-[var(--color-table-row-hover)] transition-colors"
                       >
-                        <td className="px-4 py-3 whitespace-nowrap font-mono text-slate-500 dark:text-slate-400">
+                        <td className="px-4 py-3 whitespace-nowrap font-mono tabular-nums text-[var(--color-text-secondary)]">
                           {formatDateTime(p.receivedAt || p.createdAt)}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
@@ -747,7 +747,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                                 setDrawerInitialTab('payments');
                                 setDrawerOrderId(p.preOrderId);
                               }}
-                              className="font-mono font-bold text-[#93741E] dark:text-[#E2C255] hover:underline cursor-pointer"
+                              className="font-mono font-bold text-gold-400 hover:underline cursor-pointer"
                             >
                               {p.preOrderNumber}
                             </button>
@@ -755,30 +755,30 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                           </div>
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
-                          <div className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[150px]">
+                          <div className="font-semibold text-[var(--color-text-primary)] truncate max-w-[150px]">
                             {p.customerName || '—'}
                           </div>
                           {p.customerPhone && (
-                            <div className="text-[11px] font-mono text-slate-500">
+                            <div className="text-[11px] font-mono text-[var(--color-text-muted)]">
                               {p.customerPhone}
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap capitalize font-medium text-slate-700 dark:text-slate-200">
+                        <td className="px-4 py-3 whitespace-nowrap capitalize font-medium text-[var(--color-text-secondary)]">
                           {p.type}
                         </td>
                         <td
                           className={`px-4 py-3 whitespace-nowrap text-right font-mono font-bold tabular-nums ${
                             p.type === 'refund' || p.type === 'reversal'
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-slate-900 dark:text-slate-100'
+                              ? 'text-[var(--color-danger-text)]'
+                              : 'text-[var(--color-text-primary)]'
                           }`}
                         >
                           {p.type === 'refund' || p.type === 'reversal' ? '-' : ''}
                           {formatBDT(p.amount)}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap">{p.method}</td>
-                        <td className="px-4 py-3 whitespace-nowrap font-mono text-slate-700 dark:text-slate-300">
+                        <td className="px-4 py-3 whitespace-nowrap text-[var(--color-text-secondary)]">{p.method}</td>
+                        <td className="px-4 py-3 whitespace-nowrap font-mono text-[var(--color-text-secondary)]">
                           {p.referenceNo || '—'}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
@@ -807,18 +807,18 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                             )}
                           </div>
                           {p.status === 'rejected' && p.rejectionReason && (
-                            <div className="text-[10px] text-rose-600 dark:text-rose-400 mt-0.5 truncate max-w-[160px]" title={p.rejectionReason}>
+                            <div className="text-[10px] text-[var(--color-danger-text)] mt-0.5 truncate max-w-[160px]" title={p.rejectionReason}>
                               {p.rejectionReason}
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                        <td className="px-4 py-3 whitespace-nowrap text-[var(--color-text-secondary)]">
                           {p.recordedByName || p.recordedBy}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                        <td className="px-4 py-3 whitespace-nowrap text-[var(--color-text-secondary)]">
                           <div>{p.verifiedByName || '—'}</div>
                           {p.verifyNote && (
-                            <div className="text-[10px] text-slate-400 truncate max-w-[140px]" title={p.verifyNote}>
+                            <div className="text-[10px] text-[var(--color-text-muted)] truncate max-w-[140px]" title={p.verifyNote}>
                               {p.verifyNote}
                             </div>
                           )}
@@ -828,7 +828,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                             {p.status === 'pending' && canVerify && isSelfRecorded && !isSuperAdmin && (
                               <span
                                 title="Staff and Admin cannot verify their own entry — another verifier must review it"
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]"
                               >
                                 <ShieldAlert className="w-3 h-3" />
                                 Own entry
@@ -894,11 +894,11 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                                 size="xs"
                                 disabled={Boolean(verifyingId) || markingDuplicate}
                                 onClick={() => setDuplicateTarget(p)}
-                                title="Reject pending entry as Duplicate entry and release its Transaction ID lock"
-                                className="text-rose-600 hover:text-rose-700 dark:text-rose-400"
-                              >
-                                Mark duplicate
-                              </Button>
+                                  title="Reject pending entry as Duplicate entry and release its Transaction ID lock"
+                                  className="text-[var(--color-danger-text)] hover:opacity-80"
+                                >
+                                  Mark duplicate
+                                </Button>
                             )}
                             {canReverseThis && (
                               <Button
@@ -931,8 +931,8 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
           </div>
 
           {/* Cursor Pagination */}
-          <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2 text-slate-500">
+          <div className="px-4 py-3 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-muted)] flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-[var(--color-text-muted)]">
               <span>Rows:</span>
               <div className="w-20">
                 <Select
@@ -999,7 +999,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
         <Card padding="none" className="overflow-hidden">
           <div className="overflow-x-auto max-h-[65vh] scrollbar-thin">
             <table className="w-full text-left border-collapse min-w-[1080px]">
-              <thead className="sticky top-0 z-20 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <thead className="sticky top-0 z-20 bg-[var(--color-table-header-bg)] backdrop-blur-sm border-b border-[var(--color-border-primary)] text-[11px] font-bold uppercase tracking-wider text-[var(--color-table-header-text)]">
                 <tr>
                   <th className="px-4 py-3 whitespace-nowrap">Pre-Order No</th>
                   <th className="px-4 py-3 whitespace-nowrap">Order Date (Oldest First)</th>
@@ -1012,7 +1012,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                   <th className="px-4 py-3 whitespace-nowrap text-right">Follow-Up & Collect</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+              <tbody className="divide-y divide-[var(--color-border-subtle)] text-xs">
                 {loading ? (
                   Array.from({ length: 5 }).map((_, idx) => (
                     <tr key={idx}>
@@ -1023,7 +1023,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                   ))
                 ) : dueRows.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-6 py-12 text-center text-slate-500">
+                    <td colSpan={9} className="px-6 py-12 text-center text-[var(--color-text-muted)]">
                       No open pre-orders currently have a remaining due balance.
                     </td>
                   </tr>
@@ -1035,24 +1035,24 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                         setDrawerInitialTab('payments');
                         setDrawerOrderId(ord.id);
                       }}
-                      className="hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
+                      className="hover:bg-[var(--color-table-row-hover)] transition-colors cursor-pointer"
                     >
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-mono font-bold text-[#93741E] dark:text-[#E2C255]">
+                          <span className="font-mono font-bold text-gold-400">
                             {ord.preOrderNumber}
                           </span>
                           <SubBrandBadge subBrand={ord.subBrand} subBrands={subBrands} />
                         </div>
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap font-mono text-slate-500">
+                      <td className="px-4 py-3 whitespace-nowrap font-mono tabular-nums text-[var(--color-text-muted)]">
                         {ord.orderDate || new Date(ord.createdAt).toLocaleDateString('en-GB')}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                        <div className="font-semibold text-[var(--color-text-primary)]">
                           {ord.customerName}
                         </div>
-                        <div className="text-[11px] font-mono text-slate-500">{ord.customerPhone}</div>
+                        <div className="text-[11px] font-mono text-[var(--color-text-muted)]">{ord.customerPhone}</div>
                       </td>
                       <td className="px-4 py-3">
                         {(() => {
@@ -1061,10 +1061,10 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                             ord.totalQty ?? orderItems.reduce((s, it) => s + it.qty, 0);
                           return (
                             <>
-                              <div className="truncate max-w-[220px] font-medium text-slate-800 dark:text-slate-200">
+                              <div className="truncate max-w-[220px] font-medium text-[var(--color-text-primary)]">
                                 {formatPreOrderProductLabel(ord)}
                               </div>
-                              <div className="text-[11px] text-slate-400">
+                              <div className="text-[11px] text-[var(--color-text-muted)]">
                                 {orderItems.length > 1
                                   ? `${orderItems.length} items · Qty: ${totalQty}`
                                   : `Qty: ${totalQty}`}
@@ -1076,13 +1076,13 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <PreOrderStatusBadge status={ord.status} size="xs" />
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-right font-mono tabular-nums">
+                      <td className="px-4 py-3 whitespace-nowrap text-right font-mono tabular-nums text-[var(--color-text-primary)]">
                         {formatBDT(ord.totalAmount)}
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-right font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                      <td className="px-4 py-3 whitespace-nowrap text-right font-mono font-semibold text-[var(--color-success-text)] tabular-nums">
                         {formatBDT(ord.advancePaid)}
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-right font-mono font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+                      <td className="px-4 py-3 whitespace-nowrap text-right font-mono font-bold text-[var(--color-warning-text)] tabular-nums">
                         {formatBDT(ord.dueAmount)}
                       </td>
                       <td
@@ -1092,17 +1092,17 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <a
                             href={`tel:${normalizeBdPhone(ord.customerPhone)}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--color-border-primary)] text-xs font-semibold text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)] transition-colors sm-btn-press"
                             title={`Call ${ord.customerPhone}`}
                           >
-                            <Phone className="w-3 h-3 text-blue-500" />
+                            <Phone className="w-3 h-3 text-[var(--color-info-text)]" />
                             Call
                           </a>
                           <a
                             href={buildWhatsAppHref(ord.customerWhatsapp || ord.customerPhone)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--color-success-border)] text-xs font-semibold text-[var(--color-success-text)] hover:bg-[var(--color-success-bg)] transition-colors sm-btn-press"
                             title="Chat on WhatsApp"
                           >
                             <MessageCircle className="w-3 h-3" />
@@ -1238,47 +1238,47 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
       >
         {backfillReport && (
           <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                <div className="text-slate-400">Scanned</div>
-                <div className="font-mono font-bold text-sm mt-0.5">{backfillReport.scanned}</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
+              <div className="p-2.5 rounded-lg bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)]">
+                <div className="text-[var(--color-text-muted)]">Scanned</div>
+                <div className="font-mono font-bold text-sm text-[var(--color-text-primary)] mt-0.5">{backfillReport.scanned}</div>
               </div>
-              <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
-                <div className="text-emerald-700 dark:text-emerald-300">Locks Created</div>
-                <div className="font-mono font-bold text-sm mt-0.5">{backfillReport.created}</div>
+              <div className="p-2.5 rounded-lg bg-[var(--color-success-bg)] border border-[var(--color-success-border)]">
+                <div className="text-[var(--color-success-text)]">Locks Created</div>
+                <div className="font-mono font-bold text-sm text-[var(--color-text-primary)] mt-0.5">{backfillReport.created}</div>
               </div>
-              <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800">
-                <div className="text-blue-700 dark:text-blue-300">Already Locked</div>
-                <div className="font-mono font-bold text-sm mt-0.5">{backfillReport.alreadyLocked}</div>
+              <div className="p-2.5 rounded-lg bg-[var(--color-info-bg)] border border-[var(--color-info-border)]">
+                <div className="text-[var(--color-info-text)]">Already Locked</div>
+                <div className="font-mono font-bold text-sm text-[var(--color-text-primary)] mt-0.5">{backfillReport.alreadyLocked}</div>
               </div>
-              <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
-                <div className="text-amber-700 dark:text-amber-300">Conflicts</div>
-                <div className="font-mono font-bold text-sm mt-0.5">{backfillReport.conflicts.length}</div>
+              <div className="p-2.5 rounded-lg bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)]">
+                <div className="text-[var(--color-warning-text)]">Conflicts</div>
+                <div className="font-mono font-bold text-sm text-[var(--color-text-primary)] mt-0.5">{backfillReport.conflicts.length}</div>
               </div>
             </div>
 
             {backfillReport.conflicts.length > 0 ? (
               <div className="space-y-2">
-                <div className="flex items-center gap-1.5 font-bold text-rose-700 dark:text-rose-300">
+                <div className="flex items-center gap-1.5 font-bold text-[var(--color-danger-text)]">
                   <AlertTriangle className="w-4 h-4" />
                   Duplicate Transaction IDs Detected ({backfillReport.conflicts.length})
                 </div>
-                <p className="text-slate-500">
+                <p className="text-[var(--color-text-muted)]">
                   Use <strong>Mark duplicate</strong> on duplicate pending entries, then re-verify the valid entry or re-run Backfill.
                 </p>
                 <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
                   {backfillReport.conflicts.map((c, idx) => (
                     <div
                       key={`${c.lockId}_${idx}`}
-                      className="p-2.5 rounded-lg bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-800/70"
+                      className="p-2.5 rounded-lg bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)]"
                     >
-                      <div className="font-mono font-bold text-rose-800 dark:text-rose-200">
+                      <div className="font-mono font-bold text-[var(--color-danger-text)]">
                         {c.method} · {c.referenceNo} ({c.lockId})
                       </div>
-                      <div className="text-slate-600 dark:text-slate-300 mt-0.5">
+                      <div className="text-[var(--color-text-secondary)] mt-0.5">
                         Locked by: <strong>{c.primaryPreOrderNumber}</strong> ({c.primaryPaymentId}, {c.primaryStatus})
                       </div>
-                      <div className="text-rose-700 dark:text-rose-300">
+                      <div className="text-[var(--color-danger-text)]">
                         Duplicate: <strong>{c.conflictPreOrderNumber}</strong> ({c.conflictPaymentId}, {formatBDT(c.conflictAmount)}, {c.conflictStatus})
                       </div>
                     </div>
@@ -1286,7 +1286,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewPropsExtended>
                 </div>
               </div>
             ) : (
-              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+              <div className="p-3 rounded-xl bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-[var(--color-success-text)] flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>All eligible non-cash payment Transaction IDs are uniquely locked with zero duplicate conflicts.</span>
               </div>

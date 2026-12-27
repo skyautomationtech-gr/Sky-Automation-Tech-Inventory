@@ -138,10 +138,10 @@ const AnimatedKpiCard: React.FC<KpiCardProps> = ({
     <button
       type="button"
       onClick={onClick}
-      className="text-left p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400/70 dark:hover:border-amber-500/60 shadow-xs transition-all cursor-pointer group flex flex-col justify-between min-h-[96px]"
+      className="text-left p-3.5 rounded-2xl sm-glass-card hover:border-gold-500/60 transition-all cursor-pointer group flex flex-col justify-between min-h-[96px] sm-btn-press"
     >
       <div className="flex items-start justify-between gap-2">
-        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 leading-tight">
+        <span className="text-[11px] font-semibold text-[var(--color-text-muted)] leading-tight">
           {label}
         </span>
         <div className={`p-1.5 rounded-xl shrink-0 ${accentClass}`}>
@@ -149,13 +149,13 @@ const AnimatedKpiCard: React.FC<KpiCardProps> = ({
         </div>
       </div>
       <div className="mt-2">
-        <div className="text-lg font-extrabold font-mono tabular-nums text-slate-900 dark:text-white tracking-tight">
+        <div className="text-lg font-extrabold font-mono tabular-nums text-[var(--color-text-primary)] tracking-tight">
           {isCurrency ? formatBDT(animated) : animated.toLocaleString('en-US')}
         </div>
         {subtitle && (
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate flex items-center justify-between gap-1">
+          <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5 truncate flex items-center justify-between gap-1">
             <span className="truncate">{subtitle}</span>
-            <ArrowRight size={11} className="opacity-0 group-hover:opacity-100 text-amber-500 transition-opacity shrink-0" />
+            <ArrowRight size={11} className="opacity-0 group-hover:opacity-100 text-gold-400 transition-opacity shrink-0" />
           </div>
         )}
       </div>
@@ -588,11 +588,11 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
   if (error) {
     return (
       <Card className="p-8 text-center max-w-lg mx-auto">
-        <AlertCircle size={32} className="text-rose-500 mx-auto mb-3" />
-        <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+        <AlertCircle size={32} className="text-rose-400 mx-auto mb-3" />
+        <h2 className="text-sm font-bold text-[var(--color-text-primary)]">
           Unable to Load Pre-Order Overview
         </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">{error}</p>
+        <p className="text-xs text-[var(--color-text-muted)] mt-1 mb-4">{error}</p>
         <Button onClick={() => void fetchDashboard(true)} leftIcon={<RefreshCw size={14} />}>
           Retry Loading
         </Button>
@@ -608,14 +608,14 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
     (effectiveStats.internationalShipments || 0) + (effectiveStats.customsClearance || 0);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 sm-page-enter">
       {/* Header + Filters + Quick Actions */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+          <h1 className="text-xl font-bold text-[var(--color-text-primary)]">
             Pre-Order Overview Dashboard
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
             {isSummaryOnlyMode
               ? `Summary Mode (${effectiveStats.totalOrders} pre-orders in cached summary) · Click Load Charts & Queues for breakdown`
               : isFilteredScope
@@ -649,14 +649,14 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
                 type="date"
                 value={customFrom}
                 onChange={(e) => setCustomFrom(e.target.value)}
-                className="px-2.5 py-1.5 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                className="px-2.5 py-1.5 rounded-xl text-xs bg-[var(--color-input-bg)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] focus:outline-none focus:border-gold-500"
               />
-              <span className="text-xs text-slate-400">–</span>
+              <span className="text-xs text-[var(--color-text-muted)]">–</span>
               <input
                 type="date"
                 value={customTo}
                 onChange={(e) => setCustomTo(e.target.value)}
-                className="px-2.5 py-1.5 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                className="px-2.5 py-1.5 rounded-xl text-xs bg-[var(--color-input-bg)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] focus:outline-none focus:border-gold-500"
               />
             </div>
           )}
@@ -695,7 +695,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
       </div>
 
       {/* Quick Actions Strip */}
-      <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+      <div className="sm-glass-card flex flex-wrap items-center gap-2 p-2.5 rounded-2xl">
         {canCreate && (
           <Button
             size="sm"
@@ -730,7 +730,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           value={effectiveStats.totalOrders}
           subtitle="All statuses"
           icon={Boxes}
-          accentClass="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+          accentClass="bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]"
           onClick={() => onOpenPreOrderList({ subBrand: subBrandFilter, label: 'All Pre-Orders' })}
         />
         <AnimatedKpiCard
@@ -738,7 +738,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           value={effectiveStats.activeOrders}
           subtitle="In pipeline"
           icon={Activity}
-          accentClass="bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400"
+          accentClass="bg-sky-500/15 text-sky-400"
           onClick={() =>
             onOpenPreOrderList({
               subBrand: subBrandFilter,
@@ -755,7 +755,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           isCurrency
           subtitle="Excl. cancelled"
           icon={Wallet}
-          accentClass="bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400"
+          accentClass="bg-gold-500/15 text-gold-400"
           onClick={() => onOpenPreOrderList({ subBrand: subBrandFilter, label: 'All Pre-Orders Value' })}
         />
         <AnimatedKpiCard
@@ -764,7 +764,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           isCurrency
           subtitle="Verified deposits"
           icon={CheckCircle2}
-          accentClass="bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400"
+          accentClass="bg-emerald-500/15 text-emerald-400"
           onClick={() =>
             onOpenPreOrderList({
               subBrand: subBrandFilter,
@@ -779,7 +779,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           isCurrency
           subtitle="Active balance due"
           icon={Clock}
-          accentClass="bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400"
+          accentClass="bg-rose-500/15 text-rose-400"
           onClick={() =>
             onOpenPreOrderList({
               subBrand: subBrandFilter,
@@ -794,7 +794,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           value={effectiveStats.pendingPaymentCount}
           subtitle={formatBDT(effectiveStats.pendingPaymentAmount) + ' awaiting'}
           icon={ShieldAlert}
-          accentClass="bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+          accentClass="bg-amber-500/15 text-amber-400"
           onClick={() => onNavigate('preorder_payments')}
         />
         <AnimatedKpiCard
@@ -802,7 +802,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           value={effectiveStats.chinaOrders}
           subtitle="Procurement stage"
           icon={Boxes}
-          accentClass="bg-indigo-50 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-400"
+          accentClass="bg-indigo-500/15 text-indigo-400"
           onClick={() =>
             onOpenPreOrderList({
               subBrand: subBrandFilter,
@@ -816,7 +816,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           value={customsAndTransitCount}
           subtitle={`${effectiveStats.internationalShipments} ship · ${effectiveStats.customsClearance} customs`}
           icon={Plane}
-          accentClass="bg-sky-50 text-sky-600 dark:bg-sky-950/50 dark:text-sky-400"
+          accentClass="bg-sky-500/15 text-sky-400"
           onClick={() =>
             onOpenPreOrderList({
               subBrand: subBrandFilter,
@@ -830,7 +830,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           value={effectiveStats.arrivedProducts}
           subtitle="Awaiting stock intake"
           icon={Truck}
-          accentClass="bg-teal-50 text-teal-600 dark:bg-teal-950/50 dark:text-teal-400"
+          accentClass="bg-teal-500/15 text-teal-400"
           onClick={() =>
             onOpenPreOrderList({
               subBrand: subBrandFilter,
@@ -844,7 +844,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           value={readyAndStockCount}
           subtitle={`${effectiveStats.receivedInStock} stocked · ${effectiveStats.readyForDelivery} ready`}
           icon={PackageCheck}
-          accentClass="bg-cyan-50 text-cyan-600 dark:bg-cyan-950/50 dark:text-cyan-400"
+          accentClass="bg-cyan-500/15 text-cyan-400"
           onClick={() =>
             onOpenPreOrderList({
               subBrand: subBrandFilter,
@@ -859,7 +859,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           value={effectiveStats.deliveredOrders}
           subtitle={`${effectiveStats.convertedOrders} invoiced`}
           icon={CheckCircle2}
-          accentClass="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+          accentClass="bg-emerald-500/15 text-emerald-400"
           onClick={() =>
             onOpenPreOrderList({
               subBrand: subBrandFilter,
@@ -873,7 +873,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           value={cancelledAndRefundedCount}
           subtitle={`Refunded: ${formatBDT(effectiveStats.totalRefunded)}`}
           icon={AlertTriangle}
-          accentClass="bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+          accentClass="bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]"
           onClick={() =>
             onOpenPreOrderList({
               subBrand: subBrandFilter,
@@ -887,7 +887,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           value={effectiveStats.overdueOrders}
           subtitle="Past expected ETA"
           icon={AlertCircle}
-          accentClass="bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+          accentClass="bg-rose-500/15 text-rose-400"
           onClick={() =>
             onOpenPreOrderList({
               subBrand: subBrandFilter,
@@ -904,7 +904,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
             isCurrency
             subtitle="Unconverted deposits held"
             icon={Wallet}
-            accentClass="bg-purple-50 text-purple-600 dark:bg-purple-950/50 dark:text-purple-400"
+            accentClass="bg-purple-500/15 text-purple-400"
             onClick={() => onNavigate('preorder_payments')}
           />
         )}
@@ -916,7 +916,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
             isCurrency
             subtitle="China balance estimate"
             icon={TrendingUp}
-            accentClass="bg-orange-50 text-orange-600 dark:bg-orange-950/50 dark:text-orange-400"
+            accentClass="bg-orange-500/15 text-orange-400"
             onClick={() => onNavigate('preorder_suppliers')}
           />
         )}
@@ -925,11 +925,11 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
       {/* Empty Dataset vs Summary Mode Helper */}
       {data && data.orders.length === 0 && effectiveStats.totalOrders === 0 ? (
         <Card className="p-8 text-center">
-          <Boxes size={36} className="mx-auto text-slate-400 mb-3" />
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          <Boxes size={36} className="mx-auto text-[var(--color-text-muted)] mb-3" />
+          <h3 className="text-sm font-bold text-[var(--color-text-primary)]">
             No Pre-Orders Recorded Yet
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">
+          <p className="text-xs text-[var(--color-text-muted)] mt-1 mb-4">
             Create your first customer pre-order to populate live analytics, charts, and workflow queues.
           </p>
           {canCreate && (
@@ -940,12 +940,12 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
         </Card>
       ) : isSummaryOnlyMode ? (
         <div className="space-y-4">
-          <Card className="p-6 text-center border-amber-200 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/20">
-            <Boxes size={32} className="mx-auto text-amber-500 mb-2.5" />
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          <Card className="p-6 text-center border-[var(--color-warning-border)] bg-[var(--color-warning-bg)]">
+            <Boxes size={32} className="mx-auto text-gold-400 mb-2.5" />
+            <h3 className="text-sm font-bold text-[var(--color-text-primary)]">
               {effectiveStats.totalOrders} Pre-Order{effectiveStats.totalOrders === 1 ? '' : 's'} Recorded (Summary Mode)
             </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 max-w-xl mx-auto">
+            <p className="text-xs text-[var(--color-text-secondary)] mt-1.5 max-w-xl mx-auto">
               Summary totals above show your real {effectiveStats.totalOrders} pre-orders ({formatBDT(effectiveStats.totalOrderValue)} order value, {formatBDT(effectiveStats.totalAdvanceCollected)} verified advance, {formatBDT(effectiveStats.customerAdvancesLiability)} advance liability). Detailed charts and queues load only when requested to save reads.
               {isFilteredScope ? ' Load charts to apply brand or date filters.' : ''}
             </p>
@@ -971,44 +971,44 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
 
           {/* Recent Activity Feed (already loaded in lite mode) */}
           <Card className="p-4 flex flex-col">
-            <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-[var(--color-border-subtle)]">
               <div className="flex items-center gap-2">
-                <Activity size={16} className="text-amber-500" />
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                <Activity size={16} className="text-gold-400" />
+                <h2 className="text-sm font-bold text-[var(--color-text-primary)]">
                   Recent Activity Feed
                 </h2>
               </div>
-              <span className="text-[11px] font-mono text-slate-400">Latest {activity.length} events</span>
+              <span className="text-[11px] font-mono text-[var(--color-text-muted)]">Latest {activity.length} events</span>
             </div>
 
             <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
               {activity.length === 0 ? (
-                <div className="py-8 text-center text-xs text-slate-400">
+                <div className="py-8 text-center text-xs text-[var(--color-text-muted)]">
                   No recent pre-order activity logged yet.
                 </div>
               ) : (
                 activity.map((entry) => (
                   <div
                     key={entry.id}
-                    className="p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 flex items-start justify-between gap-2"
+                    className="p-2.5 rounded-xl bg-[var(--color-surface-card)]/70 border border-[var(--color-border-subtle)] flex items-start justify-between gap-2"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400">
+                        <span className="text-[11px] font-mono font-bold text-gold-400">
                           {entry.preOrderNumber || entry.preOrderId}
                         </span>
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]">
                           {entry.action}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-700 dark:text-slate-200 mt-1 leading-snug">
+                      <p className="text-xs text-[var(--color-text-primary)] mt-1 leading-snug">
                         {entry.summary}
                       </p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
+                      <p className="text-[11px] text-[var(--color-text-muted)] mt-0.5">
                         By {entry.userName} ({entry.userRole})
                       </p>
                     </div>
-                    <span className="text-[10px] font-mono text-slate-400 shrink-0 whitespace-nowrap">
+                    <span className="text-[10px] font-mono text-[var(--color-text-muted)] shrink-0 whitespace-nowrap">
                       {new Date(entry.timestamp).toLocaleString('en-GB', {
                         day: '2-digit',
                         month: 'short',
@@ -1022,7 +1022,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
             </div>
 
             {activityHasMore && (
-              <div className="pt-3 mt-2 border-t border-slate-200 dark:border-slate-800 text-center">
+              <div className="pt-3 mt-2 border-t border-[var(--color-border-subtle)] text-center">
                 <Button
                   variant="secondary"
                   size="sm"
@@ -1066,15 +1066,15 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
             {/* Needs Attention */}
             <Card className="xl:col-span-6 p-4 flex flex-col">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2.5 border-b border-[var(--color-border-subtle)]">
                 <div className="flex items-center gap-2">
-                  <AlertTriangle size={16} className="text-amber-500" />
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  <AlertTriangle size={16} className="text-gold-400" />
+                  <h2 className="text-sm font-bold text-[var(--color-text-primary)]">
                     Needs Attention ({needsAttention.totalAlerts})
                   </h2>
                 </div>
                 {isAdmin && (
-                  <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-muted)]">
                     <span>Stocked &gt;</span>
                     <input
                       type="number"
@@ -1082,7 +1082,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
                       max={60}
                       value={editingRecDays}
                       onChange={(e) => setEditingRecDays(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-12 px-1.5 py-0.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-center font-mono text-xs text-slate-900 dark:text-white"
+                      className="w-12 px-1.5 py-0.5 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-input-bg)] text-center font-mono text-xs text-[var(--color-text-primary)] focus:outline-none focus:border-gold-500"
                     />
                     <span>d alert</span>
                     {editingRecDays !== settings.receivedNotConvertedDays && (
@@ -1106,7 +1106,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
                     label: 'Overdue expected arrivals',
                     count: needsAttention.overdueArrivals.length,
                     badge: 'Urgent',
-                    badgeCls: 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300',
+                    badgeCls: 'bg-rose-500/15 text-rose-300',
                     onClick: () =>
                       onOpenPreOrderList({ overdueOnly: true, subBrand: subBrandFilter, label: 'Overdue Arrivals' }),
                   },
@@ -1115,7 +1115,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
                     label: 'Pending payment verifications',
                     count: needsAttention.pendingVerifications.length,
                     badge: formatBDT(effectiveStats.pendingPaymentAmount),
-                    badgeCls: 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300',
+                    badgeCls: 'bg-amber-500/15 text-amber-300',
                     onClick: () => onNavigate('preorder_payments'),
                   },
                   {
@@ -1123,7 +1123,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
                     label: 'Orders with unpaid due ≥ 7 days',
                     count: needsAttention.duePastDays.length,
                     badge: 'Follow-up',
-                    badgeCls: 'bg-orange-50 text-orange-700 dark:bg-orange-950/50 dark:text-orange-300',
+                    badgeCls: 'bg-orange-500/15 text-orange-300',
                     onClick: () =>
                       onOpenPreOrderList({
                         paymentState: 'partially_paid',
@@ -1136,7 +1136,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
                     label: 'Cancelled orders requiring customer refund',
                     count: needsAttention.refundRequired.length,
                     badge: 'Action Required',
-                    badgeCls: 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300',
+                    badgeCls: 'bg-rose-500/15 text-rose-300',
                     onClick: () =>
                       onOpenPreOrderList({
                         statuses: ['Cancelled'],
@@ -1149,7 +1149,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
                     label: 'Arrived in Bangladesh but stock not received',
                     count: needsAttention.arrivedNotReceived.length,
                     badge: 'Warehouse',
-                    badgeCls: 'bg-teal-50 text-teal-700 dark:bg-teal-950/50 dark:text-teal-300',
+                    badgeCls: 'bg-teal-500/15 text-teal-300',
                     onClick: () =>
                       onOpenPreOrderList({
                         statuses: ['Arrived in Bangladesh'],
@@ -1162,7 +1162,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
                     label: `Received in stock ≥ ${settings.receivedNotConvertedDays} days, not converted/delivered`,
                     count: needsAttention.receivedNotDelivered.length,
                     badge: 'Convert / Bill',
-                    badgeCls: 'bg-cyan-50 text-cyan-700 dark:bg-cyan-950/50 dark:text-cyan-300',
+                    badgeCls: 'bg-cyan-500/15 text-cyan-300',
                     onClick: () =>
                       onOpenPreOrderList({
                         statuses: ['Received in Stock'],
@@ -1175,7 +1175,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
                     label: 'Active orders with tracking link disabled / missing',
                     count: needsAttention.trackingDisabledOrFailed.length,
                     badge: 'Portal Link',
-                    badgeCls: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+                    badgeCls: 'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]',
                     onClick: () => onNavigate('preorder_links'),
                   },
                 ].map((row) => (
@@ -1183,19 +1183,19 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
                     key={row.key}
                     type="button"
                     onClick={row.onClick}
-                    className="w-full flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-left cursor-pointer"
+                    className="w-full flex items-center justify-between gap-2 p-2.5 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-card)]/60 hover:bg-[var(--color-surface-card-hover)] hover:border-gold-500/40 transition-colors text-left cursor-pointer sm-btn-press"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span
                         className={`w-7 h-7 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 ${
                           row.count > 0
-                            ? 'bg-amber-500 text-slate-950'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                            ? 'bg-gold-500 text-[#0f172b]'
+                            : 'bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]'
                         }`}
                       >
                         {row.count}
                       </span>
-                      <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                      <span className="text-xs font-medium text-[var(--color-text-primary)] truncate">
                         {row.label}
                       </span>
                     </div>
@@ -1203,7 +1203,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
                       <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${row.badgeCls}`}>
                         {row.badge}
                       </span>
-                      <ArrowRight size={13} className="text-slate-400" />
+                      <ArrowRight size={13} className="text-[var(--color-text-muted)]" />
                     </div>
                   </button>
                 ))}
@@ -1212,44 +1212,44 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
 
             {/* Recent Activity Feed */}
             <Card className="xl:col-span-6 p-4 flex flex-col">
-              <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-[var(--color-border-subtle)]">
                 <div className="flex items-center gap-2">
-                  <Activity size={16} className="text-amber-500" />
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  <Activity size={16} className="text-gold-400" />
+                  <h2 className="text-sm font-bold text-[var(--color-text-primary)]">
                     Recent Activity Feed
                   </h2>
                 </div>
-                <span className="text-[11px] font-mono text-slate-400">Latest {activity.length} events</span>
+                <span className="text-[11px] font-mono text-[var(--color-text-muted)]">Latest {activity.length} events</span>
               </div>
 
               <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
                 {activity.length === 0 ? (
-                  <div className="py-12 text-center text-xs text-slate-400">
+                  <div className="py-12 text-center text-xs text-[var(--color-text-muted)]">
                     No recent pre-order activity logged yet.
                   </div>
                 ) : (
                   activity.map((entry) => (
                     <div
                       key={entry.id}
-                      className="p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 flex items-start justify-between gap-2"
+                      className="p-2.5 rounded-xl bg-[var(--color-surface-card)]/70 border border-[var(--color-border-subtle)] flex items-start justify-between gap-2"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400">
+                          <span className="text-[11px] font-mono font-bold text-gold-400">
                             {entry.preOrderNumber || entry.preOrderId}
                           </span>
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]">
                             {entry.action}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-700 dark:text-slate-200 mt-1 leading-snug">
+                        <p className="text-xs text-[var(--color-text-primary)] mt-1 leading-snug">
                           {entry.summary}
                         </p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
+                        <p className="text-[11px] text-[var(--color-text-muted)] mt-0.5">
                           By {entry.userName} ({entry.userRole})
                         </p>
                       </div>
-                      <span className="text-[10px] font-mono text-slate-400 shrink-0 whitespace-nowrap">
+                      <span className="text-[10px] font-mono text-[var(--color-text-muted)] shrink-0 whitespace-nowrap">
                         {new Date(entry.timestamp).toLocaleString('en-GB', {
                           day: '2-digit',
                           month: 'short',
@@ -1263,7 +1263,7 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
               </div>
 
               {activityHasMore && (
-                <div className="pt-3 mt-2 border-t border-slate-200 dark:border-slate-800 text-center">
+                <div className="pt-3 mt-2 border-t border-[var(--color-border-subtle)] text-center">
                   <Button
                     variant="secondary"
                     size="sm"
@@ -1289,14 +1289,14 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
       >
         <div className="space-y-3">
           {rebuildDiffModal.diffs.length === 0 ? (
-            <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
+            <div className="p-4 rounded-xl bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-xs text-[var(--color-success-text)] flex items-center gap-2">
               <CheckCircle2 size={16} />
               <span>All cached summary KPIs already matched real Firestore totals (0 differences).</span>
             </div>
           ) : (
-            <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="border border-[var(--color-border-primary)] rounded-xl overflow-hidden">
               <table className="w-full text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300">
+                <thead className="bg-[var(--color-table-header-bg)] text-[var(--color-table-header-text)]">
                   <tr>
                     <th className="p-2.5 text-left">Metric</th>
                     <th className="p-2.5 text-right">Before</th>
@@ -1304,17 +1304,17 @@ export const PreOrderOverviewView: React.FC<PreOrderOverviewViewProps> = ({
                     <th className="p-2.5 text-right">Diff</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody className="divide-y divide-[var(--color-border-subtle)]">
                   {rebuildDiffModal.diffs.map((d) => (
                     <tr key={d.field}>
-                      <td className="p-2.5 font-medium text-slate-900 dark:text-white">{d.label}</td>
-                      <td className="p-2.5 text-right font-mono text-slate-500">{d.before.toLocaleString()}</td>
-                      <td className="p-2.5 text-right font-mono font-bold text-slate-900 dark:text-white">
+                      <td className="p-2.5 font-medium text-[var(--color-text-primary)]">{d.label}</td>
+                      <td className="p-2.5 text-right font-mono text-[var(--color-text-muted)]">{d.before.toLocaleString()}</td>
+                      <td className="p-2.5 text-right font-mono font-bold text-[var(--color-text-primary)]">
                         {d.after.toLocaleString()}
                       </td>
                       <td
                         className={`p-2.5 text-right font-mono font-bold ${
-                          d.diff > 0 ? 'text-emerald-600' : 'text-rose-600'
+                          d.diff > 0 ? 'text-emerald-400' : 'text-rose-400'
                         }`}
                       >
                         {d.diff > 0 ? `+${d.diff.toLocaleString()}` : d.diff.toLocaleString()}

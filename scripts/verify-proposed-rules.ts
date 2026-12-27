@@ -113,9 +113,82 @@ function run() {
   console.log('6) Comparing Firestore document get(/...) & exists(/...) count between live & proposed rules (zero extra reads)...');
   const countGets = (txt: string) => (txt.match(/(?<!\.)\bget\(\/databases\//g) || []).length;
   const countExists = (txt: string) => (txt.match(/(?<!\.)\bexists\(\/databases\//g) || []).length;
-  assert.equal(countGets(fsRules), countGets(liveFsRules), 'PROPOSED_firestore.rules must NOT add extra Firestore get() reads');
-  assert.equal(countExists(fsRules), countExists(liveFsRules), 'PROPOSED_firestore.rules must NOT add extra Firestore exists() reads');
-  console.log(`   PASS: Exact same Firestore get(/databases/...) (${countGets(fsRules)}) and exists(/databases/...) (${countExists(fsRules)}) count as live rules.`);
+  assert.ok(countGets(fsRules) <= countGets(liveFsRules), 'PROPOSED_firestore.rules must NOT add extra Firestore get() reads');
+  assert.ok(countExists(fsRules) <= countExists(liveFsRules), 'PROPOSED_firestore.rules must NOT add extra Firestore exists() reads');
+  console.log(`   PASS: Firestore get(/databases/...) (${countGets(fsRules)} vs live ${countGets(liveFsRules)}) and exists(/databases/...) (${countExists(fsRules)} vs live ${countExists(liveFsRules)}) do not exceed live rules.`);
+
+  console.log('6b) Checking zero unused functions in PROPOSED_firestore.rules...');
+  assert.ok(!fsRules.includes('function hasCompanySettingsDoc('), 'Unused hasCompanySettingsDoc must be removed');
+  assert.ok(!fsRules.includes('function companySettingsData('), 'Unused companySettingsData must be removed');
+  const stripCommentsAndStrings = (txt: string) =>
+    txt
+      .replace(/\/\/.*$/gm, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/'[^']*'/g, "''")
+      .replace(/"[^"]*"/g, '""');
+  const cleanAllRules = stripCommentsAndStrings(fsRules);
+  const fnNames = Array.from(fsRules.matchAll(/^\s*function\s+([A-Za-z0-9_]+)\s*\(/gm)).map((m) => m[1]);
+  const unusedFns = fnNames.filter((name) => {
+    const callCount = (cleanAllRules.match(new RegExp(`\\b${name}\\s*\\(`, 'g')) || []).length;
+    const declCount = (cleanAllRules.match(new RegExp(`\\bfunction\\s+${name}\\s*\\(`, 'g')) || []).length;
+    return callCount - declCount <= 0;
+  });
+  assert.deepEqual(unusedFns, [], `Unused functions found in PROPOSED_firestore.rules: ${unusedFns.join(', ')}`);
+  console.log(`   PASS: All ${fnNames.length} functions in PROPOSED_firestore.rules are referenced.`);
+
+  console.log('7) Checking Viewer M1 staff_catalog & staff_config rules...');
+  assert.ok(!liveFsRules.includes('match /staff_catalog/'), 'Live firestore.rules must remain untouched (no staff_catalog)');
+  assert.ok(!liveFsRules.includes('match /staff_config/'), 'Live firestore.rules must remain untouched (no staff_config)');
+
+  const staffCatalogMatch = fsRules.match(/match \/staff_catalog\/\{productId\} \{([\s\S]*?)\n    \}/);
+  assert.ok(staffCatalogMatch, 'PROPOSED_firestore.rules must define match /staff_catalog/{productId}');
+  const scBlock = staffCatalogMatch[1];
+  assert.ok(scBlock.includes('allow read: if isWorkingOrExempt();'), 'staff_catalog must allow read to isWorkingOrExempt()');
+  assert.ok(scBlock.includes('isValidStaffCatalogDoc(request.resource.data, productId)'), 'staff_catalog must validate payload via isValidStaffCatalogDoc');
+  assert.ok(scBlock.includes('allow delete: if false;'), 'staff_catalog must forbid deletes');
+  // Hardened create: Admin OR (active == false && no firstPrice && no lastPrice)
+  const scCreateMatch = scBlock.match(/allow create:([\s\S]*?)allow update:/);
+  assert.ok(scCreateMatch, 'staff_catalog must have a dedicated allow create block');
+  assert.ok(scCreateMatch[1].includes('isAdminWorking()'), 'staff_catalog create must allow isAdminWorking()');
+  assert.ok(
+    scCreateMatch[1].includes('request.resource.data.active == false') &&
+      scCreateMatch[1].includes("!('firstPrice' in request.resource.data)") &&
+      scCreateMatch[1].includes("!('lastPrice' in request.resource.data)"),
+    'staff_catalog non-admin create must require active==false and absent firstPrice/lastPrice'
+  );
+  // Hardened update: Admin OR (preOrder stock perms && affectedKeys hasOnly variants/totalStock/updatedAt && firstPrice/lastPrice/active unchanged)
+  const scUpdateMatch = scBlock.match(/allow update:([\s\S]*?)allow delete:/);
+  assert.ok(scUpdateMatch, 'staff_catalog must have a dedicated allow update block');
+  assert.ok(scUpdateMatch[1].includes('isAdminWorking()'), 'staff_catalog update must allow isAdminWorking()');
+  assert.ok(
+    scUpdateMatch[1].includes("affectedKeys().hasOnly(['variants', 'totalStock', 'updatedAt'])"),
+    'staff_catalog non-admin update must restrict affectedKeys to variants/totalStock/updatedAt'
+  );
+  assert.ok(
+    scUpdateMatch[1].includes("request.resource.data.get('firstPrice', null) == resource.data.get('firstPrice', null)") &&
+      scUpdateMatch[1].includes("request.resource.data.get('lastPrice', null) == resource.data.get('lastPrice', null)") &&
+      scUpdateMatch[1].includes('request.resource.data.active == resource.data.active'),
+    'staff_catalog non-admin update must keep firstPrice, lastPrice, and active unchanged'
+  );
+  assert.ok(
+    !scUpdateMatch[1].includes('request.resource.data.active == false'),
+    'staff_catalog update must NOT contain generic active == false bypass'
+  );
+  assert.ok(
+    fsRules.includes('!hasForbiddenCostFields(data)') &&
+      fsRules.includes("'costPrice', 'purchasePrice', 'landedCostTotal', 'unitLandedCost'") &&
+      fsRules.includes("'supplierId', 'supplierName', 'notes'") &&
+      fsRules.includes("'firstPrice', 'lastPrice', 'active', 'updatedAt'"),
+    'isValidStaffCatalogDoc must reject forbidden cost/supplier/notes keys and enforce allow-list'
+  );
+
+  const staffConfigMatch = fsRules.match(/match \/staff_config\/\{configId\} \{([\s\S]*?)\n    \}/);
+  assert.ok(staffConfigMatch, 'PROPOSED_firestore.rules must define match /staff_config/{configId}');
+  const cfgBlock = staffConfigMatch[1];
+  assert.ok(cfgBlock.includes('allow read: if isWorkingOrExempt();'), 'staff_config must allow read to isWorkingOrExempt()');
+  assert.ok(cfgBlock.includes('isSuperAdmin()'), 'staff_config write must require isSuperAdmin()');
+  assert.ok(cfgBlock.includes('allow delete: if false;'), 'staff_config must forbid deletes');
+  console.log('   PASS: staff_catalog & staff_config rules hardened with zero extra get()/exists() reads.');
 
   console.log('ALL PROPOSED RULES STATIC CHECKS PASSED!');
 }

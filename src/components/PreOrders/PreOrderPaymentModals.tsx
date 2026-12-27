@@ -386,22 +386,22 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
       size="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 grid grid-cols-3 gap-3 text-xs tabular-nums">
+        <div className="p-3 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-border-primary)] grid grid-cols-3 gap-3 text-xs tabular-nums">
           <div>
-            <div className="text-slate-400">Order Total</div>
-            <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+            <div className="text-[var(--color-text-muted)]">Order Total</div>
+            <div className="font-mono font-bold text-[var(--color-text-primary)] mt-0.5">
               {formatBDT(order.totalAmount)}
             </div>
           </div>
           <div>
-            <div className="text-slate-400">Verified Paid</div>
-            <div className="font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
+            <div className="text-[var(--color-text-muted)]">Verified Paid</div>
+            <div className="font-mono font-bold text-[var(--color-success-text)] mt-0.5">
               {formatBDT(order.advancePaid)}
             </div>
           </div>
           <div>
-            <div className="text-slate-400">Current Due</div>
-            <div className="font-mono font-bold text-amber-700 dark:text-amber-300 mt-0.5">
+            <div className="text-[var(--color-text-muted)]">Current Due</div>
+            <div className="font-mono font-bold text-[var(--color-warning-text)] mt-0.5">
               {formatBDT(order.dueAmount)}
             </div>
           </div>
@@ -476,13 +476,13 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
           <FormField label="Receipt Image (Optional)">
             <div className="flex flex-wrap items-center gap-2.5">
               {receiptPreview ? (
-                <div className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+                <div className="flex items-center gap-2 p-1.5 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)]">
                   <div className="relative w-11 h-11 rounded overflow-hidden shrink-0">
                     <img src={receiptPreview} alt="Receipt" className="w-full h-full object-cover" />
                     <button
                       type="button"
                       onClick={handleClearReceipt}
-                      className="absolute top-0.5 right-0.5 w-4 h-4 rounded bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                      className="sm-btn-press absolute top-0.5 right-0.5 w-4 h-4 rounded bg-rose-600 text-white flex items-center justify-center cursor-pointer"
                       title="Remove receipt"
                     >
                       <Trash2 className="w-2.5 h-2.5" />
@@ -491,7 +491,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
                   <div className="min-w-[105px] max-w-[170px] space-y-1 text-[10px]">
                     {(receiptStatus === 'preparing' || receiptStatus === 'uploading') && (
                       <>
-                        <div className="flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
+                        <div className="flex items-center gap-1 font-semibold text-[var(--color-warning-text)]">
                           <Loader2 className="w-2.5 h-2.5 animate-spin" />
                           <span>
                             {receiptStatus === 'preparing'
@@ -499,16 +499,16 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
                               : `${receiptProgress}%`}
                           </span>
                         </div>
-                        <div className="w-full h-1 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                        <div className="w-full h-1 rounded-full bg-[var(--color-surface-muted)] overflow-hidden">
                           <div
-                            className="h-full bg-[#D4AF37] transition-all duration-150"
+                            className="h-full bg-gold-500 transition-all duration-150"
                             style={{ width: `${Math.max(8, receiptProgress)}%` }}
                           />
                         </div>
                       </>
                     )}
                     {receiptStatus === 'done' && (
-                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
+                      <span className="inline-flex items-center gap-1 font-semibold text-[var(--color-success-text)]">
                         <CheckCircle2 className="w-3 h-3" />
                         {receiptFallback
                           ? `Compact ${formatBytesCompact(receiptBytes)}`
@@ -517,7 +517,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
                     )}
                     {receiptStatus === 'failed' && (
                       <div className="space-y-1">
-                        <div className="text-rose-600 font-semibold truncate">
+                        <div className="text-[var(--color-danger-text)] font-semibold truncate">
                           Failed ({receiptErrorCode || 'err'})
                         </div>
                         <div className="flex items-center gap-1">
@@ -525,7 +525,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
                             <button
                               type="button"
                               onClick={() => void startReceiptUpload(receiptFile)}
-                              className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold cursor-pointer"
+                              className="px-1.5 py-0.5 rounded bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] font-bold cursor-pointer"
                             >
                               Retry
                             </button>
@@ -533,7 +533,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
                           <button
                             type="button"
                             onClick={handleClearReceipt}
-                            className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold cursor-pointer"
+                            className="px-1.5 py-0.5 rounded bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] font-bold cursor-pointer"
                           >
                             Remove
                           </button>
@@ -543,8 +543,8 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
                   </div>
                 </div>
               ) : (
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-[#D4AF37] text-xs font-semibold cursor-pointer">
-                  <Receipt className="w-3.5 h-3.5 text-[#D4AF37]" />
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-[var(--color-border-primary)] hover:border-gold-500 text-xs font-semibold text-[var(--color-text-secondary)] cursor-pointer transition-colors">
+                  <Receipt className="w-3.5 h-3.5 text-gold-400" />
                   Upload Receipt
                   <input
                     type="file"
@@ -568,17 +568,17 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
         </FormField>
 
         {method === 'Cash' && isAdmin ? (
-          <label className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 text-xs text-emerald-800 dark:text-emerald-200 cursor-pointer select-none">
+          <label className="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-xs text-[var(--color-success-text)] cursor-pointer select-none">
             <input
               type="checkbox"
               checked={autoVerify}
               onChange={(e) => setAutoVerify(e.target.checked)}
-              className="rounded border-slate-300 text-[#D4AF37] focus:ring-[#D4AF37]"
+              className="rounded border-[var(--color-border-primary)] text-gold-500 focus:ring-gold-500"
             />
             <span>Auto-verify this Cash receipt immediately (updates Advance Paid & Due right away)</span>
           </label>
         ) : (
-          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2">
+          <div className="p-2.5 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)] flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>
               {method === 'Cash'
@@ -589,8 +589,8 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
         )}
 
         {duplicateNeedsOverride && isAdmin && (
-          <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-rose-800 dark:text-rose-200">
+          <div className="p-3 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] space-y-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-danger-text)]">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               Pending Duplicate Transaction ID Detected — Admin Override Required
             </div>
@@ -605,14 +605,14 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
         )}
 
         {errorMsg && (
-          <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+          <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
-          <div className="text-xs text-[#93741E] dark:text-[#E2C255]">
+        <div className="flex items-center justify-between gap-2.5 pt-3 border-t border-[var(--color-border-subtle)]">
+          <div className="text-xs text-gold-400">
             {submitStatusText && (
               <span className="inline-flex items-center gap-1.5">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -761,7 +761,7 @@ export const RefundPaymentModal: React.FC<RefundPaymentModalProps> = ({
       size="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-center justify-between">
+        <div className="p-3 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-center justify-between">
           <span>Maximum refundable verified balance:</span>
           <span className="font-mono font-bold text-sm">{formatBDT(netPaid)}</span>
         </div>
@@ -817,13 +817,13 @@ export const RefundPaymentModal: React.FC<RefundPaymentModalProps> = ({
         </FormField>
 
         {errorMsg && (
-          <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+          <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--color-border-subtle)]">
           <Button type="button" variant="secondary" disabled={submitting} onClick={onClose}>
             Cancel
           </Button>
@@ -908,7 +908,7 @@ export const ReversePaymentModal: React.FC<ReversePaymentModalProps> = ({
       size="sm"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+        <div className="p-3 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)] space-y-1">
           <div className="font-bold flex items-center gap-1.5">
             <ShieldAlert className="w-4 h-4 shrink-0" />
             Original entry is never overwritten or deleted
@@ -1161,11 +1161,11 @@ export const SuperAdminSelfVerifyModal: React.FC<SuperAdminSelfVerifyModalProps>
       size="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="p-3.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
-          <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+        <div className="p-3.5 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)] flex items-start gap-2.5">
+          <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-gold-400" />
           <div>
             <div className="font-bold">Super Admin Statement Verification Required</div>
-            <p className="mt-0.5 text-amber-800/90 dark:text-amber-300/90">
+            <p className="mt-0.5 opacity-90">
               You recorded this payment entry yourself. Confirm the transaction details against your statement before approving or rejecting. This action is logged as{' '}
               <strong>&ldquo;self-verified by Super Admin&rdquo;</strong>.
             </p>
@@ -1173,28 +1173,28 @@ export const SuperAdminSelfVerifyModal: React.FC<SuperAdminSelfVerifyModalProps>
         </div>
 
         {/* Summary Card */}
-        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-3 text-xs">
+        <div className="p-3.5 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-border-primary)] grid grid-cols-2 gap-3 text-xs">
           <div>
-            <div className="text-slate-400">Payment Method</div>
-            <div className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
+            <div className="text-[var(--color-text-muted)]">Payment Method</div>
+            <div className="font-semibold text-[var(--color-text-primary)] mt-0.5">
               {payment.method}
             </div>
           </div>
           <div>
-            <div className="text-slate-400">Amount</div>
-            <div className="font-mono font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+            <div className="text-[var(--color-text-muted)]">Amount</div>
+            <div className="font-mono font-bold text-[var(--color-text-primary)] mt-0.5">
               {formatBDT(payment.amount)}
             </div>
           </div>
           <div>
-            <div className="text-slate-400">Transaction ID</div>
-            <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 mt-0.5 break-all">
+            <div className="text-[var(--color-text-muted)]">Transaction ID</div>
+            <div className="font-mono font-semibold text-[var(--color-text-primary)] mt-0.5 break-all">
               {payment.referenceNo || '—'}
             </div>
           </div>
           <div>
-            <div className="text-slate-400">Customer / Sender Number</div>
-            <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
+            <div className="text-[var(--color-text-muted)]">Customer / Sender Number</div>
+            <div className="font-mono font-semibold text-[var(--color-text-primary)] mt-0.5">
               {payment.customerPhone || '—'}
             </div>
           </div>
@@ -1206,10 +1206,10 @@ export const SuperAdminSelfVerifyModal: React.FC<SuperAdminSelfVerifyModalProps>
             type="button"
             disabled={submitting}
             onClick={() => setDecision('verified')}
-            className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+            className={`sm-btn-press flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
               decision === 'verified'
-                ? 'bg-emerald-50 border-emerald-500 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-500 dark:text-emerald-200'
-                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                ? 'bg-[var(--color-success-bg)] border-[var(--color-success-border)] text-[var(--color-success-text)]'
+                : 'bg-[var(--color-input-bg)] border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -1219,10 +1219,10 @@ export const SuperAdminSelfVerifyModal: React.FC<SuperAdminSelfVerifyModalProps>
             type="button"
             disabled={submitting}
             onClick={() => setDecision('rejected')}
-            className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+            className={`sm-btn-press flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
               decision === 'rejected'
-                ? 'bg-rose-50 border-rose-500 text-rose-800 dark:bg-rose-950/50 dark:border-rose-500 dark:text-rose-200'
-                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                ? 'bg-[var(--color-danger-bg)] border-[var(--color-danger-border)] text-[var(--color-danger-text)]'
+                : 'bg-[var(--color-input-bg)] border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
             }`}
           >
             <XCircle className="w-3.5 h-3.5" />
@@ -1231,12 +1231,12 @@ export const SuperAdminSelfVerifyModal: React.FC<SuperAdminSelfVerifyModalProps>
         </div>
 
         {/* Mandatory Statement Checkbox */}
-        <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-200 cursor-pointer select-none">
+        <label className="flex items-start gap-2.5 p-3 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] text-xs text-[var(--color-text-primary)] cursor-pointer select-none">
           <input
             type="checkbox"
             checked={statementChecked}
             onChange={(e) => setStatementChecked(e.target.checked)}
-            className="mt-0.5 rounded border-slate-300 text-[#D4AF37] focus:ring-[#D4AF37]"
+            className="mt-0.5 rounded border-[var(--color-border-primary)] text-gold-500 focus:ring-gold-500"
           />
           <span className="font-medium">
             I checked this transaction in my bKash/Nagad/Bank statement
@@ -1283,13 +1283,13 @@ export const SuperAdminSelfVerifyModal: React.FC<SuperAdminSelfVerifyModalProps>
         </FormField>
 
         {errorMsg && (
-          <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+          <div className="p-2.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--color-border-subtle)]">
           <Button type="button" variant="secondary" disabled={submitting} onClick={onClose}>
             Cancel
           </Button>
