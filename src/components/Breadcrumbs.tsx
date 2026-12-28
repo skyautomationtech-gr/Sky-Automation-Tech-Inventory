@@ -52,6 +52,7 @@ export const TAB_DIRECTORY: Record<string, TabMeta> = {
   preorder_suppliers: { group: 'Pre-Order Management', label: 'Supplier Management', icon: Building2 },
   stock: { group: 'Inventory', label: 'Stock Operations', icon: ArrowUpDown },
   orders: { group: 'Sales', label: 'Orders', icon: ShoppingBag },
+  viewer_orders: { group: 'Sales', label: 'Viewer Orders', icon: ClipboardList },
   invoices: { group: 'Sales', label: 'Invoices', icon: Receipt },
   receivables: { group: 'Sales', label: 'Due Payments', icon: Coins },
   suppliers: { group: 'People & CRM', label: 'Supplier Directory', icon: Truck },

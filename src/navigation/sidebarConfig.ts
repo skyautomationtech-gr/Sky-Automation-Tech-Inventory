@@ -273,6 +273,16 @@ export function buildSidebarGroups({
           tab: 'receivables',
           keywords: 'due payments receivables collection',
         },
+        ...(isPrivileged
+          ? [
+              {
+                id: 'sales_viewer_orders',
+                label: 'Viewer Orders',
+                tab: 'viewer_orders',
+                keywords: 'viewer mobile sales staff orders inbox confirm reject',
+              },
+            ]
+          : []),
       ],
     },
     ...(canViewFinance

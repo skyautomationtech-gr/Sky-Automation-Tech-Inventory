@@ -158,6 +158,11 @@ const OrderManagement = lazyWithRetry(
   'src/components/OrderManagement.tsx',
   { label: 'Order Desk' }
 );
+const ViewerOrdersInbox = lazyWithRetry(
+  () => import('./components/ViewerOrdersInbox'),
+  'src/components/ViewerOrdersInbox.tsx',
+  { label: 'Viewer Orders' }
+);
 const InvoiceManagement = lazyWithRetry(
   () => import('./components/InvoiceManagement'),
   'src/components/InvoiceManagement.tsx',
@@ -2408,6 +2413,13 @@ function AppContent() {
               globalBrandFilter={globalBrandFilter}
               companySettings={companySettings}
             />
+          </ErrorBoundary>
+        )}
+
+        {/* Tab Viewer Orders: Admin Inbox for Mobile Sales Orders */}
+        {currentTab === 'viewer_orders' && (
+          <ErrorBoundary fallbackTitle="Viewer Orders encountered an issue">
+            <ViewerOrdersInbox user={user} />
           </ErrorBoundary>
         )}
 

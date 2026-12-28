@@ -538,10 +538,13 @@ export interface Order {
   createdAt: number;
   invoiceId?: string;
   paymentHistory?: OrderPaymentHistory[];
-  source?: 'regular' | 'pre_order' | string;
+  source?: 'regular' | 'pre_order' | 'viewer' | string;
   preOrderId?: string;
   preOrderNumber?: string;
   stockDeductedOnConvert?: boolean;
+  viewerOrderId?: string;
+  soldBy?: { uid: string; name: string };
+  advanceClaim?: StaffOrderAdvanceClaim;
 }
 
 export interface Invoice {
@@ -2828,3 +2831,59 @@ export interface HrDashboardMetrics {
   suspended: number;
   endingWithin30Days: number;
 }
+
+// ==========================================
+// VIEWER (MOBILE SALES) ORDERS & STATS (M2)
+// ==========================================
+
+export type StaffOrderStatus = 'submitted' | 'confirmed' | 'rejected' | 'cancelled';
+
+export interface StaffOrderCustomer {
+  name: string;
+  phone: string;
+  address: string;
+  area?: string;
+  district?: string;
+}
+
+export interface StaffOrderItem {
+  productId: string;
+  variantId: string;
+  name: string;
+  sku: string;
+  qty: number;
+  unitPrice: number;
+}
+
+export interface StaffOrderAdvanceClaim {
+  amount: number;
+  method: string;
+  reference?: string;
+}
+
+export interface StaffOrder {
+  id: string;
+  status: StaffOrderStatus;
+  createdBy: string;
+  createdByName: string;
+  createdAt: number;
+  subBrand: string;
+  customer: StaffOrderCustomer;
+  items: StaffOrderItem[];
+  deliveryCharge?: number;
+  discount?: number;
+  note?: string;
+  advanceClaim?: StaffOrderAdvanceClaim;
+  confirmedBy?: string;
+  confirmedAt?: number;
+  orderId?: string;
+  rejectReason?: string;
+  updatedAt?: number;
+}
+
+export interface StaffStats {
+  orders: number;
+  revenue: number;
+  updatedAt: number;
+}
+

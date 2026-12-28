@@ -4828,6 +4828,75 @@ export async function getInvoicesPage(options?: {
 }
 
 
+export interface AllocatedInvoiceNumber {
+  prefix: string;
+  nextNum: number;
+  invoiceNum: string;
+}
+
+/**
+ * Shared transactional invoice counter allocator reusing the exact existing
+ * `settings/invoiceCounters`, `subBrands/{sub}`, and `settings/company` scheme.
+ */
+export function allocateInvoiceNumberInTxn(
+  transaction: any,
+  subBrand: string,
+  companySettingsSnap: any,
+  subBrandSnap: any,
+  countersSnap: any
+): AllocatedInvoiceNumber {
+  const sub = normalizeSubBrandCode(subBrand);
+  if (!sub || isLegacySatCode(sub)) {
+    throw new Error('Parent company (Sky Automation Tech / SAT) cannot issue customer invoices. Assign a selling sub-brand first.');
+  }
+  const prefixes =
+    companySettingsSnap && companySettingsSnap.exists()
+      ? companySettingsSnap.data().prefixes
+      : { GZ: 'GZ-INV', RTX: 'RTX-INV' };
+  const subBrandDocData = subBrandSnap && subBrandSnap.exists() ? (subBrandSnap.data() as any) : null;
+  const prefix =
+    subBrandDocData?.invoicePrefix ||
+    prefixes?.[sub] ||
+    `${sub}-INV`;
+
+  const cData = countersSnap && countersSnap.exists() ? countersSnap.data() : {};
+  const existingByBrand: Record<string, number> = {
+    ...(cData.countersByBrand || {}),
+  };
+  const prevCount = Number(
+    existingByBrand[sub] ??
+      (sub === 'GZ' ? cData.gzCounter : sub === 'RTX' ? cData.rtxCounter : 0) ??
+      0
+  );
+  const nextNum = prevCount + 1;
+
+  const counterPatch: Record<string, any> = {
+    countersByBrand: {
+      ...existingByBrand,
+      [sub]: nextNum,
+    },
+    satCounterRetired: true,
+  };
+  if (sub === 'GZ') counterPatch.gzCounter = nextNum;
+  if (sub === 'RTX') counterPatch.rtxCounter = nextNum;
+
+  const countersRef = doc(db, 'settings', 'invoiceCounters');
+  transaction.set(countersRef, counterPatch, { merge: true });
+
+  const invoiceNum = `${prefix}-${String(nextNum).padStart(4, '0')}`;
+  return { prefix, nextNum, invoiceNum };
+}
+
+export function invalidateOrderFlowCaches(createdOrder?: Order | null): void {
+  dbCache.orders = null;
+  dbCache.invoices = null;
+  dbCache.customers = null;
+  if (createdOrder) {
+    const cached = localStore.get<Order[]>('orders') || [];
+    localStore.set('orders', [createdOrder, ...cached]);
+  }
+}
+
 export async function generateInvoiceForOrder(orderId: string, userId: string): Promise<string> {
   try {
     const orderDocRef = doc(db, 'orders', orderId);
@@ -4868,38 +4937,14 @@ export async function generateInvoiceForOrder(orderId: string, userId: string): 
         transaction.get(subBrandRef),
         transaction.get(countersRef),
       ]);
-      const prefixes = companySettingsSnap.exists() ? companySettingsSnap.data().prefixes : { GZ: 'GZ-INV', RTX: 'RTX-INV' };
-      const subBrandDocData = subBrandSnap.exists() ? (subBrandSnap.data() as any) : null;
-      const prefix =
-        subBrandDocData?.invoicePrefix ||
-        prefixes?.[sub] ||
-        `${sub}-INV`;
-
-      const cData = countersSnap.exists() ? countersSnap.data() : {};
-      const existingByBrand: Record<string, number> = {
-        ...(cData.countersByBrand || {}),
-      };
-      const prevCount = Number(
-        existingByBrand[sub] ??
-          (sub === 'GZ' ? cData.gzCounter : sub === 'RTX' ? cData.rtxCounter : 0) ??
-          0
+      const { prefix, invoiceNum } = allocateInvoiceNumberInTxn(
+        transaction,
+        sub,
+        companySettingsSnap,
+        subBrandSnap,
+        countersSnap
       );
-      const nextNum = prevCount + 1;
 
-      const counterPatch: Record<string, any> = {
-        countersByBrand: {
-          ...existingByBrand,
-          [sub]: nextNum,
-        },
-        satCounterRetired: true,
-      };
-      if (sub === 'GZ') counterPatch.gzCounter = nextNum;
-      if (sub === 'RTX') counterPatch.rtxCounter = nextNum;
-
-      // Save counters without touching satCounter
-      transaction.set(countersRef, counterPatch, { merge: true });
-      
-      const invoiceNum = `${prefix}-${String(nextNum).padStart(4, '0')}`;
       const invoiceId = `INV-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
       const invoiceDocRef = doc(db, 'invoices', invoiceId);
       

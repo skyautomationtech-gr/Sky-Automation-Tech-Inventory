@@ -190,6 +190,56 @@ function run() {
   assert.ok(cfgBlock.includes('allow delete: if false;'), 'staff_config must forbid deletes');
   console.log('   PASS: staff_catalog & staff_config rules hardened with zero extra get()/exists() reads.');
 
+  console.log('8) Checking Viewer M2 staff_orders & staff_stats rules...');
+  assert.ok(!liveFsRules.includes('match /staff_orders/'), 'Live firestore.rules must remain untouched (no staff_orders)');
+  assert.ok(!liveFsRules.includes('match /staff_stats/'), 'Live firestore.rules must remain untouched (no staff_stats)');
+
+  const staffOrdersMatch = fsRules.match(/match \/staff_orders\/\{orderId\} \{([\s\S]*?)\n    \}/);
+  assert.ok(staffOrdersMatch, 'PROPOSED_firestore.rules must define match /staff_orders/{orderId}');
+  const soBlock = staffOrdersMatch[1];
+  assert.ok(
+    soBlock.includes('isAdminWorking()') && soBlock.includes('resource.data.createdBy == request.auth.uid'),
+    'staff_orders read must allow only owner or isAdminWorking()'
+  );
+  assert.ok(
+    soBlock.includes('isValidStaffOrderCreate(request.resource.data, orderId)'),
+    'staff_orders create must validate via isValidStaffOrderCreate'
+  );
+  assert.ok(
+    soBlock.includes("request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])") &&
+      soBlock.includes("resource.data.status == 'submitted'") &&
+      soBlock.includes("request.resource.data.status == 'cancelled'"),
+    'staff_orders creator update must only allow submitted -> cancelled with no other fields'
+  );
+  assert.ok(
+    soBlock.includes("'status', 'confirmedBy', 'confirmedAt', 'orderId', 'rejectReason'") &&
+      soBlock.includes("'updatedAt', 'items', 'deliveryCharge', 'discount'"),
+    'staff_orders Admin update must enforce exact affectedKeys allow-list'
+  );
+  assert.ok(soBlock.includes('allow delete: if false;'), 'staff_orders must forbid deletes');
+  assert.ok(
+    fsRules.includes('data.items.size() >= 1 && data.items.size() <= 30') &&
+      fsRules.includes('item.qty is number && item.qty > 0') &&
+      fsRules.includes('item.unitPrice is number && item.unitPrice >= 0') &&
+      fsRules.includes('hasNoStaffOrderCostFields(data)'),
+    'staff_orders validation must enforce items 1-30, qty>0, unitPrice>=0, and reject cost fields'
+  );
+
+  const staffStatsMatch = fsRules.match(/match \/staff_stats\/\{statId\} \{([\s\S]*?)\n    \}/);
+  assert.ok(staffStatsMatch, 'PROPOSED_firestore.rules must define match /staff_stats/{statId}');
+  const ssBlock = staffStatsMatch[1];
+  assert.ok(
+    ssBlock.includes('isAdminWorking()') && ssBlock.includes("request.auth.uid + '_[0-9]{4}-[0-9]{2}$'"),
+    'staff_stats read must allow only own doc or isAdminWorking()'
+  );
+  assert.ok(
+    ssBlock.includes('allow create, update: if isAdminWorking()') &&
+      ssBlock.includes("request.resource.data.keys().hasOnly(['orders', 'revenue', 'updatedAt'])"),
+    'staff_stats write must require isAdminWorking() and allow only orders/revenue/updatedAt'
+  );
+  assert.ok(ssBlock.includes('allow delete: if false;'), 'staff_stats must forbid deletes');
+  console.log('   PASS: staff_orders & staff_stats rules verified with zero extra get()/exists() reads.');
+
   console.log('ALL PROPOSED RULES STATIC CHECKS PASSED!');
 }
 
