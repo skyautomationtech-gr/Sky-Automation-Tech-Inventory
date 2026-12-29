@@ -2524,7 +2524,7 @@ export default function ProductManagement({
           <div className="space-y-4">
             
             {/* Filters Bar */}
-            <div className="bg-gradient-to-br from-white via-slate-50/60 to-teal-50/10 p-5 rounded-3xl shadow-xs border border-[var(--color-border-primary)] space-y-4">
+            <div className="sm-glass-card p-5 rounded-3xl space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-[var(--color-border-primary)]">
                 <div className="flex items-center gap-2">
                   <div className="p-2 bg-[var(--color-success-bg)] text-[var(--color-success-text)] rounded-xl">
@@ -2558,7 +2558,7 @@ export default function ProductManagement({
                   placeholder="Search products by name, SKU, variant SKU, color, model, note, barcode, or brand..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="pl-11 w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl py-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 font-medium shadow-2xs transition-all"
+                  className="pl-11 w-full bg-[var(--color-input-bg)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] border border-[var(--color-input-border)] rounded-2xl py-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 font-medium shadow-2xs transition-all"
                 />
               </div>
 
@@ -2636,7 +2636,7 @@ export default function ProductManagement({
                 <button
                   onClick={() => setFilterStockStatus('lowstock')}
                   className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer shadow-2xs ${
-                    filterStockStatus === 'lowstock' ? 'bg-amber-600 text-white shadow-xs' : 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] hover:bg-[var(--color-warning-bg)]'
+                    filterStockStatus === 'lowstock' ? 'bg-amber-700 text-white shadow-xs' : 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] hover:bg-[var(--color-warning-bg)]'
                   }`}
                 >
                   🟡 Low Stock

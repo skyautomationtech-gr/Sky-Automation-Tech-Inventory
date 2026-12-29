@@ -1470,7 +1470,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                                   <span
                                     className={`relative w-6 h-6 rounded-full flex items-center justify-center ${
                                       completed
-                                        ? 'bg-emerald-500 text-white'
+                                        ? 'bg-emerald-700 text-white'
                                         : active
                                         ? 'text-white'
                                         : 'bg-[var(--color-surface-card)] text-[var(--color-text-muted)]'

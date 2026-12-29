@@ -51,7 +51,7 @@
   --bg-card: #ffffff;
   --bg-subtle: #f1f5f9;
   --border-primary: #e2e8f0;
-  --text-primary: #0f172a;
+  --text-primary: #0f172b;
   --text-secondary: #475569;
   --text-muted: #64748b;
 
@@ -62,8 +62,9 @@
   --shadow-soft-ui-pressed: inset 2px 2px 4px #cbd5e1, inset -2px -2px 4px #ffffff;
 
   /* Glassmorphism - Light */
-  --glass-bg: rgba(255, 255, 255, 0.82);
-  --glass-border: rgba(15, 23, 42, 0.1);
+  --glass-bg: rgba(255, 255, 255, 0.88);
+  --glass-bg-layer: rgba(255, 255, 255, 0.88);
+  --glass-border: rgba(15, 23, 43, 0.12);
 }
 
 .dark {
@@ -72,8 +73,8 @@
   --bg-subtle: #1c2944;
   --border-primary: rgba(255, 255, 255, 0.08);
   --text-primary: #e8ecf5;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --text-secondary: #cbd5e1;
+  --text-muted: #b6c2d6;
 
   /* Soft UI Neumorphic Shadows - Dark */
   --shadow-soft-ui: 6px 6px 18px #070b16, -4px -4px 12px rgba(255, 255, 255, 0.03);
@@ -81,8 +82,9 @@
   --shadow-soft-ui-inner: inset 2px 2px 6px rgba(4, 8, 20, 0.65), inset -1px -1px 4px rgba(255, 255, 255, 0.04);
   --shadow-soft-ui-pressed: inset 2px 2px 5px rgba(4, 8, 20, 0.72), inset -1px -1px 3px rgba(255, 255, 255, 0.03);
 
-  /* Glassmorphism - Dark */
-  --glass-bg: rgba(21, 31, 54, 0.74);
+  /* Glassmorphism - Dark (navy #0f172b + rgba(255,255,255,0.05)) */
+  --glass-bg: rgba(27, 35, 54, 0.92);
+  --glass-bg-layer: linear-gradient(rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.05)), #0f172b;
   --glass-border: rgba(255, 255, 255, 0.08);
   color-scheme: dark;
 }
@@ -210,7 +212,8 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Glassmorphism layer utility */
 .glass-surface {
-  background: var(--glass-bg);
+  background: var(--glass-bg-layer);
+  color: var(--color-text-primary);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--glass-border);
@@ -300,7 +303,8 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .sm-glass-card {
-  background: var(--glass-bg);
+  background: var(--glass-bg-layer);
+  color: var(--color-text-primary);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--glass-border);
@@ -616,7 +620,8 @@ h1, h2, h3, h4, h5, h6 {
    (Theme tokens only, compositor transform/opacity)
    ========================================== */
 .cs-glass-panel {
-  background: var(--glass-bg);
+  background: var(--glass-bg-layer);
+  color: var(--color-text-primary);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--glass-border);
@@ -624,10 +629,11 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .cs-glass-card {
-  background: var(--glass-bg);
+  background: var(--glass-bg-layer);
+  color: var(--color-text-primary);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid var(--glass-border);
   box-shadow: var(--shadow-card);
 }
 

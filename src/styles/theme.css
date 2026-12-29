@@ -7,17 +7,19 @@
 :root {
   /* Surfaces & Backgrounds */
   --color-bg-primary: #f8fafc;
+  --color-bg-secondary: #f1f5f9;
   --color-surface-card: #ffffff;
   --color-surface-card-hover: #f1f5f9;
+  --color-surface-secondary: #f1f5f9;
   --color-surface-muted: #e2e8f0;
   --color-border-primary: #cbd5e1;
   --color-border-subtle: #e2e8f0;
 
   /* Typography / Text Tokens (WCAG AA compliant against #ffffff and #f8fafc) */
-  --color-text-primary: #0f172a;     /* 14.2:1 contrast on #ffffff */
-  --color-text-secondary: #334155;   /* 8.5:1 contrast on #ffffff */
-  --color-text-muted: #475569;       /* 5.9:1 contrast on #ffffff */
-  --color-text-disabled: #64748b;    /* 4.5:1 contrast on #ffffff */
+  --color-text-primary: #0f172b;     /* 17.8:1 contrast on #ffffff */
+  --color-text-secondary: #475569;   /* 7.6:1 contrast on #ffffff */
+  --color-text-muted: #475569;       /* 7.6:1 contrast on #ffffff */
+  --color-text-disabled: #64748b;    /* 4.76:1 contrast on #ffffff */
   --color-text-inverse: #f8fafc;
 
   /* Brand Gold Accent Scale (Explicit Hex - WCAG compliant) */
@@ -57,8 +59,9 @@
   --color-focus-ring: #b89628;
   --color-input-bg: #ffffff;
   --color-input-border: #cbd5e1;
-  --color-input-text: #0f172a;
-  --color-placeholder: #64748b;        /* 4.5:1 contrast on white */
+  --color-input-text: #0f172b;
+  --color-placeholder: #64748b;        /* 4.76:1 contrast on #ffffff */
+  --color-input-placeholder: #64748b;  /* alias for Finance inputs */
 
   /* Tables & Lists */
   --color-table-header-bg: #f1f5f9;
@@ -80,8 +83,9 @@
   --chart-series-6: #e11d48;
 
   /* Glassmorphism */
-  --glass-bg: rgba(255, 255, 255, 0.85);
-  --glass-border: rgba(15, 23, 42, 0.12);
+  --glass-bg: rgba(255, 255, 255, 0.88);
+  --glass-bg-layer: rgba(255, 255, 255, 0.88);
+  --glass-border: rgba(15, 23, 43, 0.12);
 
   /* Finance Shared Tokens (Light Mode — WCAG AA verified) */
   --fin-surface-card: rgba(255, 255, 255, 0.92);
@@ -146,16 +150,18 @@
 .dark {
   /* Surfaces & Backgrounds */
   --color-bg-primary: #0f172b;
+  --color-bg-secondary: #151f36;
   --color-surface-card: #151f36;
   --color-surface-card-hover: #1c2944;
+  --color-surface-secondary: #1c2944;
   --color-surface-muted: #1e2d4a;
   --color-border-primary: rgba(255, 255, 255, 0.12);
   --color-border-subtle: rgba(255, 255, 255, 0.08);
 
-  /* Typography / Text Tokens (WCAG AA compliant against #0f172b / #151f36) */
-  --color-text-primary: #e8ecf5;     /* ~13.5:1 contrast on #151f36 */
-  --color-text-secondary: #94a3b8;   /* ~5.6:1 contrast on #151f36 */
-  --color-text-muted: #94a3b8;       /* ~5.6:1 contrast on #151f36 */
+  /* Typography / Text Tokens (WCAG AA compliant against #0f172b / #151f36 / navy glass) */
+  --color-text-primary: #e8ecf5;     /* ~13.3:1 on navy glass */
+  --color-text-secondary: #cbd5e1;   /* ~10.6:1 on navy glass */
+  --color-text-muted: #b6c2d6;       /* ~8.6:1 on navy glass */
   --color-text-disabled: #64748b;    /* disabled UI state */
   --color-text-inverse: #0f172b;
 
@@ -198,7 +204,8 @@
   --color-input-bg: #111a2e;
   --color-input-border: rgba(255, 255, 255, 0.12);
   --color-input-text: #e8ecf5;
-  --color-placeholder: #94a3b8;        /* >= 5.5:1 contrast on #111a2e */
+  --color-placeholder: #94a3b8;        /* >= 6.4:1 contrast on #111a2e */
+  --color-input-placeholder: #94a3b8;  /* alias for Finance inputs */
 
   /* Tables & Lists */
   --color-table-header-bg: #18233c;
@@ -219,8 +226,9 @@
   --chart-series-5: #2dd4bf;
   --chart-series-6: #fb7185;
 
-  /* Glassmorphism */
-  --glass-bg: rgba(21, 31, 54, 0.74);
+  /* Glassmorphism: navy #0f172b + rgba(255,255,255,0.05) = #1b2336 */
+  --glass-bg: rgba(27, 35, 54, 0.92);
+  --glass-bg-layer: linear-gradient(rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.05)), #0f172b;
   --glass-border: rgba(255, 255, 255, 0.08);
 
   /* Finance Shared Tokens (Dark Mode — WCAG AA verified) */

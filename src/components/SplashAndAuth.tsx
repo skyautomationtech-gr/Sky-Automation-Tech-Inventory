@@ -1568,7 +1568,7 @@ export default function SplashAndAuth({
                                 placeholder="6-digit code"
                                 value={signupUserEnteredOtp}
                                 onChange={(e) => setSignupUserEnteredOtp(e.target.value.replace(/\D/g, ''))}
-                                className="flex-1 bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-white font-mono text-center tracking-widest text-sm focus:outline-hidden focus:ring-2 focus:ring-gold-500"
+                                className="flex-1 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2 px-3 text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] font-mono text-center tracking-widest text-sm focus:outline-hidden focus:ring-2 focus:ring-gold-500"
                               />
                               <button
                                 type="button"
