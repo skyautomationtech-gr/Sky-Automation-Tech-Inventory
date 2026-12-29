@@ -605,7 +605,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
           <div className="flex flex-wrap items-center justify-between gap-2">
             {/* Date Preset Bar + Desktop Filters */}
             <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-              <div className="inline-flex items-center gap-0.5 bg-dark-bg/75 p-1 rounded-xl border border-[var(--color-border-primary)] overflow-x-auto max-w-full no-scrollbar">
+              <div className="fin-tab-group inline-flex items-center gap-0.5 p-1 rounded-xl overflow-x-auto max-w-full no-scrollbar">
                 {DATE_PRESET_LABELS.map((p) => (
                   <button
                     key={p.id}
@@ -613,8 +613,8 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                     onClick={() => applyDatePreset(p.id)}
                     className={`sm-btn-press px-3 py-1 rounded-lg text-[12px] font-semibold whitespace-nowrap cursor-pointer ${
                       datePreset === p.id
-                        ? 'bg-gold-500 text-dark-bg shadow-2xs'
-                        : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                        ? 'fin-tab-btn-active'
+                        : 'fin-tab-btn'
                     }`}
                   >
                     {p.label}
@@ -691,7 +691,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                 onClick={() => setMobileFilterOpen(true)}
                 className="md:hidden sm-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold bg-[var(--color-surface-card)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] cursor-pointer"
               >
-                <SlidersHorizontal size={13} className="text-gold-400" />
+                <SlidersHorizontal size={13} className="fin-text-gold" />
                 <span>ফিল্টার</span>
                 {activeFilterCount > 0 && (
                   <span className="px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-gold-500 text-dark-bg tabular-nums">
@@ -781,7 +781,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                 <button
                   type="button"
                   onClick={() => setTypeFilter('all')}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white/[0.08] text-[var(--color-text-primary)] border border-[var(--color-border-subtle)] cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg fin-surface-subtle text-[var(--color-text-primary)] border cursor-pointer"
                 >
                   <span>ধরন: {FIN_TYPE_LABELS_BN[typeFilter]}</span>
                   <X size={11} />
@@ -791,7 +791,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                 <button
                   type="button"
                   onClick={() => setAccountFilter('all')}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white/[0.08] text-[var(--color-text-primary)] border border-[var(--color-border-subtle)] cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg fin-surface-subtle text-[var(--color-text-primary)] border cursor-pointer"
                 >
                   <span>অ্যাকাউন্ট: {accountNameMap.get(accountFilter) || accountFilter}</span>
                   <X size={11} />
@@ -801,7 +801,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
                 <button
                   type="button"
                   onClick={() => setCategoryFilter('all')}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-gold-500/18 text-gold-300 border border-gold-500/35 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg fin-badge-gold cursor-pointer"
                 >
                   <span>ক্যাটাগরি: {categoryFilter}</span>
                   <X size={11} />
@@ -827,7 +827,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
             onViewReceipt={setReceiptTarget}
             emptyState={
               <div className="sm-glass-card rounded-3xl py-10 px-6 flex flex-col items-center text-center max-w-md mx-auto">
-                <div className="w-14 h-14 rounded-2xl bg-gold-500/15 border border-gold-500/35 flex items-center justify-center text-gold-400 mb-3.5">
+                <div className="w-14 h-14 rounded-2xl fin-badge-gold flex items-center justify-center mb-3.5">
                   <BookOpenCheck size={26} />
                 </div>
                 <h3 className="text-[15px] font-bold text-[var(--color-text-primary)]">
@@ -1042,7 +1042,7 @@ export const FinanceTransactionsView: React.FC<FinanceTransactionsViewProps> = (
           )}
 
           {reverseTarget && (
-            <div className="p-3 rounded-xl bg-dark-bg/70 border border-[var(--color-border-primary)] space-y-1 text-[13px]">
+            <div className="p-3 rounded-xl fin-surface-subtle border space-y-1 text-[13px]">
               <div className="font-semibold text-[var(--color-text-primary)]">
                 {reverseTarget.description}
               </div>

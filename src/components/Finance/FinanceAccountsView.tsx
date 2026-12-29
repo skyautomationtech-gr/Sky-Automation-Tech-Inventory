@@ -51,43 +51,37 @@ function getWalletCardTint(acc: FinAccount): { surface: string; badgeBg: string 
   const key = `${acc.id} ${acc.name}`.toLowerCase();
   if (key.includes('bkash')) {
     return {
-      surface:
-        'bg-linear-to-br from-rose-500/[0.14] via-dark-card/85 to-pink-950/35 border-rose-500/25',
-      badgeBg: 'bg-rose-500/18 text-rose-300 border border-rose-500/25',
+      surface: 'fin-wallet-bkash',
+      badgeBg: 'fin-wallet-badge-bkash',
     };
   }
   if (key.includes('nagad')) {
     return {
-      surface:
-        'bg-linear-to-br from-orange-500/[0.14] via-dark-card/85 to-amber-950/35 border-orange-500/25',
-      badgeBg: 'bg-orange-500/18 text-orange-300 border border-orange-500/25',
+      surface: 'fin-wallet-nagad',
+      badgeBg: 'fin-wallet-badge-nagad',
     };
   }
   if (key.includes('rocket')) {
     return {
-      surface:
-        'bg-linear-to-br from-violet-500/[0.14] via-dark-card/85 to-purple-950/35 border-violet-500/25',
-      badgeBg: 'bg-violet-500/18 text-violet-300 border border-violet-500/25',
+      surface: 'fin-wallet-rocket',
+      badgeBg: 'fin-wallet-badge-rocket',
     };
   }
   if (key.includes('upay')) {
     return {
-      surface:
-        'bg-linear-to-br from-sky-500/[0.14] via-dark-card/85 to-cyan-950/35 border-sky-500/25',
-      badgeBg: 'bg-sky-500/18 text-sky-300 border border-sky-500/25',
+      surface: 'fin-wallet-upay',
+      badgeBg: 'fin-wallet-badge-upay',
     };
   }
   if (key.includes('redot')) {
     return {
-      surface:
-        'bg-linear-to-br from-emerald-500/[0.14] via-dark-card/85 to-teal-950/35 border-emerald-500/25',
-      badgeBg: 'bg-emerald-500/18 text-emerald-300 border border-emerald-500/25',
+      surface: 'fin-wallet-redot',
+      badgeBg: 'fin-wallet-badge-redot',
     };
   }
   return {
-    surface:
-      'bg-linear-to-br from-gold-500/[0.10] via-dark-card/85 to-dark-bg/75 border-[var(--color-border-primary)]',
-    badgeBg: 'bg-gold-500/15 text-gold-300 border border-gold-500/25',
+    surface: 'fin-wallet-default',
+    badgeBg: 'fin-wallet-badge-default',
   };
 }
 
@@ -541,7 +535,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         key={`${isCarousel ? 'm-' : 'd-'}${acc.id}`}
         className={`fin-card-hover sm-stagger-item ${tint.surface} backdrop-blur-md border rounded-2xl p-4 flex flex-col justify-between gap-3.5 shadow-[var(--shadow-card)] ${
           isCarousel ? 'min-w-[82%] sm:min-w-[300px] snap-center shrink-0' : ''
-        } ${!acc.active ? 'opacity-60' : ''} ${
+        } ${!acc.active ? 'fin-panel-disabled' : ''} ${
           isNeg || isLegacyCash
             ? 'border-[var(--color-danger-border)] shadow-[0_0_24px_-6px_rgba(244,63,94,0.34)]'
             : ''
@@ -558,10 +552,14 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               <h3 className="text-[15px] font-bold text-[var(--color-text-primary)] truncate">
                 {acc.name}
               </h3>
-              <div className="text-[11px] font-medium tracking-wide text-[var(--color-text-muted)] truncate">
-                {FIN_ACCOUNT_TYPE_BN[acc.type]}
-                {!acc.active ? ' · নিষ্ক্রিয়' : ''}
-                {isNeg ? ' · ঋণাত্মক' : ''}
+              <div className="text-[11px] font-medium tracking-wide text-[var(--color-text-muted)] truncate flex items-center gap-1.5">
+                <span>{FIN_ACCOUNT_TYPE_BN[acc.type]}</span>
+                {!acc.active && (
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)]">
+                    বন্ধ
+                  </span>
+                )}
+                {isNeg && <span className="text-[var(--color-danger-text)] font-semibold">· ঋণাত্মক</span>}
               </div>
             </div>
           </div>
@@ -572,7 +570,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               onClick={() => openEditModal(acc)}
               title="রিনেম / এডিট"
               aria-label={`${acc.name} রিনেম করুন`}
-              className="sm-btn-press w-10 h-10 inline-flex items-center justify-center rounded-xl text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-white/[0.08] cursor-pointer"
+              className="sm-btn-press w-10 h-10 inline-flex items-center justify-center rounded-xl text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] cursor-pointer"
             >
               <Pencil size={14} />
             </button>
@@ -581,7 +579,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               onClick={() => void handleToggleActive(acc)}
               title={acc.active ? 'নিষ্ক্রিয় করুন' : 'সক্রিয় করুন'}
               aria-label={acc.active ? `${acc.name} নিষ্ক্রিয় করুন` : `${acc.name} সক্রিয় করুন`}
-              className="sm-btn-press w-10 h-10 inline-flex items-center justify-center rounded-xl text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-white/[0.08] cursor-pointer"
+              className="sm-btn-press w-10 h-10 inline-flex items-center justify-center rounded-xl text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] cursor-pointer"
             >
               <Power size={14} />
             </button>
@@ -647,7 +645,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
       <div
         className={`fin-vault-card fin-card-hover sm-stagger-item rounded-2xl p-3.5 sm:px-4 sm:py-3.5 flex flex-col justify-between gap-2 text-[var(--color-text-primary)] relative overflow-hidden ${
           isCarousel ? 'min-w-[88%] snap-center shrink-0' : 'md:col-span-2'
-        } ${!cityBank.active ? 'opacity-65' : ''} ${
+        } ${!cityBank.active ? 'fin-panel-disabled' : ''} ${
           isNeg ? 'border-[var(--color-danger-border)] shadow-[0_0_28px_-4px_rgba(244,63,94,0.38)]' : ''
         }`}
       >
@@ -660,20 +658,20 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
         {/* Top: Name + প্রধান ব্যাংক tag */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-gold-500/15 border border-gold-500/40 text-gold-400 flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-lg fin-badge-gold flex items-center justify-center shrink-0">
               <Landmark size={14} />
             </div>
             <h3 className="text-[15px] sm:text-[16px] font-bold tracking-tight text-[var(--color-text-primary)] truncate">
               {cityBank.name}
             </h3>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-gold-500/15 text-gold-300 border border-gold-500/35 whitespace-nowrap shrink-0">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold fin-badge-gold whitespace-nowrap shrink-0">
               প্রধান ব্যাংক
             </span>
           </div>
 
           {(isNeg || !cityBank.active) && (
-            <span className="text-[10.5px] font-semibold text-[var(--color-danger-text)] whitespace-nowrap shrink-0">
-              {isNeg ? 'ঋণাত্মক' : 'নিষ্ক্রিয়'}
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] whitespace-nowrap shrink-0">
+              {isNeg ? 'ঋণাত্মক' : 'বন্ধ'}
             </span>
           )}
         </div>
@@ -706,7 +704,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               title="প্রি-অর্ডার গ্রাহকের অগ্রিম (COA 2100)"
             >
               গ্রাহকের অগ্রিম{' '}
-              <strong className="font-semibold text-gold-300">
+              <strong className="font-semibold fin-text-gold">
                 {fmt(summary.customerAdvanceHeld)}
               </strong>
             </span>
@@ -830,7 +828,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                     >
                       <span className="w-2 h-2 rounded-full bg-gold-400" aria-hidden="true" />
                       <span className="text-[var(--color-text-muted)]">গ্রাহকের অগ্রিম</span>
-                      <span className="font-bold text-gold-300">
+                      <span className="font-bold fin-text-gold">
                         {fmt(summary.customerAdvanceHeld)}
                       </span>
                     </div>
@@ -877,7 +875,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               onClick={() => openTransferModal()}
               className="sm-glass-card sm-btn-press inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold text-[var(--color-text-primary)] hover:border-gold-500/40 disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ArrowLeftRight size={14} className="text-gold-400" />
+              <ArrowLeftRight size={14} className="fin-text-gold" />
               <span>ট্রান্সফার</span>
             </button>
 
@@ -904,7 +902,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               onClick={() => onNavigate('fin_income_expense')}
               className="sm-glass-card sm-btn-press inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold text-[var(--color-text-primary)] hover:border-gold-500/40 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ReceiptText size={14} className="text-gold-400" />
+              <ReceiptText size={14} className="fin-text-gold" />
               <span>খরচ যোগ</span>
             </button>
 
@@ -916,7 +914,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
               }}
               className="sm-glass-card sm-btn-press inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl text-[13px] font-semibold text-[var(--color-text-primary)] hover:border-gold-500/40 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Plus size={14} className="text-gold-400" />
+              <Plus size={14} className="fin-text-gold" />
               <span>অ্যাকাউন্ট যোগ</span>
             </button>
           </div>
@@ -1386,7 +1384,7 @@ export const FinanceAccountsView: React.FC<FinanceAccountsViewProps> = ({
                     className={`rounded-xl border p-3 space-y-1.5 text-[13px] ${
                       isOverdraft
                         ? 'border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]'
-                        : 'border-[var(--color-border-primary)] bg-dark-bg/65'
+                        : 'fin-surface-subtle'
                     }`}
                   >
                     <div className="font-semibold text-[var(--color-text-primary)] text-[12px]">

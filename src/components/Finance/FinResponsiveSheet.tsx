@@ -74,15 +74,15 @@ export const FinResponsiveSheet: React.FC<FinResponsiveSheetProps> = ({
 
       {/* Sheet Container */}
       <div
-        className={`fin-sheet-panel fixed ${panelClasses} z-10 flex flex-col bg-dark-card/95 backdrop-blur-xl border border-gold-500/25 shadow-2xl overflow-hidden`}
+        className={`fin-sheet-panel fin-glass-sheet fixed ${panelClasses} z-10 flex flex-col backdrop-blur-xl border shadow-2xl overflow-hidden`}
       >
         {/* Mobile grab handle */}
         <div className={`${mobileOnlyBottom ? 'flex' : 'flex md:hidden'} justify-center pt-2.5 pb-1 shrink-0`}>
-          <span className="w-10 h-1 rounded-full bg-white/[0.18]" aria-hidden="true" />
+          <span className="w-10 h-1 rounded-full bg-slate-400/50 dark:bg-white/[0.18]" aria-hidden="true" />
         </div>
 
         {/* Sticky Header */}
-        <div className="px-4 sm:px-6 py-3.5 border-b border-[var(--color-border-subtle)] bg-dark-elevated/60 flex items-start justify-between gap-3 shrink-0">
+        <div className="fin-glass-sheet-header px-4 sm:px-6 py-3.5 border-b flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <h3 className="text-[16px] font-bold text-[var(--color-text-primary)] tracking-tight truncate">
               {title}

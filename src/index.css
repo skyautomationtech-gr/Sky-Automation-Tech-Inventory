@@ -954,6 +954,19 @@ textarea.cs-input {
       to bottom,
       transparent 0px,
       transparent 31px,
+      rgba(15, 23, 43, 0.03) 31px,
+      rgba(15, 23, 43, 0.03) 32px
+    ),
+    radial-gradient(920px 420px at 10% -6%, rgba(212, 175, 55, 0.08) 0%, transparent 60%),
+    radial-gradient(760px 380px at 92% 4%, rgba(79, 70, 229, 0.06) 0%, transparent 62%);
+}
+
+.dark .fin-page-bg {
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 31px,
       rgba(232, 236, 245, 0.025) 31px,
       rgba(232, 236, 245, 0.025) 32px
     ),
@@ -965,6 +978,7 @@ textarea.cs-input {
   position: relative;
   background: transparent;
   border-radius: 0;
+  color: var(--fin-text-primary);
 }
 
 .fin-ledger-motif {
@@ -972,30 +986,314 @@ textarea.cs-input {
 }
 
 .fin-glass-card {
-  background: var(--glass-bg);
+  background: var(--fin-surface-card);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--fin-surface-border);
   box-shadow: var(--shadow-card);
+}
+
+/* Dark navy hero & vault surfaces always carry light text tokens in BOTH light and dark modes */
+.fin-glass-hero,
+.fin-vault-card {
+  --color-text-primary: var(--fin-hero-text-primary);
+  --color-text-secondary: var(--fin-hero-text-secondary);
+  --color-text-muted: var(--fin-hero-text-muted);
+  --fin-text-primary: var(--fin-hero-text-primary);
+  --fin-text-secondary: var(--fin-hero-text-secondary);
+  --fin-text-muted: var(--fin-hero-text-muted);
+  --fin-gold-text: var(--fin-hero-gold-text);
+  --fin-gold-bg: rgba(230, 195, 90, 0.16);
+  --fin-gold-border: rgba(230, 195, 90, 0.38);
+  --fin-track-bg: rgba(255, 255, 255, 0.12);
+  --color-border-primary: rgba(255, 255, 255, 0.14);
+  --color-border-subtle: rgba(255, 255, 255, 0.12);
+  --color-success-bg: rgba(16, 185, 129, 0.16);
+  --color-success-border: rgba(52, 211, 153, 0.40);
+  --color-success-text: #34d399;
+  --color-warning-bg: rgba(245, 158, 11, 0.16);
+  --color-warning-border: rgba(251, 191, 36, 0.40);
+  --color-warning-text: #fbbf24;
+  --color-danger-bg: rgba(244, 63, 94, 0.16);
+  --color-danger-border: rgba(251, 113, 133, 0.40);
+  --color-danger-text: #fda4af;
+  --color-info-bg: rgba(14, 165, 233, 0.16);
+  --color-info-border: rgba(56, 189, 248, 0.40);
+  --color-info-text: #38bdf8;
+  color: var(--fin-hero-text-primary);
 }
 
 .fin-glass-hero {
-  background: linear-gradient(
-    135deg,
-    rgba(212, 175, 55, 0.14) 0%,
-    rgba(21, 31, 54, 0.88) 48%,
-    rgba(15, 23, 43, 0.94) 100%
-  );
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(212, 175, 55, 0.28);
+  background: linear-gradient(135deg, var(--fin-hero-from) 0%, var(--fin-hero-to) 100%);
+  border: 1px solid rgba(212, 175, 55, 0.30);
+  box-shadow: 0 10px 28px rgba(15, 23, 43, 0.22);
+}
+
+.dark .fin-glass-hero {
   box-shadow: var(--shadow-card);
 }
 
+/* Nested cards/chips inside navy hero must use dark translucent glass, never white slab */
+.fin-glass-hero .fin-glass-card {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+  color: var(--fin-hero-text-primary);
+}
+
 .fin-vault-card {
-  background: linear-gradient(145deg, #0f172b 0%, #151f36 56%, #0b1120 100%);
-  border: 1px solid rgba(212, 175, 55, 0.38);
-  box-shadow: 0 12px 28px rgba(2, 6, 23, 0.45);
+  background: linear-gradient(145deg, #0f172b 0%, #151f36 56%, #1e293b 100%);
+  border: 1px solid rgba(212, 175, 55, 0.42);
+  box-shadow: 0 12px 28px rgba(2, 6, 23, 0.36);
+}
+
+/* Shared Finance text, badges, links */
+.fin-text-gold {
+  color: var(--fin-gold-text);
+}
+
+.fin-badge-gold {
+  background-color: var(--fin-gold-bg);
+  color: var(--fin-gold-text);
+  border: 1px solid var(--fin-gold-border);
+}
+
+.fin-link-btn {
+  color: var(--fin-gold-text);
+  text-underline-offset: 2px;
+}
+
+.fin-link-btn:hover {
+  text-decoration: underline;
+}
+
+/* Shared Finance subtle/elevated glass surfaces (replaces hard-coded bg-dark-bg/* & bg-dark-elevated/*) */
+.fin-surface-subtle {
+  background: var(--fin-surface-subtle);
+  border-color: var(--fin-surface-border);
+}
+
+.fin-glass-hero .fin-surface-subtle,
+.fin-vault-card .fin-surface-subtle {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.fin-surface-elevated {
+  background: var(--fin-surface-elevated);
+  border-color: var(--fin-surface-border);
+}
+
+.fin-glass-sheet {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(15, 23, 43, 0.14);
+}
+
+.dark .fin-glass-sheet {
+  background: rgba(21, 31, 54, 0.96);
+  border-color: rgba(212, 175, 55, 0.25);
+}
+
+.fin-glass-sheet-header {
+  background: rgba(248, 250, 252, 0.96);
+  border-color: rgba(15, 23, 43, 0.10);
+}
+
+.dark .fin-glass-sheet-header {
+  background: rgba(28, 41, 68, 0.72);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Shared Finance segmented tabs & filter chips */
+.fin-tab-group {
+  background: var(--fin-tab-group-bg);
+  border: 1px solid var(--fin-tab-group-border);
+}
+
+.fin-tab-btn {
+  color: var(--fin-tab-text);
+  background: transparent;
+}
+
+.fin-tab-btn:hover {
+  color: var(--fin-tab-text-hover);
+  background: rgba(15, 23, 43, 0.05);
+}
+
+.dark .fin-tab-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.fin-tab-btn-active,
+.fin-tab-btn-active:hover {
+  background: var(--fin-tab-active-bg);
+  color: var(--fin-tab-active-text);
+  box-shadow: 0 1px 2px rgba(15, 23, 43, 0.14);
+}
+
+.fin-chip-inactive {
+  background: var(--fin-surface-subtle);
+  border: 1px solid var(--fin-surface-border);
+  color: var(--fin-tab-text);
+}
+
+.fin-chip-inactive:hover {
+  color: var(--fin-tab-text-hover);
+  border-color: var(--fin-gold-border);
+}
+
+.fin-chip-active,
+.fin-chip-active:hover {
+  background: var(--fin-tab-active-bg);
+  border: 1px solid var(--fin-tab-active-bg);
+  color: var(--fin-tab-active-text);
+}
+
+/* Readable disabled/off panel (>0.6 opacity, crisp text, pair with বন্ধ badge) */
+.fin-panel-disabled {
+  opacity: 0.88;
+  background: rgba(15, 23, 43, 0.035);
+  border-style: solid;
+}
+
+.dark .fin-panel-disabled {
+  opacity: 0.88;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.fin-vault-card.fin-panel-disabled {
+  opacity: 0.86;
+}
+
+/* Readable switch OFF state */
+.fin-switch-off {
+  background: #64748b;
+  border-color: #475569;
+}
+
+.dark .fin-switch-off {
+  background: #334155;
+  border-color: #475569;
+}
+
+/* Chart & progress bar tracks + empty chart dotted box */
+.fin-track {
+  background: var(--fin-track-bg);
+}
+
+.fin-chart-empty {
+  background: var(--fin-chart-empty-bg);
+  border: 1px dashed var(--fin-chart-empty-border);
+}
+
+/* Wallet glass card tints (crisp in both Light and Dark mode) */
+.fin-wallet-bkash {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.09) 0%, rgba(255, 255, 255, 0.94) 55%, rgba(251, 207, 232, 0.25) 100%);
+  border-color: rgba(225, 29, 72, 0.24);
+}
+.dark .fin-wallet-bkash {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.16) 0%, rgba(21, 31, 54, 0.90) 55%, rgba(131, 24, 67, 0.30) 100%);
+  border-color: rgba(244, 63, 94, 0.30);
+}
+.fin-wallet-badge-bkash {
+  background: rgba(244, 63, 94, 0.12);
+  color: #be123c;
+  border: 1px solid rgba(225, 29, 72, 0.28);
+}
+.dark .fin-wallet-badge-bkash {
+  background: rgba(244, 63, 94, 0.20);
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.32);
+}
+
+.fin-wallet-nagad {
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.09) 0%, rgba(255, 255, 255, 0.94) 55%, rgba(254, 215, 170, 0.25) 100%);
+  border-color: rgba(234, 88, 12, 0.24);
+}
+.dark .fin-wallet-nagad {
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.16) 0%, rgba(21, 31, 54, 0.90) 55%, rgba(120, 53, 15, 0.30) 100%);
+  border-color: rgba(249, 115, 22, 0.30);
+}
+.fin-wallet-badge-nagad {
+  background: rgba(249, 115, 22, 0.12);
+  color: #c2410c;
+  border: 1px solid rgba(234, 88, 12, 0.28);
+}
+.dark .fin-wallet-badge-nagad {
+  background: rgba(249, 115, 22, 0.20);
+  color: #fdba74;
+  border-color: rgba(249, 115, 22, 0.32);
+}
+
+.fin-wallet-rocket {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.09) 0%, rgba(255, 255, 255, 0.94) 55%, rgba(221, 214, 254, 0.25) 100%);
+  border-color: rgba(124, 58, 237, 0.24);
+}
+.dark .fin-wallet-rocket {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.16) 0%, rgba(21, 31, 54, 0.90) 55%, rgba(88, 28, 135, 0.30) 100%);
+  border-color: rgba(139, 92, 246, 0.30);
+}
+.fin-wallet-badge-rocket {
+  background: rgba(139, 92, 246, 0.12);
+  color: #6d28d9;
+  border: 1px solid rgba(124, 58, 237, 0.28);
+}
+.dark .fin-wallet-badge-rocket {
+  background: rgba(139, 92, 246, 0.20);
+  color: #c4b5fd;
+  border-color: rgba(139, 92, 246, 0.32);
+}
+
+.fin-wallet-upay {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.09) 0%, rgba(255, 255, 255, 0.94) 55%, rgba(186, 230, 253, 0.25) 100%);
+  border-color: rgba(2, 132, 199, 0.24);
+}
+.dark .fin-wallet-upay {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.16) 0%, rgba(21, 31, 54, 0.90) 55%, rgba(22, 78, 99, 0.30) 100%);
+  border-color: rgba(14, 165, 233, 0.30);
+}
+.fin-wallet-badge-upay {
+  background: rgba(14, 165, 233, 0.12);
+  color: #0369a1;
+  border: 1px solid rgba(2, 132, 199, 0.28);
+}
+.dark .fin-wallet-badge-upay {
+  background: rgba(14, 165, 233, 0.20);
+  color: #7dd3fc;
+  border-color: rgba(14, 165, 233, 0.32);
+}
+
+.fin-wallet-redot {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.09) 0%, rgba(255, 255, 255, 0.94) 55%, rgba(167, 243, 208, 0.25) 100%);
+  border-color: rgba(5, 150, 105, 0.24);
+}
+.dark .fin-wallet-redot {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16) 0%, rgba(21, 31, 54, 0.90) 55%, rgba(17, 94, 89, 0.30) 100%);
+  border-color: rgba(16, 185, 129, 0.30);
+}
+.fin-wallet-badge-redot {
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+  border: 1px solid rgba(5, 150, 105, 0.28);
+}
+.dark .fin-wallet-badge-redot {
+  background: rgba(16, 185, 129, 0.20);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.32);
+}
+
+.fin-wallet-default {
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.10) 0%, rgba(255, 255, 255, 0.94) 60%, rgba(248, 250, 252, 0.96) 100%);
+  border-color: rgba(15, 23, 43, 0.12);
+}
+.dark .fin-wallet-default {
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.12) 0%, rgba(21, 31, 54, 0.90) 60%, rgba(15, 23, 43, 0.85) 100%);
+  border-color: rgba(255, 255, 255, 0.10);
+}
+.fin-wallet-badge-default {
+  background: var(--fin-gold-bg);
+  color: var(--fin-gold-text);
+  border: 1px solid var(--fin-gold-border);
 }
 
 /* ==========================================
@@ -1270,6 +1568,11 @@ textarea.cs-input {
 .fin-skeleton {
   position: relative;
   overflow: hidden;
+  background-color: #e2e8f0;
+}
+
+.dark .fin-skeleton,
+.fin-glass-hero .fin-skeleton {
   background-color: rgba(30, 41, 66, 0.72);
 }
 
@@ -1280,10 +1583,20 @@ textarea.cs-input {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(212, 175, 55, 0.1) 50%,
+    rgba(255, 255, 255, 0.55) 50%,
     transparent 100%
   );
   animation: finShimmerSlide 1.3s ease-in-out infinite;
+}
+
+.dark .fin-skeleton::after,
+.fin-glass-hero .fin-skeleton::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(212, 175, 55, 0.12) 50%,
+    transparent 100%
+  );
 }
 
 @media (prefers-reduced-motion: reduce) {

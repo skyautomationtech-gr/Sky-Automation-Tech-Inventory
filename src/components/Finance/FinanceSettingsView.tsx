@@ -353,9 +353,9 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
         {/* Row 1: সংখ্যা প্রদর্শন + স্বয়ংক্রিয় পোস্টিং */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
           {/* Card 1: সংখ্যা প্রদর্শন */}
-          <section className="fin-glass-card rounded-3xl p-4 sm:p-5 space-y-4 flex flex-col justify-between fin-enter">
+          <section className="fin-glass-card rounded-3xl p-4 sm:p-5 space-y-4 flex flex-col justify-start fin-enter">
             <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gold-500/15 border border-gold-500/35 flex items-center justify-center text-gold-300 shrink-0">
+              <div className="w-10 h-10 rounded-xl fin-badge-gold flex items-center justify-center shrink-0">
                 <Sliders size={18} />
               </div>
               <div className="min-w-0">
@@ -375,8 +375,8 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                 onClick={() => void handleNumberFormatChange('bn')}
                 className={`fin-btn-motion sm-btn-press min-h-[88px] p-3.5 rounded-2xl border text-left cursor-pointer flex flex-col justify-between gap-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500 ${
                   numFmt === 'bn'
-                    ? 'border-gold-500 bg-gold-500/15 ring-1 ring-gold-500/45'
-                    : 'border-[var(--color-border-primary)] bg-dark-bg/55 hover:border-gold-500/35'
+                    ? 'border-[var(--fin-gold-border)] bg-[var(--fin-gold-bg)] ring-1 ring-gold-500/45'
+                    : 'fin-surface-subtle hover:border-[var(--fin-gold-border)]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 w-full">
@@ -386,11 +386,11 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                       numFmt === 'bn'
-                        ? 'bg-gold-500/20 text-gold-300'
-                        : 'bg-dark-elevated text-[var(--color-text-muted)]'
+                        ? 'fin-badge-gold'
+                        : 'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border border-[var(--color-border-primary)]'
                     }`}
                   >
-                    {numFmt === 'bn' ? 'সক্রিয়' : 'নির্বাচন'}
+                    {numFmt === 'bn' ? 'সক্রিয়' : 'বন্ধ'}
                   </span>
                 </div>
                 <div className="text-[20px] font-bold font-mono tabular-nums text-[var(--color-text-primary)]">
@@ -404,8 +404,8 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                 onClick={() => void handleNumberFormatChange('en')}
                 className={`fin-btn-motion sm-btn-press min-h-[88px] p-3.5 rounded-2xl border text-left cursor-pointer flex flex-col justify-between gap-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500 ${
                   numFmt === 'en'
-                    ? 'border-gold-500 bg-gold-500/15 ring-1 ring-gold-500/45'
-                    : 'border-[var(--color-border-primary)] bg-dark-bg/55 hover:border-gold-500/35'
+                    ? 'border-[var(--fin-gold-border)] bg-[var(--fin-gold-bg)] ring-1 ring-gold-500/45'
+                    : 'fin-surface-subtle hover:border-[var(--fin-gold-border)]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 w-full">
@@ -415,11 +415,11 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                       numFmt === 'en'
-                        ? 'bg-gold-500/20 text-gold-300'
-                        : 'bg-dark-elevated text-[var(--color-text-muted)]'
+                        ? 'fin-badge-gold'
+                        : 'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border border-[var(--color-border-primary)]'
                     }`}
                   >
-                    {numFmt === 'en' ? 'সক্রিয়' : 'নির্বাচন'}
+                    {numFmt === 'en' ? 'সক্রিয়' : 'বন্ধ'}
                   </span>
                 </div>
                 <div className="text-[20px] font-bold font-mono tabular-nums text-[var(--color-text-primary)]">
@@ -464,7 +464,9 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                 return (
                   <div
                     key={item.key}
-                    className="rounded-2xl border border-[var(--color-border-primary)] bg-dark-bg/55 px-3.5 py-2.5 flex items-center justify-between gap-3"
+                    className={`rounded-2xl border fin-surface-subtle px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                      !enabled ? 'fin-panel-disabled' : ''
+                    }`}
                   >
                     <div className="min-w-0">
                       <div className="text-[13px] font-semibold text-[var(--color-text-primary)]">
@@ -499,11 +501,11 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                           className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors duration-200 ${
                             enabled
                               ? 'bg-emerald-600 border-emerald-500'
-                              : 'bg-slate-700 border-slate-600'
+                              : 'fin-switch-off'
                           }`}
                         >
                           <span
-                            className={`inline-block h-5 w-5 transform rounded-full bg-slate-100 shadow-sm transition-transform duration-200 ${
+                            className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
                               enabled ? 'translate-x-6' : 'translate-x-1'
                             }`}
                           />
@@ -542,8 +544,8 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                 onClick={() => void handleSaleRecognitionChange('confirmation')}
                 className={`fin-btn-motion sm-btn-press min-h-[82px] p-3.5 rounded-2xl border text-left cursor-pointer flex flex-col justify-between gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500 ${
                   (settings.saleRecognitionPoint || 'confirmation') === 'confirmation'
-                    ? 'border-gold-500 bg-gold-500/15 ring-1 ring-gold-500/45'
-                    : 'border-[var(--color-border-primary)] bg-dark-bg/55 hover:border-gold-500/35'
+                    ? 'border-[var(--fin-gold-border)] bg-[var(--fin-gold-bg)] ring-1 ring-gold-500/45'
+                    : 'fin-surface-subtle hover:border-[var(--fin-gold-border)]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 w-full">
@@ -551,7 +553,7 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                     অর্ডার নিশ্চিত হলে
                   </span>
                   {(settings.saleRecognitionPoint || 'confirmation') === 'confirmation' && (
-                    <CheckCircle2 size={15} className="text-gold-300 shrink-0" />
+                    <CheckCircle2 size={15} className="fin-text-gold shrink-0" />
                   )}
                 </div>
                 <p className="text-[11.5px] text-[var(--color-text-muted)] leading-snug">
@@ -565,8 +567,8 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                 onClick={() => void handleSaleRecognitionChange('delivered')}
                 className={`fin-btn-motion sm-btn-press min-h-[82px] p-3.5 rounded-2xl border text-left cursor-pointer flex flex-col justify-between gap-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500 ${
                   settings.saleRecognitionPoint === 'delivered'
-                    ? 'border-gold-500 bg-gold-500/15 ring-1 ring-gold-500/45'
-                    : 'border-[var(--color-border-primary)] bg-dark-bg/55 hover:border-gold-500/35'
+                    ? 'border-[var(--fin-gold-border)] bg-[var(--fin-gold-bg)] ring-1 ring-gold-500/45'
+                    : 'fin-surface-subtle hover:border-[var(--fin-gold-border)]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 w-full">
@@ -574,7 +576,7 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                     ডেলিভারি হলে
                   </span>
                   {settings.saleRecognitionPoint === 'delivered' && (
-                    <CheckCircle2 size={15} className="text-gold-300 shrink-0" />
+                    <CheckCircle2 size={15} className="fin-text-gold shrink-0" />
                   )}
                 </div>
                 <p className="text-[11.5px] text-[var(--color-text-muted)] leading-snug">
@@ -583,7 +585,7 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
               </button>
             </div>
 
-            <div className="rounded-2xl border border-[var(--color-border-primary)] bg-dark-bg/55 p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="rounded-2xl border fin-surface-subtle p-3.5 flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
                 <label
                   htmlFor="fin-default-cash-account"
@@ -642,7 +644,7 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                 </div>
               </div>
 
-              <span className="shrink-0 inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums bg-gold-500/15 text-gold-300 border border-gold-500/30">
+              <span className="shrink-0 inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums fin-badge-gold">
                 {formatDigits(String(thresholdDays), numFmt)} দিন
               </span>
             </div>
@@ -660,8 +662,8 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                       aria-pressed={active}
                       className={`fin-btn-motion sm-btn-press min-h-[48px] px-3 py-2.5 rounded-2xl text-[13px] font-bold cursor-pointer tabular-nums border flex flex-col items-center justify-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500 ${
                         active
-                          ? 'bg-gold-500 text-dark-bg border-gold-500 shadow-xs'
-                          : 'bg-dark-bg/55 border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:border-gold-500/35'
+                          ? 'fin-chip-active shadow-xs'
+                          : 'fin-chip-inactive'
                       }`}
                     >
                       <span>{formatDigits(String(d), numFmt)} দিন</span>
@@ -670,8 +672,8 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                 })}
               </div>
 
-              <div className="rounded-2xl border border-[var(--color-border-primary)] bg-dark-bg/50 px-3.5 py-2.5 flex items-center gap-2 text-[12px] text-[var(--color-text-secondary)]">
-                <ShieldCheck size={15} className="text-gold-400 shrink-0" />
+              <div className="rounded-2xl border fin-surface-subtle px-3.5 py-2.5 flex items-center gap-2 text-[12px] text-[var(--color-text-secondary)]">
+                <ShieldCheck size={15} className="fin-text-gold shrink-0" />
                 <span>
                   কুরিয়ার সেটেলমেন্ট বোর্ডে {formatDigits(String(thresholdDays), numFmt)} দিনের বেশি বকেয়া অর্ডার স্বয়ংক্রিয়ভাবে লাল ব্যাজে হাইলাইট হবে।
                 </span>
@@ -730,7 +732,7 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                   <article
                     key={courier.id}
                     className={`fin-glass-card fin-card-hover rounded-2xl p-4 flex flex-col justify-between gap-3.5 ${
-                      !courier.active ? 'opacity-65' : ''
+                      !courier.active ? 'fin-panel-disabled' : ''
                     }`}
                   >
                     {/* Card Header: Name + Mode Pill + Status Switch */}
@@ -742,7 +744,7 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                         <span
                           className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
                             isOwn
-                              ? 'bg-gold-500/15 text-gold-300 border-gold-500/35'
+                              ? 'fin-badge-gold'
                               : 'bg-[var(--color-info-bg)] text-[var(--color-info-text)] border-[var(--color-info-border)]'
                           }`}
                         >
@@ -772,11 +774,11 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                           className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-200 ${
                             courier.active
                               ? 'bg-emerald-600 border-emerald-500'
-                              : 'bg-slate-700 border-slate-600'
+                              : 'fin-switch-off'
                           }`}
                         >
                           <span
-                            className={`inline-block h-4 w-4 transform rounded-full bg-slate-100 shadow-sm transition-transform duration-200 ${
+                            className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
                               courier.active ? 'translate-x-5.5' : 'translate-x-1'
                             }`}
                           />
@@ -785,7 +787,7 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
                     </div>
 
                     {/* Metadata Box: কভারেজ & নিষ্পত্তি অ্যাকাউন্ট */}
-                    <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[var(--color-border-primary)] bg-dark-bg/50 px-3 py-2.5 text-[12px]">
+                    <div className="grid grid-cols-2 gap-2.5 rounded-xl border fin-surface-subtle px-3 py-2.5 text-[12px]">
                       <div className="min-w-0">
                         <span className="block text-[10.5px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
                           কভারেজ
@@ -842,7 +844,7 @@ export const FinanceSettingsView: React.FC<FinanceSettingsViewProps> = ({
             className={`p-3.5 rounded-2xl border flex items-start gap-2.5 ${
               pendingNextEnabled
                 ? 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)]'
-                : 'bg-dark-bg/60 border-[var(--color-border-primary)] text-[var(--color-text-secondary)]'
+                : 'fin-surface-subtle border text-[var(--color-text-secondary)]'
             }`}
           >
             <AlertTriangle size={16} className="shrink-0 mt-0.5 text-[var(--color-warning-text)]" />

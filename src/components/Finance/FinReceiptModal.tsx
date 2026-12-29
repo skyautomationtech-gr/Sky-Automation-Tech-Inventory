@@ -75,7 +75,7 @@ export const FinReceiptModal: React.FC<FinReceiptModalProps> = ({ entry, onClose
 
         {loading ? (
           <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-[var(--color-text-muted)]">
-            <Loader2 size={20} className="animate-spin text-gold-400" />
+            <Loader2 size={20} className="animate-spin fin-text-gold" />
             <span>রসিদের ছবি লোড হচ্ছে...</span>
           </div>
         ) : errorMsg ? (
@@ -84,7 +84,7 @@ export const FinReceiptModal: React.FC<FinReceiptModalProps> = ({ entry, onClose
           </div>
         ) : resolvedUrl ? (
           <div className="space-y-2">
-            <div className="rounded-xl border border-[var(--color-border-primary)] bg-dark-bg overflow-hidden flex items-center justify-center max-h-[60vh]">
+            <div className="rounded-xl border fin-surface-subtle overflow-hidden flex items-center justify-center max-h-[60vh]">
               <img
                 src={resolvedUrl}
                 alt={attachment?.fileName || 'লেনদেনের রসিদ'}
@@ -97,7 +97,7 @@ export const FinReceiptModal: React.FC<FinReceiptModalProps> = ({ entry, onClose
                 href={resolvedUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 min-h-[40px] px-2 font-semibold text-gold-400 hover:underline shrink-0 rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500"
+                className="fin-link-btn inline-flex items-center gap-1 min-h-[40px] px-2 font-semibold shrink-0 rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500"
               >
                 <ExternalLink size={12} />
                 <span>মূল ছবি দেখুন</span>

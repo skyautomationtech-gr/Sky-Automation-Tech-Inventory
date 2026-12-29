@@ -64,7 +64,7 @@ function getTypeBadgeClass(type: FinLedgerEntryType): string {
     return 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]';
   }
   if (type === 'reversal') {
-    return 'bg-gold-500/12 text-gold-300 border-gold-500/35';
+    return 'fin-badge-gold';
   }
   if (type === 'transfer' || type === 'advance') {
     return 'bg-[var(--color-info-bg)] text-[var(--color-info-text)] border-[var(--color-info-border)]';
@@ -83,7 +83,7 @@ function getAmountPrefixAndTone(type: FinLedgerEntryType): {
     return { prefix: '−', toneClass: 'text-[var(--color-danger-text)]' };
   }
   if (type === 'reversal') {
-    return { prefix: '', toneClass: 'text-gold-300' };
+    return { prefix: '', toneClass: 'fin-text-gold' };
   }
   if (type === 'transfer' || type === 'advance') {
     return { prefix: '', toneClass: 'text-[var(--color-info-text)]' };
@@ -182,7 +182,7 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
             {/* Day Header */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <div className="inline-flex items-center gap-2 text-[12px] font-semibold text-[var(--color-text-secondary)]">
-                <CalendarDays size={13} className="text-gold-400 shrink-0" />
+                <CalendarDays size={13} className="fin-text-gold shrink-0" />
                 <span>{formatGroupTitle(group.date)}</span>
                 <span className="text-[var(--color-text-muted)]" aria-hidden="true">·</span>
                 <span className="text-[11px] font-normal text-[var(--color-text-muted)] tabular-nums">
@@ -287,7 +287,7 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                               </span>
                             ))
                           ) : (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-white/[0.05] text-[var(--color-text-muted)] border border-[var(--color-border-subtle)]">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium fin-surface-subtle text-[var(--color-text-muted)] border">
                               নন-ক্যাশ
                             </span>
                           )}
@@ -297,7 +297,7 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                               key={`${entry.id}_flag_${flag}`}
                               className={`text-[11px] ${
                                 flag === 'রিভার্সড'
-                                  ? 'text-gold-300 font-semibold'
+                                  ? 'fin-text-gold font-semibold'
                                   : 'text-[var(--color-text-muted)]'
                               }`}
                             >
@@ -319,7 +319,7 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                           {prefix}
                           {fmt(amountVal)}
                         </div>
-                        <span className="w-6 h-6 rounded-full flex items-center justify-center text-[var(--color-text-muted)] bg-white/[0.06]">
+                        <span className="w-6 h-6 rounded-full flex items-center justify-center text-[var(--color-text-muted)] fin-surface-subtle border">
                           {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                         </span>
                       </div>
@@ -327,7 +327,7 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
 
                     {/* Expanded Details Drawer: Dr/Cr, Reference & Actions */}
                     {isExpanded && (
-                      <div className="border-t border-[var(--color-border-subtle)] bg-dark-bg/65 px-4 py-3 space-y-3 sm-page-enter">
+                      <div className="border-t border-[var(--color-border-subtle)] fin-surface-subtle px-4 py-3 space-y-3 sm-page-enter">
                         {/* Reference & Note Meta */}
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--color-text-muted)]">
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -359,7 +359,7 @@ export const FinTimelineFeed: React.FC<FinTimelineFeedProps> = ({
                         )}
 
                         {/* Dr/Cr Breakdown Lines */}
-                        <div className="rounded-xl border border-[var(--color-border-primary)] bg-dark-card/85 divide-y divide-[var(--color-border-subtle)]">
+                        <div className="rounded-xl border fin-surface-elevated divide-y divide-[var(--color-border-subtle)]">
                           {entry.lines.map((line, idx) => (
                             <div
                               key={`${entry.id}_dl_${idx}`}

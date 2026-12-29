@@ -530,7 +530,7 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
 
             {/* Horizontal Stacked Aging Bar */}
             <div
-              className="h-3.5 w-full rounded-full bg-dark-bg/85 overflow-hidden flex gap-0.5 p-0.5"
+              className="h-3.5 w-full rounded-full fin-track overflow-hidden flex gap-0.5 p-0.5"
               role="img"
               aria-label={`বকেয়া বয়স বিভাজন: ০-৭ দিন ${fmt(breakdown.agingSummary.bucket0_7)}, ৮-৩০ দিন ${fmt(
                 breakdown.agingSummary.bucket8_30
@@ -590,7 +590,7 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
                     </div>
                   </div>
                 </div>
-                <span className="text-[15px] font-bold text-gold-300">
+                <span className="text-[15px] font-bold fin-text-gold">
                   <AnimatedMoney value={breakdown.agingSummary.bucket8_30} format={numFmt} />
                 </span>
               </div>
@@ -624,7 +624,7 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
             className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] transition-colors cursor-pointer"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <UserCheck size={16} className="text-gold-400 shrink-0" />
+              <UserCheck size={16} className="fin-text-gold shrink-0" />
               <div className="min-w-0">
                 <h2 className="text-[15px] font-semibold text-[var(--color-text-primary)] truncate">
                   গ্রাহকের কাছে পাওনা ({formatCountDisplay(breakdown.customerGroups.length, numFmt)})
@@ -705,7 +705,7 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
                               <span className="text-[var(--color-text-muted)] text-[11px]" aria-hidden="true">
                                 ·
                               </span>
-                              <span className="text-[11px] font-bold text-gold-300">
+                              <span className="text-[11px] font-bold fin-text-gold">
                                 {brandMeta.shortLabel}
                               </span>
                             </div>
@@ -742,18 +742,18 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
                         </button>
 
                         {isOpen && (
-                          <div className="px-3.5 pb-3.5 pt-2 border-t border-[var(--color-border-subtle)] space-y-2 bg-dark-bg/45">
+                          <div className="px-3.5 pb-3.5 pt-2 border-t border-[var(--color-border-subtle)] space-y-2 fin-surface-subtle">
                             {group.orders.map((ordItem) => (
                               <div
                                 key={ordItem.orderId}
-                                className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl border border-[var(--color-border-primary)] bg-dark-elevated/85 text-[12px]"
+                                className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl border fin-surface-elevated text-[12px]"
                               >
                                 <div className="space-y-0.5 min-w-0">
                                   <button
                                     type="button"
                                     data-fin-compact="true"
                                     onClick={() => onOpenOrder?.(ordItem.orderId)}
-                                    className="inline-flex items-center gap-1 py-0.5 font-mono font-bold text-[var(--color-text-primary)] hover:text-gold-400 cursor-pointer rounded"
+                                    className="inline-flex items-center gap-1 py-0.5 font-mono font-bold text-[var(--color-text-primary)] hover:text-[var(--fin-gold-text)] cursor-pointer rounded"
                                   >
                                     <span>{ordItem.invoiceLabel}</span>
                                     {onOpenOrder && <ExternalLink size={10} />}
@@ -844,7 +844,7 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
               aria-expanded={sectionsOpen.courier}
               className="flex-1 flex items-center gap-2.5 text-left min-w-0 cursor-pointer"
             >
-              <Truck size={16} className="text-gold-400 shrink-0" />
+              <Truck size={16} className="fin-text-gold shrink-0" />
               <div className="min-w-0">
                 <h2 className="text-[15px] font-semibold text-[var(--color-text-primary)] truncate">
                   কুরিয়ারের কাছে থাকা COD · {fmt(breakdown.totalCourierCodInTransit)}
@@ -893,7 +893,7 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
                         <span className="text-[14px] font-bold text-[var(--color-text-primary)]">
                           {cs.courierName}
                         </span>
-                        <span className="text-[11px] font-semibold text-gold-300 tabular-nums">
+                        <span className="text-[11px] font-semibold fin-text-gold tabular-nums">
                           {formatCountDisplay(cs.orderCount, numFmt)}টি অর্ডার
                         </span>
                       </div>
@@ -935,7 +935,7 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
             className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-white/[0.04] transition-colors cursor-pointer"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <HandCoins size={16} className="text-gold-400 shrink-0" />
+              <HandCoins size={16} className="fin-text-gold shrink-0" />
               <div className="min-w-0">
                 <h2 className="text-[15px] font-semibold text-[var(--color-text-primary)] truncate">
                   গ্রাহকের অগ্রিম ({formatCountDisplay(breakdown.advancesRows.length, numFmt)})
@@ -959,7 +959,7 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-bold ${
                   advancesMatch
                     ? 'bg-[var(--color-success-bg)] border-[var(--color-success-border)] text-[var(--color-success-text)]'
-                    : 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-gold-300'
+                    : 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)]'
                 }`}
               >
                 {advancesMatch
@@ -1001,7 +1001,7 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
                             <span className="text-[var(--color-text-muted)] text-[10px]" aria-hidden="true">
                               ·
                             </span>
-                            <span className="text-[11px] font-bold text-gold-300 shrink-0">
+                            <span className="text-[11px] font-bold fin-text-gold shrink-0">
                               {bMeta.shortLabel}
                             </span>
                           </div>
@@ -1133,7 +1133,7 @@ export const FinanceCustomerDueView: React.FC<FinanceTabCommonProps> = ({
               />
             </div>
 
-            <div className="p-2.5 rounded-xl bg-dark-bg/60 border border-[var(--color-border-primary)] text-[11px] text-[var(--color-text-secondary)] flex items-center gap-1.5">
+            <div className="p-2.5 rounded-xl fin-surface-subtle border text-[11px] text-[var(--color-text-secondary)] flex items-center gap-1.5">
               <ShieldCheck size={13} className="text-[var(--color-success-text)] shrink-0" />
               <span>
                 অর্ডার পেমেন্ট, ইনভয়েস এবং লেজার একসাথে নিরাপদে আপডেট হবে।

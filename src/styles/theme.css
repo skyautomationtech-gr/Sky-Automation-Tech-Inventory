@@ -82,6 +82,33 @@
   /* Glassmorphism */
   --glass-bg: rgba(255, 255, 255, 0.85);
   --glass-border: rgba(15, 23, 42, 0.12);
+
+  /* Finance Shared Tokens (Light Mode — WCAG AA verified) */
+  --fin-surface-card: rgba(255, 255, 255, 0.92);
+  --fin-surface-subtle: rgba(15, 23, 43, 0.045);
+  --fin-surface-elevated: rgba(255, 255, 255, 0.96);
+  --fin-surface-border: rgba(15, 23, 43, 0.12);
+  --fin-tab-group-bg: rgba(15, 23, 43, 0.06);
+  --fin-tab-group-border: rgba(15, 23, 43, 0.10);
+  --fin-tab-text: #475569;
+  --fin-tab-text-hover: #0f172b;
+  --fin-tab-active-bg: #d4af37;
+  --fin-tab-active-text: #0f172b;
+  --fin-text-primary: #0f172b;
+  --fin-text-secondary: #475569;
+  --fin-text-muted: #5a6a7e;
+  --fin-gold-text: #7c6109;
+  --fin-gold-bg: rgba(212, 175, 55, 0.14);
+  --fin-gold-border: rgba(138, 109, 11, 0.34);
+  --fin-track-bg: #e2e8f0;
+  --fin-chart-empty-bg: #f8fafc;
+  --fin-chart-empty-border: #cbd5e1;
+  --fin-hero-from: #0f172b;
+  --fin-hero-to: #1e293b;
+  --fin-hero-text-primary: #e8ecf5;
+  --fin-hero-text-secondary: #cbd5e1;
+  --fin-hero-text-muted: #b6c2d6;
+  --fin-hero-gold-text: #e6c35a;
 }
 
 .dark {
@@ -163,4 +190,31 @@
   /* Glassmorphism */
   --glass-bg: rgba(21, 31, 54, 0.74);
   --glass-border: rgba(255, 255, 255, 0.08);
+
+  /* Finance Shared Tokens (Dark Mode — WCAG AA verified) */
+  --fin-surface-card: rgba(21, 31, 54, 0.84);
+  --fin-surface-subtle: rgba(255, 255, 255, 0.05);
+  --fin-surface-elevated: rgba(21, 31, 54, 0.94);
+  --fin-surface-border: rgba(255, 255, 255, 0.09);
+  --fin-tab-group-bg: rgba(255, 255, 255, 0.06);
+  --fin-tab-group-border: rgba(255, 255, 255, 0.10);
+  --fin-tab-text: #cbd5e1;
+  --fin-tab-text-hover: #e8ecf5;
+  --fin-tab-active-bg: #d4af37;
+  --fin-tab-active-text: #0f172b;
+  --fin-text-primary: #e8ecf5;
+  --fin-text-secondary: #cbd5e1;
+  --fin-text-muted: #b6c2d6;
+  --fin-gold-text: #e6c35a;
+  --fin-gold-bg: rgba(212, 175, 55, 0.15);
+  --fin-gold-border: rgba(230, 195, 90, 0.35);
+  --fin-track-bg: rgba(255, 255, 255, 0.08);
+  --fin-chart-empty-bg: rgba(255, 255, 255, 0.04);
+  --fin-chart-empty-border: rgba(255, 255, 255, 0.16);
+  --fin-hero-from: #0f172b;
+  --fin-hero-to: #1e293b;
+  --fin-hero-text-primary: #e8ecf5;
+  --fin-hero-text-secondary: #cbd5e1;
+  --fin-hero-text-muted: #b6c2d6;
+  --fin-hero-gold-text: #e6c35a;
 }

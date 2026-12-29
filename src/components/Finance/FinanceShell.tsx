@@ -41,7 +41,7 @@ export const FinanceShell: React.FC<FinanceShellProps> = ({
         {/* Minimal Page Header: Active Bangla Page Title & Refresh Action */}
         <header className="sm-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-gold-500/15 text-gold-400 border border-gold-500/35 flex items-center justify-center shadow-xs shrink-0">
+            <div className="w-9 h-9 rounded-xl fin-badge-gold flex items-center justify-center shadow-xs shrink-0">
               <ActiveIcon size={16} />
             </div>
             <h1 className="text-[16px] sm:text-[18px] font-bold tracking-tight text-[var(--color-text-primary)] truncate whitespace-nowrap">
@@ -56,9 +56,9 @@ export const FinanceShell: React.FC<FinanceShellProps> = ({
               disabled={loading}
               aria-label="পুনরায় লোড করুন"
               title="পুনরায় লোড করুন"
-              className="sm-btn-press w-10 h-10 rounded-full border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] inline-flex items-center justify-center text-[var(--color-text-secondary)] hover:text-gold-400 disabled:opacity-50 cursor-pointer shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500"
+              className="sm-btn-press w-10 h-10 rounded-full border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] inline-flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--fin-gold-text)] disabled:opacity-50 cursor-pointer shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500"
             >
-              <RefreshCw size={15} className={loading ? 'animate-spin text-gold-400' : ''} />
+              <RefreshCw size={15} className={loading ? 'animate-spin fin-text-gold' : ''} />
             </button>
           )}
         </header>

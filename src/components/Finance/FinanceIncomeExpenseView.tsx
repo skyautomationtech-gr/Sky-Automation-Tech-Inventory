@@ -1180,7 +1180,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
               }}
               className="fin-glass-card fin-btn-motion sm-btn-press inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-[12.5px] font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] cursor-pointer whitespace-nowrap"
             >
-              <Settings2 size={14} className="text-gold-400" />
+              <Settings2 size={14} className="fin-text-gold" />
               <span>ক্যাটাগরি</span>
             </button>
 
@@ -1189,7 +1189,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
               onClick={openBatchModal}
               className="fin-glass-card fin-btn-motion sm-btn-press inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-[12.5px] font-semibold text-[var(--color-text-primary)] cursor-pointer whitespace-nowrap"
             >
-              <Layers size={14} className="text-gold-400" />
+              <Layers size={14} className="fin-text-gold" />
               <span>একাধিক যোগ</span>
             </button>
 
@@ -1343,7 +1343,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                 <button
                   type="button"
                   onClick={() => setCategoryFilter('all')}
-                  className="fin-btn-motion inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-semibold bg-gold-500/18 text-gold-300 border border-gold-500/35 cursor-pointer"
+                  className="fin-btn-motion inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-semibold fin-badge-gold cursor-pointer"
                 >
                   <X size={12} />
                   <span>ফিল্টার সরান</span>
@@ -1372,8 +1372,8 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     onClick={() => setCategoryFilter(isSelected ? 'all' : item.category)}
                     className={`w-full text-left rounded-2xl px-3 py-2 transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-gold-500/16 ring-1 ring-gold-500/65'
-                        : 'hover:bg-white/[0.04]'
+                        ? 'bg-[var(--fin-gold-bg)] ring-1 ring-gold-500/65'
+                        : 'hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.04]'
                     }`}
                   >
                     <div className="flex items-baseline justify-between gap-2 text-[13px] mb-1.5">
@@ -1389,7 +1389,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                         <AnimatedMoney value={item.totalAmount} format={settings.numberFormat} />
                       </span>
                     </div>
-                    <div className="h-2 w-full rounded-full bg-dark-bg/85 overflow-hidden">
+                    <div className="h-2 w-full rounded-full fin-track overflow-hidden">
                       <div
                         className={`fin-bar-fill h-full rounded-full ${barTone}`}
                         style={{ width: `${pct}%` }}
@@ -1406,7 +1406,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
         <section className="fin-glass-card fin-enter fin-enter-d3 rounded-2xl p-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-              <div className="inline-flex items-center gap-0.5 bg-dark-bg/65 p-1 rounded-xl border border-[var(--color-border-primary)] overflow-x-auto max-w-full no-scrollbar">
+              <div className="fin-tab-group inline-flex items-center gap-0.5 p-1 rounded-xl overflow-x-auto max-w-full no-scrollbar">
                 {DATE_PRESETS.map((p) => (
                   <button
                     key={p.id}
@@ -1414,8 +1414,8 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     onClick={() => applyDatePreset(p.id)}
                     className={`fin-btn-motion px-3 py-1 rounded-lg text-[12px] font-semibold whitespace-nowrap cursor-pointer ${
                       datePreset === p.id
-                        ? 'bg-gold-500 text-dark-bg shadow-2xs'
-                        : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                        ? 'fin-tab-btn-active'
+                        : 'fin-tab-btn'
                     }`}
                   >
                     {p.label}
@@ -1492,7 +1492,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                 onClick={() => setMobileFilterOpen(true)}
                 className="md:hidden fin-btn-motion inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold bg-[var(--color-input-bg)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] cursor-pointer"
               >
-                <SlidersHorizontal size={13} className="text-gold-400" />
+                <SlidersHorizontal size={13} className="fin-text-gold" />
                 <span>ফিল্টার</span>
                 {activeFilterCount > 0 && (
                   <span className="px-1.5 rounded-md text-[10px] font-bold bg-gold-500 text-dark-bg tabular-nums">
@@ -1505,7 +1505,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                 <button
                   type="button"
                   onClick={clearFilters}
-                  className="hidden md:inline-flex fin-btn-motion items-center gap-1 px-2.5 py-1 rounded-xl text-[12px] font-medium text-[var(--color-text-secondary)] hover:bg-white/[0.06] cursor-pointer"
+                  className="hidden md:inline-flex fin-btn-motion items-center gap-1 px-2.5 py-1 rounded-xl text-[12px] font-medium text-[var(--color-text-secondary)] hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.06] cursor-pointer"
                 >
                   <X size={12} />
                   <span>রিসেট</span>
@@ -1582,7 +1582,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
             onViewReceipt={setReceiptTarget}
             emptyState={
               <div className="fin-glass-card rounded-3xl py-10 px-6 flex flex-col items-center text-center max-w-md mx-auto">
-                <div className="w-14 h-14 rounded-2xl bg-gold-500/15 border border-gold-500/35 flex items-center justify-center text-gold-300 mb-3.5">
+                <div className="w-14 h-14 rounded-2xl fin-badge-gold flex items-center justify-center mb-3.5">
                   <ReceiptText size={26} />
                 </div>
                 <h3 className="text-[15px] font-bold text-[var(--color-text-primary)]">
@@ -1670,8 +1670,8 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                   onClick={() => applyDatePreset(p.id)}
                   className={`px-3 py-1.5 rounded-xl text-[12px] font-semibold cursor-pointer transition-colors ${
                     datePreset === p.id
-                      ? 'bg-gold-500 text-dark-bg'
-                      : 'bg-dark-bg/55 border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                      ? 'fin-chip-active'
+                      : 'fin-chip-inactive'
                   }`}
                 >
                   {p.label}
@@ -1815,7 +1815,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
       >
         <div className="space-y-4">
           {/* বড় সেগমেন্টেড টগল: খরচ / আয় / লস / ট্রান্সফার */}
-          <div className="grid grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-dark-bg/55 border border-[var(--color-border-primary)]">
+          <div className="fin-tab-group grid grid-cols-4 gap-1.5 p-1.5 rounded-2xl">
             {(
               [
                 { id: 'expense', label: 'খরচ', activeCls: 'bg-orange-600 text-white shadow-sm' },
@@ -1948,7 +1948,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                           setCatError(null);
                           setCatModalOpen(true);
                         }}
-                        className="text-[11px] font-semibold text-gold-300 hover:underline cursor-pointer"
+                        className="fin-link-btn text-[11px] font-semibold cursor-pointer"
                       >
                         পরিচালনা
                       </button>
@@ -2006,10 +2006,10 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                   </div>
 
                   {/* Background Non-Blocking Receipt Upload */}
-                  <div className="rounded-2xl border border-dashed border-[var(--color-border-primary)] bg-dark-bg/55 p-3">
+                  <div className="rounded-2xl fin-chart-empty p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] cursor-pointer">
-                        <Upload size={14} className="text-gold-400" />
+                        <Upload size={14} className="fin-text-gold" />
                         <span>{receiptFileName ? 'রসিদ পরিবর্তন করুন' : 'রসিদের ছবি যুক্ত করুন (ঐচ্ছিক)'}</span>
                         <input
                           type="file"
@@ -2129,21 +2129,21 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
               )}
 
               {singlePreviewData?.isTransfer ? (
-                <div className="rounded-2xl border border-[var(--color-border-primary)] bg-dark-bg/55 p-3.5 space-y-2.5 text-[12.5px]">
+                <div className="rounded-2xl border fin-surface-subtle p-3.5 space-y-2.5 text-[12.5px]">
                   <div className="font-bold text-[var(--color-text-primary)] flex items-center gap-1.5">
-                    <ArrowLeftRight size={14} className="text-gold-400" />
+                    <ArrowLeftRight size={14} className="fin-text-gold" />
                     <span>
                       ট্রান্সফার {fmt(roundMoney2(singleAmount ?? 0))} · {formatFinDateLabel(singleDate, settings.numberFormat)}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
-                    <div className="rounded-xl bg-dark-elevated/85 p-2.5 border border-[var(--color-border-subtle)]">
+                    <div className="rounded-xl fin-surface-elevated p-2.5 border">
                       <div className="text-[11px] text-[var(--color-text-muted)]">থেকে: {singlePreviewData.fromAcc.name}</div>
                       <div className="font-mono font-bold tabular-nums text-[var(--color-text-primary)]">
                         {fmt(singlePreviewData.fromBefore)} → {fmt(singlePreviewData.fromAfter)}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-dark-elevated/85 p-2.5 border border-[var(--color-border-subtle)]">
+                    <div className="rounded-xl fin-surface-elevated p-2.5 border">
                       <div className="text-[11px] text-[var(--color-text-muted)]">এতে: {singlePreviewData.toAcc.name}</div>
                       <div className="font-mono font-bold tabular-nums text-[var(--color-success-text)]">
                         {fmt(singlePreviewData.toBefore)} → {fmt(singlePreviewData.toAfter)}
@@ -2152,7 +2152,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                   </div>
                 </div>
               ) : singlePreviewData && !singlePreviewData.isTransfer ? (
-                <div className="rounded-2xl border border-[var(--color-border-primary)] bg-dark-bg/55 p-3.5 space-y-2.5 text-[12.5px]">
+                <div className="rounded-2xl border fin-surface-subtle p-3.5 space-y-2.5 text-[12.5px]">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <div className="font-bold text-[var(--color-text-primary)]">
@@ -2168,7 +2168,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                   </div>
 
                   {singlePreviewData.acc ? (
-                    <div className="rounded-xl bg-dark-elevated/85 px-3 py-2 border border-[var(--color-border-subtle)] flex items-center justify-between">
+                    <div className="rounded-xl fin-surface-elevated px-3 py-2 border flex items-center justify-between">
                       <span className="text-[var(--color-text-secondary)] font-semibold">
                         {singlePreviewData.acc.name} ব্যালেন্স
                       </span>
@@ -2177,7 +2177,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                       </span>
                     </div>
                   ) : (
-                    <div className="rounded-xl bg-dark-elevated/85 px-3 py-2 border border-[var(--color-border-subtle)] text-[11.5px] text-[var(--color-text-secondary)]">
+                    <div className="rounded-xl fin-surface-elevated px-3 py-2 border text-[11.5px] text-[var(--color-text-secondary)]">
                       নন-ক্যাশ লস সমন্বয় (কোনো ব্যাংক বা ওয়ালেট ব্যালেন্স পরিবর্তন হবে না)।
                     </div>
                   )}
@@ -2236,7 +2236,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
         <div className="space-y-3.5">
           {/* Batch Mode Switch */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex p-1 rounded-2xl bg-dark-bg/55 border border-[var(--color-border-primary)] gap-1">
+            <div className="fin-tab-group inline-flex p-1 rounded-2xl gap-1">
               {(['expense', 'income', 'loss'] as const).map((m) => (
                 <button
                   key={m}
@@ -2271,7 +2271,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                 {batchRows.map((row, idx) => (
                   <div
                     key={row.uid}
-                    className="rounded-2xl border border-[var(--color-border-primary)] bg-dark-bg/55 p-3 space-y-2"
+                    className="rounded-2xl border fin-surface-subtle p-3 space-y-2"
                   >
                     <div className="flex items-center justify-between text-[11px] font-bold text-[var(--color-text-muted)]">
                       <span>সারি #{formatCountDisplay(idx + 1, settings.numberFormat)}</span>
@@ -2418,7 +2418,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                 </div>
               )}
 
-              <div className="rounded-2xl border border-[var(--color-border-primary)] bg-dark-bg/55 p-3.5 space-y-2 text-xs">
+              <div className="rounded-2xl border fin-surface-subtle p-3.5 space-y-2 text-xs">
                 <div className="font-bold text-[var(--color-text-primary)]">
                   অ্যাকাউন্টে প্রভাব ({batchRows.length}টি {FIN_GROUP_LABELS_BN[batchMode]} · {fmt(batchTotal)})
                 </div>
@@ -2431,7 +2431,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
                     {batchAccountPreview.map((p) => (
                       <div
                         key={p.accId}
-                        className="flex items-center justify-between bg-dark-elevated/85 rounded-xl px-3 py-2 border border-[var(--color-border-subtle)]"
+                        className="flex items-center justify-between fin-surface-elevated rounded-xl px-3 py-2 border"
                       >
                         <span className="font-semibold text-[var(--color-text-secondary)]">
                           {p.name}
@@ -2482,7 +2482,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
         size="md"
       >
         <div className="space-y-3.5">
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-dark-bg/55 border border-[var(--color-border-primary)]">
+          <div className="fin-tab-group grid grid-cols-3 gap-1 p-1 rounded-2xl">
             {(['expense', 'income', 'loss'] as const).map((g) => (
               <button
                 key={g}
@@ -2530,13 +2530,13 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
             </Button>
           </form>
 
-          <div className="divide-y divide-[var(--color-border-subtle)] border border-[var(--color-border-primary)] rounded-2xl overflow-hidden bg-dark-bg/45">
+          <div className="divide-y divide-[var(--color-border-subtle)] border fin-surface-subtle rounded-2xl overflow-hidden">
             {manageCategoriesList.map((cat) => {
               const isEditing = editingCat?.id === cat.id;
               return (
                 <div
                   key={cat.id}
-                  className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs bg-dark-elevated/60"
+                  className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs fin-surface-elevated"
                 >
                   {isEditing ? (
                     <div className="flex-1 flex items-center gap-1.5">
@@ -2621,7 +2621,7 @@ export const FinanceIncomeExpenseView: React.FC<FinanceIncomeExpenseViewProps> =
             </div>
           )}
           {reverseTarget && (
-            <div className="p-3 rounded-xl bg-dark-bg/55 border border-[var(--color-border-primary)] space-y-1 text-[13px]">
+            <div className="p-3 rounded-xl fin-surface-subtle border space-y-1 text-[13px]">
               <div className="font-semibold text-[var(--color-text-primary)]">
                 {reverseTarget.description}
               </div>
