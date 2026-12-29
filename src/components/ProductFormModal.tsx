@@ -421,15 +421,24 @@ export default function ProductFormModal({
       setPhotoItems(seededItems);
       setFormImages(existingUrls);
       setFormImageThumbs(existingUrls.map((u, idx) => existingThumbs[idx] || imgUrl(u, 'thumb')));
+      const safeEditVariants = Array.isArray(editModeProduct.variants)
+        ? editModeProduct.variants.filter(
+            (v): v is Variant => Boolean(v && typeof v === 'object')
+          )
+        : [];
       setFormVariants(
-        editModeProduct.variants && editModeProduct.variants.length > 0
-          ? editModeProduct.variants.map((v, idx) => {
+        safeEditVariants.length > 0
+          ? safeEditVariants.map((v, idx) => {
               const inherits =
                 v.sameAsProductPrice !== undefined
                   ? v.sameAsProductPrice
                   : v.sellingPrice === undefined && v.costPrice === undefined;
               return {
                 ...v,
+                id: v.id || `var-${Date.now()}-${idx}`,
+                color: String(v.color ?? '').trim() || 'Default',
+                model: String(v.model ?? '').trim() || 'Standard',
+                stock: Number.isFinite(Number(v.stock)) ? Number(v.stock) : 0,
                 sameAsProductPrice: inherits,
                 variantSku:
                   v.variantSku ||

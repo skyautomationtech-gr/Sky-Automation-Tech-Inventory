@@ -42,6 +42,7 @@ import ProductFormModal from './ProductFormModal';
 import { STAFF_CATALOG_WARNING_EVENT } from '../utils/staffCatalog';
 import PendingProductReviewModal from './PendingProductReviewModal';
 import ProductStockHistoryTab from './ProductStockHistoryTab';
+import ErrorBoundary from './ErrorBoundary';
 import Barcode from './Barcode';
 import { LazyQRCodeSVG } from './LazyQRCodeSVG';
 import { generateBarcodePDF } from '../utils/barcodePdf';
@@ -70,6 +71,10 @@ import {
   resolveVariantReorderThreshold,
   resolveVariantSellingPrice,
 } from '../utils/productVariants';
+import {
+  UNKNOWN_PRODUCT_FIELD,
+  resolveSafeProductDisplay,
+} from '../utils/safeProductView';
 import {
   Product,
   Category,
@@ -1315,6 +1320,18 @@ export default function ProductManagement({
   useEffect(() => {
     setDetailModalTab('overview');
   }, [selectedProduct?.id]);
+
+  // Allow Escape key to close the Product Overview modal when no child modal sits above it
+  useEffect(() => {
+    if (!selectedProduct || typeof window === 'undefined') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (confirmDialog?.isOpen || priceEditorProduct || isDrawerOpen || isBulkBrandModalOpen) return;
+      setSelectedProduct(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedProduct, confirmDialog?.isOpen, priceEditorProduct, isDrawerOpen, isBulkBrandModalOpen]);
 
   // Open Add Product Modal
   const openAddDrawer = () => {
@@ -3295,27 +3312,49 @@ export default function ProductManagement({
               document.body
             )}
 
-            {/* FULL SCREEN PRODUCT OVERVIEW MODAL */}
-            {selectedProduct && (() => {
+            {/* FULL SCREEN PRODUCT OVERVIEW MODAL (Portaled to document.body to escape .sm-page-enter stacking context) */}
+            {selectedProduct && typeof document !== 'undefined' && (() => {
               const liveSelectedProduct = effectiveProducts.find((p) => p.id === selectedProduct.id) || selectedProduct;
+              const safeView = resolveSafeProductDisplay(liveSelectedProduct, categories, brands);
               const overviewSellRange = getProductSellingPriceRange(liveSelectedProduct);
               const overviewCostRange = getProductCostPriceRange(liveSelectedProduct);
-              return (
-              <div className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-md flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
-                <div className="bg-[var(--color-surface-card)] rounded-3xl shadow-2xl border border-[var(--color-border-primary)] w-full max-w-5xl max-h-[92vh] overflow-y-auto flex flex-col">
-                  
+              const hasPrimaryBarcode = Boolean(safeView.barcodeValue);
+              const hasQrValue = Boolean(safeView.qrValue);
+              return createPortal(
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={safeView.name}
+                className="fixed inset-0 z-[90] overflow-y-auto flex items-center justify-center p-3 sm:p-6"
+              >
+                {/* Backdrop layer strictly beneath modal card */}
+                <div
+                  aria-hidden="true"
+                  className="fixed inset-0 bg-[var(--color-overlay)] backdrop-blur-sm"
+                  onClick={() => setSelectedProduct(null)}
+                />
+
+                <div
+                  className="relative z-10 sm-modal-enter bg-[var(--color-surface-card)] rounded-3xl shadow-2xl border border-[var(--color-border-primary)] w-full max-w-5xl max-h-[92vh] overflow-y-auto flex flex-col"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <ErrorBoundary
+                    compact
+                    fallbackTitle="পণ্যের তথ্য দেখানো যায়নি"
+                    onReset={() => setSelectedProduct(null)}
+                  >
                   {/* Modal Header */}
-                  <div className="sticky top-0 z-20 bg-[var(--color-surface-card)]/90 backdrop-blur-md border-b border-[var(--color-border-primary)] px-6 py-4 space-y-3">
+                  <div className="sticky top-0 z-20 bg-[var(--color-surface-card)]/95 backdrop-blur-md border-b border-[var(--color-border-primary)] px-6 py-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <span className="text-[10px] font-mono tracking-widest font-extrabold text-[var(--color-success-text)] bg-[var(--color-success-bg)] px-2.5 py-1 rounded-full uppercase">
                           {formatBrandBadgeMeta(liveSelectedProduct.subBrand, subBrands, companySettings).shortLabel} Product Overview
                         </span>
-                        <h2 className="text-xl sm:text-2xl font-black text-[var(--color-text-primary)] mt-1 truncate">{liveSelectedProduct.name}</h2>
-                        <p className="text-xs font-mono text-[var(--color-text-muted)]">SKU: {liveSelectedProduct.sku}</p>
+                        <h2 className="text-xl sm:text-2xl font-black text-[var(--color-text-primary)] mt-1 truncate">{safeView.name}</h2>
+                        <p className="text-xs font-mono text-[var(--color-text-muted)]">SKU: {safeView.sku}</p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        {isAdminOrOwner && (liveSelectedProduct.variants || []).length > 0 && (
+                        {isAdminOrOwner && safeView.variants.length > 0 && (
                           <button
                             type="button"
                             onClick={(e) => handleOpenVariantPriceEditor(liveSelectedProduct, e)}
@@ -3336,9 +3375,11 @@ export default function ProductManagement({
                           <Edit3 size={14} /> <span className="hidden sm:inline">Edit Product</span>
                         </button>
                         <button
+                          type="button"
                           onClick={() => setSelectedProduct(null)}
                           className="p-2 bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] rounded-full transition-colors cursor-pointer flex items-center justify-center"
                           title="Close Full Screen View"
+                          aria-label="Close"
                         >
                           <X size={20} />
                         </button>
@@ -3401,7 +3442,7 @@ export default function ProductManagement({
                               onClick={() => setSelectedBarcodeTab('variants')}
                               className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${selectedBarcodeTab === 'variants' ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-xs' : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'}`}
                             >
-                              Variants ({selectedProduct.variants?.length || 0})
+                              Variants ({safeView.variants.length})
                             </button>
                           </div>
                         </div>
@@ -3410,30 +3451,36 @@ export default function ProductManagement({
                           <div className="space-y-4 flex flex-col items-center">
                             <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-primary)] flex flex-col items-center w-full shadow-3xs">
                               <div className="py-3 px-2 rounded-xl border border-[var(--color-border-primary)] w-full flex justify-center" style={{ backgroundColor: '#f8fafc' }}>
-                                <Barcode 
-                                  value={selectedProduct.barcodeValue || selectedProduct.sku} 
-                                  height={80} 
-                                  width={2.5} 
-                                  fontSize={11}
-                                  margin={5}
-                                />
+                                {hasPrimaryBarcode ? (
+                                  <Barcode 
+                                    value={safeView.barcodeValue} 
+                                    height={80} 
+                                    width={2.5} 
+                                    fontSize={11}
+                                    margin={5}
+                                  />
+                                ) : (
+                                  <span className="text-xs font-mono text-[var(--color-text-muted)] py-6">{UNKNOWN_PRODUCT_FIELD}</span>
+                                )}
                               </div>
-                              <p className="text-[10px] text-[var(--color-text-muted)] font-mono tracking-wider mt-2 uppercase text-center font-bold">{selectedProduct.barcodeValue || selectedProduct.sku}</p>
+                              <p className="text-[10px] text-[var(--color-text-muted)] font-mono tracking-wider mt-2 uppercase text-center font-bold">{safeView.barcodeValue || UNKNOWN_PRODUCT_FIELD}</p>
                             </div>
 
                             <div className="flex gap-2 w-full">
                               <button
                                 type="button"
-                                onClick={() => downloadBarcodePng(selectedProduct.barcodeValue || selectedProduct.sku, selectedProduct.name, 'Primary SKU Code')}
-                                className="flex-1 py-2.5 bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl text-xs font-bold text-[var(--color-text-primary)] flex items-center justify-center gap-1.5 transition-colors shadow-3xs cursor-pointer"
+                                disabled={!hasPrimaryBarcode}
+                                onClick={() => downloadBarcodePng(safeView.barcodeValue, safeView.name, 'Primary SKU Code')}
+                                className="flex-1 py-2.5 bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-muted)] disabled:opacity-50 border border-[var(--color-border-primary)] rounded-xl text-xs font-bold text-[var(--color-text-primary)] flex items-center justify-center gap-1.5 transition-colors shadow-3xs cursor-pointer"
                               >
                                 <Upload size={14} className="rotate-180 text-amber-500" />
                                 Download PNG
                               </button>
                               <button
                                 type="button"
-                                onClick={() => printProductLabelSheet(selectedProduct, 'primary')}
-                                className="flex-1 py-2.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] rounded-xl text-xs font-bold text-dark-bg flex items-center justify-center gap-1.5 transition-colors shadow-3xs cursor-pointer"
+                                disabled={!hasPrimaryBarcode}
+                                onClick={() => printProductLabelSheet(liveSelectedProduct, 'primary')}
+                                className="flex-1 py-2.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] disabled:opacity-50 rounded-xl text-xs font-bold text-dark-bg flex items-center justify-center gap-1.5 transition-colors shadow-3xs cursor-pointer"
                               >
                                 <Tag size={14} />
                                 Print Labels
@@ -3446,25 +3493,29 @@ export default function ProductManagement({
                                 <p className="text-[10px] text-[var(--color-text-muted)]">Scan via phone camera</p>
                               </div>
                               <div className="bg-[var(--color-surface-card)] p-2 rounded-xl border border-[var(--color-border-primary)] shadow-3xs">
-                                <LazyQRCodeSVG 
-                                  value={selectedProduct.sku} 
-                                  size={56} 
-                                  bgColor={"#ffffff"} 
-                                  fgColor={"#0f172a"} 
-                                  level={"L"}
-                                />
+                                {hasQrValue ? (
+                                  <LazyQRCodeSVG 
+                                    value={safeView.qrValue} 
+                                    size={56} 
+                                    bgColor={"#ffffff"} 
+                                    fgColor={"#0f172a"} 
+                                    level={"L"}
+                                  />
+                                ) : (
+                                  <span className="text-[10px] font-mono text-[var(--color-text-muted)] px-2">{UNKNOWN_PRODUCT_FIELD}</span>
+                                )}
                               </div>
                             </div>
                           </div>
                         ) : (
                           <div className="space-y-3">
-                            {selectedProduct.variants && selectedProduct.variants.length > 0 ? (
+                            {safeView.variants.length > 0 ? (
                               <>
                                 <div className="flex justify-between items-center bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] p-3 rounded-xl">
                                   <span className="text-xs font-bold text-[var(--color-warning-text)]">All Variants Barcodes</span>
                                   <button
                                     type="button"
-                                    onClick={() => printProductLabelSheet(selectedProduct, 'variants')}
+                                    onClick={() => printProductLabelSheet(liveSelectedProduct, 'variants')}
                                     className="px-3 py-1.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] rounded-lg text-xs font-bold text-dark-bg flex items-center gap-1 transition-all cursor-pointer shadow-3xs"
                                   >
                                     <Tag size={12} />
@@ -3473,24 +3524,18 @@ export default function ProductManagement({
                                 </div>
 
                                 <div className="max-h-[280px] overflow-y-auto pr-1 space-y-2.5">
-                                  {selectedProduct.variants.map((v) => {
-                                    const cleanColor = v.color.trim();
-                                    const cleanModel = v.model.trim();
-                                    const vColorCode = cleanColor.toUpperCase().replace(/[^A-Z0-9]/g, '-').replace(/-+/g, '-');
-                                    const vModelCode = cleanModel.toUpperCase().replace(/[^A-Z0-9]/g, '-').replace(/-+/g, '-');
-                                    const fallbackBarcode = `${selectedProduct.sku}-${vColorCode}-${vModelCode}`;
-                                    const val = v.barcodeValue || fallbackBarcode;
-
+                                  {safeView.variants.map((sv) => {
+                                    const val = sv.barcodeValue;
                                     return (
-                                      <div key={v.id} className="bg-[var(--color-surface-card)] p-3.5 rounded-xl border border-[var(--color-border-primary)] space-y-2 shadow-3xs">
+                                      <div key={sv.id} className="bg-[var(--color-surface-card)] p-3.5 rounded-xl border border-[var(--color-border-primary)] space-y-2 shadow-3xs">
                                         <div className="flex justify-between items-start">
                                           <div className="min-w-0 flex-1 pr-1">
-                                            <h5 className="text-xs font-bold text-[var(--color-text-primary)] truncate">{v.color} • {v.model}</h5>
+                                            <h5 className="text-xs font-bold text-[var(--color-text-primary)] truncate">{sv.color} • {sv.model}</h5>
                                             <p className="text-[9px] font-mono text-[var(--color-text-muted)] uppercase tracking-tight truncate">{val}</p>
                                           </div>
                                           <button
                                             type="button"
-                                            onClick={() => downloadBarcodePng(val, selectedProduct.name, `${v.color} / ${v.model}`)}
+                                            onClick={() => downloadBarcodePng(val, safeView.name, `${sv.color} / ${sv.model}`)}
                                             className="p-1.5 bg-[var(--color-surface-muted)] hover:bg-[var(--color-warning-bg)] text-[var(--color-text-secondary)] hover:text-[var(--color-warning-text)] rounded-lg transition-colors border border-[var(--color-border-primary)] cursor-pointer"
                                           >
                                             <Upload size={12} className="rotate-180" />
@@ -3524,16 +3569,26 @@ export default function ProductManagement({
                       {/* Financial Summary Box */}
                       <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-teal-950 text-white rounded-2xl p-5 shadow-md grid grid-cols-2 sm:grid-cols-4 gap-4">
                         <div>
-                          <span className="text-xs text-[var(--color-text-muted)] uppercase tracking-wider font-bold">Category</span>
-                          <p className="text-sm font-bold mt-0.5 truncate">{liveSelectedProduct.category}</p>
+                          <span className="text-xs text-slate-300 uppercase tracking-wider font-bold">Category</span>
+                          <p className="text-sm font-bold mt-0.5 truncate" title={safeView.category}>
+                            {safeView.category}
+                          </p>
+                          {safeView.categoryBroken && (
+                            <span className="text-[10px] text-amber-300 font-medium block">রেফারেন্স নেই</span>
+                          )}
                         </div>
                         <div>
-                          <span className="text-xs text-[var(--color-text-muted)] uppercase tracking-wider font-bold">Brand</span>
-                          <p className="text-sm font-bold mt-0.5 truncate">{liveSelectedProduct.brand}</p>
+                          <span className="text-xs text-slate-300 uppercase tracking-wider font-bold">Brand</span>
+                          <p className="text-sm font-bold mt-0.5 truncate" title={safeView.brand}>
+                            {safeView.brand}
+                          </p>
+                          {safeView.brandBroken && (
+                            <span className="text-[10px] text-amber-300 font-medium block">রেফারেন্স নেই</span>
+                          )}
                         </div>
                         {canViewCost && (
                           <div>
-                            <span className="text-xs text-[var(--color-text-muted)] uppercase tracking-wider font-bold">Cost Price</span>
+                            <span className="text-xs text-slate-300 uppercase tracking-wider font-bold">Cost Price</span>
                             <p className="text-base font-mono font-bold mt-0.5 text-amber-400">{formatPriceRange(overviewCostRange)}</p>
                           </div>
                         )}
@@ -3548,19 +3603,25 @@ export default function ProductManagement({
                         <div className="flex justify-between items-center">
                           <h4 className="text-sm font-bold text-[var(--color-text-primary)]">Variants Stock &amp; Price Distribution</h4>
                           <span className="text-xs font-mono font-bold bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] px-2 py-0.5 rounded-full">
-                            Default Reorder: {liveSelectedProduct.reorderThreshold ?? 5} pcs
+                            Default Reorder: {safeView.reorderThreshold} pcs
                           </span>
                         </div>
+                        {safeView.variants.length === 0 ? (
+                          <div className="p-4 rounded-xl border border-dashed border-[var(--color-border-primary)] text-center text-xs text-[var(--color-text-muted)]">
+                            {UNKNOWN_PRODUCT_FIELD} — কোনো ভ্যারিয়েন্ট নেই
+                          </div>
+                        ) : (
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                          {(liveSelectedProduct.variants || []).map((v, vIdx) => {
+                          {safeView.variants.map((sv) => {
+                            const v = sv.raw;
                             const avail = getVariantAvailableStock(v);
-                            const res = Number(v.reservedQty) || 0;
+                            const res = sv.reservedQty;
                             const vSell = resolveVariantSellingPrice(liveSelectedProduct, v);
                             const vCost = resolveVariantCostPrice(liveSelectedProduct, v);
                             const vThresh = resolveVariantReorderThreshold(liveSelectedProduct, v);
                             const active = isVariantActive(v);
                             return (
-                              <div key={v.id || vIdx} className={`p-3 rounded-xl border text-center font-mono relative shadow-3xs ${active ? 'bg-[var(--color-surface-muted)] border-[var(--color-border-primary)]' : 'bg-[var(--color-surface-muted)] border-[var(--color-border-primary)] opacity-65'}`}>
+                              <div key={sv.id} className={`p-3 rounded-xl border text-center font-mono relative shadow-3xs ${active ? 'bg-[var(--color-surface-muted)] border-[var(--color-border-primary)]' : 'bg-[var(--color-surface-muted)] border-[var(--color-border-primary)] opacity-65'}`}>
                                 {!active ? (
                                   <span className="absolute -top-1.5 -right-1.5 bg-slate-500 text-white text-[9px] font-black uppercase px-2 py-0.5 rounded-full shadow-xs z-10">
                                     Archived
@@ -3570,12 +3631,12 @@ export default function ProductManagement({
                                     {res > 0 ? 'Reserved' : 'Out'}
                                   </span>
                                 ) : null}
-                                <p className="text-xs font-bold text-[var(--color-text-primary)] truncate" title={formatVariantLabel(v)}>{formatVariantLabel(v)}</p>
+                                <p className="text-xs font-bold text-[var(--color-text-primary)] truncate" title={sv.displayLabel}>{sv.displayLabel}</p>
                                 <p className="text-[10px] text-[var(--color-text-muted)] truncate mt-0.5">
-                                  {v.variantSku || `${liveSelectedProduct.sku}-V${vIdx + 1}`} • Thresh: {vThresh}
+                                  {sv.variantSku} • Thresh: {vThresh}
                                 </p>
                                 <p className={`text-base font-black mt-1 ${avail <= 0 ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-primary)]'}`}>
-                                  {res > 0 ? `${avail} avail` : `${v.stock} pcs`}
+                                  {res > 0 ? `${avail} avail` : `${sv.stock} pcs`}
                                 </p>
                                 <div className="mt-1 pt-1 border-t border-[var(--color-border-primary)] flex items-center justify-center gap-2 text-[11px]">
                                   <span className="font-bold text-[var(--color-success-text)]">৳{vSell.toLocaleString()}</span>
@@ -3585,13 +3646,14 @@ export default function ProductManagement({
                                 </div>
                                 {res > 0 && (
                                   <p className="text-[10px] font-bold text-[var(--color-warning-text)] mt-0.5">
-                                    Total: {v.stock} • Res: {res}
+                                    Total: {sv.stock} • Res: {res}
                                   </p>
                                 )}
                               </div>
                             );
                           })}
                         </div>
+                        )}
                       </div>
 
                     </div>
@@ -3633,9 +3695,10 @@ export default function ProductManagement({
                       Done / Close
                     </button>
                   </div>
-
+                  </ErrorBoundary>
                 </div>
-              </div>
+              </div>,
+              document.body
               );
             })()}
 
@@ -5435,41 +5498,53 @@ export default function ProductManagement({
       )}
 
       {/* UNIFIED ADD / EDIT PRODUCT MODAL (Same Photo Compression/Upload & Validation Across Roles) */}
-      <ProductFormModal
-        isOpen={isDrawerOpen}
-        onClose={() => {
-          setIsDrawerOpen(false);
-          setEditModeProduct(null);
-          setPreservePendingEdit(false);
-        }}
-        editModeProduct={editModeProduct}
-        preservePendingStatus={preservePendingEdit}
-        isStaff={isStaff}
-        isSuperAdmin={isSuperAdmin}
-        user={user}
-        rolePermissions={rolePermissions}
-        products={effectiveProducts}
-        categories={categories}
-        brands={brands}
-        productColors={productColors}
-        productModels={productModels}
-        subBrands={subBrands}
-        globalBrandFilter={globalBrandFilter}
-        companySettings={companySettings}
-        onColorAdded={(createdColor) => onColorMutated?.(createdColor, 'upsert')}
-        onModelAdded={(createdModel) => onModelMutated?.(createdModel, 'upsert')}
-        onOpenAttributeManagement={!isStaff ? () => handleSelectSubTab('attributes') : undefined}
-        onSaved={({ message, product }) => {
-          if (product) {
-            applyLocalProductMutation(product, 'upsert');
-          }
-          setFormSuccess(message);
-          setTimeout(() => setFormSuccess(''), 3500);
-        }}
-        onViewExistingProduct={(productId) => {
-          void handleViewExistingProduct(productId);
-        }}
-      />
+      {isDrawerOpen && (
+        <ErrorBoundary
+          compact
+          fallbackTitle="পণ্য এডিট ফর্ম খোলা যায়নি"
+          onReset={() => {
+            setIsDrawerOpen(false);
+            setEditModeProduct(null);
+            setPreservePendingEdit(false);
+          }}
+        >
+          <ProductFormModal
+            isOpen={isDrawerOpen}
+            onClose={() => {
+              setIsDrawerOpen(false);
+              setEditModeProduct(null);
+              setPreservePendingEdit(false);
+            }}
+            editModeProduct={editModeProduct}
+            preservePendingStatus={preservePendingEdit}
+            isStaff={isStaff}
+            isSuperAdmin={isSuperAdmin}
+            user={user}
+            rolePermissions={rolePermissions}
+            products={effectiveProducts}
+            categories={categories}
+            brands={brands}
+            productColors={productColors}
+            productModels={productModels}
+            subBrands={subBrands}
+            globalBrandFilter={globalBrandFilter}
+            companySettings={companySettings}
+            onColorAdded={(createdColor) => onColorMutated?.(createdColor, 'upsert')}
+            onModelAdded={(createdModel) => onModelMutated?.(createdModel, 'upsert')}
+            onOpenAttributeManagement={!isStaff ? () => handleSelectSubTab('attributes') : undefined}
+            onSaved={({ message, product }) => {
+              if (product) {
+                applyLocalProductMutation(product, 'upsert');
+              }
+              setFormSuccess(message);
+              setTimeout(() => setFormSuccess(''), 3500);
+            }}
+            onViewExistingProduct={(productId) => {
+              void handleViewExistingProduct(productId);
+            }}
+          />
+        </ErrorBoundary>
+      )}
 
       {/* FULL-SCREEN PENDING PRODUCT REVIEW MODAL & IMAGE LIGHTBOX */}
       <PendingProductReviewModal

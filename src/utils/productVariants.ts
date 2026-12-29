@@ -30,18 +30,27 @@ export function buildVariantUniquenessKey(variant: {
 export function formatVariantLabel(
   variant: Pick<Variant, 'color' | 'model' | 'variantNote'> | undefined | null
 ): string {
-  if (!variant) return 'Standard';
-  const base = `${variant.color || 'Default'} - ${variant.model || 'Standard'}`;
-  const note = (variant.variantNote || '').trim();
+  if (!variant || typeof variant !== 'object') return 'Standard';
+  const color = String(variant.color ?? '').trim() || 'Default';
+  const model = String(variant.model ?? '').trim() || 'Standard';
+  const base = `${color} - ${model}`;
+  const note = String(variant.variantNote ?? '').trim();
   return note ? `${base} (${note})` : base;
 }
 
 export function isVariantActive(variant: Partial<Variant> | undefined | null): boolean {
-  return Boolean(variant && !variant.inactive);
+  return Boolean(variant && typeof variant === 'object' && !variant.inactive);
+}
+
+export function getSafeVariants(
+  product: Pick<Product, 'variants'> | undefined | null
+): Variant[] {
+  if (!product || !Array.isArray(product.variants)) return [];
+  return product.variants.filter((v): v is Variant => Boolean(v && typeof v === 'object'));
 }
 
 export function getActiveVariants(product: Pick<Product, 'variants'> | undefined | null): Variant[] {
-  const list = Array.isArray(product?.variants) ? product!.variants : [];
+  const list = getSafeVariants(product);
   const active = list.filter((v) => !v.inactive);
   return active.length > 0 ? active : list;
 }
@@ -125,8 +134,9 @@ export function getProductSellingPriceRange(
   product: Pick<Product, 'sellingPrice' | 'variants'> | undefined | null
 ): { min: number; max: number; isRange: boolean } {
   if (!product) return { min: 0, max: 0, isRange: false };
-  const activeVariants = (product.variants || []).filter((v) => !v.inactive);
-  const list = activeVariants.length > 0 ? activeVariants : product.variants || [];
+  const safeList = getSafeVariants(product);
+  const activeVariants = safeList.filter((v) => !v.inactive);
+  const list = activeVariants.length > 0 ? activeVariants : safeList;
   if (list.length === 0) {
     const p = Math.max(0, Number(product.sellingPrice) || 0);
     return { min: p, max: p, isRange: false };
@@ -141,8 +151,9 @@ export function getProductCostPriceRange(
   product: Pick<Product, 'costPrice' | 'variants'> | undefined | null
 ): { min: number; max: number; isRange: boolean } {
   if (!product) return { min: 0, max: 0, isRange: false };
-  const activeVariants = (product.variants || []).filter((v) => !v.inactive);
-  const list = activeVariants.length > 0 ? activeVariants : product.variants || [];
+  const safeList = getSafeVariants(product);
+  const activeVariants = safeList.filter((v) => !v.inactive);
+  const list = activeVariants.length > 0 ? activeVariants : safeList;
   if (list.length === 0) {
     const c = Math.max(0, Number(product.costPrice) || 0);
     return { min: c, max: c, isRange: false };
@@ -200,20 +211,22 @@ export function resolveVariantByOrderItem(
   product: Pick<Product, 'variants'> | undefined | null,
   variantId?: string | null
 ): Variant | undefined {
-  if (!product || !Array.isArray(product.variants)) return undefined;
+  const list = getSafeVariants(product);
+  if (list.length === 0) return undefined;
   if (variantId) {
-    const exact = product.variants.find((v) => v.id === variantId);
+    const exact = list.find((v) => v.id === variantId);
     if (exact) return exact;
   }
-  return product.variants.find((v) => !v.inactive) || product.variants[0];
+  return list.find((v) => !v.inactive) || list[0];
 }
 
 export function computeProductInventoryValue(
   product: Pick<Product, 'costPrice' | 'variants' | 'totalStock'> | undefined | null
 ): number {
   if (!product) return 0;
-  if (Array.isArray(product.variants) && product.variants.length > 0) {
-    return product.variants.reduce((sum, v) => {
+  const list = getSafeVariants(product);
+  if (list.length > 0) {
+    return list.reduce((sum, v) => {
       const qty = Math.max(0, Number(v.stock) || 0);
       const unitCost = resolveVariantCostPrice(product, v);
       return sum + qty * unitCost;
@@ -228,7 +241,7 @@ export function isProductOrAnyVariantLowStock(
   if (!product || product.archived || product.status === 'pending_review' || product.status === 'rejected') {
     return false;
   }
-  const activeVariants = (product.variants || []).filter((v) => !v.inactive);
+  const activeVariants = getSafeVariants(product).filter((v) => !v.inactive);
   if (activeVariants.length > 0) {
     return activeVariants.some((v) => {
       const avail = Math.max(0, (Number(v.stock) || 0) - Math.max(0, Number(v.reservedQty) || 0));
@@ -260,21 +273,21 @@ export function doesProductMatchQuery(
   const q = rawQuery.trim().toLowerCase();
   if (!q) return true;
   if (
-    (product.name || '').toLowerCase().includes(q) ||
-    (product.sku || '').toLowerCase().includes(q) ||
-    (product.brand || '').toLowerCase().includes(q) ||
-    (product.category || '').toLowerCase().includes(q) ||
-    (product.barcodeValue || '').toLowerCase().includes(q)
+    String(product.name ?? '').toLowerCase().includes(q) ||
+    String(product.sku ?? '').toLowerCase().includes(q) ||
+    String(product.brand ?? '').toLowerCase().includes(q) ||
+    String(product.category ?? '').toLowerCase().includes(q) ||
+    String(product.barcodeValue ?? '').toLowerCase().includes(q)
   ) {
     return true;
   }
-  return (product.variants || []).some(
+  return getSafeVariants(product).some(
     (v) =>
-      (v.color || '').toLowerCase().includes(q) ||
-      (v.model || '').toLowerCase().includes(q) ||
-      (v.variantNote || '').toLowerCase().includes(q) ||
-      (v.variantSku || '').toLowerCase().includes(q) ||
-      (v.barcodeValue || '').toLowerCase().includes(q)
+      String(v.color ?? '').toLowerCase().includes(q) ||
+      String(v.model ?? '').toLowerCase().includes(q) ||
+      String(v.variantNote ?? '').toLowerCase().includes(q) ||
+      String(v.variantSku ?? '').toLowerCase().includes(q) ||
+      String(v.barcodeValue ?? '').toLowerCase().includes(q)
   );
 }
 
@@ -302,17 +315,19 @@ export function getProductAvailableStock(
   variantId?: string
 ): number {
   if (!product) return 0;
+  const list = getSafeVariants(product);
   if (variantId) {
-    const v = (product.variants || []).find((item) => item.id === variantId);
+    const v = list.find((item) => item.id === variantId);
     return getVariantAvailableStock(v);
   }
   const totalStock =
-    Array.isArray(product.variants) && product.variants.length > 0
-      ? product.variants.reduce((acc, v) => acc + (Number(v.stock) || 0), 0)
+    list.length > 0
+      ? list.reduce((acc, v) => acc + (Number(v.stock) || 0), 0)
       : Number(product.totalStock) || 0;
-  const variantReservedSum = Array.isArray(product.variants)
-    ? product.variants.reduce((acc, v) => acc + Math.max(0, Number(v.reservedQty) || 0), 0)
-    : 0;
+  const variantReservedSum = list.reduce(
+    (acc, v) => acc + Math.max(0, Number(v.reservedQty) || 0),
+    0
+  );
   const reservedQty = Math.max(Number(product.reservedQty) || 0, variantReservedSum);
   return Math.max(0, totalStock - reservedQty);
 }

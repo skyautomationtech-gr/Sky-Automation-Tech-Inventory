@@ -85,7 +85,7 @@ function getMovementBadgeMeta(log: StockLog): {
 
 function resolveVariantText(log: StockLog, product: Product): string {
   if (log.variantId && Array.isArray(product.variants)) {
-    const matched = product.variants.find((v) => v.id === log.variantId);
+    const matched = product.variants.find((v) => v && v.id === log.variantId);
     if (matched) return formatVariantLabel(matched);
   }
   const matchParen = String(log.productName || '').match(/\(([^()]+)\)\s*$/);

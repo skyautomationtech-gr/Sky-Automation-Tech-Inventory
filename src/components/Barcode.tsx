@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface BarcodeProps {
   value: string;
@@ -24,31 +24,48 @@ export default function Barcode({
   lineColor = '#0f172a', // Slate 900
 }: BarcodeProps) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const [failed, setFailed] = useState(false);
+  const safeValue = typeof value === 'string' ? value.trim() : String(value ?? '').trim();
 
   useEffect(() => {
     let active = true;
-    if (!svgRef.current || !value) return;
+    setFailed(false);
+    if (!svgRef.current || !safeValue) return;
     import('jsbarcode')
       .then(({ default: JsBarcode }) => {
         if (!active || !svgRef.current) return;
-        JsBarcode(svgRef.current, value, {
-          format,
-          width,
-          height,
-          displayValue,
-          fontSize,
-          margin,
-          background,
-          lineColor,
-        });
+        try {
+          JsBarcode(svgRef.current, safeValue, {
+            format,
+            width,
+            height,
+            displayValue,
+            fontSize,
+            margin,
+            background,
+            lineColor,
+          });
+        } catch (err) {
+          console.error('Invalid barcode value:', err);
+          if (active) setFailed(true);
+        }
       })
       .catch((err) => {
         console.error('Failed to render barcode:', err);
+        if (active) setFailed(true);
       });
     return () => {
       active = false;
     };
-  }, [value, format, width, height, displayValue, fontSize, margin, background, lineColor]);
+  }, [safeValue, format, width, height, displayValue, fontSize, margin, background, lineColor]);
+
+  if (!safeValue || failed) {
+    return (
+      <span className="text-[11px] font-mono text-[var(--color-text-muted)] py-3">
+        — অজানা —
+      </span>
+    );
+  }
 
   return <svg ref={svgRef} className="max-w-full h-auto" />;
 }
