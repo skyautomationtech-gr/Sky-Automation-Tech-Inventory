@@ -163,6 +163,11 @@ const ViewerOrdersInbox = lazyWithRetry(
   'src/components/ViewerOrdersInbox.tsx',
   { label: 'Viewer Orders' }
 );
+const FeatureRequestsInbox = lazyWithRetry(
+  () => import('./components/FeatureRequestsInbox'),
+  'src/components/FeatureRequestsInbox.tsx',
+  { label: 'Requests' }
+);
 const InvoiceManagement = lazyWithRetry(
   () => import('./components/InvoiceManagement'),
   'src/components/InvoiceManagement.tsx',
@@ -2420,6 +2425,13 @@ function AppContent() {
         {currentTab === 'viewer_orders' && (
           <ErrorBoundary fallbackTitle="Viewer Orders encountered an issue">
             <ViewerOrdersInbox user={user} />
+          </ErrorBoundary>
+        )}
+
+        {/* Tab Requests: Staff Feature Requests & Feedback Inbox (M3) */}
+        {currentTab === 'feature_requests' && (
+          <ErrorBoundary fallbackTitle="Requests encountered an issue">
+            <FeatureRequestsInbox user={user} />
           </ErrorBoundary>
         )}
 

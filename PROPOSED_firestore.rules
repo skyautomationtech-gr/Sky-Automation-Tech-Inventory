@@ -1927,5 +1927,49 @@ service cloud.firestore {
         request.resource.data.updatedAt is number;
       allow delete: if false;
     }
+
+    // ==========================================
+    // STAFF FEATURE REQUESTS & FEEDBACK (M3)
+    // ==========================================
+    function isValidFeatureRequestCreate(data, reqId) {
+      return reqId.matches('^[a-z0-9]{20}$') &&
+        data.keys().hasOnly([
+          'id', 'type', 'title', 'description',
+          'createdBy', 'createdByName', 'createdByEmail', 'createdByRole',
+          'createdAt', 'status'
+        ]) &&
+        data.keys().hasAll([
+          'id', 'type', 'title', 'description',
+          'createdBy', 'createdByName', 'createdByEmail', 'createdByRole',
+          'createdAt', 'status'
+        ]) &&
+        data.id == reqId &&
+        data.createdBy == request.auth.uid &&
+        data.status == 'new' &&
+        data.type in ['feature', 'bug', 'suggestion'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 1000 &&
+        data.createdByName is string && data.createdByName.size() <= 100 &&
+        data.createdByEmail is string && data.createdByEmail.size() <= 120 &&
+        data.createdByRole is string && data.createdByRole.size() <= 30 &&
+        data.createdAt is number;
+    }
+
+    match /feature_requests/{reqId} {
+      allow read: if isAdmin() || (isActiveUser() && resource.data.createdBy == request.auth.uid);
+      allow create: if isActiveUser() &&
+        userRole() in ['staff', 'manager', 'admin', 'superadmin', 'super_admin'] &&
+        isValidFeatureRequestCreate(request.resource.data, reqId);
+      allow update: if isAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'adminReply', 'updatedAt', 'updatedBy', 'repliedAt'
+        ]) &&
+        request.resource.data.status in ['new', 'in_review', 'done', 'rejected'] &&
+        (!('adminReply' in request.resource.data) || (request.resource.data.adminReply is string && request.resource.data.adminReply.size() <= 1000)) &&
+        (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is number) &&
+        (!('updatedBy' in request.resource.data) || request.resource.data.updatedBy is string) &&
+        (!('repliedAt' in request.resource.data) || request.resource.data.repliedAt is number);
+      allow delete: if isSuperAdmin();
+    }
   }
 }

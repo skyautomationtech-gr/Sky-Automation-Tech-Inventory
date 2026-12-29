@@ -24,6 +24,7 @@ import {
   Landmark,
   BookOpen,
   Settings2,
+  MessageSquarePlus,
 } from 'lucide-react';
 import { getSettingsNavItemBySlug } from '../utils/companySettingsHelpers';
 
@@ -58,6 +59,7 @@ export const TAB_DIRECTORY: Record<string, TabMeta> = {
   suppliers: { group: 'People & CRM', label: 'Supplier Directory', icon: Truck },
   customers: { group: 'People & CRM', label: 'Customer Directory', icon: Contact },
   users: { group: 'People & CRM', label: 'User Management', icon: ShieldCheck },
+  feature_requests: { group: 'People & CRM', label: 'Requests', icon: MessageSquarePlus },
   fin_accounts: { group: 'Finance', label: 'Accounts', icon: Landmark },
   fin_transactions: { group: 'Finance', label: 'Transactions', icon: BookOpen },
   fin_income_expense: { group: 'Finance', label: 'Income & Expense', icon: Receipt },

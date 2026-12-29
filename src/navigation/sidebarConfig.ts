@@ -16,6 +16,7 @@ import {
   Download,
   Globe,
   SlidersHorizontal,
+  MessageSquarePlus,
 } from 'lucide-react';
 import { RolePermissionsMap, UserProfile } from '../types';
 import { PRE_ORDER_NAV_ITEMS, hasPermission } from '../preOrders/constants';
@@ -384,6 +385,17 @@ export function buildSidebarGroups({
                 tab: 'users',
                 subAction: 'registry',
                 keywords: 'users staff registry accounts',
+              },
+            ]
+          : []),
+        ...(isPrivileged
+          ? [
+              {
+                id: 'crm_feature_requests',
+                label: 'Requests',
+                tab: 'feature_requests',
+                icon: MessageSquarePlus,
+                keywords: 'requests feature bug suggestion feedback staff মতামত অনুরোধ',
               },
             ]
           : []),

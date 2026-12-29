@@ -2891,3 +2891,26 @@ export interface StaffStats {
   updatedAt: number;
 }
 
+// ==========================================
+// STAFF FEATURE REQUESTS & FEEDBACK (M3)
+// ==========================================
+
+export type FeatureRequestType = 'feature' | 'bug' | 'suggestion';
+export type FeatureRequestStatus = 'new' | 'in_review' | 'done' | 'rejected';
+
+export interface FeatureRequest {
+  id: string;
+  type: FeatureRequestType;
+  title: string;
+  description: string;
+  createdBy: string;
+  createdByName: string;
+  createdByEmail: string;
+  createdByRole: string;
+  createdAt: number;
+  status: FeatureRequestStatus;
+  adminReply?: string;
+  updatedAt?: number;
+  updatedBy?: string;
+  repliedAt?: number;
+}

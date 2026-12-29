@@ -240,6 +240,153 @@ function run() {
   assert.ok(ssBlock.includes('allow delete: if false;'), 'staff_stats must forbid deletes');
   console.log('   PASS: staff_orders & staff_stats rules verified with zero extra get()/exists() reads.');
 
+  console.log('9) Checking M3 feature_requests rules (static assertions + policy evaluation ক–চ)...');
+  assert.ok(!liveFsRules.includes('match /feature_requests/'), 'Live firestore.rules must remain untouched (no feature_requests)');
+
+  const frMatch = fsRules.match(/match \/feature_requests\/\{reqId\} \{([\s\S]*?)\n    \}/);
+  assert.ok(frMatch, 'PROPOSED_firestore.rules must define match /feature_requests/{reqId}');
+  const frBlock = frMatch[1];
+  const frHelperMatch = fsRules.match(/function isValidFeatureRequestCreate\(data, reqId\) \{([\s\S]*?)\n    \}/);
+  assert.ok(frHelperMatch, 'isValidFeatureRequestCreate helper missing');
+  const frHelper = frHelperMatch[1];
+
+  // Static assertions matching exact rules contract
+  assert.ok(frHelper.includes("reqId.matches('^[a-z0-9]{20}$')"), 'feature_requests reqId must match ^[a-z0-9]{20}$');
+  assert.ok(
+    frHelper.includes("'id', 'type', 'title', 'description'") &&
+      frHelper.includes("'createdBy', 'createdByName', 'createdByEmail', 'createdByRole'") &&
+      frHelper.includes("'createdAt', 'status'"),
+    'feature_requests create allowlist missing required fields'
+  );
+  assert.ok(frHelper.includes('data.keys().hasOnly('), 'feature_requests create must enforce hasOnly');
+  assert.ok(frHelper.includes('data.keys().hasAll('), 'feature_requests create must enforce hasAll');
+  assert.ok(frHelper.includes('data.id == reqId'), 'feature_requests create must require data.id == reqId');
+  assert.ok(frHelper.includes('data.createdBy == request.auth.uid'), 'feature_requests create must require own uid');
+  assert.ok(frHelper.includes("data.status == 'new'"), 'feature_requests create must require status == new');
+  assert.ok(frHelper.includes("data.type in ['feature', 'bug', 'suggestion']"), 'feature_requests create must validate type');
+  assert.ok(frHelper.includes('data.title is string && data.title.size() >= 1 && data.title.size() <= 80'), 'title must be 1..80 chars');
+  assert.ok(frHelper.includes('data.description is string && data.description.size() >= 1 && data.description.size() <= 1000'), 'description must be 1..1000 chars');
+  assert.ok(frHelper.includes('data.createdByName is string && data.createdByName.size() <= 100'), 'createdByName max 100');
+  assert.ok(frHelper.includes('data.createdByEmail is string && data.createdByEmail.size() <= 120'), 'createdByEmail max 120');
+  assert.ok(frHelper.includes('data.createdByRole is string && data.createdByRole.size() <= 30'), 'createdByRole max 30');
+  assert.ok(frHelper.includes('data.createdAt is number'), 'createdAt must be number');
+  assert.ok(
+    frBlock.includes('allow read: if isAdmin() || (isActiveUser() && resource.data.createdBy == request.auth.uid);'),
+    'feature_requests read rule mismatch'
+  );
+  assert.ok(
+    frBlock.includes("userRole() in ['staff', 'manager', 'admin', 'superadmin', 'super_admin']"),
+    'feature_requests create role check mismatch'
+  );
+  assert.ok(
+    frBlock.includes("affectedKeys().hasOnly([") &&
+      frBlock.includes("'status', 'adminReply', 'updatedAt', 'updatedBy', 'repliedAt'"),
+    'feature_requests update must restrict affectedKeys'
+  );
+  assert.ok(frBlock.includes('allow delete: if isSuperAdmin();'), 'feature_requests delete must require isSuperAdmin()');
+  assert.ok(!frHelper.includes('get(') && !frBlock.includes('get('), 'feature_requests rules must not add get() calls');
+
+  // Policy evaluator mirroring PROPOSED_firestore.rules logic for cases (ক)–(চ)
+  type EvalUser = { uid: string; role: string; active: boolean; status: string; emailVerified?: boolean; email?: string };
+  const evalIsActive = (u: EvalUser) => u.active !== false && u.status === 'approved';
+  const evalIsOwnerEmailSA = (u: EvalUser) => u.emailVerified === true && u.email?.toLowerCase() === 'skyautomationtech@gmail.com';
+  const evalIsSA = (u: EvalUser) => evalIsOwnerEmailSA(u) || (evalIsActive(u) && ['superadmin', 'super_admin'].includes(u.role));
+  const evalIsAdmin = (u: EvalUser) => evalIsOwnerEmailSA(u) || (evalIsActive(u) && ['superadmin', 'super_admin', 'admin'].includes(u.role));
+
+  const CREATE_KEYS = ['id', 'type', 'title', 'description', 'createdBy', 'createdByName', 'createdByEmail', 'createdByRole', 'createdAt', 'status'];
+  const UPDATE_KEYS = ['status', 'adminReply', 'updatedAt', 'updatedBy', 'repliedAt'];
+
+  const canCreate = (u: EvalUser, reqId: string, data: Record<string, any>) => {
+    if (!evalIsActive(u) || !['staff', 'manager', 'admin', 'superadmin', 'super_admin'].includes(u.role)) return false;
+    if (!/^[a-z0-9]{20}$/.test(reqId)) return false;
+    const keys = Object.keys(data);
+    if (!keys.every((k) => CREATE_KEYS.includes(k))) return false;
+    if (!CREATE_KEYS.every((k) => keys.includes(k))) return false;
+    return (
+      data.id === reqId &&
+      data.createdBy === u.uid &&
+      data.status === 'new' &&
+      ['feature', 'bug', 'suggestion'].includes(data.type) &&
+      typeof data.title === 'string' && data.title.length >= 1 && data.title.length <= 80 &&
+      typeof data.description === 'string' && data.description.length >= 1 && data.description.length <= 1000 &&
+      typeof data.createdByName === 'string' && data.createdByName.length <= 100 &&
+      typeof data.createdByEmail === 'string' && data.createdByEmail.length <= 120 &&
+      typeof data.createdByRole === 'string' && data.createdByRole.length <= 30 &&
+      typeof data.createdAt === 'number'
+    );
+  };
+  const canRead = (u: EvalUser, resource: Record<string, any>) =>
+    evalIsAdmin(u) || (evalIsActive(u) && resource.createdBy === u.uid);
+  const canUpdate = (u: EvalUser, resource: Record<string, any>, nextData: Record<string, any>) => {
+    if (!evalIsAdmin(u)) return false;
+    const allKeys = new Set([...Object.keys(resource), ...Object.keys(nextData)]);
+    const affected: string[] = [];
+    for (const k of allKeys) {
+      if (resource[k] !== nextData[k]) affected.push(k);
+    }
+    if (!affected.every((k) => UPDATE_KEYS.includes(k))) return false;
+    if (!['new', 'in_review', 'done', 'rejected'].includes(nextData.status)) return false;
+    if ('adminReply' in nextData && (typeof nextData.adminReply !== 'string' || nextData.adminReply.length > 1000)) return false;
+    if ('updatedAt' in nextData && typeof nextData.updatedAt !== 'number') return false;
+    if ('updatedBy' in nextData && typeof nextData.updatedBy !== 'string') return false;
+    if ('repliedAt' in nextData && typeof nextData.repliedAt !== 'number') return false;
+    return true;
+  };
+  const canDelete = (u: EvalUser) => evalIsSA(u);
+
+  const staffA: EvalUser = { uid: 'uid_staff_a', role: 'staff', active: true, status: 'approved' };
+  const staffB: EvalUser = { uid: 'uid_staff_b', role: 'staff', active: true, status: 'approved' };
+  const pendingStaff: EvalUser = { uid: 'uid_pending', role: 'staff', active: false, status: 'pending_approval' };
+  const inactiveStaff: EvalUser = { uid: 'uid_inactive', role: 'staff', active: false, status: 'approved' };
+  const admin: EvalUser = { uid: 'uid_admin', role: 'admin', active: true, status: 'approved' };
+  const superAdmin: EvalUser = { uid: 'uid_sa', role: 'superadmin', active: true, status: 'approved' };
+  const validId = 'abcde12345fghij67890';
+  const validDoc = {
+    id: validId,
+    type: 'feature',
+    title: 'Add dark chart export',
+    description: 'Please let staff export daily sales summary cleanly.',
+    createdBy: staffA.uid,
+    createdByName: 'Staff A',
+    createdByEmail: 'a@example.com',
+    createdByRole: 'staff',
+    createdAt: 1700000000000,
+    status: 'new',
+  };
+
+  // (ক) active staff can create valid request under own uid
+  assert.equal(canCreate(staffA, validId, validDoc), true, '(ক) active staff should create valid doc');
+  // (খ) denied for other user's uid, status 'done', extra field, title > 80 chars, pending/inactive user
+  assert.equal(canCreate(staffA, validId, { ...validDoc, createdBy: staffB.uid }), false, '(খ) must deny other uid');
+  assert.equal(canCreate(staffA, validId, { ...validDoc, status: 'done' }), false, '(খ) must deny status=done on create');
+  assert.equal(canCreate(staffA, validId, { ...validDoc, extraField: true }), false, '(খ) must deny extra field');
+  assert.equal(canCreate(staffA, validId, { ...validDoc, title: 'x'.repeat(81) }), false, '(খ) must deny title > 80 chars');
+  assert.equal(canCreate(pendingStaff, validId, { ...validDoc, createdBy: pendingStaff.uid }), false, '(খ) must deny pending user');
+  assert.equal(canCreate(inactiveStaff, validId, { ...validDoc, createdBy: inactiveStaff.uid }), false, '(খ) must deny inactive user');
+  assert.equal(canCreate(staffA, 'bad-id-short', { ...validDoc, id: 'bad-id-short' }), false, '(খ) must deny invalid doc id format');
+  // (গ) staff reads only own, not others'
+  assert.equal(canRead(staffA, validDoc), true, '(গ) staff must read own doc');
+  assert.equal(canRead(staffB, validDoc), false, '(গ) staff must NOT read other staff doc');
+  // (ঘ) staff cannot update or delete
+  assert.equal(canUpdate(staffA, validDoc, { ...validDoc, status: 'done' }), false, '(ঘ) staff must NOT update');
+  assert.equal(canDelete(staffA), false, '(ঘ) staff must NOT delete');
+  // (ঙ) Admin reads all & updates only allowed keys, denied extra keys
+  assert.equal(canRead(admin, validDoc), true, '(ঙ) Admin must read all');
+  assert.equal(
+    canUpdate(admin, validDoc, { ...validDoc, status: 'in_review', adminReply: 'Checking', updatedAt: 1700000001000, updatedBy: admin.uid, repliedAt: 1700000001000 }),
+    true,
+    '(ঙ) Admin must update allowed keys'
+  );
+  assert.equal(
+    canUpdate(admin, validDoc, { ...validDoc, status: 'in_review', title: 'Tampered title' }),
+    false,
+    '(ঙ) Admin must NOT update non-allowlisted key (title)'
+  );
+  // (চ) Admin cannot delete; Super Admin can delete
+  assert.equal(canDelete(admin), false, '(চ) Admin must NOT delete');
+  assert.equal(canDelete(superAdmin), true, '(চ) Super Admin must delete');
+  console.log('   PASS: feature_requests rules verified (static assertions + policy cases ক–চ).');
+
   console.log('ALL PROPOSED RULES STATIC CHECKS PASSED!');
 }
 
