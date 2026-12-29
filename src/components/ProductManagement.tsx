@@ -70,6 +70,7 @@ import {
   resolveVariantCostPrice,
   resolveVariantReorderThreshold,
   resolveVariantSellingPrice,
+  resolveVariantSkuFallback,
 } from '../utils/productVariants';
 import {
   UNKNOWN_PRODUCT_FIELD,
@@ -864,7 +865,7 @@ export default function ProductManagement({
     setPriceEditorVariants(
       (product.variants || []).map((v, idx) => ({
         ...v,
-        variantSku: v.variantSku || `${product.sku}-V${idx + 1}`,
+        variantSku: v.variantSku || resolveVariantSkuFallback(product.sku, idx),
         sameAsProductPrice: v.sameAsProductPrice ?? true,
         sellingPrice:
           v.sameAsProductPrice !== false
@@ -2069,7 +2070,10 @@ export default function ProductManagement({
             color: vColor,
             model: vModel,
             ...(vNote ? { variantNote: vNote } : {}),
-            variantSku: variantSkuIdx !== -1 && cols[variantSkuIdx] ? cols[variantSkuIdx].toUpperCase() : `${pSku}-V${varIdx}`,
+            variantSku:
+              variantSkuIdx !== -1 && cols[variantSkuIdx]
+                ? cols[variantSkuIdx].toUpperCase()
+                : resolveVariantSkuFallback(pSku, varIdx - 1),
             stock: vStock,
             costPrice: vCostRaw,
             sellingPrice: vSellRaw,
@@ -5660,7 +5664,7 @@ export default function ProductManagement({
                           <tr key={v.id || idx} className={!isVariantActive(v) ? 'opacity-55' : ''}>
                             <td className="py-2.5 px-3">
                               <div className="font-bold text-[var(--color-text-primary)]">{formatVariantLabel(v)}</div>
-                              <div className="text-[10px] font-mono text-[var(--color-text-muted)]">{v.variantSku || `${priceEditorProduct.sku}-V${idx + 1}`}</div>
+                              <div className="text-[10px] font-mono text-[var(--color-text-muted)]">{v.variantSku || resolveVariantSkuFallback(priceEditorProduct.sku, idx)}</div>
                             </td>
                             <td className="py-2.5 px-3">
                               <label className="inline-flex items-center gap-1.5 cursor-pointer">

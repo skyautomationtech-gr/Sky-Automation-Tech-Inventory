@@ -1,5 +1,5 @@
 import { Brand, Category, Product, Variant } from '../types';
-import { getSafeVariants } from './productVariants';
+import { getSafeVariants, resolveVariantSkuFallback } from './productVariants';
 
 export const UNKNOWN_PRODUCT_FIELD = '— অজানা —';
 
@@ -103,7 +103,9 @@ export function resolveSafeProductDisplay(
       const vColorCode = toSafeCodePart(color, 'VAR');
       const vModelCode = toSafeCodePart(model, `V${idx + 1}`);
       const skuPrefix = rawSku || 'SKU';
-      const variantSku = cleanText(v.variantSku) || `${skuPrefix}-V${idx + 1}`;
+      const variantSku =
+        cleanText(v.variantSku) ||
+        (rawSku ? resolveVariantSkuFallback(rawSku, idx) : `${skuPrefix}-V${idx + 1}`);
       const barcodeValue =
         cleanText(v.barcodeValue) || `${skuPrefix}-${vColorCode}-${vModelCode}`;
 

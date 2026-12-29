@@ -1,12 +1,220 @@
 import {
+  CompanySettings,
   Product,
   RolePermissionsMap,
+  SubBrand,
   UserProfile,
   Variant,
 } from '../types';
 import { hasPermission } from '../preOrders/constants';
+import {
+  getSellingSubBrands,
+  isLegacySatCode,
+  normalizeSubBrandCode,
+  resolveSubBrandMeta,
+} from './subBrands';
 
 export const MAX_VARIANTS_PER_PRODUCT = 100;
+export const NEW_PRODUCT_SKU_REGEX = /^[A-Z][0-9]{5}$/;
+export const MANUAL_NEW_PRODUCT_SKU_REGEX = /^[A-Z0-9]{6}$/;
+export const MANUAL_NEW_SKU_ERROR_MESSAGE = 'SKU ঠিক ৬ অক্ষরের হতে হবে (যেমন G00001)';
+
+export function isNewFormatProductSku(sku?: string | null): boolean {
+  const clean = String(sku || '').trim().toUpperCase();
+  return NEW_PRODUCT_SKU_REGEX.test(clean);
+}
+
+/**
+ * Converts a 0-based variant index to an alphabetical suffix:
+ * 0 -> A, 1 -> B, ..., 25 -> Z, 26 -> AA, 27 -> AB, ...
+ */
+export function indexToVariantAlphaSuffix(index: number): string {
+  let n = Math.max(0, Math.floor(Number(index) || 0));
+  let suffix = '';
+  do {
+    suffix = String.fromCharCode(65 + (n % 26)) + suffix;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return suffix;
+}
+
+/**
+ * Shared fallback/placeholder generator for Variant SKU:
+ * - New 6-char product SKU (`^[A-Z][0-9]{5}$`): `${baseSku}${A..Z, AA..}` (e.g. G00001A)
+ * - Legacy product SKU: `${baseSku}-V${index + 1}` (unchanged)
+ */
+export function resolveVariantSkuFallback(
+  productSku?: string | null,
+  index: number = 0
+): string {
+  const baseSku = String(productSku || 'SKU').trim().toUpperCase() || 'SKU';
+  const safeIndex = Math.max(0, Math.floor(Number(index) || 0));
+  if (isNewFormatProductSku(baseSku)) {
+    return `${baseSku}${indexToVariantAlphaSuffix(safeIndex)}`;
+  }
+  return `${baseSku}-V${safeIndex + 1}`;
+}
+
+/**
+ * Returns the saved `variant.variantSku` if present (never mutating existing saved SKUs),
+ * falling back to `resolveVariantSkuFallback` only when missing/blank.
+ */
+export function getVariantDisplaySku(
+  productSku: string | undefined | null,
+  variant: Pick<Variant, 'variantSku'> | undefined | null,
+  index: number = 0
+): string {
+  const existing = (variant?.variantSku || '').trim().toUpperCase();
+  if (existing) return existing;
+  return resolveVariantSkuFallback(productSku, index);
+}
+
+export function formatNewProductSku(letter: string, seq: number): string {
+  const cleanLetter = (letter || 'G').trim().toUpperCase().replace(/[^A-Z]/g, '').slice(0, 1) || 'G';
+  const safeSeq = Math.max(1, Math.min(99999, Math.floor(Number(seq) || 1)));
+  return `${cleanLetter}${String(safeSeq).padStart(5, '0')}`;
+}
+
+export function parseNewProductSkuSeq(
+  sku?: string | null,
+  expectedLetter?: string
+): number | null {
+  const clean = String(sku || '').trim().toUpperCase();
+  if (!NEW_PRODUCT_SKU_REGEX.test(clean)) return null;
+  if (expectedLetter && clean[0] !== expectedLetter.trim().toUpperCase()) return null;
+  const num = Number(clean.slice(1));
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+/**
+ * Resolves a unique single uppercase letter [A-Z] for a selling sub-brand:
+ * - GZ -> 'G', RTX -> 'R'
+ * - Any other sub-brand gets the first unused uppercase letter from its `skuPrefix` / `shortCode` / `name`
+ */
+export function resolveSubBrandSkuLetter(
+  subBrandCode?: string | null,
+  subBrands?: SubBrand[] | null,
+  companySettings?: CompanySettings | null
+): string {
+  const meta = resolveSubBrandMeta(subBrandCode, subBrands, companySettings);
+  const rawCode = normalizeSubBrandCode(subBrandCode);
+  const targetCode = meta?.shortCode?.toUpperCase() || (rawCode && !isLegacySatCode(rawCode) ? rawCode : 'GZ');
+
+  if (targetCode === 'GZ' || targetCode === 'GADGETZU') return 'G';
+  if (targetCode === 'RTX' || targetCode === 'RTXGADGET') return 'R';
+
+  const usedLetters = new Set<string>(['G', 'R']);
+  const assigned = new Map<string, string>([
+    ['GZ', 'G'],
+    ['RTX', 'R'],
+  ]);
+
+  const pickUnusedLetter = (sources: string[]): string => {
+    for (const src of sources) {
+      const letters = src.toUpperCase().replace(/[^A-Z]/g, '');
+      for (const ch of letters) {
+        if (!usedLetters.has(ch)) {
+          return ch;
+        }
+      }
+    }
+    for (let code = 65; code <= 90; code += 1) {
+      const ch = String.fromCharCode(code);
+      if (!usedLetters.has(ch)) return ch;
+    }
+    return 'P';
+  };
+
+  const sellingList = getSellingSubBrands(subBrands, {
+    includeInactive: true,
+    companySettings,
+  });
+
+  for (const sb of sellingList) {
+    const sbCode = (sb.shortCode || sb.id || '').trim().toUpperCase();
+    if (!sbCode || sbCode === 'GZ' || sbCode === 'RTX' || isLegacySatCode(sbCode)) continue;
+    const chosen = pickUnusedLetter([sb.skuPrefix || '', sbCode, sb.name || '']);
+    assigned.set(sbCode, chosen);
+    usedLetters.add(chosen);
+  }
+
+  if (assigned.has(targetCode)) {
+    return assigned.get(targetCode)!;
+  }
+  return pickUnusedLetter([meta?.skuPrefix || '', targetCode, meta?.name || '']);
+}
+
+export function getLocalMaxNewSkuSeq(
+  letter: string,
+  products: Array<Pick<Product, 'sku'>> = []
+): number {
+  const cleanLetter = (letter || '').trim().toUpperCase();
+  if (!cleanLetter) return 0;
+  let maxSeq = 0;
+  for (const p of products) {
+    const seq = parseNewProductSkuSeq(p?.sku, cleanLetter);
+    if (seq !== null && seq > maxSeq) {
+      maxSeq = seq;
+    }
+  }
+  return maxSeq;
+}
+
+interface SkuSessionCacheEntry {
+  dbQueried: boolean;
+  maxSeq: number;
+}
+
+const sessionSkuCache = new Map<string, SkuSessionCacheEntry>();
+
+export function getSessionSkuCacheEntry(letter: string): SkuSessionCacheEntry {
+  const cleanLetter = (letter || 'G').trim().toUpperCase();
+  return sessionSkuCache.get(cleanLetter) || { dbQueried: false, maxSeq: 0 };
+}
+
+export function markSessionSkuDbMax(letter: string, maxSeq: number): void {
+  const cleanLetter = (letter || 'G').trim().toUpperCase();
+  const prev = sessionSkuCache.get(cleanLetter);
+  const safeSeq = Math.max(prev?.maxSeq ?? 0, Math.max(0, Math.floor(Number(maxSeq) || 0)));
+  sessionSkuCache.set(cleanLetter, {
+    dbQueried: true,
+    maxSeq: safeSeq,
+  });
+}
+
+export function recordSavedNewProductSku(sku?: string | null): void {
+  const clean = String(sku || '').trim().toUpperCase();
+  const seq = parseNewProductSkuSeq(clean);
+  if (seq === null) return;
+  const letter = clean[0];
+  const prev = sessionSkuCache.get(letter);
+  sessionSkuCache.set(letter, {
+    dbQueried: prev?.dbQueried ?? false,
+    maxSeq: Math.max(prev?.maxSeq ?? 0, seq),
+  });
+}
+
+export function resetSkuSequenceCacheForTests(): void {
+  sessionSkuCache.clear();
+}
+
+export function computeNextSkuNumberFromSources(params: {
+  letter: string;
+  dbOrSessionMax?: number;
+  localProducts?: Array<Pick<Product, 'sku'>>;
+  offset?: number;
+}): { sku: string; letter: string; seq: number } {
+  const cleanLetter = (params.letter || 'G').trim().toUpperCase().slice(0, 1) || 'G';
+  const dbMax = Math.max(0, Math.floor(Number(params.dbOrSessionMax) || 0));
+  const localMax = getLocalMaxNewSkuSeq(cleanLetter, params.localProducts || []);
+  const offset = Math.max(0, Math.floor(Number(params.offset) || 0));
+  const seq = Math.max(dbMax, localMax) + 1 + offset;
+  return {
+    sku: formatNewProductSku(cleanLetter, seq),
+    letter: cleanLetter,
+    seq,
+  };
+}
 
 export function normalizeAttributeName(value?: string | null): string {
   return (value || '').trim().replace(/\s+/g, ' ');
@@ -194,12 +402,21 @@ export function generateNextVariantSku(
   existingVariants: Array<Pick<Variant, 'variantSku'>> = [],
   explicitIndex?: number
 ): string {
-  const baseSku = (productSku || 'SKU').trim().toUpperCase();
+  const baseSku = (productSku || 'SKU').trim().toUpperCase() || 'SKU';
   const used = new Set(
     existingVariants
       .map((v) => (v.variantSku || '').trim().toUpperCase())
       .filter(Boolean)
   );
+  if (isNewFormatProductSku(baseSku)) {
+    let idx = Math.max(0, explicitIndex !== undefined ? explicitIndex - 1 : existingVariants.length);
+    let candidate = `${baseSku}${indexToVariantAlphaSuffix(idx)}`;
+    while (used.has(candidate)) {
+      idx += 1;
+      candidate = `${baseSku}${indexToVariantAlphaSuffix(idx)}`;
+    }
+    return candidate;
+  }
   let num = Math.max(1, explicitIndex ?? existingVariants.length + 1);
   while (used.has(`${baseSku}-V${num}`)) {
     num += 1;

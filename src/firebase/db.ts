@@ -26,6 +26,7 @@ import {
   increment,
   QueryDocumentSnapshot,
   DocumentData,
+  type Transaction,
   isBreakerOrQuotaStopError,
 } from './meteredFirestore';
 import { pushProductToReseller } from '../services/resellerSync';
@@ -125,13 +126,22 @@ import {
 import {
   MAX_VARIANTS_PER_PRODUCT,
   buildVariantUniquenessKey,
+  computeNextSkuNumberFromSources,
+  formatNewProductSku,
+  getSessionSkuCacheEntry,
   getVariantAvailableStock,
   getProductAvailableStock,
+  isNewFormatProductSku,
+  markSessionSkuDbMax,
   normalizeAttributeCompareKey,
   normalizeAttributeName,
+  parseNewProductSkuSeq,
+  recordSavedNewProductSku,
+  resolveSubBrandSkuLetter,
   resolveVariantCostPrice,
   resolveVariantReorderThreshold,
   resolveVariantSellingPrice,
+  resolveVariantSkuFallback,
 } from '../utils/productVariants';
 
 export {
@@ -186,6 +196,7 @@ import {
   SupplierPayment,
   AppNotification,
   Branch,
+  SubBrand,
 } from '../types';
 
 // (Core session/profile helpers extracted to ./sessionProfile and re-exported above)
@@ -2016,6 +2027,54 @@ function buildUniqueIndexPayload(
   });
 }
 
+export async function readProductUniqueIndexSnapsInTxn(
+  txn: Transaction,
+  entries: UniqueKeyEntry[]
+) {
+  if (entries.length === 0) return [];
+  return Promise.all(
+    entries.map((entry) =>
+      txn.get(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId))
+    )
+  );
+}
+
+export function assertProductUniqueIndexSnapsFree(
+  entries: UniqueKeyEntry[],
+  snaps: any[],
+  ownerProductId: string
+): void {
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const snap = snaps[i];
+    if (snap && snap.exists()) {
+      const data = snap.data() as any;
+      const ownerId = String(data?.productId || '');
+      if (ownerId && ownerId !== ownerProductId) {
+        throw new DuplicateProductKeyError({
+          kind: entry.kind,
+          value: entry.rawValue,
+          existingProductId: ownerId,
+          existingProductName: String(data?.productName || ''),
+        });
+      }
+    }
+  }
+}
+
+export function writeProductUniqueIndexesInTxn(
+  txn: Transaction,
+  entries: UniqueKeyEntry[],
+  productId: string,
+  productName: string,
+  nowTs: number
+): void {
+  for (const entry of entries) {
+    const idxRef = doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId);
+    txn.set(idxRef, buildUniqueIndexPayload(entry, productId, productName, nowTs));
+  }
+}
+
 export async function addProduct(
   product: Omit<Product, 'id'>,
   userId: string,
@@ -2081,29 +2140,10 @@ export async function addProduct(
 
         const [prevInvSummary, indexSnaps] = await Promise.all([
           readDashboardInventoryInTxn(txn),
-          Promise.all(
-            allUniqueEntries.map((entry) =>
-              txn.get(doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId))
-            )
-          ),
+          readProductUniqueIndexSnapsInTxn(txn, allUniqueEntries),
         ]);
 
-        for (let i = 0; i < allUniqueEntries.length; i += 1) {
-          const entry = allUniqueEntries[i];
-          const snap = indexSnaps[i];
-          if (snap && snap.exists()) {
-            const data = snap.data() as any;
-            const ownerId = String(data?.productId || '');
-            if (ownerId && ownerId !== newProdRef.id) {
-              throw new DuplicateProductKeyError({
-                kind: entry.kind,
-                value: entry.rawValue,
-                existingProductId: ownerId,
-                existingProductName: String(data?.productName || ''),
-              });
-            }
-          }
-        }
+        assertProductUniqueIndexSnapsFree(allUniqueEntries, indexSnaps, newProdRef.id);
 
         txn.set(newProdRef, sanitizedProduct);
         if (includeMirror) {
@@ -2114,10 +2154,7 @@ export async function addProduct(
             nowTs
           );
         }
-        for (const entry of allUniqueEntries) {
-          const idxRef = doc(db, getUniqueIndexCollectionName(entry.kind), entry.docId);
-          txn.set(idxRef, buildUniqueIndexPayload(entry, newProdRef.id, product.name, nowTs));
-        }
+        writeProductUniqueIndexesInTxn(txn, allUniqueEntries, newProdRef.id, product.name, nowTs);
 
         if (totalQty > 0) {
           const logRef = doc(collection(db, 'stockLogs'));
@@ -2158,6 +2195,7 @@ export async function addProduct(
     }
 
     perfTrackWrite('products/addProduct', 1);
+    recordSavedNewProductSku(sanitizedProduct.sku);
 
     const newProductObj = normalizeProduct(newProdRef.id, sanitizedProduct);
     upsertProductInCaches(newProductObj);
@@ -2587,6 +2625,173 @@ export function getUniqueBarcodeValue(prefix: string, products: Product[], gener
   } while (usedCodes.has(code));
 
   return code;
+}
+
+function getPooledLocalProductsForSku(
+  explicit?: Array<Pick<Product, 'sku'>>
+): Array<Pick<Product, 'sku'>> {
+  if (Array.isArray(explicit) && explicit.length > 0) {
+    return explicit;
+  }
+  const active = dbCache.products || localStore.get<Product[]>('products_active') || [];
+  const archived = dbCache.productsArchived || localStore.get<Product[]>('products_archived') || [];
+  return [...active, ...archived];
+}
+
+export function getSyncFallbackNewProductSku(params: {
+  subBrand?: string | null;
+  subBrands?: SubBrand[] | null;
+  companySettings?: CompanySettings | null;
+  localProducts?: Array<Pick<Product, 'sku'>>;
+  offset?: number;
+}): { sku: string; letter: string; seq: number } {
+  const letter = resolveSubBrandSkuLetter(
+    params.subBrand,
+    params.subBrands,
+    params.companySettings
+  );
+  const entry = getSessionSkuCacheEntry(letter);
+  return computeNextSkuNumberFromSources({
+    letter,
+    dbOrSessionMax: entry.maxSeq,
+    localProducts: getPooledLocalProductsForSku(params.localProducts),
+    offset: params.offset,
+  });
+}
+
+export async function getNextAutoProductSku(params: {
+  subBrand?: string | null;
+  subBrands?: SubBrand[] | null;
+  companySettings?: CompanySettings | null;
+  localProducts?: Array<Pick<Product, 'sku'>>;
+  bypassSessionCache?: boolean;
+  offset?: number;
+  queryMaxByLetter?: (letter: string) => Promise<number>;
+}): Promise<{ sku: string; letter: string; seq: number }> {
+  const letter = resolveSubBrandSkuLetter(
+    params.subBrand,
+    params.subBrands,
+    params.companySettings
+  );
+  const entry = getSessionSkuCacheEntry(letter);
+
+  if (!entry.dbQueried || params.bypassSessionCache) {
+    if (params.queryMaxByLetter) {
+      const dbMax = await params.queryMaxByLetter(letter);
+      markSessionSkuDbMax(letter, dbMax);
+    } else if (auth?.currentUser) {
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db, 'products'),
+            where('sku', '>=', `${letter}00000`),
+            where('sku', '<=', `${letter}99999`),
+            orderBy('sku', 'desc'),
+            limit(1)
+          )
+        );
+        const reads = snap?.metadata?.fromCache ? 0 : Math.max(1, snap.size);
+        if (reads > 0) perfTrackRead('products/nextSkuSeq', reads);
+        const topSku = snap.docs[0]?.data()?.sku as string | undefined;
+        const dbMax = parseNewProductSkuSeq(topSku, letter) ?? 0;
+        markSessionSkuDbMax(letter, dbMax);
+      } catch (err) {
+        if (isBreakerOrQuotaStopError(err)) throw err;
+        console.warn('[db.ts] getNextAutoProductSku fallback to local/cache:', err);
+      }
+    }
+  }
+
+  return computeNextSkuNumberFromSources({
+    letter,
+    dbOrSessionMax: getSessionSkuCacheEntry(letter).maxSeq,
+    localProducts: getPooledLocalProductsForSku(params.localProducts),
+    offset: params.offset,
+  });
+}
+
+function isDerivedVariantSkuFor(
+  variantSku: string | undefined | null,
+  productSku: string,
+  index: number
+): boolean {
+  const cleanVar = String(variantSku || '').trim().toUpperCase();
+  if (!cleanVar) return true;
+  if (cleanVar === resolveVariantSkuFallback(productSku, index)) return true;
+  if (cleanVar === `${productSku}-V${index + 1}`) return true;
+  if (cleanVar.startsWith(productSku) && /^[A-Z]+$/.test(cleanVar.slice(productSku.length))) {
+    return true;
+  }
+  return false;
+}
+
+export async function saveNewProductWithSkuRetry(params: {
+  product: Omit<Product, 'id'>;
+  userId: string;
+  userName: string;
+  idempotencyId?: string;
+  autoGeneratedSku: boolean;
+  maxRetries?: number;
+  addProductFn?: typeof addProduct;
+}): Promise<{
+  productId: string;
+  savedSku: string;
+  savedVariants: Variant[];
+  attempts: number;
+}> {
+  const addFn = params.addProductFn || addProduct;
+  const maxRetries = Math.max(0, Math.floor(params.maxRetries ?? 3));
+
+  let currentSku = String(params.product.sku || '').trim().toUpperCase();
+  let currentVariants: Variant[] = Array.isArray(params.product.variants)
+    ? params.product.variants.map((v) => ({ ...v }))
+    : [];
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const attemptPayload: Omit<Product, 'id'> = {
+      ...params.product,
+      sku: currentSku,
+      variants: currentVariants,
+    };
+    try {
+      const productId = await addFn(
+        attemptPayload,
+        params.userId,
+        params.userName,
+        params.idempotencyId ? { idempotencyId: params.idempotencyId } : undefined
+      );
+      recordSavedNewProductSku(currentSku);
+      return {
+        productId,
+        savedSku: currentSku,
+        savedVariants: currentVariants,
+        attempts: attempt + 1,
+      };
+    } catch (err) {
+      const parsedSeq = parseNewProductSkuSeq(currentSku);
+      const canRetry =
+        params.autoGeneratedSku &&
+        attempt < maxRetries &&
+        parsedSeq !== null &&
+        isDuplicateProductKeyError(err) &&
+        err.kind === 'sku';
+
+      if (!canRetry || parsedSeq === null) {
+        throw err;
+      }
+
+      recordSavedNewProductSku(currentSku);
+      const nextSku = formatNewProductSku(currentSku[0], parsedSeq + 1);
+      currentVariants = currentVariants.map((v, idx) =>
+        isDerivedVariantSkuFor(v.variantSku, currentSku, idx)
+          ? { ...v, variantSku: resolveVariantSkuFallback(nextSku, idx) }
+          : v
+      );
+      currentSku = nextSku;
+    }
+  }
+
+  throw new Error('Failed to allocate unique SKU after retries.');
 }
 
 /**

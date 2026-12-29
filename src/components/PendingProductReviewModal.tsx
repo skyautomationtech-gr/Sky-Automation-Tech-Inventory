@@ -52,6 +52,7 @@ import {
   resolveVariantCostPrice,
   resolveVariantReorderThreshold,
   resolveVariantSellingPrice,
+  resolveVariantSkuFallback,
 } from '../utils/productVariants';
 
 interface PendingProductReviewModalProps {
@@ -728,7 +729,7 @@ export default function PendingProductReviewModal({
                               )}
                             </td>
                             <td className="py-2.5 px-3 font-mono text-[11px] text-[var(--color-text-secondary)]">
-                              <div>{v.variantSku || `${product.sku}-V${idx + 1}`}</div>
+                              <div>{v.variantSku || resolveVariantSkuFallback(product.sku, idx)}</div>
                               <div className="text-[10px] text-[var(--color-text-muted)]">
                                 {v.barcodeValue || 'Auto-assigned'}
                               </div>

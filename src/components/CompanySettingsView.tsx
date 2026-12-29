@@ -3056,7 +3056,6 @@ export default function CompanySettingsView({
             </div>
           </div>
         </div>
-        </SafeModalPortal>
       )}
 
       {/* ========================================================================= */}
@@ -3952,6 +3951,7 @@ export default function CompanySettingsView({
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       )}
     </div>
   );

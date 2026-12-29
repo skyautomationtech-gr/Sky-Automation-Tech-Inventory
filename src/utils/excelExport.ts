@@ -12,6 +12,7 @@ import {
   resolveVariantCostPrice,
   resolveVariantReorderThreshold,
   resolveVariantSellingPrice,
+  resolveVariantSkuFallback,
 } from './productVariants';
 import { 
   getProducts, 
@@ -109,7 +110,7 @@ export async function exportProductsToCSV(
     const costRange = getProductCostPriceRange(p);
     const variantsStr = (p.variants || []).map((v, idx) => {
       const vLabel = formatVariantLabel(v);
-      const vSku = v.variantSku || `${p.sku || 'SKU'}-V${idx + 1}`;
+      const vSku = v.variantSku || (p.sku ? resolveVariantSkuFallback(p.sku, idx) : `SKU-V${idx + 1}`);
       const vSell = resolveVariantSellingPrice(p, v);
       const vCost = resolveVariantCostPrice(p, v);
       const vThresh = resolveVariantReorderThreshold(p, v);
@@ -281,7 +282,7 @@ export async function exportProductsToExcel(
         'Product ID': p.id,
         'Product SKU': p.sku || '',
         'Product Name': p.name || '',
-        'Variant SKU': v.variantSku || `${p.sku || 'SKU'}-V${idx + 1}`,
+        'Variant SKU': v.variantSku || (p.sku ? resolveVariantSkuFallback(p.sku, idx) : `SKU-V${idx + 1}`),
         'Color': v.color || 'Default',
         'Model': v.model || 'Standard',
         'Variant Note': v.variantNote || '',

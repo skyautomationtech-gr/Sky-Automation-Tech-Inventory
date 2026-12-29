@@ -44,15 +44,17 @@ import {
   RolePermissionsMap,
 } from '../types';
 import {
-  addProduct,
   updateProduct,
   addProductColor,
   addProductModel,
+  getNextAutoProductSku,
+  getSyncFallbackNewProductSku,
   getUniqueBarcodeValue,
   addNotification,
   checkProductVariantHasHistory,
   findProductInLocalCaches,
   normalizeProduct,
+  saveNewProductWithSkuRetry,
 } from '../firebase/db';
 import {
   uploadProductImage,
@@ -67,17 +69,23 @@ import {
 } from '../utils/mediaUpload';
 import { imgUrl } from '../utils/imgUrl';
 import {
+  MANUAL_NEW_PRODUCT_SKU_REGEX,
+  MANUAL_NEW_SKU_ERROR_MESSAGE,
   MAX_VARIANTS_PER_PRODUCT,
   buildVariantUniquenessKey,
   canViewProductCost,
   computeVariantProfitMargin,
+  formatNewProductSku,
   formatPriceRange,
   generateNextVariantSku,
   getProductSellingPriceRange,
+  isNewFormatProductSku,
   normalizeAttributeCompareKey,
   normalizeAttributeName,
+  resolveSubBrandSkuLetter,
   resolveVariantCostPrice,
   resolveVariantSellingPrice,
+  resolveVariantSkuFallback,
 } from '../utils/productVariants';
 import { useToast } from '../design-system';
 import {
@@ -258,6 +266,8 @@ export default function ProductFormModal({
     value: string;
   } | null>(null);
   const formSessionIdRef = useRef<string>('');
+  const skuLookupSeqRef = useRef<number>(0);
+  const lastAutoSkuRef = useRef<string>('');
   const submitInFlightRef = useRef<boolean>(false);
   const slowWriteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -319,47 +329,27 @@ export default function ProductFormModal({
   } | null>(null);
   const [checkingVariantId, setCheckingVariantId] = useState<string | null>(null);
 
-  const generateSkuCode = (subBrand: string, category: string, brandName: string) => {
-    const meta = resolveSubBrandMeta(subBrand, subBrands, companySettings);
-    const normalized = normalizeSubBrandCode(subBrand);
-    const div =
-      meta?.skuPrefix ||
-      meta?.shortCode ||
-      (normalized && !isLegacySatCode(normalized) ? normalized : '') ||
-      defaultSellingSubBrand ||
-      'GZ';
-
-    let cat = 'GEN';
-    if (category) {
-      const cleanCat = category.replace(/[^a-zA-Z ]/g, '');
-      const parts = cleanCat.split(/\s+/).filter((p) => p.length > 0);
-      if (parts.length >= 2) {
-        cat = (parts[0].substring(0, 1) + parts[1].substring(0, 2)).toUpperCase();
-      } else {
-        cat = category.substring(0, 3).toUpperCase();
-      }
-    }
-
-    let brnd = 'UNK';
-    if (brandName) {
-      const cleanBrnd = brandName.replace(/[^a-zA-Z ]/g, '');
-      const parts = cleanBrnd.split(/\s+/).filter((p) => p.length > 0);
-      if (parts.length >= 2) {
-        brnd = (parts[0].substring(0, 1) + parts[1].substring(0, 2)).toUpperCase();
-      } else {
-        brnd = brandName.substring(0, 3).toUpperCase();
-      }
-    }
-
-    const prefix = `${div}-${cat}-${brnd}-`;
-    const matchingProducts = products.filter((p) => p.sku && p.sku.startsWith(prefix));
-    let nextNum = matchingProducts.length + 1;
-
-    while (products.some((p) => p.sku === `${prefix}${String(nextNum).padStart(3, '0')}`)) {
-      nextNum++;
-    }
-
-    return `${prefix}${String(nextNum).padStart(3, '0')}`;
+  const applyResolvedAutoSku = (nextSku: string) => {
+    const cleanNext = String(nextSku || '').trim().toUpperCase();
+    if (!cleanNext) return;
+    const prevAuto = lastAutoSkuRef.current;
+    lastAutoSkuRef.current = cleanNext;
+    setFormSku(cleanNext);
+    setFormVariants((prev) =>
+      prev.map((v, idx) => {
+        const curVarSku = String(v.variantSku || '').trim().toUpperCase();
+        const matchesPrevAuto =
+          !curVarSku ||
+          (prevAuto &&
+            (curVarSku === resolveVariantSkuFallback(prevAuto, idx) ||
+              curVarSku === `${prevAuto}-V${idx + 1}`));
+        if (!matchesPrevAuto) return v;
+        return {
+          ...v,
+          variantSku: resolveVariantSkuFallback(cleanNext, idx),
+        };
+      })
+    );
   };
 
   // Initialize form whenever modal opens or target product changes
@@ -461,7 +451,7 @@ export default function ProductFormModal({
                 sameAsProductPrice: inherits,
                 variantSku:
                   v.variantSku ||
-                  `${(editModeProduct.sku || 'SKU').trim().toUpperCase()}-V${idx + 1}`,
+                  resolveVariantSkuFallback(editModeProduct.sku, idx),
                 sellingPrice: resolveVariantSellingPrice(editModeProduct, v),
                 costPrice: resolveVariantCostPrice(editModeProduct, v),
               };
@@ -480,7 +470,7 @@ export default function ProductFormModal({
                 model: 'Standard',
                 stock: 0,
                 sameAsProductPrice: true,
-                variantSku: `${(editModeProduct.sku || 'SKU').trim().toUpperCase()}-V1`,
+                variantSku: resolveVariantSkuFallback(editModeProduct.sku, 0),
               },
             ]
       );
@@ -494,7 +484,13 @@ export default function ProductFormModal({
       const mainCats = categories.filter((c) => c.level === 'main' || !c.level);
       const initialMain = mainCats[0]?.name || '';
       const initialBrand = brands[0]?.name || '';
-      const initialSku = generateSkuCode(defaultSellingSubBrand, initialMain, initialBrand);
+      const { sku: initialSku } = getSyncFallbackNewProductSku({
+        subBrand: defaultSellingSubBrand,
+        subBrands,
+        companySettings,
+        localProducts: products,
+      });
+      lastAutoSkuRef.current = initialSku;
       setFormMainCategory(initialMain);
       setFormSubCategory('');
       setFormChildCategory('');
@@ -517,7 +513,7 @@ export default function ProductFormModal({
           model: 'Standard',
           stock: 10,
           sameAsProductPrice: true,
-          variantSku: `${initialSku}-V1`,
+          variantSku: resolveVariantSkuFallback(initialSku, 0),
         },
       ]);
       setWizardStep(1);
@@ -526,12 +522,34 @@ export default function ProductFormModal({
     }
   }, [isOpen, editModeProduct?.id, defaultSellingSubBrand]);
 
-  // Auto-generate SKU in add mode when user hasn't manually edited SKU
+  // Auto-generate SKU in add mode when user hasn't manually edited SKU (regenerates ONLY when subBrand changes)
   useEffect(() => {
-    if (isOpen && !editModeProduct && !isSkuDirty) {
-      setFormSku(generateSkuCode(formSubBrand, formCategory, formBrand));
-    }
-  }, [isOpen, formSubBrand, formCategory, formBrand, editModeProduct, isSkuDirty]);
+    if (!isOpen || editModeProduct || isSkuDirty) return;
+    let cancelled = false;
+    const reqSeq = ++skuLookupSeqRef.current;
+
+    const { sku: syncSku } = getSyncFallbackNewProductSku({
+      subBrand: formSubBrand,
+      subBrands,
+      companySettings,
+      localProducts: products,
+    });
+    applyResolvedAutoSku(syncSku);
+
+    void getNextAutoProductSku({
+      subBrand: formSubBrand,
+      subBrands,
+      companySettings,
+      localProducts: products,
+    }).then(({ sku }) => {
+      if (cancelled || reqSeq !== skuLookupSeqRef.current) return;
+      applyResolvedAutoSku(sku);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, formSubBrand, editModeProduct, isSkuDirty, subBrands, companySettings]);
 
   // Lock background page scroll (ref-counted), focus first field on open, restore focus on close
   useEffect(() => {
@@ -661,7 +679,12 @@ export default function ProductFormModal({
 
     if (step === 1) {
       if (!formName.trim()) errors.name = 'Product Display Name is required';
-      if (!formSku.trim()) errors.sku = 'SKU Code is required';
+      const normalizedSkuInput = formSku.trim().toUpperCase();
+      if (!normalizedSkuInput) {
+        errors.sku = 'SKU Code is required';
+      } else if (!editModeProduct && !MANUAL_NEW_PRODUCT_SKU_REGEX.test(normalizedSkuInput)) {
+        errors.sku = MANUAL_NEW_SKU_ERROR_MESSAGE;
+      }
       if (!formSubBrand || isLegacySatCode(formSubBrand)) {
         errors.subBrand = 'Select an active selling sub-brand (Parent SAT does not sell directly).';
       }
@@ -1084,7 +1107,7 @@ export default function ProductFormModal({
       setFormVariants(
         newVariants.map((v, idx) => ({
           ...v,
-          variantSku: `${(formSku || 'SKU').trim().toUpperCase()}-V${idx + 1}`,
+          variantSku: resolveVariantSkuFallback(formSku, idx),
         }))
       );
     } else {
@@ -1347,9 +1370,30 @@ export default function ProductFormModal({
     setBrokenImgIndexes({});
   };
 
-  const handleAutoGenerateSku = () => {
-    setFormSku(generateSkuCode(formSubBrand, formCategory, formBrand));
+  const handleAutoGenerateSku = async () => {
     setIsSkuDirty(false);
+    setStepErrors((prev) => ({ ...prev, sku: '' }));
+    const reqSeq = ++skuLookupSeqRef.current;
+    const { sku: syncSku } = getSyncFallbackNewProductSku({
+      subBrand: formSubBrand,
+      subBrands,
+      companySettings,
+      localProducts: products,
+    });
+    applyResolvedAutoSku(syncSku);
+    try {
+      const { sku } = await getNextAutoProductSku({
+        subBrand: formSubBrand,
+        subBrands,
+        companySettings,
+        localProducts: products,
+      });
+      if (reqSeq === skuLookupSeqRef.current) {
+        applyResolvedAutoSku(sku);
+      }
+    } catch {
+      // fallback already applied
+    }
   };
 
   const handleFormSubmit = async (e: React.FormEvent) => {
@@ -1391,34 +1435,72 @@ export default function ProductFormModal({
       window.setTimeout(() => triggerFieldShake(step3Check.errors), 50);
       return;
     }
-    const finalSku = formSku.trim().toUpperCase();
-    const existingSkuMatch = products.find(
-      (p) =>
-        (!editModeProduct || p.id !== editModeProduct.id) &&
-        !p.archived &&
-        ((p.sku || '').trim().toUpperCase() === finalSku ||
-          (Array.isArray(p.variants) &&
-            p.variants.some((v) => (v.variantSku || '').trim().toUpperCase() === finalSku)))
-    );
-    if (existingSkuMatch) {
-      setDuplicateConflict({
-        productId: existingSkuMatch.id,
-        productName: existingSkuMatch.name || '',
-        kind: 'sku',
-        value: finalSku,
-      });
-      setFormError(
-        `A product with this SKU already exists: ${finalSku}${existingSkuMatch.name ? ` ("${existingSkuMatch.name}")` : ''}.`
+    const rawSku = formSku.trim().toUpperCase();
+    const isAutoGeneratedNewSku = !editModeProduct && !isSkuDirty && isNewFormatProductSku(rawSku);
+    let finalSku = rawSku;
+    let workingVariants = formVariants;
+
+    if (isAutoGeneratedNewSku) {
+      // If background sync updated `products` while user filled out steps 2-5, quietly advance past local collisions
+      const takenLocalSkus = new Set<string>();
+      for (const p of products) {
+        if (p.archived) continue;
+        if (p.sku) takenLocalSkus.add(p.sku.trim().toUpperCase());
+        if (Array.isArray(p.variants)) {
+          p.variants.forEach((v) => {
+            if (v.variantSku) takenLocalSkus.add(v.variantSku.trim().toUpperCase());
+          });
+        }
+      }
+      let seq = Number(finalSku.slice(1));
+      const letter = finalSku[0];
+      let guard = 0;
+      while (takenLocalSkus.has(finalSku) && guard < 500) {
+        seq += 1;
+        guard += 1;
+        const nextCandidate = formatNewProductSku(letter, seq);
+        workingVariants = workingVariants.map((v, idx) => {
+          const curVar = String(v.variantSku || '').trim().toUpperCase();
+          if (
+            !curVar ||
+            curVar === resolveVariantSkuFallback(finalSku, idx) ||
+            curVar === `${finalSku}-V${idx + 1}`
+          ) {
+            return { ...v, variantSku: resolveVariantSkuFallback(nextCandidate, idx) };
+          }
+          return v;
+        });
+        finalSku = nextCandidate;
+      }
+    } else {
+      const existingSkuMatch = products.find(
+        (p) =>
+          (!editModeProduct || p.id !== editModeProduct.id) &&
+          !p.archived &&
+          ((p.sku || '').trim().toUpperCase() === finalSku ||
+            (Array.isArray(p.variants) &&
+              p.variants.some((v) => (v.variantSku || '').trim().toUpperCase() === finalSku)))
       );
-      setWizardStep(1);
-      return;
+      if (existingSkuMatch) {
+        setDuplicateConflict({
+          productId: existingSkuMatch.id,
+          productName: existingSkuMatch.name || '',
+          kind: 'sku',
+          value: finalSku,
+        });
+        setFormError(
+          `A product with this SKU already exists: ${finalSku}${existingSkuMatch.name ? ` ("${existingSkuMatch.name}")` : ''}.`
+        );
+        setWizardStep(1);
+        return;
+      }
     }
 
     // Check variant SKU collisions locally (in addition to server-side transaction index enforcement)
     const seenVariantSkus = new Set<string>();
-    for (let vi = 0; vi < formVariants.length; vi += 1) {
-      const v = formVariants[vi];
-      const vSku = (v.variantSku || '').trim().toUpperCase() || `${finalSku}-V${vi + 1}`;
+    for (let vi = 0; vi < workingVariants.length; vi += 1) {
+      const v = workingVariants[vi];
+      const vSku = (v.variantSku || '').trim().toUpperCase() || resolveVariantSkuFallback(finalSku, vi);
       if (seenVariantSkus.has(vSku)) {
         setFormError(`Duplicate variant SKU inside this form: ${vSku}. Each variant must have a unique SKU.`);
         setWizardStep(3);
@@ -1426,26 +1508,28 @@ export default function ProductFormModal({
       }
       seenVariantSkus.add(vSku);
 
-      const otherProdMatch = products.find(
-        (p) =>
-          (!editModeProduct || p.id !== editModeProduct.id) &&
-          !p.archived &&
-          ((p.sku || '').trim().toUpperCase() === vSku ||
-            (Array.isArray(p.variants) &&
-              p.variants.some((ov) => (ov.variantSku || '').trim().toUpperCase() === vSku)))
-      );
-      if (otherProdMatch) {
-        setDuplicateConflict({
-          productId: otherProdMatch.id,
-          productName: otherProdMatch.name || '',
-          kind: 'sku',
-          value: vSku,
-        });
-        setFormError(
-          `A product with this SKU already exists: ${vSku}${otherProdMatch.name ? ` ("${otherProdMatch.name}")` : ''}.`
+      if (!isAutoGeneratedNewSku) {
+        const otherProdMatch = products.find(
+          (p) =>
+            (!editModeProduct || p.id !== editModeProduct.id) &&
+            !p.archived &&
+            ((p.sku || '').trim().toUpperCase() === vSku ||
+              (Array.isArray(p.variants) &&
+                p.variants.some((ov) => (ov.variantSku || '').trim().toUpperCase() === vSku)))
         );
-        setWizardStep(3);
-        return;
+        if (otherProdMatch) {
+          setDuplicateConflict({
+            productId: otherProdMatch.id,
+            productName: otherProdMatch.name || '',
+            kind: 'sku',
+            value: vSku,
+          });
+          setFormError(
+            `A product with this SKU already exists: ${vSku}${otherProdMatch.name ? ` ("${otherProdMatch.name}")` : ''}.`
+          );
+          setWizardStep(3);
+          return;
+        }
       }
     }
 
@@ -1517,8 +1601,12 @@ export default function ProductFormModal({
     }
 
     const generatedInSession = new Set<string>();
+    const isNewSkuFormat = isNewFormatProductSku(finalSku);
     const needsMigration = (val: string | undefined, originalSku?: string): boolean => {
-      if (!val) return true;
+      if (!val || !val.trim()) return true;
+      if (isNewSkuFormat) {
+        return false;
+      }
       if (originalSku && val === originalSku) return true;
       if (val.includes('-') && val.length > 10) return true;
       if (!val.includes('-')) return true;
@@ -1544,7 +1632,7 @@ export default function ProductFormModal({
       : Number(formCostPrice || 0);
     const effectiveSellingPrice = Number(formSellingPrice || 0);
 
-    const updatedVariants: Variant[] = formVariants.map((v, idx) => {
+    const updatedVariants: Variant[] = workingVariants.map((v, idx) => {
       const cleanColor = normalizeAttributeName(v.color) || 'Default';
       const cleanModel = normalizeAttributeName(v.model) || 'Standard';
       const cleanNote = normalizeAttributeName(v.variantNote);
@@ -1576,7 +1664,7 @@ export default function ProductFormModal({
         : Math.max(0, Number(v.costPrice ?? effectiveCostPrice) || 0);
 
       const preservedReserved = Number(existingV?.reservedQty ?? v.reservedQty) || 0;
-      const vSku = (v.variantSku || '').trim().toUpperCase() || `${finalSku}-V${idx + 1}`;
+      const vSku = (v.variantSku || '').trim().toUpperCase() || resolveVariantSkuFallback(finalSku, idx);
       // Omit Viewer price keys completely when blank (never write undefined or null)
       const viewerCheck = canManageViewerPrices
         ? validateViewerPrices(v.firstPrice, v.lastPrice)
@@ -1721,15 +1809,20 @@ export default function ProductFormModal({
         if (!formSessionIdRef.current) {
           formSessionIdRef.current = generateProductIdempotencyId();
         }
-        targetProductId = await addProduct(
-          {
+        const saveRes = await saveNewProductWithSkuRetry({
+          product: {
             ...basePayload,
             editHistory: nextEditHistory,
           },
-          user?.id || '',
-          user?.name || 'Operator',
-          { idempotencyId: formSessionIdRef.current }
-        );
+          userId: user?.id || '',
+          userName: user?.name || 'Operator',
+          idempotencyId: formSessionIdRef.current,
+          autoGeneratedSku: isAutoGeneratedNewSku,
+          maxRetries: 3,
+        });
+        targetProductId = saveRes.productId;
+        basePayload.sku = saveRes.savedSku;
+        basePayload.variants = saveRes.savedVariants;
 
         if (finalStatus === 'pending_review') {
           await addNotification({
@@ -2161,7 +2254,10 @@ export default function ProductFormModal({
                           setIsSkuDirty(true);
                           if (stepErrors.sku) setStepErrors((prev) => ({ ...prev, sku: '' }));
                         }}
-                        placeholder={`${defaultSellingSubBrand}-GEN-PRO-001`}
+                        placeholder={formatNewProductSku(
+                          resolveSubBrandSkuLetter(formSubBrand, subBrands, companySettings),
+                          1
+                        )}
                         className={`pfm-input flex-1 min-w-0 py-2.5 px-3 font-mono uppercase ${
                           stepErrors.sku ? 'pfm-input-error' : ''
                         }`}
@@ -3141,7 +3237,7 @@ export default function ProductFormModal({
                             <label className="pfm-label">Variant SKU</label>
                             <input
                               type="text"
-                              placeholder={`${formSku || 'SKU'}-V${index + 1}`}
+                              placeholder={resolveVariantSkuFallback(formSku, index)}
                               value={variant.variantSku || ''}
                               onChange={(e) =>
                                 updateVariantFields(variant.id, {
@@ -3930,7 +4026,7 @@ export default function ProductFormModal({
                                 ) : null}
                               </td>
                               <td className="py-2 px-2.5 font-mono text-[var(--color-text-muted)]">
-                                {v.variantSku || `${formSku}-V${i + 1}`}
+                                {v.variantSku || resolveVariantSkuFallback(formSku, i)}
                               </td>
                               {!hideCostFields && (
                                 <td className="py-2 px-2.5 text-right font-mono tabular-nums text-[var(--color-text-secondary)]">

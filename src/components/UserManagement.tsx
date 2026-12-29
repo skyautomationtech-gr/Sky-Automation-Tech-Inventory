@@ -1250,7 +1250,6 @@ export default function UserManagement({
             </button>
           </div>
         </div>
-        </SafeModalPortal>
       )}
 
       {/* Notifications */}
@@ -3239,6 +3238,7 @@ export default function UserManagement({
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
     </div>
