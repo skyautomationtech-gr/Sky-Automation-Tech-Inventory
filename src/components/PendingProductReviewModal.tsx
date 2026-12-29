@@ -25,6 +25,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import Barcode from './Barcode';
+import ErrorBoundary from './ErrorBoundary';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   CompanySettings,
   Product,
@@ -198,6 +200,8 @@ export default function PendingProductReviewModal({
     onClose,
   ]);
 
+  useBodyScrollLock(Boolean(isOpen && product));
+
   if (!isOpen || !product || typeof document === 'undefined') return null;
 
   const canViewCost = user ? canViewProductCost(user, rolePermissions) : !isStaff;
@@ -327,6 +331,12 @@ export default function PendingProductReviewModal({
 
       {/* Main Full-Width Two-Column Body */}
       <main className="flex-1 min-h-0 overflow-y-auto">
+        <ErrorBoundary
+          compact
+          fallbackTitle="দুঃখিত, পণ্যের রিভিউ দেখানো যায়নি"
+          onReset={onClose}
+          onClose={onClose}
+        >
         <div className="max-w-[1540px] mx-auto p-4 sm:p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7">
           {/* LEFT COLUMN: Image Gallery */}
           <section className="lg:col-span-5 space-y-4">
@@ -928,6 +938,7 @@ export default function PendingProductReviewModal({
             </div>
           </section>
         </div>
+        </ErrorBoundary>
       </main>
 
       {/* Sticky Bottom Glass Action Bar */}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import SafeModalPortal from './SafeModalPortal';
 import {
   X,
   RefreshCw,
@@ -76,10 +76,12 @@ export function RebuildStaffCatalogModal({
     }
   };
 
-  return createPortal(
+  return (
+    <SafeModalPortal isOpen={isOpen && isSuperAdmin} onClose={onClose} disableClose={executing}>
     <div
       className="fixed inset-0 z-[120] flex items-center justify-center p-4 backdrop-blur-md animate-fade-in"
       style={{ backgroundColor: 'rgba(6, 10, 22, 0.78)' }}
+      onClick={() => { if (!executing) onClose(); }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="rebuild-staff-catalog-title"
@@ -90,6 +92,7 @@ export function RebuildStaffCatalogModal({
           borderColor: 'var(--color-border-primary)',
           backgroundColor: 'var(--color-surface-card)',
         }}
+        onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div
@@ -370,7 +373,7 @@ export function RebuildStaffCatalogModal({
           )}
         </div>
       </div>
-    </div>,
-    document.body
+    </div>
+    </SafeModalPortal>
   );
 }

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import SafeModalPortal from './SafeModalPortal';
 import { 
   Sparkles, 
   PanelLeftClose, 
@@ -89,12 +90,17 @@ export const WelcomeTour: React.FC<WelcomeTourProps> = ({ userName, onClose }) =
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-md animate-fade-in">
+    <SafeModalPortal isOpen onClose={handleSkip} fallbackTitle="ওয়েলকাম ট্যুর দেখানো যায়নি">
+    <div
+      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-md animate-fade-in"
+      onClick={handleSkip}
+    >
       <div 
         className="relative w-full max-w-xl sm-glass-card rounded-3xl border border-[var(--color-border-primary)] shadow-2xl overflow-hidden p-6 sm:p-8 sm-modal-enter"
         role="dialog"
         aria-modal="true"
         aria-labelledby="tour-title"
+        onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header Badge & Close Button */}
         <div className="flex items-center justify-between pb-4 border-b border-[var(--color-border-subtle)]">
@@ -217,5 +223,6 @@ export const WelcomeTour: React.FC<WelcomeTourProps> = ({ userName, onClose }) =
         </div>
       </div>
     </div>
+    </SafeModalPortal>
   );
 };

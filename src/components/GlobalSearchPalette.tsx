@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { createPortal } from 'react-dom';
+import SafeModalPortal from './SafeModalPortal';
 import { 
   Search, 
   X, 
@@ -640,8 +640,6 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
         if (allFlattenedResults[selectedIndex]) {
           allFlattenedResults[selectedIndex].action();
         }
-      } else if (e.key === 'Escape') {
-        onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -650,8 +648,11 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
 
   if (!isOpen || typeof document === 'undefined') return null;
 
-  return createPortal(
+  return (
+    <SafeModalPortal isOpen={isOpen} onClose={onClose} fallbackTitle="সার্চ প্যানেল দেখানো যায়নি">
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-[1050] flex items-start justify-center pt-16 sm:pt-20 px-4 bg-[var(--color-overlay)] backdrop-blur-md animate-fade-in"
       onClick={onClose}
     >
@@ -1093,7 +1094,7 @@ export const GlobalSearchPalette: React.FC<GlobalSearchPaletteProps> = ({
           <span className="text-[var(--color-gold-accent)] font-bold">SAT Global Search Engine</span>
         </div>
       </div>
-    </div>,
-    document.body
+    </div>
+    </SafeModalPortal>
   );
 };

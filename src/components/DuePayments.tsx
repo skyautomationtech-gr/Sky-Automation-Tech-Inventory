@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import SafeModalPortal from './SafeModalPortal';
 import { 
   Coins, 
   Search, 
@@ -606,8 +607,20 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
 
       {/* Record Payment Slide-Over Right Drawer */}
       {selectedOrderForPayment && (
-        <div className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-xs flex justify-end">
-          <div className="sm-modal-enter bg-[var(--color-surface-card)] border-l border-[var(--color-border-primary)] w-full max-w-md h-full p-6 overflow-y-auto shadow-2xl flex flex-col justify-between">
+        <SafeModalPortal
+          isOpen={Boolean(selectedOrderForPayment)}
+          onClose={() => setSelectedOrderForPayment(null)}
+        >
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-xs flex justify-end"
+          onClick={() => setSelectedOrderForPayment(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="sm-modal-enter bg-[var(--color-surface-card)] border-l border-[var(--color-border-primary)] w-full max-w-md h-full p-6 overflow-y-auto shadow-2xl flex flex-col justify-between"
+          >
             <div>
               <div className="flex items-center justify-between pb-4 border-b border-[var(--color-border-subtle)]">
                 <h3 className="text-base font-bold text-[var(--color-text-primary)]">Record Settlement Payment</h3>
@@ -705,12 +718,25 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
       {/* Payment Details Modal */}
       {selectedOrderForDetails && (
-        <div className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="sm-modal-enter sm-glass-card rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+        <SafeModalPortal
+          isOpen={Boolean(selectedOrderForDetails)}
+          onClose={() => setSelectedOrderForDetails(null)}
+        >
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setSelectedOrderForDetails(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="sm-modal-enter sm-glass-card rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-[var(--color-border-subtle)]">
               <h3 className="text-base font-bold text-[var(--color-text-primary)]">Payment History Details</h3>
               <button onClick={() => setSelectedOrderForDetails(null)} className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer">
@@ -756,12 +782,26 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
       {/* Delete Payment Confirm */}
       {deletePaymentConfirm && (
-        <div className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="sm-modal-enter sm-glass-card rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+        <SafeModalPortal
+          isOpen={Boolean(deletePaymentConfirm)}
+          onClose={() => { if (!deletingPayment) setDeletePaymentConfirm(null); }}
+          disableClose={deletingPayment}
+        >
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[90] bg-[var(--color-overlay)] backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => { if (!deletingPayment) setDeletePaymentConfirm(null); }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="sm-modal-enter sm-glass-card rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4"
+          >
             <h3 className="text-base font-bold text-[var(--color-text-primary)]">Confirm Delete Payment</h3>
             <p className="text-xs text-[var(--color-text-muted)]">
               Delete payment of ৳{deletePaymentConfirm.amount.toLocaleString()} ({deletePaymentConfirm.method})? The due balance will be restored.
@@ -783,6 +823,7 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
     </div>

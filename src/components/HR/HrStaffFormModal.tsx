@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import SafeModalPortal from '../SafeModalPortal';
 import {
   AlertCircle,
   Calendar,
@@ -182,15 +183,17 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
       await onSubmit(input, initialProfile?.id);
     } catch (err: any) {
       setError(err?.message || 'Failed to save HR profile.');
+    } finally {
       setSaving(false);
     }
   };
 
   return (
+    <SafeModalPortal isOpen onClose={onClose} disableClose={saving}>
     <div
       className="fixed inset-0 z-50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
       style={{ backgroundColor: 'var(--color-overlay)' }}
-      onClick={onClose}
+      onClick={() => { if (!saving) onClose(); }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="hr-form-modal-title"
@@ -539,5 +542,6 @@ export const HrStaffFormModal: React.FC<HrStaffFormModalProps> = ({
         </form>
       </div>
     </div>
+    </SafeModalPortal>
   );
 };

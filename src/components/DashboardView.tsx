@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import SafeModalPortal from './SafeModalPortal';
 import {
   AlertCircle,
   AlertTriangle,
@@ -1220,8 +1221,20 @@ export default function DashboardView({
 
       {/* Low Stock Top 20 Preview Modal (reads invSummary.lowStockList, 0 extra reads) */}
       {showLowStockPreview && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-overlay)] backdrop-blur-xs p-4">
-          <div className="sm-modal-enter sm-glass-card rounded-2xl max-w-lg w-full p-5 shadow-2xl">
+        <SafeModalPortal
+          isOpen={showLowStockPreview}
+          onClose={() => setShowLowStockPreview(false)}
+        >
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-overlay)] backdrop-blur-xs p-4"
+          onClick={() => setShowLowStockPreview(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="sm-modal-enter sm-glass-card rounded-2xl max-w-lg w-full p-5 shadow-2xl"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-[var(--color-text-primary)] flex items-center gap-2">
@@ -1278,12 +1291,25 @@ export default function DashboardView({
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
       {/* Super Admin: Live Staff Login OTP Codes Modal (0 reads on mount) */}
       {isSuperAdmin && showOtpModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-overlay)] backdrop-blur-xs p-4">
-          <div className="sm-modal-enter sm-glass-card rounded-2xl max-w-md w-full p-5 shadow-2xl">
+        <SafeModalPortal
+          isOpen={Boolean(isSuperAdmin && showOtpModal)}
+          onClose={() => setShowOtpModal(false)}
+        >
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-overlay)] backdrop-blur-xs p-4"
+          onClick={() => setShowOtpModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="sm-modal-enter sm-glass-card rounded-2xl max-w-md w-full p-5 shadow-2xl"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-[var(--color-text-primary)] flex items-center gap-2">
@@ -1361,12 +1387,26 @@ export default function DashboardView({
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
       {/* Super Admin: Bounded Rebuild Summary Confirmation Modal */}
       {isSuperAdmin && showRebuildModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-overlay)] backdrop-blur-xs p-4">
-          <div className="sm-modal-enter sm-glass-card rounded-2xl max-w-md w-full p-5 shadow-2xl">
+        <SafeModalPortal
+          isOpen={Boolean(isSuperAdmin && showRebuildModal)}
+          onClose={() => { if (!rebuilding) setShowRebuildModal(false); }}
+          disableClose={rebuilding}
+        >
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-overlay)] backdrop-blur-xs p-4"
+          onClick={() => { if (!rebuilding) setShowRebuildModal(false); }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="sm-modal-enter sm-glass-card rounded-2xl max-w-md w-full p-5 shadow-2xl"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-[var(--color-text-primary)] flex items-center gap-2">
@@ -1421,6 +1461,7 @@ export default function DashboardView({
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       )}
     </div>
   );

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import SafeModalPortal from '../SafeModalPortal';
 import {
   Ban,
   Calendar,
@@ -133,6 +134,7 @@ export const HrProfileDetailModal: React.FC<HrProfileDetailModalProps> = ({
     : null;
 
   return (
+    <SafeModalPortal isOpen onClose={onClose}>
     <div
       className="fixed inset-0 z-50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
       style={{ backgroundColor: 'var(--color-overlay)' }}
@@ -482,6 +484,7 @@ export const HrProfileDetailModal: React.FC<HrProfileDetailModalProps> = ({
         </div>
       </div>
     </div>
+    </SafeModalPortal>
   );
 };
 

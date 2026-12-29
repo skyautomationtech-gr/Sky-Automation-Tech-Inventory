@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { resolveDefaultSellingSubBrand } from '../utils/subBrands';
+import SafeModalPortal from './SafeModalPortal';
 import { 
   X, 
   RefreshCw, 
@@ -110,6 +111,7 @@ export const ResellerSyncModal: React.FC<ResellerSyncModalProps> = ({
   };
 
   const handleBulkSyncNow = async () => {
+    if (isSyncing) return;
     if (!config.enabled) {
       showToast('অনুগ্রহ করে প্রথমে "Sky App-এ প্রোডাক্ট অটো-সিঙ্ক চালু করুন" অপশনটি অন (Enable) করুন এবং সেভ করুন।', 'warning');
       return;
@@ -118,24 +120,41 @@ export const ResellerSyncModal: React.FC<ResellerSyncModalProps> = ({
     setIsSyncing(true);
     setSyncProgress({ current: 0, total: products.length });
 
-    saveResellerSyncConfig(config);
+    try {
+      saveResellerSyncConfig(config);
 
-    const res = await bulkSyncAllProductsToReseller(products, (current, total) => {
-      setSyncProgress({ current, total });
-    });
+      const res = await bulkSyncAllProductsToReseller(products, (current, total) => {
+        setSyncProgress({ current, total });
+      });
 
-    setIsSyncing(false);
-    setTestStatus({
-      type: 'success',
-      message: `সম্পূর্ণ সিঙ্ক সম্পন্ন! মোট ${res.syncedCount} টি প্রোডাক্ট Sky App Firebase প্রজেক্টে সফলভাবে সিঙ্ক হয়েছে। (ব্যর্থ: ${res.errorsCount})`
-    });
+      setTestStatus({
+        type: 'success',
+        message: `সম্পূর্ণ সিঙ্ক সম্পন্ন! মোট ${res.syncedCount} টি প্রোডাক্ট Sky App Firebase প্রজেক্টে সফলভাবে সিঙ্ক হয়েছে। (ব্যর্থ: ${res.errorsCount})`
+      });
+    } catch (err: any) {
+      setTestStatus({
+        type: 'error',
+        message: `সিঙ্ক ব্যর্থ: ${err?.message || 'অজানা ত্রুটি হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।'}`
+      });
+    } finally {
+      setIsSyncing(false);
+    }
   };
 
   const approvedProductsCount = products.filter(p => !p.archived && p.status !== 'pending').length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-overlay)] backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="sm-modal-enter sm-glass-card w-full max-w-2xl rounded-2xl border border-[var(--glass-border)] shadow-2xl overflow-hidden my-8">
+    <SafeModalPortal isOpen={isOpen} onClose={onClose} disableClose={isSyncing}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-overlay)] backdrop-blur-sm p-4 overflow-y-auto"
+      onClick={() => { if (!isSyncing) onClose(); }}
+    >
+      <div
+        className="sm-modal-enter sm-glass-card w-full max-w-2xl rounded-2xl border border-[var(--glass-border)] shadow-2xl overflow-hidden my-8"
+        onClick={(e) => e.stopPropagation()}
+      >
 
         {/* Header */}
         <div className="relative p-5 sm:p-6 bg-gradient-to-r from-[var(--color-surface-card)] via-[var(--color-surface-muted)] to-[var(--color-surface-card)] border-b border-[var(--color-border-primary)]">
@@ -380,5 +399,6 @@ export const ResellerSyncModal: React.FC<ResellerSyncModalProps> = ({
 
       </div>
     </div>
+    </SafeModalPortal>
   );
 };

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import SafeModalPortal from './SafeModalPortal';
 import { getApps, initializeApp } from 'firebase/app';
 import { createUserWithEmailAndPassword, getAuth, inMemoryPersistence, initializeAuth } from 'firebase/auth';
 import { deleteDoc, doc } from '../firebase/meteredFirestore';
@@ -1249,6 +1250,7 @@ export default function UserManagement({
             </button>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
       {/* Notifications */}
@@ -1289,11 +1291,22 @@ export default function UserManagement({
 
       {/* ADD STAFF MODAL FORM */}
       {showAddForm && (
+        <SafeModalPortal
+          isOpen={showAddForm}
+          onClose={() => { if (!loading) setShowAddForm(false); }}
+          disableClose={loading}
+        >
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 z-50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
           style={{ backgroundColor: 'var(--color-overlay)' }}
+          onClick={() => { if (!loading) setShowAddForm(false); }}
         >
-          <div className="sm-glass-card sm-modal-enter rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="sm-glass-card sm-modal-enter rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
+          >
             {/* Modal Header */}
             <div
               className="px-5 py-3.5 border-b flex items-center justify-between"
@@ -2063,6 +2076,7 @@ export default function UserManagement({
             </form>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
       {/* REGISTRY / PERMISSIONS / PENDING CARD */}
@@ -2975,11 +2989,22 @@ export default function UserManagement({
 
       {/* Per-User Permission Overrides Modal */}
       {overrideTargetUser && (
+        <SafeModalPortal
+          isOpen={Boolean(overrideTargetUser)}
+          onClose={() => { if (!savingOverrides) setOverrideTargetUser(null); }}
+          disableClose={savingOverrides}
+        >
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 z-50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
           style={{ backgroundColor: 'var(--color-overlay)' }}
+          onClick={() => { if (!savingOverrides) setOverrideTargetUser(null); }}
         >
-          <div className="sm-glass-card sm-modal-enter rounded-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="sm-glass-card sm-modal-enter rounded-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden"
+          >
             <div
               className="px-5 py-3.5 border-b flex items-center justify-between"
               style={{

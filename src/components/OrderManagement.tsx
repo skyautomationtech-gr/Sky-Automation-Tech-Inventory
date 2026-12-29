@@ -87,6 +87,7 @@ import {
   recordOrderReturnCourierCostTransaction,
 } from '../finance/salesPosting';
 import { AnimatedNumber, useToast } from '../design-system';
+import SafeModalPortal from './SafeModalPortal';
 
 interface OrderManagementProps {
   user: UserProfile | null;
@@ -2350,8 +2351,43 @@ export default function OrderManagement({
       </div>
 
       {/* CREATE ORDER WIZARD MODAL */}
-      {showCreateModal && (
-        <div className="fixed inset-0 bg-[var(--color-overlay)] z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm">
+      <SafeModalPortal
+        isOpen={showCreateModal}
+        disableClose={submitting}
+        fallbackTitle="অর্ডার তৈরির ফর্ম দেখানো যায়নি"
+        onClose={() => {
+          if (submitting) return;
+          setConfirmDialog({
+            isOpen: true,
+            title: "Discard Wizard",
+            message: "Are you sure you want to discard all wizard edits?",
+            onConfirm: () => {
+              setConfirmDialog(null);
+              setShowCreateModal(false);
+              resetWizard();
+            }
+          });
+        }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-[var(--color-overlay)] z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submitting) {
+              setConfirmDialog({
+                isOpen: true,
+                title: "Discard Wizard",
+                message: "Are you sure you want to discard all wizard edits?",
+                onConfirm: () => {
+                  setConfirmDialog(null);
+                  setShowCreateModal(false);
+                  resetWizard();
+                }
+              });
+            }
+          }}
+        >
           <div className={`sm-glass-card sm-modal-enter rounded-3xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[92vh] transition-all duration-300 ${wizardStep === 3 ? 'max-w-6xl' : 'max-w-2xl'}`}>
             
             {/* Modal Header */}
@@ -2890,11 +2926,31 @@ export default function OrderManagement({
 
           </div>
         </div>
-      )}
+      </SafeModalPortal>
 
       {/* EDIT ORDER FULL MODAL */}
-      {showEditModal && editingOrder && (
-        <div className="fixed inset-0 bg-[var(--color-overlay)] z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm">
+      <SafeModalPortal
+        isOpen={Boolean(showEditModal && editingOrder)}
+        disableClose={submitting}
+        fallbackTitle="অর্ডার এডিট ফর্ম দেখানো যায়নি"
+        onClose={() => {
+          if (submitting) return;
+          setShowEditModal(false);
+          setEditingOrder(null);
+        }}
+      >
+        {editingOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-[var(--color-overlay)] z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submitting) {
+              setShowEditModal(false);
+              setEditingOrder(null);
+            }
+          }}
+        >
           <div className="sm-glass-card sm-modal-enter rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
             
             {/* Modal Header */}
@@ -3434,11 +3490,32 @@ export default function OrderManagement({
             </form>
           </div>
         </div>
-      )}
+        )}
+      </SafeModalPortal>
 
     {/* Payment Record Modal */}
-    {showPaymentModal && selectedOrder && (
-      <div className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4">
+    <SafeModalPortal
+      isOpen={Boolean(showPaymentModal && selectedOrder)}
+      disableClose={paymentSubmitting}
+      fallbackTitle="পেমেন্ট ফর্ম দেখানো যায়নি"
+      onClose={() => {
+        if (paymentSubmitting) return;
+        setShowPaymentModal(false);
+        setPaymentAmount('');
+      }}
+    >
+      {selectedOrder && (
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4"
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !paymentSubmitting) {
+            setShowPaymentModal(false);
+            setPaymentAmount('');
+          }
+        }}
+      >
         <div className="sm-glass-card sm-modal-enter rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-4">
           <div className="flex justify-between items-center pb-3 border-b border-[var(--color-border-primary)]">
             <h3 className="text-sm font-bold text-[var(--color-text-primary)] uppercase tracking-tight flex items-center gap-1.5">
@@ -3525,10 +3602,23 @@ export default function OrderManagement({
           </form>
         </div>
       </div>
-    )}
+      )}
+    </SafeModalPortal>
 
-    {confirmDialog?.isOpen && (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-sm">
+    <SafeModalPortal
+      isOpen={Boolean(confirmDialog?.isOpen)}
+      fallbackTitle="কনফার্মেশন দেখানো যায়নি"
+      onClose={() => setConfirmDialog(null)}
+    >
+      {confirmDialog && (
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-sm"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setConfirmDialog(null);
+        }}
+      >
         <div className="sm-glass-card sm-modal-enter rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-xl">
           <div className="space-y-1.5">
             <h3 className="text-sm font-black text-[var(--color-text-primary)] font-sans uppercase tracking-wide">{confirmDialog.title}</h3>
@@ -3554,11 +3644,24 @@ export default function OrderManagement({
           </div>
         </div>
       </div>
-    )}
+      )}
+    </SafeModalPortal>
 
     {/* Delete Payment Entry Confirmation Modal */}
-    {paymentToDelete && (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-sm">
+    <SafeModalPortal
+      isOpen={Boolean(paymentToDelete)}
+      fallbackTitle="পেমেন্ট ডিলিট ডায়ালগ দেখানো যায়নি"
+      onClose={() => setPaymentToDelete(null)}
+    >
+      {paymentToDelete && (
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-sm"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setPaymentToDelete(null);
+        }}
+      >
         <div className="sm-glass-card sm-modal-enter rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-xl">
           <div className="flex items-start gap-3">
             <div className="p-2.5 bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] rounded-xl shrink-0">
@@ -3606,11 +3709,30 @@ export default function OrderManagement({
           </div>
         </div>
       </div>
-    )}
+      )}
+    </SafeModalPortal>
 
     {/* Admin Delivery Override Modal for Pre-Orders with Remaining Due */}
-    {deliveryOverrideModal.open && selectedOrder && (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-sm">
+    <SafeModalPortal
+      isOpen={Boolean(deliveryOverrideModal.open && selectedOrder)}
+      disableClose={submitting}
+      fallbackTitle="ওভাররাইড ডায়ালগ দেখানো যায়নি"
+      onClose={() => {
+        if (submitting) return;
+        setDeliveryOverrideModal({ open: false, reason: '' });
+      }}
+    >
+      {selectedOrder && (
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-sm"
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !submitting) {
+            setDeliveryOverrideModal({ open: false, reason: '' });
+          }
+        }}
+      >
         <div className="sm-glass-card sm-modal-enter rounded-2xl p-6 max-w-md w-full space-y-4 shadow-xl">
           <div className="space-y-1.5">
             <h3 className="text-sm font-black text-[var(--color-text-primary)] uppercase tracking-wide">
@@ -3689,11 +3811,30 @@ export default function OrderManagement({
           </div>
         </div>
       </div>
-    )}
+      )}
+    </SafeModalPortal>
 
     {/* Super Admin: Pay Courier Fee Modal */}
-    {payCourierModalOpen && selectedOrder && (
-      <div className="fixed inset-0 z-[100] bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4">
+    <SafeModalPortal
+      isOpen={Boolean(payCourierModalOpen && selectedOrder)}
+      disableClose={payCourierSubmitting}
+      fallbackTitle="কুরিয়ার ফি ফর্ম দেখানো যায়নি"
+      onClose={() => {
+        if (payCourierSubmitting) return;
+        setPayCourierModalOpen(false);
+      }}
+    >
+      {selectedOrder && (
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[100] bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4"
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !payCourierSubmitting) {
+            setPayCourierModalOpen(false);
+          }
+        }}
+      >
         <div className="sm-glass-card sm-modal-enter rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-4">
           <div className="flex justify-between items-center pb-3 border-b border-[var(--color-border-primary)]">
             <h3 className="text-sm font-bold text-[var(--color-text-primary)] uppercase tracking-tight flex items-center gap-1.5">
@@ -3811,11 +3952,30 @@ export default function OrderManagement({
           </form>
         </div>
       </div>
-    )}
+      )}
+    </SafeModalPortal>
 
     {/* Super Admin: Return Courier Cost Modal */}
-    {returnCostModalOpen && selectedOrder && (
-      <div className="fixed inset-0 z-[100] bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4">
+    <SafeModalPortal
+      isOpen={Boolean(returnCostModalOpen && selectedOrder)}
+      disableClose={returnCostSubmitting}
+      fallbackTitle="রিটার্ন কুরিয়ার খরচ ফর্ম দেখানো যায়নি"
+      onClose={() => {
+        if (returnCostSubmitting) return;
+        setReturnCostModalOpen(false);
+      }}
+    >
+      {selectedOrder && (
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[100] bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4"
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !returnCostSubmitting) {
+            setReturnCostModalOpen(false);
+          }
+        }}
+      >
         <div className="sm-glass-card sm-modal-enter rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-4">
           <div className="flex justify-between items-center pb-3 border-b border-[var(--color-border-primary)]">
             <h3 className="text-sm font-bold text-[var(--color-text-primary)] uppercase tracking-tight flex items-center gap-1.5">
@@ -3927,7 +4087,8 @@ export default function OrderManagement({
           </form>
         </div>
       </div>
-    )}
+      )}
+    </SafeModalPortal>
 
     </div>
   );

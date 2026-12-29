@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import SafeModalPortal from './SafeModalPortal';
 import { 
   Search, 
   UserPlus, 
@@ -1052,7 +1053,13 @@ export default function CustomerManagement({
         const totalCombinedDue = orderDueTotal + preOrderDueTotal;
 
         return (
+          <SafeModalPortal
+            isOpen={Boolean(selectedCustomer)}
+            onClose={() => setSelectedCustomer(null)}
+          >
           <div
+            role="dialog"
+            aria-modal="true"
             className="fixed inset-0 bg-[var(--color-overlay)] z-50 flex items-center justify-center p-3 backdrop-blur-xs animate-fade-in"
             onClick={() => setSelectedCustomer(null)}
           >
@@ -1481,14 +1488,22 @@ export default function CustomerManagement({
               </div>
             </div>
           </div>
+          </SafeModalPortal>
         );
       })()}
 
       {/* Add Customer Modal */}
       {showAddModal && (
+        <SafeModalPortal
+          isOpen={showAddModal}
+          onClose={() => { if (!submitting) setShowAddModal(false); }}
+          disableClose={submitting}
+        >
         <div
-          className="fixed inset-0 bg-[var(--color-overlay)] z-50 flex items-center justify-center p-3 backdrop-blur-xs animate-fade-in"
-          onClick={() => setShowAddModal(false)}
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-[var(--color-overlay)] z-[90] flex items-center justify-center p-3 backdrop-blur-xs animate-fade-in"
+          onClick={() => { if (!submitting) setShowAddModal(false); }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1604,12 +1619,19 @@ export default function CustomerManagement({
             </form>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
       {/* Delete Confirmation Modal */}
       {customerToDelete && (
+        <SafeModalPortal
+          isOpen={Boolean(customerToDelete)}
+          onClose={() => setCustomerToDelete(null)}
+        >
         <div
-          className="fixed inset-0 bg-[var(--color-overlay)] z-50 flex items-center justify-center p-3 backdrop-blur-xs animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-[var(--color-overlay)] z-[95] flex items-center justify-center p-3 backdrop-blur-xs animate-fade-in"
           onClick={() => setCustomerToDelete(null)}
         >
           <div
@@ -1641,6 +1663,7 @@ export default function CustomerManagement({
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       )}
     </div>
   );

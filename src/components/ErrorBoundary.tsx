@@ -1,5 +1,5 @@
 import React, { ReactNode } from 'react';
-import { AlertTriangle, RefreshCw, Home, RotateCcw } from 'lucide-react';
+import { AlertTriangle, RefreshCw, Home, RotateCcw, X } from 'lucide-react';
 import {
   clearAssetCacheAndHardReload,
   isChunkOrStaleExportError,
@@ -11,6 +11,8 @@ interface Props {
   modulePath?: string;
   compact?: boolean;
   onReset?: () => void;
+  onClose?: () => void;
+  overlayFallback?: boolean;
 }
 
 interface State {
@@ -44,6 +46,15 @@ export class ErrorBoundary extends (React.Component as any) {
     }
   };
 
+  handleClose = () => {
+    this.setState({ hasError: false, error: null });
+    if (this.props.onClose) {
+      this.props.onClose();
+    } else if (this.props.onReset) {
+      this.props.onReset();
+    }
+  };
+
   handleHardRefresh = () => {
     void clearAssetCacheAndHardReload();
   };
@@ -51,6 +62,63 @@ export class ErrorBoundary extends (React.Component as any) {
   render() {
     if (this.state.hasError) {
       const isStaleChunk = isChunkOrStaleExportError(this.state.error);
+      if (this.props.overlayFallback) {
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-xs"
+            onClick={this.handleClose}
+          >
+            <div
+              className="sm-glass-card w-full max-w-md rounded-2xl border border-[var(--color-danger-border)] bg-[var(--color-surface-card)] p-5 shadow-2xl space-y-3 text-left"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] flex items-center justify-center shrink-0">
+                  <AlertTriangle size={18} className="text-[var(--color-danger-text)]" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-[var(--color-text-primary)]">
+                    {this.props.fallbackTitle || 'দুঃখিত, এই অংশটি দেখানো যায়নি'}
+                  </p>
+                  {this.state.error?.message && (
+                    <p className="text-xs text-[var(--color-danger-text)] break-words mt-1">
+                      {this.state.error.message}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={this.handleClose}
+                  aria-label="বন্ধ করুন"
+                  className="p-1.5 rounded-lg text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-muted)] cursor-pointer shrink-0"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={this.handleClose}
+                  className="cs-btn-secondary !min-h-8 !py-1.5 !px-3 !text-xs"
+                >
+                  বন্ধ করুন
+                </button>
+                <button
+                  type="button"
+                  onClick={this.handleReset}
+                  className="cs-btn-primary !min-h-8 !py-1.5 !px-3 !text-xs"
+                >
+                  <RefreshCw size={12} />
+                  {isStaleChunk ? 'Refresh App' : 'আবার চেষ্টা করুন'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
       if (this.props.compact) {
         return (
           <div className="p-3 m-2 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] space-y-2 text-left">
@@ -72,7 +140,7 @@ export class ErrorBoundary extends (React.Component as any) {
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={this.handleReset}
@@ -81,6 +149,15 @@ export class ErrorBoundary extends (React.Component as any) {
                 <RefreshCw size={12} />
                 {isStaleChunk ? 'Refresh App' : 'Retry'}
               </button>
+              {this.props.onClose && (
+                <button
+                  type="button"
+                  onClick={this.handleClose}
+                  className="cs-btn-secondary !min-h-8 !py-1 !px-2.5"
+                >
+                  বন্ধ করুন
+                </button>
+              )}
               <button
                 type="button"
                 onClick={this.handleHardRefresh}

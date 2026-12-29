@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import SafeModalPortal from './SafeModalPortal';
 import { doc, getDoc } from '../firebase/meteredFirestore';
 import type {
   CompanySettings,
@@ -3055,17 +3056,28 @@ export default function CompanySettingsView({
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
       {/* ========================================================================= */}
       {/* ADD / EDIT SELLING SUB-BRAND MODAL */}
       {/* ========================================================================= */}
       {brandModalOpen && (
+        <SafeModalPortal
+          isOpen={brandModalOpen}
+          onClose={() => setBrandModalOpen(false)}
+        >
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 z-50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
           style={{ backgroundColor: 'var(--color-overlay)' }}
+          onClick={() => setBrandModalOpen(false)}
         >
-          <div className="sm-glass-card sm-modal-enter rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="sm-glass-card sm-modal-enter rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
+          >
             <div
               className="px-5 py-4 border-b flex items-center justify-between"
               style={{
@@ -3581,17 +3593,29 @@ export default function CompanySettingsView({
             </form>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
       {/* ========================================================================= */}
       {/* REASSIGN LEGACY SAT RECORDS MODAL */}
       {/* ========================================================================= */}
       {reassignModalOpen && (
+        <SafeModalPortal
+          isOpen={reassignModalOpen}
+          onClose={() => { if (!applyingReassign) setReassignModalOpen(false); }}
+          disableClose={applyingReassign}
+        >
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 z-50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
           style={{ backgroundColor: 'var(--color-overlay)' }}
+          onClick={() => { if (!applyingReassign) setReassignModalOpen(false); }}
         >
-          <div className="sm-glass-card sm-modal-enter rounded-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="sm-glass-card sm-modal-enter rounded-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden"
+          >
             <div
               className="px-5 py-4 border-b flex items-center justify-between"
               style={{

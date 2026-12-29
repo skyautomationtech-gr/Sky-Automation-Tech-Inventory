@@ -87,6 +87,8 @@ import {
 
 import type { ProductSubTab } from './components/ProductManagement';
 import ErrorBoundary from './components/ErrorBoundary';
+import SafeModalPortal from './components/SafeModalPortal';
+import { getModalEscapeStackSize } from './hooks/useBodyScrollLock';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import SplashAndAuth from './components/SplashAndAuth';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -528,7 +530,9 @@ function AppContent() {
         window.dispatchEvent(new CustomEvent('open-global-search'));
       }
       if (e.key === 'Escape') {
-        window.dispatchEvent(new CustomEvent('close-all-modals'));
+        if (getModalEscapeStackSize() === 0) {
+          window.dispatchEvent(new CustomEvent('close-all-modals'));
+        }
       }
       if (e.key === 'Enter' && e.target instanceof HTMLElement) {
         if (e.target.tagName === 'INPUT' && e.target.getAttribute('type') !== 'submit') {
@@ -2593,12 +2597,25 @@ function AppContent() {
 
       {/* Unsaved Pre-Order / Company Settings Navigation Guard */}
       {pendingNavigation && currentTab === 'settings' ? (
+        <SafeModalPortal
+          isOpen={true}
+          disableClose={savingSettingsBeforeSwitch}
+          fallbackTitle="অসংরক্ষিত পরিবর্তনের সতর্কতা দেখানো যায়নি"
+          onClose={() => {
+            if (!savingSettingsBeforeSwitch) setPendingNavigation(null);
+          }}
+        >
         <div
           className="fixed inset-0 z-50 backdrop-blur-xs flex items-center justify-center p-4"
           style={{ backgroundColor: 'var(--color-overlay)' }}
           role="dialog"
           aria-modal="true"
           aria-label="Unsaved changes in Company Settings"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingSettingsBeforeSwitch) {
+              setPendingNavigation(null);
+            }
+          }}
         >
           <div className="cs-glass-panel rounded-2xl w-full max-w-md p-5 space-y-4 cs-module-enter">
             <div className="space-y-1">
@@ -2671,6 +2688,7 @@ function AppContent() {
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       ) : (
         <ConfirmDialog
           isOpen={Boolean(pendingNavigation)}

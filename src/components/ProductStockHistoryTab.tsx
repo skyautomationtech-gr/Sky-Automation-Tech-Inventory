@@ -128,30 +128,41 @@ export default function ProductStockHistoryTab({
       setLoading(true);
       setError('');
       setIndexMissing(false);
-      const res = await getProductStockHistoryPage({
-        productId: reqProductId,
-        pageSize: PAGE_SIZE,
-        cursor: null,
-        forceRefresh,
-      });
-      if (activeProductIdRef.current !== reqProductId) return;
-      if (res.indexMissing) {
+      try {
+        const res = await getProductStockHistoryPage({
+          productId: reqProductId,
+          pageSize: PAGE_SIZE,
+          cursor: null,
+          forceRefresh,
+        });
+        if (activeProductIdRef.current !== reqProductId) return;
+        if (res.indexMissing) {
+          setLogs([]);
+          setHasMore(false);
+          setNextCursor(null);
+          setIndexMissing(true);
+          setError('Stock history needs an index');
+        } else if (res.error) {
+          setLogs([]);
+          setHasMore(false);
+          setNextCursor(null);
+          setError(res.error);
+        } else {
+          setLogs(res.items);
+          setHasMore(res.hasMore);
+          setNextCursor(res.nextCursor);
+        }
+      } catch (err: any) {
+        if (activeProductIdRef.current !== reqProductId) return;
         setLogs([]);
         setHasMore(false);
         setNextCursor(null);
-        setIndexMissing(true);
-        setError('Stock history needs an index');
-      } else if (res.error) {
-        setLogs([]);
-        setHasMore(false);
-        setNextCursor(null);
-        setError(res.error);
-      } else {
-        setLogs(res.items);
-        setHasMore(res.hasMore);
-        setNextCursor(res.nextCursor);
+        setError(err?.message || 'Failed to load stock history');
+      } finally {
+        if (activeProductIdRef.current === reqProductId) {
+          setLoading(false);
+        }
       }
-      setLoading(false);
     },
     [isSuperAdmin, product.id]
   );
@@ -168,26 +179,34 @@ export default function ProductStockHistoryTab({
     const reqProductId = product.id;
     setLoadingMore(true);
     setError('');
-    const res = await getProductStockHistoryPage({
-      productId: reqProductId,
-      pageSize: PAGE_SIZE,
-      cursor: nextCursor,
-    });
-    if (activeProductIdRef.current !== reqProductId) return;
-    if (res.indexMissing) {
-      setIndexMissing(true);
-      setError('Stock history needs an index');
-    } else if (res.error) {
-      setError(res.error);
-    } else {
-      setLogs((prev) => {
-        const seen = new Set(prev.map((l) => l.id));
-        return [...prev, ...res.items.filter((l) => !seen.has(l.id))];
+    try {
+      const res = await getProductStockHistoryPage({
+        productId: reqProductId,
+        pageSize: PAGE_SIZE,
+        cursor: nextCursor,
       });
-      setHasMore(res.hasMore);
-      setNextCursor(res.nextCursor);
+      if (activeProductIdRef.current !== reqProductId) return;
+      if (res.indexMissing) {
+        setIndexMissing(true);
+        setError('Stock history needs an index');
+      } else if (res.error) {
+        setError(res.error);
+      } else {
+        setLogs((prev) => {
+          const seen = new Set(prev.map((l) => l.id));
+          return [...prev, ...res.items.filter((l) => !seen.has(l.id))];
+        });
+        setHasMore(res.hasMore);
+        setNextCursor(res.nextCursor);
+      }
+    } catch (err: any) {
+      if (activeProductIdRef.current !== reqProductId) return;
+      setError(err?.message || 'Failed to load more stock history');
+    } finally {
+      if (activeProductIdRef.current === reqProductId) {
+        setLoadingMore(false);
+      }
     }
-    setLoadingMore(false);
   };
 
   const summary = useMemo(() => {

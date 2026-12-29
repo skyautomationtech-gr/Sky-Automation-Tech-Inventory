@@ -1,6 +1,7 @@
-import React, { useEffect } from 'react';
-import { createPortal } from 'react-dom';
+import React from 'react';
 import { X } from 'lucide-react';
+import ErrorBoundary from '../ErrorBoundary';
+import SafeModalPortal from '../SafeModalPortal';
 
 interface FinResponsiveSheetProps {
   isOpen: boolean;
@@ -30,22 +31,6 @@ export const FinResponsiveSheet: React.FC<FinResponsiveSheetProps> = ({
   disableClose = false,
   children,
 }) => {
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !disableClose) {
-        onClose();
-      }
-    };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [isOpen, disableClose, onClose]);
-
   if (!isOpen) return null;
 
   const desktopWidthMap = {
@@ -106,16 +91,24 @@ export const FinResponsiveSheet: React.FC<FinResponsiveSheetProps> = ({
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          {children}
+          <ErrorBoundary
+            compact
+            fallbackTitle="দুঃখিত, এই অংশটি দেখানো যায়নি"
+            onReset={() => { if (!disableClose) onClose(); }}
+            onClose={() => { if (!disableClose) onClose(); }}
+          >
+            {children}
+          </ErrorBoundary>
         </div>
       </div>
     </div>
   );
 
-  if (typeof document !== 'undefined') {
-    return createPortal(sheetNode, document.body);
-  }
-  return sheetNode;
+  return (
+    <SafeModalPortal isOpen={isOpen} onClose={onClose} disableClose={disableClose}>
+      {sheetNode}
+    </SafeModalPortal>
+  );
 };
 
 export default FinResponsiveSheet;

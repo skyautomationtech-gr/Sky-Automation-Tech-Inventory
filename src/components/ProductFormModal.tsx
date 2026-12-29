@@ -28,6 +28,8 @@ import {
 } from 'lucide-react';
 import Barcode from './Barcode';
 import AttributeCombobox from './AttributeCombobox';
+import ErrorBoundary from './ErrorBoundary';
+import { lockBodyScroll, unlockBodyScroll } from '../hooks/useBodyScrollLock';
 import {
   Product,
   Variant,
@@ -531,12 +533,11 @@ export default function ProductFormModal({
     }
   }, [isOpen, formSubBrand, formCategory, formBrand, editModeProduct, isSkuDirty]);
 
-  // Lock background page scroll, focus first field on open, restore focus on close
+  // Lock background page scroll (ref-counted), focus first field on open, restore focus on close
   useEffect(() => {
     if (!isOpen || typeof document === 'undefined') return;
     previousFocusedRef.current = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    lockBodyScroll();
 
     const focusTimer = window.setTimeout(() => {
       if (firstFieldRef.current && dialogRef.current?.contains(firstFieldRef.current)) {
@@ -548,7 +549,7 @@ export default function ProductFormModal({
 
     return () => {
       window.clearTimeout(focusTimer);
-      document.body.style.overflow = prevOverflow;
+      unlockBodyScroll();
       const prev = previousFocusedRef.current;
       if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
         window.setTimeout(() => prev.focus(), 0);
@@ -1830,6 +1831,13 @@ export default function ProductFormModal({
   if (typeof document === 'undefined') return null;
 
   return createPortal(
+    <ErrorBoundary
+      compact
+      overlayFallback
+      fallbackTitle="দুঃখিত, পণ্য ফর্মটি দেখানো যায়নি"
+      onReset={onClose}
+      onClose={onClose}
+    >
     <div
       data-product-form-modal="true"
       className="pfm-backdrop fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-5"
@@ -4270,7 +4278,8 @@ export default function ProductFormModal({
           </div>
         </div>
       )}
-    </div>,
+    </div>
+    </ErrorBoundary>,
     document.body
   );
 }

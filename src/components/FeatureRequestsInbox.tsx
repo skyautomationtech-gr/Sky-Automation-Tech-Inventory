@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import ErrorBoundary from './ErrorBoundary';
+import SafeModalPortal from './SafeModalPortal';
 import {
   Bug,
   CheckCircle2,
@@ -176,18 +177,6 @@ export default function FeatureRequestsInbox({ user }: FeatureRequestsInboxProps
     if (!isAdminOrSuperAdmin) return;
     loadRequests(false);
   }, [isAdminOrSuperAdmin, loadRequests]);
-
-  // Close modal on Escape
-  useEffect(() => {
-    if (!selected) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) {
-        setSelected(null);
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [selected, saving]);
 
   const counts = useMemo(() => computeFeatureRequestCounts(items), [items]);
   const filteredItems = useMemo(
@@ -462,8 +451,12 @@ export default function FeatureRequestsInbox({ user }: FeatureRequestsInboxProps
       )}
 
       {/* Centered Glass Detail Modal */}
-      {selected &&
-        createPortal(
+      {selected && (
+        <SafeModalPortal
+          isOpen={Boolean(selected)}
+          onClose={() => { if (!saving) setSelected(null); }}
+          disableClose={saving}
+        >
           <div
             className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/55 backdrop-blur-sm p-3 sm:p-5"
             onClick={(e) => {
@@ -501,6 +494,12 @@ export default function FeatureRequestsInbox({ user }: FeatureRequestsInboxProps
 
               {/* Modal Body */}
               <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                <ErrorBoundary
+                  compact
+                  fallbackTitle="দুঃখিত, এই অংশটি দেখানো যায়নি"
+                  onReset={() => setSelected(null)}
+                  onClose={() => setSelected(null)}
+                >
                 {/* Submitter meta */}
                 <div className="grid grid-cols-1 gap-2 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-secondary)]/65 p-3 text-xs sm:grid-cols-2">
                   <div className="flex items-center gap-2 text-[var(--color-text-primary)]">
@@ -594,6 +593,7 @@ export default function FeatureRequestsInbox({ user }: FeatureRequestsInboxProps
                     {modalError}
                   </div>
                 )}
+                </ErrorBoundary>
               </div>
 
               {/* Modal Footer */}
@@ -617,9 +617,9 @@ export default function FeatureRequestsInbox({ user }: FeatureRequestsInboxProps
                 </button>
               </div>
             </div>
-          </div>,
-          document.body
-        )}
+          </div>
+        </SafeModalPortal>
+      )}
     </div>
   );
 }

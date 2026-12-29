@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import SafeModalPortal from './SafeModalPortal';
 import { LazyQRCodeSVG } from './LazyQRCodeSVG';
 import { 
   Search, 
@@ -779,8 +780,20 @@ export default function InvoiceManagement({
 
       {/* Invoice Detail modal - On screen printable view */}
       {selectedInvoice && (
-        <div className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="sm-glass-card sm-modal-enter rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        <SafeModalPortal
+          isOpen={Boolean(selectedInvoice)}
+          onClose={() => setSelectedInvoice(null)}
+        >
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => setSelectedInvoice(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="sm-glass-card sm-modal-enter rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+          >
             {/* Modal Header Controls */}
             <div className="bg-[var(--color-surface-muted)]/75 border-b border-[var(--color-border-primary)] px-6 py-4 flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -1375,12 +1388,25 @@ export default function InvoiceManagement({
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
       {/* Void Reason Dialog Modal */}
       {showVoidModal && (
-        <div className="fixed inset-0 z-[100] bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="sm-glass-card sm-modal-enter rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-4">
+        <SafeModalPortal
+          isOpen={showVoidModal}
+          onClose={() => setShowVoidModal(false)}
+        >
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowVoidModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="sm-glass-card sm-modal-enter rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-4"
+          >
             <div className="flex justify-between items-center pb-3 border-b border-[var(--color-border-primary)]">
               <h3 className="text-sm font-bold text-[var(--color-text-primary)] uppercase tracking-tight flex items-center gap-1.5">
                 <ShieldAlert className="text-[var(--color-danger-text)]" size={16} />
@@ -1420,6 +1446,7 @@ export default function InvoiceManagement({
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
     </div>

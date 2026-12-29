@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { X, AlertTriangle, AlertCircle, HelpCircle } from 'lucide-react';
 import { Button } from './Button';
+import ErrorBoundary from '../components/ErrorBoundary';
+import SafeModalPortal from '../components/SafeModalPortal';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -23,23 +25,6 @@ export const Modal: React.FC<ModalProps> = ({
   size = 'md',
   showCloseButton = true,
 }) => {
-  // Close on Escape key
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    if (isOpen) {
-      document.addEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = 'hidden';
-    }
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = '';
-    };
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
 
   const sizeClasses = {
@@ -51,67 +36,76 @@ export const Modal: React.FC<ModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 animate-fadeIn">
-      {/* Glass Backdrop */}
-      <div
-        className="fixed inset-0 bg-[#070b16]/68 backdrop-blur-xs transition-opacity"
-        onClick={onClose}
-      />
+    <SafeModalPortal isOpen={isOpen} onClose={onClose}>
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 animate-fadeIn">
+        {/* Glass Backdrop */}
+        <div
+          className="fixed inset-0 bg-[#070b16]/68 backdrop-blur-xs transition-opacity"
+          onClick={onClose}
+        />
 
-      {/* Modal Dialog Card (Layered Glassmorphic Surface) */}
-      <div
-        className={`
-          sm-modal-enter relative w-full ${sizeClasses[size]} z-10
-          bg-[var(--color-surface-card)] backdrop-blur-xl
-          border border-[var(--color-border-primary)]
-          rounded-2xl shadow-[var(--shadow-dropdown)] overflow-hidden
-          flex flex-col max-h-[90vh]
-        `}
-        role="dialog"
-        aria-modal="true"
-      >
-        {/* Header */}
-        {(title || showCloseButton) && (
-          <div className="px-5 py-3.5 border-b border-[var(--color-border-subtle)] flex items-center justify-between shrink-0 bg-[var(--glass-bg)]">
-            <div>
-              {title && (
-                <h3 className="text-base font-bold text-[var(--color-text-primary)] font-display">
-                  {title}
-                </h3>
-              )}
-              {subtitle && (
-                <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
-                  {subtitle}
-                </p>
+        {/* Modal Dialog Card (Layered Glassmorphic Surface) */}
+        <div
+          className={`
+            sm-modal-enter relative w-full ${sizeClasses[size]} z-10
+            bg-[var(--color-surface-card)] backdrop-blur-xl
+            border border-[var(--color-border-primary)]
+            rounded-2xl shadow-[var(--shadow-dropdown)] overflow-hidden
+            flex flex-col max-h-[90vh]
+          `}
+          role="dialog"
+          aria-modal="true"
+        >
+          {/* Header */}
+          {(title || showCloseButton) && (
+            <div className="px-5 py-3.5 border-b border-[var(--color-border-subtle)] flex items-center justify-between shrink-0 bg-[var(--glass-bg)]">
+              <div>
+                {title && (
+                  <h3 className="text-base font-bold text-[var(--color-text-primary)] font-display">
+                    {title}
+                  </h3>
+                )}
+                {subtitle && (
+                  <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
+                    {subtitle}
+                  </p>
+                )}
+              </div>
+
+              {showCloseButton && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-7.5 h-7.5 rounded-lg flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] cursor-pointer transition-colors"
+                  title="Close modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               )}
             </div>
+          )}
 
-            {showCloseButton && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="w-7.5 h-7.5 rounded-lg flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] cursor-pointer transition-colors"
-                title="Close modal"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+          {/* Content Body */}
+          <div className="p-5 overflow-y-auto flex-1 font-sans text-[13px] text-[var(--color-text-secondary)] scrollbar-thin">
+            <ErrorBoundary
+              compact
+              fallbackTitle="দুঃখিত, এই অংশটি দেখানো যায়নি"
+              onReset={onClose}
+              onClose={onClose}
+            >
+              {children}
+            </ErrorBoundary>
           </div>
-        )}
 
-        {/* Content Body */}
-        <div className="p-5 overflow-y-auto flex-1 font-sans text-[13px] text-[var(--color-text-secondary)] scrollbar-thin">
-          {children}
+          {/* Footer */}
+          {footer && (
+            <div className="px-5 py-3 border-t border-[var(--color-border-subtle)] bg-[var(--color-bg-secondary)]/55 flex items-center justify-end gap-2.5 shrink-0">
+              {footer}
+            </div>
+          )}
         </div>
-
-        {/* Footer */}
-        {footer && (
-          <div className="px-5 py-3 border-t border-[var(--color-border-subtle)] bg-[var(--color-bg-secondary)]/55 flex items-center justify-end gap-2.5 shrink-0">
-            {footer}
-          </div>
-        )}
       </div>
-    </div>
+    </SafeModalPortal>
   );
 };
 
@@ -409,15 +403,6 @@ export const Drawer: React.FC<DrawerProps> = ({
   footer,
   width = 'md',
 }) => {
-  useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [isOpen]);
-
   if (!isOpen) return null;
 
   const widthMap = {
@@ -428,59 +413,69 @@ export const Drawer: React.FC<DrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden animate-fadeIn">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-[#070b16]/68 backdrop-blur-xs transition-opacity"
-        onClick={onClose}
-      />
-
-      <div className="fixed inset-y-0 right-0 flex pl-10 max-w-full">
+    <SafeModalPortal isOpen={isOpen} onClose={onClose}>
+      <div className="fixed inset-0 z-50 overflow-hidden animate-fadeIn" role="dialog" aria-modal="true">
+        {/* Backdrop */}
         <div
-          className={`
-            w-screen ${widthMap[width]}
-            bg-[var(--color-surface-card)] backdrop-blur-xl
-            border-l border-[var(--color-border-primary)] shadow-[var(--shadow-dropdown)]
-            flex flex-col h-full animate-slideInRight
-          `}
-        >
-          {/* Header */}
-          <div className="px-5 py-3.5 border-b border-[var(--color-border-subtle)] flex items-center justify-between shrink-0 bg-[var(--glass-bg)]">
-            <div>
-              {title && (
-                <h3 className="text-base font-bold text-[var(--color-text-primary)] font-display">
-                  {title}
-                </h3>
-              )}
-              {subtitle && (
-                <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
-                  {subtitle}
-                </p>
-              )}
+          className="fixed inset-0 bg-[#070b16]/68 backdrop-blur-xs transition-opacity"
+          onClick={onClose}
+        />
+
+        <div className="fixed inset-y-0 right-0 flex pl-10 max-w-full">
+          <div
+            className={`
+              w-screen ${widthMap[width]}
+              bg-[var(--color-surface-card)] backdrop-blur-xl
+              border-l border-[var(--color-border-primary)] shadow-[var(--shadow-dropdown)]
+              flex flex-col h-full animate-slideInRight
+            `}
+          >
+            {/* Header */}
+            <div className="px-5 py-3.5 border-b border-[var(--color-border-subtle)] flex items-center justify-between shrink-0 bg-[var(--glass-bg)]">
+              <div>
+                {title && (
+                  <h3 className="text-base font-bold text-[var(--color-text-primary)] font-display">
+                    {title}
+                  </h3>
+                )}
+                {subtitle && (
+                  <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
+                    {subtitle}
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close drawer"
+                className="w-7.5 h-7.5 rounded-lg flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] cursor-pointer transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-7.5 h-7.5 rounded-lg flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] cursor-pointer transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Body */}
-          <div className="p-5 overflow-y-auto flex-1 font-sans text-[13px] text-[var(--color-text-secondary)] scrollbar-thin">
-            {children}
-          </div>
-
-          {/* Footer */}
-          {footer && (
-            <div className="px-5 py-3 border-t border-[var(--color-border-subtle)] bg-[var(--color-bg-secondary)]/55 flex items-center justify-end gap-2.5 shrink-0">
-              {footer}
+            {/* Body */}
+            <div className="p-5 overflow-y-auto flex-1 font-sans text-[13px] text-[var(--color-text-secondary)] scrollbar-thin">
+              <ErrorBoundary
+                compact
+                fallbackTitle="দুঃখিত, এই অংশটি দেখানো যায়নি"
+                onReset={onClose}
+                onClose={onClose}
+              >
+                {children}
+              </ErrorBoundary>
             </div>
-          )}
+
+            {/* Footer */}
+            {footer && (
+              <div className="px-5 py-3 border-t border-[var(--color-border-subtle)] bg-[var(--color-bg-secondary)]/55 flex items-center justify-end gap-2.5 shrink-0">
+                {footer}
+              </div>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </SafeModalPortal>
   );
 };

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import SafeModalPortal from './SafeModalPortal';
 import { 
   Truck, 
   Search, 
@@ -845,7 +846,13 @@ export default function SupplierManagement({
 
       {/* Supplier Detail Slide-Over Drawer */}
       {selectedSupplier && (
+        <SafeModalPortal
+          isOpen={Boolean(selectedSupplier)}
+          onClose={() => setSelectedSupplier(null)}
+        >
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-xs flex justify-end animate-fade-in"
           onClick={() => setSelectedSupplier(null)}
         >
@@ -1022,13 +1029,21 @@ export default function SupplierManagement({
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
       {/* Add / Edit Supplier Modal */}
       {isAddModalOpen && (
+        <SafeModalPortal
+          isOpen={isAddModalOpen}
+          onClose={() => { if (!submitting) setIsAddModalOpen(false); }}
+          disableClose={submitting}
+        >
         <div
-          className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
-          onClick={() => setIsAddModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[90] bg-[var(--color-overlay)] backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => { if (!submitting) setIsAddModalOpen(false); }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1137,13 +1152,21 @@ export default function SupplierManagement({
             </form>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
       {/* Record Payment Modal */}
       {isPaymentModalOpen && selectedSupplier && (
+        <SafeModalPortal
+          isOpen={Boolean(isPaymentModalOpen && selectedSupplier)}
+          onClose={() => { if (!submitting) setIsPaymentModalOpen(false); }}
+          disableClose={submitting}
+        >
         <div
-          className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
-          onClick={() => setIsPaymentModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[95] bg-[var(--color-overlay)] backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => { if (!submitting) setIsPaymentModalOpen(false); }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1215,6 +1238,7 @@ export default function SupplierManagement({
             </form>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
     </div>

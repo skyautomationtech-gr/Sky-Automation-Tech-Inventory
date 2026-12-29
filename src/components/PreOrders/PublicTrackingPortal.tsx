@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import SafeModalPortal from '../SafeModalPortal';
 import {
   AlertCircle,
   Box,
@@ -1948,6 +1949,10 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
           const activePhoto = lightboxState.photos[lightboxState.index];
           const canPrev = lightboxState.photos.length > 1;
           return (
+            <SafeModalPortal
+              isOpen={Boolean(lightboxState)}
+              onClose={() => setLightboxState(null)}
+            >
             <div
               role="dialog"
               aria-modal="true"
@@ -2114,6 +2119,7 @@ export const PublicTrackingPortal: React.FC<PublicTrackingPortalProps> = ({ toke
                 </div>
               )}
             </div>
+            </SafeModalPortal>
           );
         })()}
       </div>

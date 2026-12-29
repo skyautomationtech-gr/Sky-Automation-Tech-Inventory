@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { Download, Smartphone, Share2, PlusSquare, CheckCircle2, X } from 'lucide-react';
 import { APP_NAME } from '../utils/brandLogos';
+import SafeModalPortal from './SafeModalPortal';
 
 interface PWAInstallButtonProps {
   variant?: 'compact' | 'sidebar' | 'banner';
@@ -157,8 +158,15 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
       {/* iOS or Manual Installation Guide Modal */}
       {showIOSGuide && (
+        <SafeModalPortal
+          isOpen={showIOSGuide}
+          onClose={() => setShowIOSGuide(false)}
+          fallbackTitle="ইনস্টলেশন গাইড দেখানো যায়নি"
+        >
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[110] flex items-center justify-center backdrop-blur-sm p-4"
           style={{ backgroundColor: 'var(--color-overlay)' }}
           onClick={() => setShowIOSGuide(false)}
         >
@@ -300,6 +308,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             </button>
           </div>
         </div>
+        </SafeModalPortal>
       )}
     </>
   );

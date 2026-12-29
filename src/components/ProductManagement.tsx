@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { createPortal } from 'react-dom';
 import { 
   Plus, 
   Search, 
@@ -43,6 +42,7 @@ import { STAFF_CATALOG_WARNING_EVENT } from '../utils/staffCatalog';
 import PendingProductReviewModal from './PendingProductReviewModal';
 import ProductStockHistoryTab from './ProductStockHistoryTab';
 import ErrorBoundary from './ErrorBoundary';
+import SafeModalPortal from './SafeModalPortal';
 import Barcode from './Barcode';
 import { LazyQRCodeSVG } from './LazyQRCodeSVG';
 import { generateBarcodePDF } from '../utils/barcodePdf';
@@ -3209,8 +3209,15 @@ export default function ProductManagement({
             )}
 
             {/* BULK BRAND ASSIGNMENT MODAL */}
-            {isBulkBrandModalOpen && isAdminOrOwner && typeof document !== 'undefined' && createPortal(
+            {isBulkBrandModalOpen && isAdminOrOwner && (
+              <SafeModalPortal
+                isOpen={isBulkBrandModalOpen && isAdminOrOwner}
+                onClose={() => { if (!bulkAssigning) setIsBulkBrandModalOpen(false); }}
+                disableClose={bulkAssigning}
+              >
               <div
+                role="dialog"
+                aria-modal="true"
                 className="fixed inset-0 z-[95] bg-[var(--color-overlay)] backdrop-blur-xs flex items-center justify-center p-4"
                 onClick={() => !bulkAssigning && setIsBulkBrandModalOpen(false)}
               >
@@ -3308,19 +3315,24 @@ export default function ProductManagement({
                     </button>
                   </div>
                 </div>
-              </div>,
-              document.body
+              </div>
+              </SafeModalPortal>
             )}
 
             {/* FULL SCREEN PRODUCT OVERVIEW MODAL (Portaled to document.body to escape .sm-page-enter stacking context) */}
-            {selectedProduct && typeof document !== 'undefined' && (() => {
+            {selectedProduct && (() => {
               const liveSelectedProduct = effectiveProducts.find((p) => p.id === selectedProduct.id) || selectedProduct;
               const safeView = resolveSafeProductDisplay(liveSelectedProduct, categories, brands);
               const overviewSellRange = getProductSellingPriceRange(liveSelectedProduct);
               const overviewCostRange = getProductCostPriceRange(liveSelectedProduct);
               const hasPrimaryBarcode = Boolean(safeView.barcodeValue);
               const hasQrValue = Boolean(safeView.qrValue);
-              return createPortal(
+              return (
+              <SafeModalPortal
+                isOpen={Boolean(selectedProduct)}
+                onClose={() => setSelectedProduct(null)}
+                fallbackTitle="পণ্যের তথ্য দেখানো যায়নি"
+              >
               <div
                 role="dialog"
                 aria-modal="true"
@@ -3342,6 +3354,7 @@ export default function ProductManagement({
                     compact
                     fallbackTitle="পণ্যের তথ্য দেখানো যায়নি"
                     onReset={() => setSelectedProduct(null)}
+                    onClose={() => setSelectedProduct(null)}
                   >
                   {/* Modal Header */}
                   <div className="sticky top-0 z-20 bg-[var(--color-surface-card)]/95 backdrop-blur-md border-b border-[var(--color-border-primary)] px-6 py-4 space-y-3">
@@ -3697,8 +3710,8 @@ export default function ProductManagement({
                   </div>
                   </ErrorBoundary>
                 </div>
-              </div>,
-              document.body
+              </div>
+              </SafeModalPortal>
               );
             })()}
 
@@ -5575,10 +5588,12 @@ export default function ProductManagement({
       />
 
       {/* ADMIN "SET VARIANT PRICES" QUICK MODAL */}
-      {priceEditorProduct &&
-        isAdminOrOwner &&
-        typeof document !== 'undefined' &&
-        createPortal(
+      {priceEditorProduct && isAdminOrOwner && (
+        <SafeModalPortal
+          isOpen={Boolean(priceEditorProduct && isAdminOrOwner)}
+          onClose={() => { if (!priceEditorSaving) setPriceEditorProduct(null); }}
+          disableClose={priceEditorSaving}
+        >
           <div
             data-confirm-dialog="true"
             role="dialog"
@@ -5761,14 +5776,17 @@ export default function ProductManagement({
                 </button>
               </div>
             </div>
-          </div>,
-          document.body
-        )}
+          </div>
+        </SafeModalPortal>
+      )}
 
       {/* PENDING QUEUE QUICK REJECTION DIALOG (When rejecting directly from Queue Table) */}
-      {rejectModalProduct &&
-        typeof document !== 'undefined' &&
-        createPortal(
+      {rejectModalProduct && (
+        <SafeModalPortal
+          isOpen={Boolean(rejectModalProduct)}
+          onClose={() => { if (!submittingReject) setRejectModalProduct(null); }}
+          disableClose={submittingReject}
+        >
           <div
             data-confirm-dialog="true"
             role="dialog"
@@ -5865,16 +5883,32 @@ export default function ProductManagement({
                 </button>
               </div>
             </form>
-          </div>,
-          document.body
-        )}
+          </div>
+        </SafeModalPortal>
+      )}
 
       {/* BULK CSV IMPORT MODAL */}
       {isCsvModalOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-sm">
-          <div className="sm-modal-enter sm-glass-card text-[var(--color-text-primary)] rounded-2xl max-w-md w-full border border-[var(--glass-border)] shadow-2xl p-6 relative">
+        <SafeModalPortal
+          isOpen={isCsvModalOpen}
+          onClose={() => setIsCsvModalOpen(false)}
+          fallbackTitle="CSV ইম্পোর্ট মডাল দেখানো যায়নি"
+        >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Bulk Product CSV Upload"
+          className="fixed inset-0 z-[95] overflow-y-auto flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-sm"
+          onClick={() => setIsCsvModalOpen(false)}
+        >
+          <div
+            className="sm-modal-enter sm-glass-card text-[var(--color-text-primary)] rounded-2xl max-w-md w-full border border-[var(--glass-border)] shadow-2xl p-6 relative"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
+              type="button"
               onClick={() => setIsCsvModalOpen(false)}
+              aria-label="Close"
               className="absolute top-4 right-4 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
             >
               <X size={18} />
@@ -5928,11 +5962,14 @@ export default function ProductManagement({
             </div>
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
-      {confirmDialog?.isOpen &&
-        typeof document !== 'undefined' &&
-        createPortal(
+      {confirmDialog?.isOpen && (
+        <SafeModalPortal
+          isOpen={confirmDialog.isOpen}
+          onClose={() => setConfirmDialog(null)}
+        >
           <div
             data-confirm-dialog="true"
             role="dialog"
@@ -5967,9 +6004,9 @@ export default function ProductManagement({
                 </button>
               </div>
             </div>
-          </div>,
-          document.body
-        )}
+          </div>
+        </SafeModalPortal>
+      )}
 
       {/* Sky Inventory Product-Only Sync Integration Modal */}
       <ResellerSyncModal

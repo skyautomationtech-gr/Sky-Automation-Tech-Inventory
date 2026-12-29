@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import SafeModalPortal from './SafeModalPortal';
 import { Product, OrderItem, SubBrand, CompanySettings } from '../types';
 import { formatBrandBadgeMeta } from '../utils/subBrands';
 import { 
@@ -866,8 +867,21 @@ export default function CatalogItemSelection({
 
       {/* Product Detail Modal */}
       {detailModalProduct && (
-        <div className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-3">
-          <div className="sm-modal-enter sm-glass-card rounded-2xl shadow-2xl border border-[var(--glass-border)] w-full max-w-lg max-h-[90vh] overflow-y-auto flex flex-col">
+        <SafeModalPortal
+          isOpen={Boolean(detailModalProduct)}
+          onClose={() => setDetailModalProduct(null)}
+          fallbackTitle="পণ্যের বিস্তারিত দেখানো যায়নি"
+        >
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[90] bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-3"
+          onClick={() => setDetailModalProduct(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="sm-modal-enter sm-glass-card rounded-2xl shadow-2xl border border-[var(--glass-border)] w-full max-w-lg max-h-[90vh] overflow-y-auto flex flex-col"
+          >
 
             {/* Modal Header */}
             <div className="sticky top-0 z-10 bg-[var(--color-surface-card)]/95 backdrop-blur-md border-b border-[var(--color-border-primary)] px-4 py-2.5 flex items-center justify-between">
@@ -1097,6 +1111,7 @@ export default function CatalogItemSelection({
 
           </div>
         </div>
+        </SafeModalPortal>
       )}
 
     </div>
