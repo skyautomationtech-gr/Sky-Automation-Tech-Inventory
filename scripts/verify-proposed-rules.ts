@@ -387,6 +387,107 @@ function run() {
   assert.equal(canDelete(superAdmin), true, '(চ) Super Admin must delete');
   console.log('   PASS: feature_requests rules verified (static assertions + policy cases ক–চ).');
 
+  console.log('10) Checking brace depth & nesting of all match/function blocks inside /databases/{database}/documents...');
+  const ruleLines = fsRules.split(/\r?\n/);
+  let depth = 0;
+  let inBlockComment = false;
+  let serviceOpenLine = -1;
+  let serviceCloseLine = -1;
+  let docsOpenLine = -1;
+  let docsCloseLine = -1;
+  const topLevelMatches = new Map<string, number>();
+  const strayBlocks: string[] = [];
+  const col0Banners: string[] = [];
+
+  for (let i = 0; i < ruleLines.length; i++) {
+    const raw = ruleLines[i];
+    const lineNo = i + 1;
+    const startDepth = depth;
+    if (/^\/\/\s*={3,}/.test(raw)) {
+      col0Banners.push(`${lineNo}: ${raw}`);
+    }
+
+    for (let j = 0; j < raw.length; j++) {
+      const ch = raw[j];
+      const nxt = raw[j + 1];
+      if (inBlockComment) {
+        if (ch === '*' && nxt === '/') {
+          inBlockComment = false;
+          j++;
+        }
+        continue;
+      }
+      if (ch === '/' && nxt === '/') break;
+      if (ch === '/' && nxt === '*') {
+        inBlockComment = true;
+        j++;
+        continue;
+      }
+      if (ch === "'" || ch === '"') {
+        const q = ch;
+        j++;
+        while (j < raw.length) {
+          if (raw[j] === '\\') {
+            j += 2;
+            continue;
+          }
+          if (raw[j] === q) break;
+          j++;
+        }
+        continue;
+      }
+      if (ch === '{') depth++;
+      else if (ch === '}') depth--;
+      assert.ok(depth >= 0, `Brace depth dropped below 0 at line ${lineNo}: ${raw}`);
+    }
+
+    const trimmed = raw.trim();
+    if (/^service\s+cloud\.firestore\s*\{/.test(trimmed)) {
+      assert.equal(startDepth, 0, `service cloud.firestore must open at depth 0 (line ${lineNo})`);
+      assert.equal(serviceOpenLine, -1, `Duplicate service cloud.firestore at line ${lineNo}`);
+      serviceOpenLine = lineNo;
+    } else if (/^match\s+\/databases\/\{database\}\/documents\s*\{/.test(trimmed)) {
+      assert.equal(startDepth, 1, `match /databases/{database}/documents must open at depth 1 (line ${lineNo})`);
+      assert.equal(docsOpenLine, -1, `Duplicate match /databases/{database}/documents at line ${lineNo}`);
+      docsOpenLine = lineNo;
+    } else if (/^match\s+\//.test(trimmed)) {
+      if (startDepth !== 2 && startDepth !== 3) {
+        strayBlocks.push(`line ${lineNo} [depth=${startDepth}]: ${trimmed}`);
+      }
+      if (startDepth === 2) {
+        const m = trimmed.match(/^match\s+\/([A-Za-z0-9_]+)\//);
+        if (m) topLevelMatches.set(m[1], lineNo);
+      }
+    } else if (/^function\s+[A-Za-z0-9_]+\s*\(/.test(trimmed)) {
+      if (startDepth < 2) {
+        strayBlocks.push(`line ${lineNo} [depth=${startDepth}]: ${trimmed}`);
+      }
+    }
+
+    if (docsOpenLine !== -1 && docsCloseLine === -1 && startDepth === 2 && depth === 1 && trimmed === '}') {
+      docsCloseLine = lineNo;
+    }
+    if (serviceOpenLine !== -1 && serviceCloseLine === -1 && startDepth === 1 && depth === 0 && trimmed === '}') {
+      serviceCloseLine = lineNo;
+    }
+  }
+
+  assert.equal(inBlockComment, false, 'Unclosed /* ... */ block comment in PROPOSED_firestore.rules');
+  assert.equal(depth, 0, `Final brace depth must be 0, got ${depth}`);
+  assert.ok(serviceOpenLine > 0 && serviceCloseLine > serviceOpenLine, 'service cloud.firestore block not properly opened/closed');
+  assert.ok(docsOpenLine > serviceOpenLine && docsCloseLine > docsOpenLine && docsCloseLine < serviceCloseLine, 'documents block must be nested strictly inside service cloud.firestore');
+  assert.deepEqual(strayBlocks, [], `match/function blocks found outside /databases/{database}/documents: ${strayBlocks.join('; ')}`);
+  assert.deepEqual(col0Banners, [], `Column-0 section banner comments found (must be indented inside documents): ${col0Banners.join('; ')}`);
+
+  for (const requiredCol of ['users', 'products', 'staff_catalog', 'staff_config', 'staff_orders', 'staff_stats', 'feature_requests']) {
+    const colLine = topLevelMatches.get(requiredCol);
+    assert.ok(
+      colLine !== undefined && colLine > docsOpenLine && colLine < docsCloseLine,
+      `Top-level match /${requiredCol}/... must be at depth 2 inside /databases/{database}/documents (${docsOpenLine}..${docsCloseLine}), got line=${colLine}`
+    );
+  }
+  console.log(`   PASS: All ${topLevelMatches.size} top-level match collections & functions sit inside /databases/{database}/documents (lines ${docsOpenLine}–${docsCloseLine}); final brace depth = ${depth}.`);
+
   console.log('ALL PROPOSED RULES STATIC CHECKS PASSED!');
 }
 
