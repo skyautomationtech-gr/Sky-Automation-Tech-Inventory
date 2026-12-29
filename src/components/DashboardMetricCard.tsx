@@ -207,7 +207,7 @@ export default function DashboardMetricCard({
         `${label}: ${formatted}${tooltipText ? ` (${tooltipText})` : ''}`
       }
       style={{ '--sm-delay': `${delayMs}ms` } as React.CSSProperties}
-      className="sm-stagger-item sm-glass-card group relative w-full h-full min-h-[96px] text-left rounded-2xl overflow-hidden backdrop-blur-md hover:border-gold-500/45 hover:shadow-[0_12px_28px_-10px_rgba(212,175,55,0.28)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.985] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)] transition-all duration-200 ease-out cursor-pointer flex flex-col justify-between p-3"
+      className="sm-stagger-item sm-glass-card group relative w-full h-full min-h-[96px] text-left rounded-2xl overflow-hidden backdrop-blur-md hover:border-gold-500/45 hover:shadow-[0_14px_30px_-10px_rgba(15,23,42,0.16),0_6px_16px_-6px_rgba(212,175,55,0.22)] dark:hover:shadow-[0_16px_34px_-10px_rgba(2,6,23,0.68),0_4px_18px_-6px_rgba(212,175,55,0.26)] hover:scale-[1.018] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.985] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)] transition-[scale,translate,box-shadow,border-color] duration-200 ease-out motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:hover:translate-y-0 cursor-pointer flex flex-col justify-between p-3"
     >
       {/* Hairline top gradient accent */}
       <span

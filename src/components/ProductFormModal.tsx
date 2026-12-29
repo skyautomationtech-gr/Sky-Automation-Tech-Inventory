@@ -23,6 +23,8 @@ import {
   RotateCcw,
   ExternalLink,
   AlertTriangle,
+  Smartphone,
+  Lock,
 } from 'lucide-react';
 import Barcode from './Barcode';
 import AttributeCombobox from './AttributeCombobox';
@@ -54,7 +56,6 @@ import {
   uploadProductImage,
   deleteMediaObject,
   buildProductFieldDiff,
-  buildCategoryPathLabel,
   normalizeProductImages,
 } from '../utils/productImageUpload';
 import {
@@ -90,6 +91,11 @@ import {
   isDuplicateProductKeyError,
 } from '../utils/pendingDuplicates';
 import { validateViewerPrices } from '../utils/staffCatalog';
+import {
+  computeViewerPriceFeedback,
+  formatReviewCategoryPath,
+  getFirstInvalidFieldKey,
+} from '../utils/productFormHelpers';
 
 interface ProductFormModalProps {
   isOpen: boolean;
@@ -254,6 +260,17 @@ export default function ProductFormModal({
   const formSessionIdRef = useRef<string>('');
   const submitInFlightRef = useRef<boolean>(false);
   const slowWriteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const discardDialogRef = useRef<HTMLDivElement | null>(null);
+  const archiveDialogRef = useRef<HTMLDivElement | null>(null);
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+  const firstFieldRef = useRef<HTMLInputElement | null>(null);
+  const previousFocusedRef = useRef<HTMLElement | null>(null);
+  const handleCancelFormRef = useRef<() => void>(() => {});
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [stepDirection, setStepDirection] = useState<'forward' | 'back'>('forward');
+  const [shakingField, setShakingField] = useState<string | null>(null);
+  const [isDropzoneDragOver, setIsDropzoneDragOver] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -273,6 +290,10 @@ export default function ProductFormModal({
       if (slowWriteTimerRef.current) {
         clearTimeout(slowWriteTimerRef.current);
         slowWriteTimerRef.current = null;
+      }
+      if (shakeTimerRef.current) {
+        clearTimeout(shakeTimerRef.current);
+        shakeTimerRef.current = null;
       }
     };
   }, []);
@@ -509,25 +530,142 @@ export default function ProductFormModal({
     }
   }, [isOpen, formSubBrand, formCategory, formBrand, editModeProduct, isSkuDirty]);
 
-  // Esc key closes form modal (if not submitting)
+  // Lock background page scroll, focus first field on open, restore focus on close
   useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) {
-        e.stopPropagation();
-        handleCancelForm();
+    if (!isOpen || typeof document === 'undefined') return;
+    previousFocusedRef.current = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const focusTimer = window.setTimeout(() => {
+      if (firstFieldRef.current && dialogRef.current?.contains(firstFieldRef.current)) {
+        firstFieldRef.current.focus();
+      } else {
+        dialogRef.current?.focus();
+      }
+    }, 40);
+
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.body.style.overflow = prevOverflow;
+      const prev = previousFocusedRef.current;
+      if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
+        window.setTimeout(() => prev.focus(), 0);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, submitting, formName, formSku, formSubBrand, formMainCategory, formSubCategory, formChildCategory, formBrand, formCostPrice, formSellingPrice, formReorderThreshold, formImages, formDescription, formNotes]);
+  }, [isOpen]);
+
+  // Reset scroll to top of modal body on step change
+  useEffect(() => {
+    if (!isOpen) return;
+    if (bodyScrollRef.current) {
+      bodyScrollRef.current.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [isOpen, wizardStep]);
+
+  // Keep fresh Esc & Tab focus trap inside the topmost active dialog
+  useEffect(() => {
+    if (!isOpen) return;
+    const getFocusableElements = (container: HTMLElement | null): HTMLElement[] => {
+      if (!container) return [];
+      const selector =
+        'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+      return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+        (el) => el.offsetParent !== null || el === document.activeElement
+      );
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        if (archiveVariantConfirm) {
+          setArchiveVariantConfirm(null);
+          return;
+        }
+        if (showDiscardConfirm) {
+          setShowDiscardConfirm(false);
+          return;
+        }
+        if (!submitting) {
+          handleCancelFormRef.current();
+        }
+        return;
+      }
+
+      if (e.key === 'Tab') {
+        const activeContainer = archiveVariantConfirm
+          ? archiveDialogRef.current
+          : showDiscardConfirm
+          ? discardDialogRef.current
+          : dialogRef.current;
+        const focusables = getFocusableElements(activeContainer);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const activeEl = document.activeElement as HTMLElement | null;
+
+        if (e.shiftKey) {
+          if (!activeEl || activeEl === first || !activeContainer?.contains(activeEl)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (!activeEl || activeEl === last || !activeContainer?.contains(activeEl)) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [isOpen, submitting, showDiscardConfirm, archiveVariantConfirm]);
+
+  const viewerPriceFeedback = React.useMemo(
+    () =>
+      computeViewerPriceFeedback({
+        firstPriceRaw: formFirstPrice,
+        lastPriceRaw: formLastPrice,
+        costPriceRaw: formCostPrice,
+        hideCostFields,
+      }),
+    [formFirstPrice, formLastPrice, formCostPrice, hideCostFields]
+  );
 
   if (!isOpen) return null;
 
   const isPendingEditContext =
     preservePendingStatus || editModeProduct?.status === 'pending_review';
 
-  const validateStep = (step: number): boolean => {
+  const triggerFieldShake = (errors: { [key: string]: string }) => {
+    const firstKey = getFirstInvalidFieldKey(errors);
+    if (!firstKey) return;
+    setShakingField(null);
+    if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+    window.requestAnimationFrame(() => {
+      setShakingField(firstKey);
+      const container = bodyScrollRef.current || dialogRef.current;
+      const target = container?.querySelector<HTMLElement>(`[data-pfm-field="${firstKey}"]`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const focusTarget = target.querySelector<HTMLElement>(
+          'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])'
+        );
+        if (focusTarget) {
+          window.setTimeout(() => focusTarget.focus({ preventScroll: true }), 140);
+        }
+      }
+      shakeTimerRef.current = setTimeout(() => {
+        setShakingField((cur) => (cur === firstKey ? null : cur));
+      }, 360);
+    });
+  };
+
+  const validateStepWithResult = (step: number): { valid: boolean; errors: { [key: string]: string } } => {
     const errors: { [key: string]: string } = {};
 
     if (step === 1) {
@@ -638,20 +776,27 @@ export default function ProductFormModal({
     }
 
     setStepErrors(errors);
-    return Object.keys(errors).length === 0;
+    return { valid: Object.keys(errors).length === 0, errors };
   };
 
+  const validateStep = (step: number): boolean => validateStepWithResult(step).valid;
+
   const handleNextStep = () => {
-    if (validateStep(wizardStep)) {
+    const res = validateStepWithResult(wizardStep);
+    if (res.valid) {
       const nextStep = Math.min(5, wizardStep + 1);
+      setStepDirection('forward');
       setWizardStep(nextStep);
       setWizardMaxStep((prev) => Math.max(prev, nextStep));
       setStepErrors({});
+    } else {
+      triggerFieldShake(res.errors);
     }
   };
 
   const handlePrevStep = () => {
     if (wizardStep > 1) {
+      setStepDirection('back');
       setWizardStep(wizardStep - 1);
       setStepErrors({});
     }
@@ -659,18 +804,23 @@ export default function ProductFormModal({
 
   const handleJumpToStep = (step: number) => {
     if (step < wizardStep) {
+      setStepDirection('back');
       setWizardStep(step);
       setStepErrors({});
     } else if (step <= wizardMaxStep) {
       let allValid = true;
       for (let s = 1; s < step; s++) {
-        if (!validateStep(s)) {
+        const res = validateStepWithResult(s);
+        if (!res.valid) {
           allValid = false;
+          setStepDirection(s < wizardStep ? 'back' : 'forward');
           setWizardStep(s);
+          window.setTimeout(() => triggerFieldShake(res.errors), 50);
           break;
         }
       }
       if (allValid) {
+        setStepDirection(step > wizardStep ? 'forward' : 'back');
         setWizardStep(step);
         setStepErrors({});
       }
@@ -728,6 +878,7 @@ export default function ProductFormModal({
       onClose();
     }
   };
+  handleCancelFormRef.current = handleCancelForm;
 
   const addVariantField = () => {
     if (formVariants.length >= MAX_VARIANTS_PER_PRODUCT) {
@@ -1035,9 +1186,7 @@ export default function ProductFormModal({
     return promise;
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []) as File[];
-    e.target.value = '';
+  const enqueueImageFiles = (files: File[]) => {
     if (files.length === 0) return;
 
     setFormError('');
@@ -1078,6 +1227,12 @@ export default function ProductFormModal({
     acceptedEntries.forEach((entry) => {
       void startUploadForPhotoItem(entry);
     });
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []) as File[];
+    e.target.value = '';
+    enqueueImageFiles(files);
   };
 
   const retryPhotoUpload = (photoId: string) => {
@@ -1161,19 +1316,25 @@ export default function ProductFormModal({
       return;
     }
 
-    if (!validateStep(1)) {
+    const step1Check = validateStepWithResult(1);
+    if (!step1Check.valid) {
       setFormError('Please complete Step 1 with valid details before saving.');
       setWizardStep(1);
+      window.setTimeout(() => triggerFieldShake(step1Check.errors), 50);
       return;
     }
-    if (!validateStep(2)) {
+    const step2Check = validateStepWithResult(2);
+    if (!step2Check.valid) {
       setFormError('Please complete Step 2 pricing details before saving.');
       setWizardStep(2);
+      window.setTimeout(() => triggerFieldShake(step2Check.errors), 50);
       return;
     }
-    if (!validateStep(3)) {
+    const step3Check = validateStepWithResult(3);
+    if (!step3Check.valid) {
       setFormError('Please complete Step 3 variants & stock before saving.');
       setWizardStep(3);
+      window.setTimeout(() => triggerFieldShake(step3Check.errors), 50);
       return;
     }
     const finalSku = formSku.trim().toUpperCase();
@@ -1583,109 +1744,96 @@ export default function ProductFormModal({
       ? Math.round((profitValue / Number(formSellingPrice)) * 100)
       : 0;
 
+  const stepClass = stepDirection === 'back' ? 'pfm-step-back' : 'pfm-step-forward';
+  const stepLabels = ['Basic Info', 'Pricing', 'Variants', 'Photos', 'Review'];
+  const stepTitlesMobile = [
+    'Basic Info',
+    'Pricing & Thresholds',
+    'Variants & Stock',
+    'Photos & Barcode',
+    'Review & Save',
+  ];
+  const progressPercent = ((wizardStep - 1) / 4) * 100;
+  const maxProgressPercent = ((wizardMaxStep - 1) / 4) * 100;
+  const displayProgressPercent = Math.max(progressPercent, maxProgressPercent);
+
+  const reviewCategoryPath = formatReviewCategoryPath({
+    mainCategory: formMainCategory,
+    subCategory: formSubCategory,
+    childCategory: formChildCategory,
+  });
+
   if (typeof document === 'undefined') return null;
 
   return createPortal(
     <div
       data-product-form-modal="true"
-      className="fixed inset-0 z-[80] flex justify-end bg-[var(--color-overlay)] backdrop-blur-xs"
-      onClick={() => !submitting && handleCancelForm()}
+      className="pfm-backdrop fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-5"
+      onClick={() => {
+        if (!submitting && !showDiscardConfirm && !archiveVariantConfirm) {
+          handleCancelForm();
+        }
+      }}
     >
       <div
-        className="w-full max-w-xl bg-[var(--color-bg-primary)]/95 backdrop-blur-xl text-[var(--color-text-primary)] h-full overflow-y-auto shadow-2xl flex flex-col border-l border-[var(--glass-border)]"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pfm-modal-title"
+        tabIndex={-1}
+        className="pfm-shell relative w-full max-w-[760px] max-h-[calc(100vh-24px)] sm:max-h-[90vh] rounded-[24px] flex flex-col overflow-hidden focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Sticky Drawer Header */}
-        <div className="px-6 py-4 border-b border-[var(--color-border-primary)] bg-[var(--color-surface-card)]/90 backdrop-blur-md sticky top-0 z-20 flex justify-between items-center gap-3">
-          <div className="min-w-0">
-            <h2 className="text-base font-black text-[var(--color-text-primary)] truncate">
-              {editModeProduct
-                ? isPendingEditContext
-                  ? 'Edit Pending Product'
-                  : 'Edit Catalog Product'
-                : 'Register New Product'}
-            </h2>
-            <p className="text-xs text-[var(--color-text-muted)] mt-0.5 truncate">
-              {isPendingEditContext
-                ? 'Saving updates keeps status pending until explicitly approved.'
-                : 'Complete all steps to submit inventory specification.'}
-            </p>
+        {/* Sticky Header + Stepper */}
+        <div className="pfm-header shrink-0 px-5 sm:px-6 pt-4 pb-3">
+          <div className="flex justify-between items-center gap-3">
+            <div className="min-w-0">
+              <h2
+                id="pfm-modal-title"
+                className="text-[16px] sm:text-[17px] font-bold tracking-tight text-[var(--color-text-primary)] truncate"
+              >
+                {editModeProduct
+                  ? isPendingEditContext
+                    ? 'Edit Pending Product'
+                    : 'Edit Catalog Product'
+                  : 'Register New Product'}
+              </h2>
+              <p className="text-[12px] text-[var(--color-text-muted)] mt-0.5 truncate">
+                {isPendingEditContext
+                  ? 'Saving keeps status pending until approved.'
+                  : `${editModeProduct ? 'Update' : 'Complete'} the 5 steps below to save this product.`}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleCancelForm}
+              aria-label="Close modal"
+              title="Close (Esc)"
+              className="size-9 shrink-0 rounded-xl flex items-center justify-center border border-[var(--pfm-card-border)] bg-[var(--pfm-card-bg)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:border-[var(--pfm-gold-border)] cursor-pointer transition-colors disabled:opacity-40"
+            >
+              <X size={18} />
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={handleCancelForm}
-            className="p-2 rounded-xl bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer transition-colors"
-            title="Close (Esc)"
-          >
-            <X size={18} />
-          </button>
-        </div>
 
-        {/* Main Wizard Body */}
-        <form onSubmit={handleFormSubmit} className="p-6 flex-1 space-y-5">
-          {isOffline && (
-            <div className="bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[var(--color-warning-text)] p-3.5 rounded-xl text-xs font-semibold flex items-start gap-2">
-              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-500" />
-              <span>
-                You are offline — changes are <strong>not saved yet</strong>. Reconnect to the internet before submitting.
-              </span>
-            </div>
-          )}
-
-          {submitting && slowWriteWarning && (
-            <div className="bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[var(--color-warning-text)] p-3.5 rounded-xl text-xs font-semibold flex items-start gap-2">
-              <Loader2 size={16} className="shrink-0 mt-0.5 text-amber-500 animate-spin" />
-              <span>
-                Slow connection — <strong>not saved yet</strong>. Keep this form open and do not submit again; waiting for server confirmation.
-              </span>
-            </div>
-          )}
-
-          {formError && (
-            <div className="bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] p-3.5 rounded-xl text-xs font-semibold flex flex-col gap-2">
-              <div className="flex items-start gap-2">
-                <AlertCircle size={16} className="shrink-0 mt-0.5 text-rose-500" />
-                <span>{formError}</span>
-              </div>
-              {duplicateConflict?.productId && onViewExistingProduct && (
-                <div className="pl-6">
-                  <button
-                    type="button"
-                    onClick={() => onViewExistingProduct(duplicateConflict.productId)}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold underline text-[var(--color-danger-text)] hover:opacity-80 cursor-pointer"
-                  >
-                    <ExternalLink size={13} />
-                    <span>
-                      View existing product
-                      {duplicateConflict.productName ? ` ("${duplicateConflict.productName}")` : ''}
-                    </span>
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {formSuccess && (
-            <div className="bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-[var(--color-success-text)] p-3.5 rounded-xl text-xs font-semibold flex items-center gap-2">
-              <Check size={16} className="shrink-0 text-emerald-500" />
-              <span>{formSuccess}</span>
-            </div>
-          )}
-
-          {/* Step Indicator */}
-          <div>
-            <div className="hidden sm:flex items-center justify-between relative px-2 py-3">
-              <div className="absolute top-[29px] left-6 right-6 h-0.5 bg-[var(--color-surface-card-hover)] rounded-full z-0" />
+          {/* Desktop Step Indicator (sticky inside header) */}
+          <div className="hidden sm:block mt-4 px-2">
+            <div className="flex items-start justify-between relative">
               <div
-                className="absolute top-[29px] left-6 h-0.5 bg-gold-500 rounded-full z-0 transition-all duration-300"
-                style={{ width: `${((wizardMaxStep - 1) / 4) * 86}%` }}
+                className="absolute top-[15px] left-7 right-7 h-[2px] rounded-full z-0"
+                style={{ backgroundColor: 'var(--pfm-step-track)' }}
+              />
+              <div
+                className="absolute top-[15px] left-7 h-[2px] rounded-full z-0 transition-all duration-300"
+                style={{
+                  width: `calc((100% - 3.5rem) * ${displayProgressPercent / 100})`,
+                  backgroundColor: 'var(--pfm-gold)',
+                }}
               />
               {[1, 2, 3, 4, 5].map((step) => {
-                const isCompleted = step < wizardStep || (Boolean(editModeProduct) && wizardMaxStep >= step);
+                const isCompleted = step < wizardStep || (Boolean(editModeProduct) && wizardMaxStep >= step && step !== wizardStep);
                 const isActive = step === wizardStep;
                 const isSelectable = step <= wizardMaxStep;
-                const labels = ['Basic Info', 'Pricing', 'Variants', 'Photos', 'Review'];
 
                 return (
                   <button
@@ -1693,164 +1841,287 @@ export default function ProductFormModal({
                     type="button"
                     disabled={!isSelectable}
                     onClick={() => handleJumpToStep(step)}
-                    className={`relative z-10 flex flex-col items-center transition-all ${
-                      isSelectable ? 'cursor-pointer' : 'cursor-not-allowed opacity-40'
+                    aria-current={isActive ? 'step' : undefined}
+                    className={`relative z-10 flex flex-col items-center min-w-[64px] transition-transform ${
+                      isSelectable ? 'cursor-pointer hover:scale-[1.03]' : 'cursor-not-allowed'
                     }`}
                   >
                     <div
-                      className={`size-7 rounded-full flex items-center justify-center font-black text-xs border transition-all ${
+                      className={`rounded-full flex items-center justify-center font-bold transition-all duration-200 ${
                         isActive
-                          ? 'bg-gold-500 text-dark-bg border-gold-500 ring-4 ring-gold-500/20 shadow-sm shadow-gold-500/25'
-                          : isCompleted
-                          ? 'bg-gold-500/20 text-gold-500 border-gold-500/40'
-                          : 'bg-[var(--color-surface-card)] text-[var(--color-text-muted)] border-[var(--color-border-primary)]'
+                          ? 'size-8 text-[13px] ring-4 shadow-sm'
+                          : 'size-7 mt-0.5 text-[12px]'
                       }`}
+                      style={
+                        isActive
+                          ? {
+                              backgroundColor: 'var(--pfm-gold)',
+                              color: '#0f172b',
+                              border: '2px solid var(--pfm-gold)',
+                              boxShadow: '0 0 0 4px rgba(212, 175, 55, 0.22)',
+                            }
+                          : isCompleted
+                          ? {
+                              backgroundColor: 'var(--pfm-gold)',
+                              color: '#0f172b',
+                              border: '1.5px solid var(--pfm-gold)',
+                            }
+                          : {
+                              backgroundColor: 'var(--pfm-step-idle-bg)',
+                              color: 'var(--pfm-step-idle-text)',
+                              border: '1.5px solid var(--pfm-step-idle-border)',
+                            }
+                      }
                     >
-                      {isCompleted && !isActive ? '✓' : step}
+                      {isCompleted ? <Check size={14} strokeWidth={3} /> : step}
                     </div>
                     <span
-                      className={`text-[10px] font-bold uppercase tracking-wider mt-1.5 ${
+                      className={`text-[12px] mt-1.5 whitespace-nowrap ${
                         isActive
-                          ? 'text-[var(--color-text-primary)]'
-                          : 'text-[var(--color-text-muted)]'
+                          ? 'font-bold text-[var(--color-text-primary)]'
+                          : isCompleted
+                          ? 'font-semibold text-[var(--pfm-gold-text)]'
+                          : 'font-medium text-[var(--pfm-step-idle-text)]'
                       }`}
                     >
-                      {labels[step - 1]}
+                      {stepLabels[step - 1]}
                     </span>
                   </button>
                 );
               })}
             </div>
-
-            <div className="sm:hidden flex justify-between items-center text-xs font-bold text-[var(--color-text-secondary)]">
-              <span>Step {wizardStep} of 5</span>
-              <span>
-                {['Basic Info', 'Pricing & Thresholds', 'Variants & Stock', 'Photos & Barcode', 'Review & Save'][wizardStep - 1]}
-              </span>
-            </div>
           </div>
 
-          {/* STEP 1: BASIC INFO */}
-          {wizardStep === 1 && (
+          {/* Mobile Step Indicator */}
+          <div className="sm:hidden mt-3 space-y-1.5">
+            <div className="flex justify-between items-center text-[12px] font-semibold">
+              <span className="text-[var(--color-text-primary)]">
+                Step {wizardStep} of 5 · {stepTitlesMobile[wizardStep - 1]}
+              </span>
+              <span className="font-mono tabular-nums text-[var(--pfm-gold-text)]">
+                {Math.round((wizardStep / 5) * 100)}%
+              </span>
+            </div>
             <div
-              key="step-1"
-              className="bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] p-5 rounded-2xl space-y-4 animate-fade-in"
+              className="h-1.5 w-full rounded-full overflow-hidden"
+              style={{ backgroundColor: 'var(--pfm-step-track)' }}
             >
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
-                  Product Display Name <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={formName}
-                  onChange={(e) => {
-                    setFormName(e.target.value);
-                    if (stepErrors.name) setStepErrors((prev) => ({ ...prev, name: '' }));
-                  }}
-                  placeholder="e.g. Realme Neo 8 5G Anti-Shock Back Cover"
-                  className={`w-full bg-[var(--color-surface-card)] border rounded-xl py-2.5 px-3.5 text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 ${
-                    stepErrors.name
-                      ? 'border-rose-400 focus:ring-rose-400/20'
-                      : 'border-[var(--color-border-primary)] focus:ring-amber-400/30'
-                  }`}
-                />
-                {stepErrors.name && (
-                  <p className="text-xs font-semibold text-rose-500 mt-1">{stepErrors.name}</p>
-                )}
+              <div
+                className="h-full rounded-full transition-all duration-300"
+                style={{
+                  width: `${(wizardStep / 5) * 100}%`,
+                  backgroundColor: 'var(--pfm-gold)',
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Scrollable Middle Content */}
+        <div
+          ref={bodyScrollRef}
+          className="pfm-scroll flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 py-4 sm:py-5"
+        >
+          <form id="pfm-product-form" onSubmit={handleFormSubmit} className="space-y-4">
+            {isOffline && (
+              <div
+                className="p-3 rounded-xl text-[12.5px] font-semibold flex items-start gap-2 border"
+                style={{
+                  backgroundColor: 'var(--pfm-warning-bg)',
+                  borderColor: 'var(--pfm-warning-border)',
+                  color: 'var(--pfm-warning-text)',
+                }}
+              >
+                <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+                <span>
+                  You are offline — changes are <strong>not saved yet</strong>. Reconnect before submitting.
+                </span>
               </div>
+            )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
-                    Selling Sub-Brand <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={formSubBrand}
-                    onChange={(e) => {
-                      setFormSubBrand(e.target.value);
-                      if (stepErrors.subBrand) setStepErrors((prev) => ({ ...prev, subBrand: '' }));
-                    }}
-                    className={`w-full bg-[var(--color-surface-card)] border rounded-xl py-2.5 px-3 text-sm text-[var(--color-text-primary)] cursor-pointer ${
-                      stepErrors.subBrand
-                        ? 'border-rose-400 focus:ring-rose-400/20'
-                        : 'border-[var(--color-border-primary)]'
-                    }`}
-                  >
-                    {isLegacySatCode(formSubBrand) && (
-                      <option value="SAT" disabled>
-                        Legacy (SAT) — Assign Selling Sub-Brand
-                      </option>
-                    )}
-                    {!formSubBrand && (
-                      <option value="">-- Select Selling Sub-Brand --</option>
-                    )}
-                    {activeSellingSubBrands.map((sb) => (
-                      <option key={sb.shortCode} value={sb.shortCode}>
-                        {sb.name} ({sb.shortCode})
-                      </option>
-                    ))}
-                    {editModeProduct?.subBrand &&
-                      !isLegacySatCode(editModeProduct.subBrand) &&
-                      !activeSellingSubBrands.some(
-                        (s) => s.shortCode === normalizeSubBrandCode(editModeProduct.subBrand)
-                      ) && (
-                        <option value={normalizeSubBrandCode(editModeProduct.subBrand)}>
-                          {formatBrandBadgeMeta(editModeProduct.subBrand, subBrands, companySettings).label}
-                        </option>
-                      )}
-                  </select>
-                  {isLegacySatCode(editModeProduct?.subBrand) && (
-                    <p className="text-[11px] font-medium text-[var(--color-warning-text)] mt-1">
-                      Parent company SAT does not sell directly. Pick a selling sub-brand (existing SKU &amp; barcode stay unchanged).
-                    </p>
-                  )}
-                  {stepErrors.subBrand && (
-                    <p className="text-xs font-semibold text-rose-500 mt-1">{stepErrors.subBrand}</p>
-                  )}
+            {submitting && slowWriteWarning && (
+              <div
+                className="p-3 rounded-xl text-[12.5px] font-semibold flex items-start gap-2 border"
+                style={{
+                  backgroundColor: 'var(--pfm-warning-bg)',
+                  borderColor: 'var(--pfm-warning-border)',
+                  color: 'var(--pfm-warning-text)',
+                }}
+              >
+                <Loader2 size={15} className="shrink-0 mt-0.5 animate-spin" />
+                <span>
+                  Slow connection — <strong>not saved yet</strong>. Keep this form open and wait for confirmation.
+                </span>
+              </div>
+            )}
+
+            {formError && (
+              <div className="bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] p-3 rounded-xl text-[12.5px] font-semibold flex flex-col gap-1.5">
+                <div className="flex items-start gap-2">
+                  <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                  <span>{formError}</span>
                 </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
-                    SKU Code <span className="text-rose-500">*</span>
-                  </label>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={formSku}
-                      onChange={(e) => {
-                        setFormSku(e.target.value);
-                        setIsSkuDirty(true);
-                        if (stepErrors.sku) setStepErrors((prev) => ({ ...prev, sku: '' }));
-                      }}
-                      placeholder={`${defaultSellingSubBrand}-GEN-PRO-001`}
-                      className={`flex-1 min-w-0 bg-[var(--color-surface-card)] border rounded-xl py-2.5 px-3 text-sm font-mono uppercase text-[var(--color-text-primary)] focus:outline-none focus:ring-2 ${
-                        stepErrors.sku
-                          ? 'border-rose-400 focus:ring-rose-400/20'
-                          : 'border-[var(--color-border-primary)] focus:ring-amber-400/30'
-                      }`}
-                    />
+                {duplicateConflict?.productId && onViewExistingProduct && (
+                  <div className="pl-6">
                     <button
                       type="button"
-                      onClick={handleAutoGenerateSku}
-                      title="Auto-generate SKU"
-                      className="px-2.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold rounded-xl cursor-pointer transition-colors"
+                      onClick={() => onViewExistingProduct(duplicateConflict.productId)}
+                      className="inline-flex items-center gap-1.5 text-[12px] font-bold underline text-[var(--color-danger-text)] hover:opacity-80 cursor-pointer"
                     >
-                      <Settings size={14} />
+                      <ExternalLink size={13} />
+                      <span>
+                        View existing product
+                        {duplicateConflict.productName ? ` ("${duplicateConflict.productName}")` : ''}
+                      </span>
                     </button>
                   </div>
-                  {stepErrors.sku && (
-                    <p className="text-xs font-semibold text-rose-500 mt-1">{stepErrors.sku}</p>
+                )}
+              </div>
+            )}
+
+            {formSuccess && (
+              <div className="bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-[var(--color-success-text)] p-3 rounded-xl text-[12.5px] font-semibold flex items-center gap-2">
+                <Check size={15} className="shrink-0" />
+                <span>{formSuccess}</span>
+              </div>
+            )}
+
+            {/* STEP 1: BASIC INFO */}
+            {wizardStep === 1 && (
+              <div
+                key="step-1"
+                className={`pfm-section rounded-2xl p-4 sm:p-5 space-y-4 ${stepClass}`}
+              >
+                <div
+                  data-pfm-field="name"
+                  className={shakingField === 'name' ? 'pfm-shake' : ''}
+                >
+                  <label htmlFor="pfm-name" className="pfm-label">
+                    Product Display Name <span className="text-rose-500 dark:text-rose-400">*</span>
+                  </label>
+                  <input
+                    id="pfm-name"
+                    ref={firstFieldRef}
+                    type="text"
+                    value={formName}
+                    onChange={(e) => {
+                      setFormName(e.target.value);
+                      if (stepErrors.name) setStepErrors((prev) => ({ ...prev, name: '' }));
+                    }}
+                    placeholder="e.g. Realme Neo 8 5G Anti-Shock Back Cover"
+                    className={`pfm-input py-2.5 px-3.5 ${stepErrors.name ? 'pfm-input-error' : ''}`}
+                    aria-invalid={Boolean(stepErrors.name)}
+                  />
+                  {stepErrors.name && (
+                    <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
+                      {stepErrors.name}
+                    </p>
                   )}
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
-                      Main Category <span className="text-rose-500">*</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div
+                    data-pfm-field="subBrand"
+                    className={shakingField === 'subBrand' ? 'pfm-shake' : ''}
+                  >
+                    <label htmlFor="pfm-subbrand" className="pfm-label">
+                      Selling Sub-Brand <span className="text-rose-500 dark:text-rose-400">*</span>
                     </label>
                     <select
+                      id="pfm-subbrand"
+                      value={formSubBrand}
+                      onChange={(e) => {
+                        setFormSubBrand(e.target.value);
+                        if (stepErrors.subBrand) setStepErrors((prev) => ({ ...prev, subBrand: '' }));
+                      }}
+                      className={`pfm-input py-2.5 px-3 cursor-pointer ${stepErrors.subBrand ? 'pfm-input-error' : ''}`}
+                      aria-invalid={Boolean(stepErrors.subBrand)}
+                    >
+                      {isLegacySatCode(formSubBrand) && (
+                        <option value="SAT" disabled>
+                          Legacy (SAT) — Assign Selling Sub-Brand
+                        </option>
+                      )}
+                      {!formSubBrand && (
+                        <option value="">-- Select Selling Sub-Brand --</option>
+                      )}
+                      {activeSellingSubBrands.map((sb) => (
+                        <option key={sb.shortCode} value={sb.shortCode}>
+                          {sb.name} ({sb.shortCode})
+                        </option>
+                      ))}
+                      {editModeProduct?.subBrand &&
+                        !isLegacySatCode(editModeProduct.subBrand) &&
+                        !activeSellingSubBrands.some(
+                          (s) => s.shortCode === normalizeSubBrandCode(editModeProduct.subBrand)
+                        ) && (
+                          <option value={normalizeSubBrandCode(editModeProduct.subBrand)}>
+                            {formatBrandBadgeMeta(editModeProduct.subBrand, subBrands, companySettings).label}
+                          </option>
+                        )}
+                    </select>
+                    {isLegacySatCode(editModeProduct?.subBrand) && (
+                      <p className="text-[11.5px] font-medium mt-1" style={{ color: 'var(--pfm-warning-text)' }}>
+                        Parent company SAT does not sell directly. Pick a selling sub-brand (existing SKU &amp; barcode stay unchanged).
+                      </p>
+                    )}
+                    {stepErrors.subBrand && (
+                      <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
+                        {stepErrors.subBrand}
+                      </p>
+                    )}
+                  </div>
+
+                  <div
+                    data-pfm-field="sku"
+                    className={shakingField === 'sku' ? 'pfm-shake' : ''}
+                  >
+                    <label htmlFor="pfm-sku" className="pfm-label">
+                      SKU Code <span className="text-rose-500 dark:text-rose-400">*</span>
+                    </label>
+                    <div className="flex gap-1.5">
+                      <input
+                        id="pfm-sku"
+                        type="text"
+                        value={formSku}
+                        onChange={(e) => {
+                          setFormSku(e.target.value);
+                          setIsSkuDirty(true);
+                          if (stepErrors.sku) setStepErrors((prev) => ({ ...prev, sku: '' }));
+                        }}
+                        placeholder={`${defaultSellingSubBrand}-GEN-PRO-001`}
+                        className={`pfm-input flex-1 min-w-0 py-2.5 px-3 font-mono uppercase ${
+                          stepErrors.sku ? 'pfm-input-error' : ''
+                        }`}
+                        aria-invalid={Boolean(stepErrors.sku)}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAutoGenerateSku}
+                        title="Auto-generate SKU"
+                        aria-label="Auto-generate SKU"
+                        className="px-3 shrink-0 rounded-xl font-semibold cursor-pointer transition-colors"
+                        style={{ backgroundColor: 'var(--pfm-gold)', color: '#0f172b' }}
+                      >
+                        <Settings size={15} />
+                      </button>
+                    </div>
+                    {stepErrors.sku && (
+                      <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
+                        {stepErrors.sku}
+                      </p>
+                    )}
+                  </div>
+
+                  <div
+                    data-pfm-field="mainCategory"
+                    className={shakingField === 'mainCategory' ? 'pfm-shake' : ''}
+                  >
+                    <label htmlFor="pfm-main-cat" className="pfm-label">
+                      Main Category <span className="text-rose-500 dark:text-rose-400">*</span>
+                    </label>
+                    <select
+                      id="pfm-main-cat"
                       value={formMainCategory}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -1860,7 +2131,10 @@ export default function ProductFormModal({
                         setFormCategory(val);
                         if (stepErrors.mainCategory) setStepErrors((prev) => ({ ...prev, mainCategory: '' }));
                       }}
-                      className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2.5 px-3 text-sm text-[var(--color-text-primary)] cursor-pointer"
+                      className={`pfm-input py-2.5 px-3 cursor-pointer ${
+                        stepErrors.mainCategory ? 'pfm-input-error' : ''
+                      }`}
+                      aria-invalid={Boolean(stepErrors.mainCategory)}
                     >
                       <option value="">-- Select Main --</option>
                       {categories
@@ -1872,11 +2146,50 @@ export default function ProductFormModal({
                         ))}
                     </select>
                     {stepErrors.mainCategory && (
-                      <p className="text-xs font-semibold text-rose-500 mt-1">{stepErrors.mainCategory}</p>
+                      <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
+                        {stepErrors.mainCategory}
+                      </p>
                     )}
                   </div>
 
-                  <div>
+                  <div
+                    data-pfm-field="brand"
+                    className={shakingField === 'brand' ? 'pfm-shake' : ''}
+                  >
+                    <label htmlFor="pfm-brand" className="pfm-label">
+                      Brand {brands.length > 0 && <span className="text-rose-500 dark:text-rose-400">*</span>}
+                    </label>
+                    <select
+                      id="pfm-brand"
+                      value={formBrand}
+                      onChange={(e) => {
+                        setFormBrand(e.target.value);
+                        if (stepErrors.brand) setStepErrors((prev) => ({ ...prev, brand: '' }));
+                      }}
+                      className={`pfm-input py-2.5 px-3 cursor-pointer ${stepErrors.brand ? 'pfm-input-error' : ''}`}
+                      aria-invalid={Boolean(stepErrors.brand)}
+                    >
+                      <option value="">-- Select Brand --</option>
+                      {formBrand && !brands.some((b) => b.name === formBrand) && (
+                        <option value={formBrand}>{formBrand}</option>
+                      )}
+                      {brands.map((b) => (
+                        <option key={b.id} value={b.name}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                    {stepErrors.brand && (
+                      <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
+                        {stepErrors.brand}
+                      </p>
+                    )}
+                  </div>
+
+                  <div
+                    data-pfm-field="subCategory"
+                    className={shakingField === 'subCategory' ? 'pfm-shake' : ''}
+                  >
                     {(() => {
                       const mainParentId = categories.find(
                         (p) => p.name === formMainCategory && (p.level === 'main' || !p.level)
@@ -1886,10 +2199,11 @@ export default function ProductFormModal({
                         : [];
                       return (
                         <>
-                          <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
-                            Sub Category {availableSubCats.length > 0 && <span className="text-rose-500">*</span>}
+                          <label htmlFor="pfm-sub-cat" className="pfm-label">
+                            Sub Category {availableSubCats.length > 0 && <span className="text-rose-500 dark:text-rose-400">*</span>}
                           </label>
                           <select
+                            id="pfm-sub-cat"
                             value={formSubCategory}
                             disabled={!formMainCategory}
                             onChange={(e) => {
@@ -1897,14 +2211,17 @@ export default function ProductFormModal({
                               setFormChildCategory('');
                               if (stepErrors.subCategory) setStepErrors((prev) => ({ ...prev, subCategory: '' }));
                             }}
-                            className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2.5 px-3 text-sm text-[var(--color-text-primary)] disabled:opacity-50"
+                            className={`pfm-input py-2.5 px-3 disabled:cursor-not-allowed ${
+                              !formMainCategory ? 'pfm-input-locked' : 'cursor-pointer'
+                            } ${stepErrors.subCategory ? 'pfm-input-error' : ''}`}
+                            aria-invalid={Boolean(stepErrors.subCategory)}
                           >
                             <option value="">
                               {formMainCategory
                                 ? availableSubCats.length > 0
                                   ? '-- Select Sub --'
                                   : 'None (N/A)'
-                                : 'Select Main first'}
+                                : 'আগে Main Category বাছুন'}
                             </option>
                             {availableSubCats.map((c) => (
                               <option key={c.id} value={c.name}>
@@ -1916,11 +2233,16 @@ export default function ProductFormModal({
                       );
                     })()}
                     {stepErrors.subCategory && (
-                      <p className="text-xs font-semibold text-rose-500 mt-1">{stepErrors.subCategory}</p>
+                      <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
+                        {stepErrors.subCategory}
+                      </p>
                     )}
                   </div>
 
-                  <div>
+                  <div
+                    data-pfm-field="childCategory"
+                    className={shakingField === 'childCategory' ? 'pfm-shake' : ''}
+                  >
                     {(() => {
                       const mainParentId = categories.find(
                         (p) => p.name === formMainCategory && (p.level === 'main' || !p.level)
@@ -1933,24 +2255,28 @@ export default function ProductFormModal({
                         : [];
                       return (
                         <>
-                          <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
-                            Child Category {availableChildCats.length > 0 && <span className="text-rose-500">*</span>}
+                          <label htmlFor="pfm-child-cat" className="pfm-label">
+                            Child Category {availableChildCats.length > 0 && <span className="text-rose-500 dark:text-rose-400">*</span>}
                           </label>
                           <select
+                            id="pfm-child-cat"
                             value={formChildCategory}
                             disabled={!formSubCategory}
                             onChange={(e) => {
                               setFormChildCategory(e.target.value);
                               if (stepErrors.childCategory) setStepErrors((prev) => ({ ...prev, childCategory: '' }));
                             }}
-                            className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2.5 px-3 text-sm text-[var(--color-text-primary)] disabled:opacity-50"
+                            className={`pfm-input py-2.5 px-3 disabled:cursor-not-allowed ${
+                              !formSubCategory ? 'pfm-input-locked' : 'cursor-pointer'
+                            } ${stepErrors.childCategory ? 'pfm-input-error' : ''}`}
+                            aria-invalid={Boolean(stepErrors.childCategory)}
                           >
                             <option value="">
                               {formSubCategory
                                 ? availableChildCats.length > 0
                                   ? '-- Select Child --'
                                   : 'None (N/A)'
-                                : 'Select Sub first'}
+                                : 'আগে Sub Category বাছুন'}
                             </option>
                             {availableChildCats.map((c) => (
                               <option key={c.id} value={c.name}>
@@ -1958,1105 +2284,1097 @@ export default function ProductFormModal({
                               </option>
                             ))}
                           </select>
+                          {!formSubCategory && (
+                            <p className="text-[11.5px] text-[var(--color-text-muted)] mt-1">
+                              আগে Sub Category বাছুন
+                            </p>
+                          )}
                         </>
                       );
                     })()}
                     {stepErrors.childCategory && (
-                      <p className="text-xs font-semibold text-rose-500 mt-1">{stepErrors.childCategory}</p>
+                      <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
+                        {stepErrors.childCategory}
+                      </p>
                     )}
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
-                    Brand {brands.length > 0 && <span className="text-rose-500">*</span>}
+                  <label htmlFor="pfm-desc" className="pfm-label">
+                    Description
                   </label>
-                  <select
-                    value={formBrand}
-                    onChange={(e) => {
-                      setFormBrand(e.target.value);
-                      if (stepErrors.brand) setStepErrors((prev) => ({ ...prev, brand: '' }));
-                    }}
-                    className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2.5 px-3 text-sm text-[var(--color-text-primary)] cursor-pointer"
-                  >
-                    <option value="">-- Select Brand --</option>
-                    {formBrand && !brands.some((b) => b.name === formBrand) && (
-                      <option value={formBrand}>{formBrand}</option>
-                    )}
-                    {brands.map((b) => (
-                      <option key={b.id} value={b.name}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                  {stepErrors.brand && (
-                    <p className="text-xs font-semibold text-rose-500 mt-1">{stepErrors.brand}</p>
-                  )}
+                  <textarea
+                    id="pfm-desc"
+                    rows={2}
+                    value={formDescription}
+                    onChange={(e) => setFormDescription(e.target.value)}
+                    placeholder="Material, compatibility, key product specifications..."
+                    className="pfm-input py-2.5 px-3.5 resize-y"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="pfm-notes" className="pfm-label">
+                    Internal / Submission Notes
+                  </label>
+                  <textarea
+                    id="pfm-notes"
+                    rows={2}
+                    value={formNotes}
+                    onChange={(e) => setFormNotes(e.target.value)}
+                    placeholder="Optional supplier note, packaging detail, or reviewer context..."
+                    className="pfm-input py-2.5 px-3.5 resize-y"
+                  />
                 </div>
               </div>
+            )}
 
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
-                  Description
-                </label>
-                <textarea
-                  rows={2}
-                  value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
-                  placeholder="Material, compatibility, key product specifications..."
-                  className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3.5 text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-amber-400/30"
-                />
-              </div>
+            {/* STEP 2: PRICING & THRESHOLDS */}
+            {wizardStep === 2 && (
+              <div
+                key="step-2"
+                className={`pfm-section rounded-2xl p-4 sm:p-5 space-y-4 ${stepClass}`}
+              >
+                <div className={`grid grid-cols-1 ${hideCostFields ? '' : 'sm:grid-cols-2'} gap-3.5`}>
+                  {!hideCostFields && (
+                    <div
+                      data-pfm-field="costPrice"
+                      className={shakingField === 'costPrice' ? 'pfm-shake' : ''}
+                    >
+                      <label htmlFor="pfm-cost-price" className="pfm-label">
+                        Default Purchase Price <span className="text-rose-500 dark:text-rose-400">*</span>
+                      </label>
+                      <div className={`pfm-input-group flex rounded-xl ${stepErrors.costPrice ? 'pfm-group-error' : ''}`}>
+                        <span className="pfm-input-group-prefix inline-flex items-center rounded-l-xl px-3 text-[13.5px] font-mono font-semibold">
+                          ৳
+                        </span>
+                        <input
+                          id="pfm-cost-price"
+                          type="number"
+                          value={formCostPrice}
+                          onChange={(e) => {
+                            setFormCostPrice(e.target.value === '' ? '' : Number(e.target.value));
+                            if (stepErrors.costPrice) setStepErrors((prev) => ({ ...prev, costPrice: '' }));
+                          }}
+                          placeholder="0"
+                          className="pfm-input rounded-l-none py-2.5 px-3 font-mono tabular-nums"
+                          aria-invalid={Boolean(stepErrors.costPrice)}
+                        />
+                      </div>
+                      {stepErrors.costPrice && (
+                        <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
+                          {stepErrors.costPrice}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
-                  Internal / Submission Notes
-                </label>
-                <textarea
-                  rows={2}
-                  value={formNotes}
-                  onChange={(e) => setFormNotes(e.target.value)}
-                  placeholder="Optional supplier note, packaging detail, or reviewer context..."
-                  className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3.5 text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-amber-400/30"
-                />
-              </div>
-            </div>
-          )}
-
-          {/* STEP 2: PRICING & THRESHOLDS */}
-          {wizardStep === 2 && (
-            <div
-              key="step-2"
-              className="bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] p-5 rounded-2xl space-y-4 animate-fade-in"
-            >
-              <div className="p-3 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[11px] text-[var(--color-warning-text)]">
-                Default product-level price &amp; threshold. In Step 3, any variant can inherit these automatically or set its own custom price.
-              </div>
-              <div className={`grid ${hideCostFields ? 'grid-cols-1' : 'grid-cols-2'} gap-4`}>
-                {!hideCostFields && (
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
-                      Default Purchase Price <span className="text-rose-500">*</span>
+                  <div
+                    data-pfm-field="sellingPrice"
+                    className={shakingField === 'sellingPrice' ? 'pfm-shake' : ''}
+                  >
+                    <label htmlFor="pfm-sell-price" className="pfm-label">
+                      Default Selling Price <span className="text-rose-500 dark:text-rose-400">*</span>
                     </label>
-                    <div className="relative flex rounded-xl">
-                      <span className="inline-flex items-center rounded-l-xl border border-r-0 border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] px-3 text-[var(--color-text-muted)] text-sm font-mono font-bold">
+                    <div className={`pfm-input-group flex rounded-xl ${stepErrors.sellingPrice ? 'pfm-group-error' : ''}`}>
+                      <span className="pfm-input-group-prefix inline-flex items-center rounded-l-xl px-3 text-[13.5px] font-mono font-semibold">
                         ৳
                       </span>
                       <input
+                        id="pfm-sell-price"
                         type="number"
-                        value={formCostPrice}
+                        value={formSellingPrice}
                         onChange={(e) => {
-                          setFormCostPrice(e.target.value === '' ? '' : Number(e.target.value));
-                          if (stepErrors.costPrice) setStepErrors((prev) => ({ ...prev, costPrice: '' }));
+                          setFormSellingPrice(e.target.value === '' ? '' : Number(e.target.value));
+                          if (stepErrors.sellingPrice) setStepErrors((prev) => ({ ...prev, sellingPrice: '' }));
                         }}
-                        className="block w-full min-w-0 flex-1 rounded-r-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] py-2.5 px-3 text-sm font-mono text-[var(--color-text-primary)]"
+                        placeholder="0"
+                        className="pfm-input rounded-l-none py-2.5 px-3 font-mono font-bold tabular-nums"
+                        aria-invalid={Boolean(stepErrors.sellingPrice)}
                       />
                     </div>
-                    {stepErrors.costPrice && (
-                      <p className="text-xs font-semibold text-rose-500 mt-1">{stepErrors.costPrice}</p>
+                    {stepErrors.sellingPrice && (
+                      <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
+                        {stepErrors.sellingPrice}
+                      </p>
                     )}
                   </div>
-                )}
-
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
-                    Default Selling Price <span className="text-rose-500">*</span>
-                  </label>
-                  <div className="relative flex rounded-xl">
-                    <span className="inline-flex items-center rounded-l-xl border border-r-0 border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] px-3 text-[var(--color-text-muted)] text-sm font-mono font-bold">
-                      ৳
-                    </span>
-                    <input
-                      type="number"
-                      value={formSellingPrice}
-                      onChange={(e) => {
-                        setFormSellingPrice(e.target.value === '' ? '' : Number(e.target.value));
-                        if (stepErrors.sellingPrice) setStepErrors((prev) => ({ ...prev, sellingPrice: '' }));
-                      }}
-                      className="block w-full min-w-0 flex-1 rounded-r-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] py-2.5 px-3 text-sm font-mono font-bold text-[var(--color-text-primary)]"
-                    />
-                  </div>
-                  {stepErrors.sellingPrice && (
-                    <p className="text-xs font-semibold text-rose-500 mt-1">{stepErrors.sellingPrice}</p>
-                  )}
                 </div>
-              </div>
 
-              {!hideCostFields && Number(formSellingPrice) > 0 && (
-                <div className="p-3.5 bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl space-y-2">
-                  <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="text-[var(--color-text-muted)]">Calculated Profit:</span>
+                {!hideCostFields && Number(formSellingPrice) > 0 && (
+                  <div className="pfm-card rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[13px]">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[var(--color-text-muted)] font-medium">Profit:</span>
+                      <span
+                        className={`font-mono font-bold tabular-nums ${
+                          profitValue >= 0 ? 'text-[var(--color-success-text)]' : 'text-[var(--color-danger-text)]'
+                        }`}
+                      >
+                        ৳{profitValue.toLocaleString()}
+                      </span>
+                    </div>
                     <span
-                      className={`font-mono text-sm ${
-                        profitValue >= 0 ? 'text-[var(--color-success-text)]' : 'text-[var(--color-danger-text)]'
-                      }`}
-                    >
-                      ৳{profitValue.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs font-bold border-t border-[var(--color-border-subtle)] pt-2">
-                    <span className="text-[var(--color-text-muted)]">Profit Margin:</span>
-                    <span
-                      className={`px-2 py-0.5 rounded-md font-mono ${
+                      className={`px-2.5 py-0.5 rounded-lg font-mono text-[12px] font-bold tabular-nums ${
                         marginPercent > 0
-                          ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)]'
+                          ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)]'
                           : marginPercent < 0
-                          ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]'
-                          : 'bg-[var(--color-surface-muted)] text-[var(--color-text-primary)]'
+                          ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)]'
+                          : 'bg-[var(--pfm-card-bg)] text-[var(--color-text-primary)] border border-[var(--pfm-card-border)]'
                       }`}
                     >
                       {marginPercent}% {marginPercent > 0 ? 'Margin' : marginPercent < 0 ? 'Loss' : 'Break-even'}
                     </span>
                   </div>
-                </div>
-              )}
-
-              {canManageViewerPrices && (
-                <div
-                  className="p-4 rounded-xl border space-y-3"
-                  style={{
-                    backgroundColor: 'var(--color-surface-card)',
-                    borderColor: 'rgba(212, 175, 55, 0.32)',
-                  }}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span
-                      className="text-xs font-bold uppercase tracking-wider"
-                      style={{ color: 'var(--color-gold-accent)' }}
-                    >
-                      Viewer (Mobile Sales) Pricing
-                    </span>
-                    <span className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
-                      ফাঁকা রাখলে Viewer অ্যাপে &ldquo;দাম সেট হয়নি&rdquo; দেখাবে
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
-                        First Price (শুরুর বিক্রয়মূল্য)
-                      </label>
-                      <div className="relative flex rounded-xl">
-                        <span className="inline-flex items-center rounded-l-xl border border-r-0 border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] px-3 text-[var(--color-text-muted)] text-sm font-mono font-bold">
-                          ৳
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={formFirstPrice}
-                          onChange={(e) => {
-                            setFormFirstPrice(e.target.value === '' ? '' : Number(e.target.value));
-                            if (stepErrors.firstPrice || stepErrors.lastPrice) {
-                              setStepErrors((prev) => ({ ...prev, firstPrice: '', lastPrice: '' }));
-                            }
-                          }}
-                          placeholder="Optional"
-                          className="block w-full min-w-0 flex-1 rounded-r-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] py-2.5 px-3 text-sm font-mono tabular-nums text-[var(--color-text-primary)]"
-                        />
-                      </div>
-                      {stepErrors.firstPrice && (
-                        <p className="text-xs font-semibold text-rose-500 mt-1">{stepErrors.firstPrice}</p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
-                        Last Price (সর্বনিম্ন বিক্রয়মূল্য)
-                      </label>
-                      <div className="relative flex rounded-xl">
-                        <span className="inline-flex items-center rounded-l-xl border border-r-0 border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] px-3 text-[var(--color-text-muted)] text-sm font-mono font-bold">
-                          ৳
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={formLastPrice}
-                          onChange={(e) => {
-                            setFormLastPrice(e.target.value === '' ? '' : Number(e.target.value));
-                            if (stepErrors.lastPrice) {
-                              setStepErrors((prev) => ({ ...prev, lastPrice: '' }));
-                            }
-                          }}
-                          placeholder="Optional"
-                          className="block w-full min-w-0 flex-1 rounded-r-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] py-2.5 px-3 text-sm font-mono tabular-nums text-[var(--color-text-primary)]"
-                        />
-                      </div>
-                      {stepErrors.lastPrice && (
-                        <p className="text-xs font-semibold text-rose-500 mt-1">{stepErrors.lastPrice}</p>
-                      )}
-                    </div>
-                  </div>
-                  <p className="text-[11px] font-medium" style={{ color: 'var(--color-warning-text)' }}>
-                    Last Price-এর নিচে Viewer অ্যাপে বিক্রি হবে না
-                  </p>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-1">
-                  Default Reorder Alert Threshold (Units)
-                </label>
-                <input
-                  type="number"
-                  value={formReorderThreshold}
-                  onChange={(e) => {
-                    setFormReorderThreshold(e.target.value === '' ? '' : Number(e.target.value));
-                    if (stepErrors.reorderThreshold) setStepErrors((prev) => ({ ...prev, reorderThreshold: '' }));
-                  }}
-                  className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl py-2.5 px-3.5 text-sm font-mono text-[var(--color-text-primary)]"
-                />
-                {stepErrors.reorderThreshold && (
-                  <p className="text-xs font-semibold text-rose-500 mt-1">{stepErrors.reorderThreshold}</p>
                 )}
-              </div>
-            </div>
-          )}
 
-          {/* STEP 3: VARIANTS & STOCK */}
-          {wizardStep === 3 && (
-            <div
-              key="step-3"
-              className="bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] p-4 sm:p-5 rounded-2xl space-y-4 animate-fade-in"
-            >
-              <div className="flex flex-wrap justify-between items-center gap-2 border-b border-[var(--color-border-primary)] pb-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-black text-[var(--color-text-primary)]">
-                      Variants &amp; Per-Variant Pricing ({formVariants.filter((v) => !v.inactive).length})
+                {canManageViewerPrices && (
+                  <div className="pfm-viewer-card rounded-xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="size-7 rounded-lg flex items-center justify-center shrink-0"
+                          style={{ backgroundColor: 'var(--pfm-gold-soft)', color: 'var(--pfm-gold-text)' }}
+                        >
+                          <Smartphone size={14} />
+                        </span>
+                        <div>
+                          <h4 className="text-[13px] font-bold text-[var(--color-text-primary)]">
+                            Viewer (Mobile Sales) Pricing
+                          </h4>
+                          <p className="text-[11.5px] text-[var(--color-text-muted)]">
+                            ফাঁকা রাখলে Viewer অ্যাপে &ldquo;দাম সেট হয়নি&rdquo; দেখাবে
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div
+                        data-pfm-field="firstPrice"
+                        className={shakingField === 'firstPrice' ? 'pfm-shake' : ''}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <label htmlFor="pfm-first-price" className="text-[12px] font-semibold text-[var(--color-text-secondary)]">
+                            First Price (শুরুর দাম)
+                          </label>
+                          {viewerPriceFeedback.firstPriceMargin !== null && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[11px] font-mono font-bold tabular-nums ${
+                                viewerPriceFeedback.firstPriceMargin >= 0
+                                  ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)]'
+                                  : 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]'
+                              }`}
+                            >
+                              {viewerPriceFeedback.firstPriceMargin}%
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          className={`pfm-input-group flex rounded-xl ${
+                            stepErrors.firstPrice || viewerPriceFeedback.firstPriceError ? 'pfm-group-error' : ''
+                          }`}
+                        >
+                          <span className="pfm-input-group-prefix inline-flex items-center rounded-l-xl px-3 text-[13.5px] font-mono font-semibold">
+                            ৳
+                          </span>
+                          <input
+                            id="pfm-first-price"
+                            type="number"
+                            min={0}
+                            value={formFirstPrice}
+                            onChange={(e) => {
+                              setFormFirstPrice(e.target.value === '' ? '' : Number(e.target.value));
+                              if (stepErrors.firstPrice || stepErrors.lastPrice) {
+                                setStepErrors((prev) => ({ ...prev, firstPrice: '', lastPrice: '' }));
+                              }
+                            }}
+                            placeholder="ঐচ্ছিক"
+                            className="pfm-input rounded-l-none py-2.5 px-3 font-mono tabular-nums"
+                            aria-invalid={Boolean(stepErrors.firstPrice || viewerPriceFeedback.firstPriceError)}
+                          />
+                        </div>
+                        {(stepErrors.firstPrice || viewerPriceFeedback.firstPriceError) && (
+                          <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
+                            {stepErrors.firstPrice || viewerPriceFeedback.firstPriceError}
+                          </p>
+                        )}
+                      </div>
+
+                      <div
+                        data-pfm-field="lastPrice"
+                        className={shakingField === 'lastPrice' ? 'pfm-shake' : ''}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <label htmlFor="pfm-last-price" className="text-[12px] font-semibold text-[var(--color-text-secondary)]">
+                            Last Price (সর্বনিম্ন দাম)
+                          </label>
+                          {viewerPriceFeedback.lastPriceMargin !== null && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[11px] font-mono font-bold tabular-nums ${
+                                viewerPriceFeedback.lastPriceMargin >= 0
+                                  ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)]'
+                                  : 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]'
+                              }`}
+                            >
+                              {viewerPriceFeedback.lastPriceMargin}%
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          className={`pfm-input-group flex rounded-xl ${
+                            stepErrors.lastPrice || viewerPriceFeedback.lastPriceError ? 'pfm-group-error' : ''
+                          }`}
+                        >
+                          <span className="pfm-input-group-prefix inline-flex items-center rounded-l-xl px-3 text-[13.5px] font-mono font-semibold">
+                            ৳
+                          </span>
+                          <input
+                            id="pfm-last-price"
+                            type="number"
+                            min={0}
+                            value={formLastPrice}
+                            onChange={(e) => {
+                              setFormLastPrice(e.target.value === '' ? '' : Number(e.target.value));
+                              if (stepErrors.lastPrice) {
+                                setStepErrors((prev) => ({ ...prev, lastPrice: '' }));
+                              }
+                            }}
+                            placeholder="ঐচ্ছিক"
+                            className="pfm-input rounded-l-none py-2.5 px-3 font-mono tabular-nums"
+                            aria-invalid={Boolean(stepErrors.lastPrice || viewerPriceFeedback.lastPriceError)}
+                          />
+                        </div>
+                        {(stepErrors.lastPrice || viewerPriceFeedback.lastPriceError) && (
+                          <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
+                            {stepErrors.lastPrice || viewerPriceFeedback.lastPriceError}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {viewerPriceFeedback.belowCostWarning && (
+                      <div
+                        role="status"
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg border text-[12px] font-semibold"
+                        style={{
+                          backgroundColor: 'var(--pfm-warning-bg)',
+                          borderColor: 'var(--pfm-warning-border)',
+                          color: 'var(--pfm-warning-text)',
+                        }}
+                      >
+                        <AlertTriangle size={14} className="shrink-0" />
+                        <span>{viewerPriceFeedback.belowCostMessage}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div
+                  data-pfm-field="reorderThreshold"
+                  className={`max-w-[260px] ${shakingField === 'reorderThreshold' ? 'pfm-shake' : ''}`}
+                >
+                  <label htmlFor="pfm-reorder" className="pfm-label">
+                    Default Reorder Alert Threshold (Units)
+                  </label>
+                  <input
+                    id="pfm-reorder"
+                    type="number"
+                    value={formReorderThreshold}
+                    onChange={(e) => {
+                      setFormReorderThreshold(e.target.value === '' ? '' : Number(e.target.value));
+                      if (stepErrors.reorderThreshold) setStepErrors((prev) => ({ ...prev, reorderThreshold: '' }));
+                    }}
+                    className={`pfm-input py-2.5 px-3.5 font-mono tabular-nums ${
+                      stepErrors.reorderThreshold ? 'pfm-input-error' : ''
+                    }`}
+                  />
+                  {stepErrors.reorderThreshold && (
+                    <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
+                      {stepErrors.reorderThreshold}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* STEP 3: VARIANTS & STOCK */}
+            {wizardStep === 3 && (
+              <div
+                key="step-3"
+                className={`pfm-section rounded-2xl p-4 sm:p-5 space-y-4 ${stepClass}`}
+              >
+                <div className="flex flex-wrap justify-between items-center gap-2 border-b border-[var(--pfm-card-border)] pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="text-[14px] font-bold text-[var(--color-text-primary)]">
+                      Variants ({formVariants.filter((v) => !v.inactive).length})
                     </h3>
                     {onOpenAttributeManagement && (
                       <button
                         type="button"
                         onClick={onOpenAttributeManagement}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--color-warning-text)] hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1 text-[12px] font-semibold hover:underline cursor-pointer"
+                        style={{ color: 'var(--pfm-gold-text)' }}
                       >
-                        Manage <ExternalLink size={11} />
+                        Manage Attributes <ExternalLink size={12} />
                       </button>
                     )}
                   </div>
-                  <p className="text-xs text-[var(--color-text-muted)]">
-                    Type to search or add new colors/models inline. Set per-variant prices or inherit defaults.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowCombGenerator((prev) => !prev)}
-                    className={`text-xs font-bold px-2.5 py-1.5 rounded-lg flex items-center gap-1 border cursor-pointer transition-colors ${
-                      showCombGenerator
-                        ? 'bg-gold-500 text-dark-bg border-gold-500 shadow-sm shadow-gold-500/20'
-                        : 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] border-[var(--color-border-primary)] hover:border-gold-500/60'
-                    }`}
-                  >
-                    <Grid size={12} /> Generate Combinations
-                  </button>
-                  <button
-                    type="button"
-                    onClick={addVariantField}
-                    disabled={formVariants.length >= MAX_VARIANTS_PER_PRODUCT}
-                    className="text-xs font-bold text-dark-bg bg-gold-500 hover:bg-[var(--color-app-gold-hover)] px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    <Plus size={12} /> Add Variant
-                  </button>
-                </div>
-              </div>
-
-              {/* Generate Combinations Panel */}
-              {showCombGenerator && (
-                <div className="p-3.5 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-warning-border)] space-y-3 shadow-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-black uppercase tracking-wider text-[var(--color-warning-text)]">
-                      Combination Generator
-                    </span>
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setShowCombGenerator(false)}
-                      className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
+                      onClick={() => setShowCombGenerator((prev) => !prev)}
+                      className="text-[12px] font-semibold px-3 py-1.5 rounded-xl flex items-center gap-1.5 border cursor-pointer transition-colors"
+                      style={
+                        showCombGenerator
+                          ? { backgroundColor: 'var(--pfm-gold)', color: '#0f172b', borderColor: 'var(--pfm-gold)' }
+                          : {
+                              backgroundColor: 'var(--pfm-card-elevated-bg)',
+                              color: 'var(--color-text-primary)',
+                              borderColor: 'var(--pfm-card-border)',
+                            }
+                      }
                     >
-                      <X size={14} />
+                      <Grid size={13} /> Combinations
+                    </button>
+                    <button
+                      type="button"
+                      onClick={addVariantField}
+                      disabled={formVariants.length >= MAX_VARIANTS_PER_PRODUCT}
+                      className="text-[12px] font-bold px-3 py-1.5 rounded-xl flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      style={{ backgroundColor: 'var(--pfm-gold)', color: '#0f172b' }}
+                    >
+                      <Plus size={13} /> Add Variant
                     </button>
                   </div>
+                </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <span className="block text-[10px] font-bold uppercase text-[var(--color-text-muted)] mb-1.5">
-                        Select Colors ({selectedCombColors.length})
+                {/* Generate Combinations Panel */}
+                {showCombGenerator && (
+                  <div
+                    className="pfm-card p-3.5 rounded-xl space-y-3"
+                    style={{ borderColor: 'var(--pfm-gold-border)' }}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[12px] font-bold" style={{ color: 'var(--pfm-gold-text)' }}>
+                        Combination Generator
                       </span>
-                      <div className="max-h-32 overflow-y-auto flex flex-wrap gap-1.5 p-2 rounded-lg bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)]">
-                        {Array.from(
-                          new Map(
-                            [
-                              { id: 'builtin-default', name: 'Default' },
-                              ...productColors,
-                            ].map((c) => [normalizeAttributeCompareKey(c.name), c])
-                          ).values()
-                        ).map((c) => {
-                          const checked = selectedCombColors.some(
-                            (sc) => normalizeAttributeCompareKey(sc) === normalizeAttributeCompareKey(c.name)
-                          );
-                          return (
-                            <button
-                              key={c.id}
-                              type="button"
-                              onClick={() =>
-                                setSelectedCombColors((prev) =>
+                      <button
+                        type="button"
+                        onClick={() => setShowCombGenerator(false)}
+                        className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
+                      >
+                        <X size={15} />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <span className="block text-[11.5px] font-semibold text-[var(--color-text-secondary)] mb-1.5">
+                          Colors ({selectedCombColors.length})
+                        </span>
+                        <div className="pfm-scroll max-h-28 overflow-y-auto flex flex-wrap gap-1.5 p-2 rounded-xl border border-[var(--pfm-card-border)] bg-[var(--pfm-input-bg)]">
+                          {Array.from(
+                            new Map(
+                              [
+                                { id: 'builtin-default', name: 'Default' },
+                                ...productColors,
+                              ].map((c) => [normalizeAttributeCompareKey(c.name), c])
+                            ).values()
+                          ).map((c) => {
+                            const checked = selectedCombColors.some(
+                              (sc) => normalizeAttributeCompareKey(sc) === normalizeAttributeCompareKey(c.name)
+                            );
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedCombColors((prev) =>
+                                    checked
+                                      ? prev.filter(
+                                          (x) => normalizeAttributeCompareKey(x) !== normalizeAttributeCompareKey(c.name)
+                                        )
+                                      : [...prev, c.name]
+                                  )
+                                }
+                                className="px-2 py-1 rounded-lg text-[11.5px] font-semibold border cursor-pointer transition-colors"
+                                style={
                                   checked
-                                    ? prev.filter(
-                                        (x) => normalizeAttributeCompareKey(x) !== normalizeAttributeCompareKey(c.name)
-                                      )
-                                    : [...prev, c.name]
-                                )
-                              }
-                              className={`px-2 py-1 rounded-md text-[11px] font-semibold border cursor-pointer transition-colors ${
-                                checked
-                                  ? 'bg-gold-500 text-dark-bg border-amber-500'
-                                  : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)]'
-                              }`}
-                            >
-                              {c.name}
-                            </button>
-                          );
-                        })}
+                                    ? { backgroundColor: 'var(--pfm-gold)', color: '#0f172b', borderColor: 'var(--pfm-gold)' }
+                                    : {
+                                        backgroundColor: 'var(--pfm-card-bg)',
+                                        color: 'var(--color-text-secondary)',
+                                        borderColor: 'var(--pfm-card-border)',
+                                      }
+                                }
+                              >
+                                {c.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="block text-[11.5px] font-semibold text-[var(--color-text-secondary)] mb-1.5">
+                          Models / Sizes ({selectedCombModels.length})
+                        </span>
+                        <div className="pfm-scroll max-h-28 overflow-y-auto flex flex-wrap gap-1.5 p-2 rounded-xl border border-[var(--pfm-card-border)] bg-[var(--pfm-input-bg)]">
+                          {Array.from(
+                            new Map(
+                              [
+                                { id: 'builtin-std', name: 'Standard' },
+                                ...productModels,
+                              ].map((m) => [normalizeAttributeCompareKey(m.name), m])
+                            ).values()
+                          ).map((m) => {
+                            const checked = selectedCombModels.some(
+                              (sm) => normalizeAttributeCompareKey(sm) === normalizeAttributeCompareKey(m.name)
+                            );
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedCombModels((prev) =>
+                                    checked
+                                      ? prev.filter(
+                                          (x) => normalizeAttributeCompareKey(x) !== normalizeAttributeCompareKey(m.name)
+                                        )
+                                      : [...prev, m.name]
+                                  )
+                                }
+                                className="px-2 py-1 rounded-lg text-[11.5px] font-semibold border cursor-pointer transition-colors"
+                                style={
+                                  checked
+                                    ? { backgroundColor: 'var(--pfm-gold)', color: '#0f172b', borderColor: 'var(--pfm-gold)' }
+                                    : {
+                                        backgroundColor: 'var(--pfm-card-bg)',
+                                        color: 'var(--color-text-secondary)',
+                                        borderColor: 'var(--pfm-card-border)',
+                                      }
+                                }
+                              >
+                                {m.name}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
 
-                    <div>
-                      <span className="block text-[10px] font-bold uppercase text-[var(--color-text-muted)] mb-1.5">
-                        Select Models / Sizes ({selectedCombModels.length})
-                      </span>
-                      <div className="max-h-32 overflow-y-auto flex flex-wrap gap-1.5 p-2 rounded-lg bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)]">
-                        {Array.from(
-                          new Map(
-                            [
-                              { id: 'builtin-std', name: 'Standard' },
-                              ...productModels,
-                            ].map((m) => [normalizeAttributeCompareKey(m.name), m])
-                          ).values()
-                        ).map((m) => {
-                          const checked = selectedCombModels.some(
-                            (sm) => normalizeAttributeCompareKey(sm) === normalizeAttributeCompareKey(m.name)
-                          );
-                          return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() =>
-                                setSelectedCombModels((prev) =>
-                                  checked
-                                    ? prev.filter(
-                                        (x) => normalizeAttributeCompareKey(x) !== normalizeAttributeCompareKey(m.name)
-                                      )
-                                    : [...prev, m.name]
-                                )
-                              }
-                              className={`px-2 py-1 rounded-md text-[11px] font-semibold border cursor-pointer transition-colors ${
-                                checked
-                                  ? 'bg-gold-500 text-dark-bg border-amber-500'
-                                  : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)]'
-                              }`}
-                            >
-                              {m.name}
-                            </button>
-                          );
-                        })}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end">
+                      <div>
+                        <label className="text-[11.5px] font-semibold text-[var(--color-text-secondary)] block mb-1">
+                          Default Qty
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={combDefaultStock}
+                          onChange={(e) => setCombDefaultStock(Math.max(0, Number(e.target.value) || 0))}
+                          className="pfm-input py-1.5 px-2.5 text-[12.5px] font-mono tabular-nums"
+                        />
                       </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
-                    <div>
-                      <label className="text-[10px] font-bold uppercase text-[var(--color-text-muted)] block">
-                        Default Qty
+                      <label className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--color-text-primary)] cursor-pointer pb-2">
+                        <input
+                          type="checkbox"
+                          checked={combUseProductPrice}
+                          onChange={(e) => setCombUseProductPrice(e.target.checked)}
+                          className="rounded border-[var(--pfm-input-border)] accent-[#d4af37]"
+                        />
+                        Use product price
                       </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={combDefaultStock}
-                        onChange={(e) => setCombDefaultStock(Math.max(0, Number(e.target.value) || 0))}
-                        className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg py-1.5 px-2.5 text-xs font-mono"
-                      />
-                    </div>
-                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-text-primary)] cursor-pointer pb-1.5">
-                      <input
-                        type="checkbox"
-                        checked={combUseProductPrice}
-                        onChange={(e) => setCombUseProductPrice(e.target.checked)}
-                        className="rounded border-[var(--color-border-primary)]"
-                      />
-                      Use product price
-                    </label>
-                    {!combUseProductPrice && (
-                      <>
-                        {!hideCostFields && (
+                      {!combUseProductPrice && (
+                        <>
+                          {!hideCostFields && (
+                            <div>
+                              <label className="text-[11.5px] font-semibold text-[var(--color-text-secondary)] block mb-1">
+                                Cost (৳)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                placeholder={String(formCostPrice || 0)}
+                                value={combCustomCostPrice}
+                                onChange={(e) => setCombCustomCostPrice(e.target.value)}
+                                className="pfm-input py-1.5 px-2.5 text-[12.5px] font-mono tabular-nums"
+                              />
+                            </div>
+                          )}
                           <div>
-                            <label className="text-[10px] font-bold uppercase text-[var(--color-text-muted)] block">
-                              Cost (৳)
+                            <label className="text-[11.5px] font-semibold text-[var(--color-text-secondary)] block mb-1">
+                              Sell (৳)
                             </label>
                             <input
                               type="number"
                               min={0}
-                              placeholder={String(formCostPrice || 0)}
-                              value={combCustomCostPrice}
-                              onChange={(e) => setCombCustomCostPrice(e.target.value)}
-                              className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg py-1.5 px-2 text-xs font-mono"
+                              placeholder={String(formSellingPrice || 0)}
+                              value={combCustomSellPrice}
+                              onChange={(e) => setCombCustomSellPrice(e.target.value)}
+                              className="pfm-input py-1.5 px-2.5 text-[12.5px] font-mono tabular-nums"
                             />
                           </div>
-                        )}
-                        <div>
-                          <label className="text-[10px] font-bold uppercase text-[var(--color-text-muted)] block">
-                            Sell (৳)
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-[12px] text-[var(--color-text-muted)]">
+                        Up to <strong className="text-[var(--color-text-primary)] tabular-nums">{selectedCombColors.length * selectedCombModels.length}</strong> combinations (max {MAX_VARIANTS_PER_PRODUCT}).
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleGenerateCombinations}
+                        className="px-3 py-1.5 font-bold rounded-xl text-[12px] cursor-pointer"
+                        style={{ backgroundColor: 'var(--pfm-gold)', color: '#0f172b' }}
+                      >
+                        Generate ({selectedCombColors.length * selectedCombModels.length})
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Bulk Quick Apply Strip (shows when >= 2 active variants) */}
+                {formVariants.filter((v) => !v.inactive).length >= 2 && (
+                  <div className="pfm-card p-3 rounded-xl grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="flex items-end gap-1.5">
+                      {!hideCostFields && (
+                        <div className="flex-1 min-w-0">
+                          <label className="text-[11px] font-semibold text-[var(--color-text-secondary)] block mb-1">
+                            Cost (৳)
                           </label>
                           <input
                             type="number"
                             min={0}
-                            placeholder={String(formSellingPrice || 0)}
-                            value={combCustomSellPrice}
-                            onChange={(e) => setCombCustomSellPrice(e.target.value)}
-                            className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg py-1.5 px-2 text-xs font-mono"
+                            placeholder="All"
+                            value={bulkApplyCostPrice}
+                            onChange={(e) => setBulkApplyCostPrice(e.target.value)}
+                            className="pfm-input py-1.5 px-2.5 text-[12px] font-mono tabular-nums"
                           />
                         </div>
-                      </>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1">
-                    <span className="text-[11px] text-[var(--color-text-muted)] font-medium">
-                      Will generate up to{' '}
-                      <strong className="text-[var(--color-text-primary)]">
-                        {selectedCombColors.length * selectedCombModels.length}
-                      </strong>{' '}
-                      combinations (max {MAX_VARIANTS_PER_PRODUCT} total).
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleGenerateCombinations}
-                      className="px-3 py-1.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold rounded-lg text-xs cursor-pointer"
-                    >
-                      Generate ({selectedCombColors.length * selectedCombModels.length})
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Bulk Quick Apply Strip (shows when >= 2 active variants) */}
-              {formVariants.filter((v) => !v.inactive).length >= 2 && (
-                <div className="p-3 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  <div className="flex items-end gap-1.5">
-                    {!hideCostFields && (
+                      )}
                       <div className="flex-1 min-w-0">
-                        <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase block">
-                          Cost (৳)
+                        <label className="text-[11px] font-semibold text-[var(--color-text-secondary)] block mb-1">
+                          Sell (৳)
                         </label>
                         <input
                           type="number"
                           min={0}
                           placeholder="All"
-                          value={bulkApplyCostPrice}
-                          onChange={(e) => setBulkApplyCostPrice(e.target.value)}
-                          className="mt-0.5 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg py-1.5 px-2 text-xs font-mono"
+                          value={bulkApplySellPrice}
+                          onChange={(e) => setBulkApplySellPrice(e.target.value)}
+                          className="pfm-input py-1.5 px-2.5 text-[12px] font-mono tabular-nums"
                         />
                       </div>
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase block">
-                        Sell (৳)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        placeholder="All"
-                        value={bulkApplySellPrice}
-                        onChange={(e) => setBulkApplySellPrice(e.target.value)}
-                        className="mt-0.5 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg py-1.5 px-2 text-xs font-mono"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleBulkApplyPriceToAll}
-                      className="px-2.5 py-1.5 rounded-lg bg-gold-500 text-dark-bg font-bold text-[11px] hover:bg-[var(--color-app-gold-hover)] shrink-0 cursor-pointer"
-                    >
-                      Apply price to all
-                    </button>
-                  </div>
-
-                  <div className="flex items-end gap-1.5">
-                    <div className="flex-1 min-w-0">
-                      <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase block">
-                        Stock Qty
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        placeholder="Qty for all"
-                        value={bulkApplyQty}
-                        onChange={(e) => setBulkApplyQty(e.target.value)}
-                        className="mt-0.5 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg py-1.5 px-2 text-xs font-mono"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleBulkApplyQuantityToAll}
-                      className="px-2.5 py-1.5 rounded-lg bg-gold-500 text-dark-bg font-bold text-[11px] hover:bg-[var(--color-app-gold-hover)] shrink-0 cursor-pointer"
-                    >
-                      Apply quantity to all
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {stepErrors.variants && (
-                <p className="text-xs font-bold text-[var(--color-danger-text)] bg-[var(--color-danger-bg)] p-3 rounded-xl">
-                  {stepErrors.variants}
-                </p>
-              )}
-
-              <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
-                {formVariants.map((variant, index) => {
-                  const isArchivedVariant = Boolean(variant.inactive);
-                  const inheritsProductPrice = variant.sameAsProductPrice !== false;
-                  const effectiveSell = inheritsProductPrice
-                    ? Number(formSellingPrice || 0)
-                    : Number(variant.sellingPrice ?? formSellingPrice ?? 0);
-                  const effectiveCost = inheritsProductPrice
-                    ? Number(formCostPrice || 0)
-                    : Number(variant.costPrice ?? formCostPrice ?? 0);
-                  const { profit: vProfit, marginPercent: vMargin, isLoss } =
-                    computeVariantProfitMargin(effectiveSell, effectiveCost);
-
-                  if (isArchivedVariant) {
-                    return (
-                      <div
-                        key={variant.id}
-                        className="p-3 bg-[var(--color-surface-muted)] rounded-xl border border-dashed border-[var(--color-border-primary)] flex items-center justify-between gap-2 opacity-80"
+                      <button
+                        type="button"
+                        onClick={handleBulkApplyPriceToAll}
+                        className="px-2.5 py-2 rounded-xl font-bold text-[11.5px] shrink-0 cursor-pointer"
+                        style={{ backgroundColor: 'var(--pfm-gold)', color: '#0f172b' }}
                       >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-text-secondary)]">
-                            <Archive size={13} className="text-[var(--color-text-muted)] shrink-0" />
-                            <span className="truncate">
-                              {variant.color} / {variant.model}
-                              {variant.variantNote ? ` (${variant.variantNote})` : ''}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded bg-[var(--color-surface-card-hover)] text-[10px] font-bold uppercase text-[var(--color-text-muted)]">
-                              Archived
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-[var(--color-text-muted)] mt-0.5">
-                            Hidden from new orders while preserving historical reports.
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => reactivateVariant(variant.id)}
-                          className="px-2.5 py-1 rounded-lg bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[11px] font-bold text-[var(--color-text-primary)] hover:border-amber-400 flex items-center gap-1 cursor-pointer shrink-0"
-                        >
-                          <RotateCcw size={11} /> Reactivate
-                        </button>
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <div
-                      key={variant.id}
-                      className={`p-3.5 bg-[var(--color-surface-card)] rounded-xl border space-y-3 ${
-                        stepErrors[`variant-dup-${variant.id}`]
-                          ? 'border-rose-400 ring-2 ring-rose-400/20'
-                          : 'border-[var(--color-border-primary)]'
-                      }`}
-                    >
-                      <div className="flex flex-wrap justify-between items-center gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-black text-[var(--color-text-secondary)] uppercase tracking-wider">
-                            Variant #{index + 1}
-                          </span>
-                          {variant.variantSku && (
-                            <span className="px-1.5 py-0.5 rounded bg-[var(--color-surface-muted)] text-[10px] font-mono text-[var(--color-text-secondary)]">
-                              {variant.variantSku}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-text-secondary)] cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={inheritsProductPrice}
-                              onChange={(e) => {
-                                const useSame = e.target.checked;
-                                updateVariantFields(variant.id, {
-                                  sameAsProductPrice: useSame,
-                                  sellingPrice: Number(formSellingPrice || 0),
-                                  costPrice: Number(formCostPrice || 0),
-                                });
-                              }}
-                              className="rounded border-[var(--color-border-primary)]"
-                            />
-                            Same price as product
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => duplicateVariantField(variant)}
-                            title="Duplicate Variant"
-                            className="p-1 text-[var(--color-text-muted)] hover:text-amber-500 cursor-pointer"
-                          >
-                            <Copy size={14} />
-                          </button>
-                          {formVariants.filter((v) => !v.inactive).length > 1 && (
-                            <button
-                              type="button"
-                              disabled={checkingVariantId === variant.id}
-                              onClick={() => void handleRequestRemoveVariant(variant)}
-                              className="p-1 text-[var(--color-text-muted)] hover:text-rose-500 cursor-pointer disabled:opacity-40"
-                              title="Remove or Archive Variant"
-                            >
-                              {checkingVariantId === variant.id ? (
-                                <Loader2 size={14} className="animate-spin" />
-                              ) : (
-                                <Trash2 size={14} />
-                              )}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
-                            Color / Finish <span className="text-rose-500">*</span>
-                          </label>
-                          <AttributeCombobox
-                            value={variant.color}
-                            options={productColors}
-                            builtinDefault="Default"
-                            placeholder="Select or add color..."
-                            searchPlaceholder="Search or + Add color..."
-                            hasError={Boolean(stepErrors[`variant-color-${variant.id}`])}
-                            onChange={(val) => {
-                              updateVariantFields(variant.id, { color: val });
-                              setStepErrors((prev) => ({
-                                ...prev,
-                                [`variant-color-${variant.id}`]: '',
-                                [`variant-dup-${variant.id}`]: '',
-                                variants: '',
-                              }));
-                            }}
-                            onCreateNew={handleAddCustomColor}
-                          />
-                          {stepErrors[`variant-color-${variant.id}`] && (
-                            <p className="text-[11px] font-semibold text-rose-500 mt-1">
-                              {stepErrors[`variant-color-${variant.id}`]}
-                            </p>
-                          )}
-                        </div>
-
-                        <div>
-                          <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
-                            Model / Size <span className="text-rose-500">*</span>
-                          </label>
-                          <AttributeCombobox
-                            value={variant.model}
-                            options={productModels}
-                            builtinDefault="Standard"
-                            placeholder="Select or add model..."
-                            searchPlaceholder="Search or + Add model..."
-                            hasError={Boolean(stepErrors[`variant-model-${variant.id}`])}
-                            onChange={(val) => {
-                              updateVariantFields(variant.id, { model: val });
-                              setStepErrors((prev) => ({
-                                ...prev,
-                                [`variant-model-${variant.id}`]: '',
-                                [`variant-dup-${variant.id}`]: '',
-                                variants: '',
-                              }));
-                            }}
-                            onCreateNew={handleAddCustomSize}
-                          />
-                          {stepErrors[`variant-model-${variant.id}`] && (
-                            <p className="text-[11px] font-semibold text-rose-500 mt-1">
-                              {stepErrors[`variant-model-${variant.id}`]}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
-                            Variant Note (Optional)
-                          </label>
-                          <input
-                            type="text"
-                            placeholder='e.g. "with box", "EU plug"'
-                            value={variant.variantNote || ''}
-                            onChange={(e) => {
-                              updateVariantFields(variant.id, { variantNote: e.target.value });
-                              setStepErrors((prev) => ({
-                                ...prev,
-                                [`variant-dup-${variant.id}`]: '',
-                                variants: '',
-                              }));
-                            }}
-                            className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-xs text-[var(--color-text-primary)]"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
-                            Variant SKU (Editable)
-                          </label>
-                          <input
-                            type="text"
-                            placeholder={`${formSku || 'SKU'}-V${index + 1}`}
-                            value={variant.variantSku || ''}
-                            onChange={(e) =>
-                              updateVariantFields(variant.id, {
-                                variantSku: e.target.value.toUpperCase(),
-                              })
-                            }
-                            className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-xs font-mono uppercase text-[var(--color-text-primary)]"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Per-variant pricing, stock & threshold */}
-                      <div className={`grid ${hideCostFields ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'} gap-2.5`}>
-                        {!hideCostFields && (
-                          <div>
-                            <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
-                              Purchase Price (৳)
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              disabled={inheritsProductPrice}
-                              value={effectiveCost}
-                              onChange={(e) =>
-                                updateVariantFields(variant.id, {
-                                  sameAsProductPrice: false,
-                                  costPrice: e.target.value === '' ? 0 : Number(e.target.value),
-                                })
-                              }
-                              className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-2.5 text-xs font-mono text-[var(--color-text-primary)] disabled:opacity-60"
-                            />
-                            {stepErrors[`variant-cost-${variant.id}`] && (
-                              <p className="text-[10px] font-semibold text-rose-500 mt-0.5">
-                                {stepErrors[`variant-cost-${variant.id}`]}
-                              </p>
-                            )}
-                          </div>
-                        )}
-
-                        <div>
-                          <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
-                            Selling Price (৳)
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            disabled={inheritsProductPrice}
-                            value={effectiveSell}
-                            onChange={(e) =>
-                              updateVariantFields(variant.id, {
-                                sameAsProductPrice: false,
-                                sellingPrice: e.target.value === '' ? 0 : Number(e.target.value),
-                              })
-                            }
-                            className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-2.5 text-xs font-mono font-bold text-[var(--color-text-primary)] disabled:opacity-60"
-                          />
-                          {stepErrors[`variant-sell-${variant.id}`] && (
-                            <p className="text-[10px] font-semibold text-rose-500 mt-0.5">
-                              {stepErrors[`variant-sell-${variant.id}`]}
-                            </p>
-                          )}
-                        </div>
-
-                        <div>
-                          <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
-                            Stock Qty
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            value={variant.stock}
-                            onChange={(e) =>
-                              updateVariantFields(variant.id, {
-                                stock: e.target.value === '' ? 0 : Number(e.target.value),
-                              })
-                            }
-                            className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-2.5 text-xs font-mono font-bold text-[var(--color-text-primary)]"
-                          />
-                          {stepErrors[`variant-stock-${variant.id}`] && (
-                            <p className="text-[10px] font-semibold text-rose-500 mt-0.5">
-                              {stepErrors[`variant-stock-${variant.id}`]}
-                            </p>
-                          )}
-                        </div>
-
-                        <div>
-                          <label className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase">
-                            Low-Stock Alert
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            placeholder={String(formReorderThreshold || 5)}
-                            value={variant.reorderThreshold ?? ''}
-                            onChange={(e) =>
-                              updateVariantFields(variant.id, {
-                                reorderThreshold:
-                                  e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)),
-                              })
-                            }
-                            className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-2.5 text-xs font-mono text-[var(--color-text-primary)]"
-                          />
-                        </div>
-                      </div>
-
-                      {!hideCostFields && effectiveSell > 0 && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] border-t border-[var(--color-border-subtle)]">
-                          <span className="text-[var(--color-text-muted)] font-medium">
-                            Profit:{' '}
-                            <strong
-                              className={`font-mono ${
-                                vProfit >= 0
-                                  ? 'text-[var(--color-success-text)]'
-                                  : 'text-[var(--color-danger-text)]'
-                              }`}
-                            >
-                              ৳{vProfit.toLocaleString()}
-                            </strong>
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded font-mono font-bold ${
-                              vMargin > 0
-                                ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)]'
-                                : vMargin < 0
-                                ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]'
-                                : 'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]'
-                            }`}
-                          >
-                            {vMargin}% {vMargin < 0 ? 'Loss' : 'Margin'}
-                          </span>
-                        </div>
-                      )}
-
-                      {!hideCostFields && isLoss && (
-                        <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[11px] font-semibold text-[var(--color-danger-text)]">
-                          <AlertTriangle size={13} className="shrink-0" />
-                          <span>Selling price (৳{effectiveSell}) is lower than purchase price (৳{effectiveCost}).</span>
-                        </div>
-                      )}
-
-                      {stepErrors[`variant-dup-${variant.id}`] && (
-                        <p className="text-[11px] font-semibold text-rose-500">
-                          {stepErrors[`variant-dup-${variant.id}`]}
-                        </p>
-                      )}
+                        Apply Price
+                      </button>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
 
-          {/* STEP 4: PHOTOGRAPHY & BARCODE (WITH ADD, REMOVE, REORDER) */}
-          {wizardStep === 4 && (
-            <div
-              key="step-4"
-              className="bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] p-5 rounded-2xl space-y-4 animate-fade-in"
-            >
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-                      Product Photos ({photoItems.length})
-                    </label>
-                    <p className="text-[11px] text-[var(--color-text-muted)]">
-                      Drag or use arrows to reorder. First photo is Cover. Continue stays unlocked while uploading.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 text-[11px]">
-                    {(() => {
-                      const totalCompressedBytes = photoItems.reduce((s, p) => s + (p.sizeBytes || 0), 0);
-                      return totalCompressedBytes > 0 ? (
-                        <span className="px-2 py-0.5 rounded-md bg-[var(--color-surface-card-hover)] font-mono font-bold text-[var(--color-text-primary)]">
-                          {formatBytesCompact(totalCompressedBytes)} uploaded
-                        </span>
-                      ) : null;
-                    })()}
-                    {uploadingImages && (
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--color-warning-text)]">
-                        <Loader2 size={13} className="animate-spin" />
-                        Uploading in background...
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {photoFallbackNotice && (
-                  <div className="mb-3 p-2.5 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[11px] text-[var(--color-warning-text)] flex items-start gap-2">
-                    <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                    <span>{photoFallbackNotice}</span>
+                    <div className="flex items-end gap-1.5">
+                      <div className="flex-1 min-w-0">
+                        <label className="text-[11px] font-semibold text-[var(--color-text-secondary)] block mb-1">
+                          Stock Qty
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="Qty for all"
+                          value={bulkApplyQty}
+                          onChange={(e) => setBulkApplyQty(e.target.value)}
+                          className="pfm-input py-1.5 px-2.5 text-[12px] font-mono tabular-nums"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleBulkApplyQuantityToAll}
+                        className="px-2.5 py-2 rounded-xl font-bold text-[11.5px] shrink-0 cursor-pointer"
+                        style={{ backgroundColor: 'var(--pfm-gold)', color: '#0f172b' }}
+                      >
+                        Apply Qty
+                      </button>
+                    </div>
                   </div>
                 )}
 
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
-                  {photoItems.map((item, idx) => {
-                    const displaySrc = item.previewUrl.startsWith('blob:')
-                      ? item.previewUrl
-                      : imgUrl(item.thumbUrl || item.url || item.previewUrl, 'thumb');
-                    const isActiveUpload = item.status === 'preparing' || item.status === 'uploading';
-                    const isFailed = item.status === 'failed';
+                {stepErrors.variants && (
+                  <p
+                    data-pfm-field="variants"
+                    className={`text-[12.5px] font-semibold bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] p-3 rounded-xl ${
+                      shakingField === 'variants' ? 'pfm-shake' : ''
+                    }`}
+                  >
+                    {stepErrors.variants}
+                  </p>
+                )}
+
+                <div className="space-y-3">
+                  {formVariants.map((variant, index) => {
+                    const isArchivedVariant = Boolean(variant.inactive);
+                    const inheritsProductPrice = variant.sameAsProductPrice !== false;
+                    const effectiveSell = inheritsProductPrice
+                      ? Number(formSellingPrice || 0)
+                      : Number(variant.sellingPrice ?? formSellingPrice ?? 0);
+                    const effectiveCost = inheritsProductPrice
+                      ? Number(formCostPrice || 0)
+                      : Number(variant.costPrice ?? formCostPrice ?? 0);
+                    const { profit: vProfit, marginPercent: vMargin, isLoss } =
+                      computeVariantProfitMargin(effectiveSell, effectiveCost);
+
+                    if (isArchivedVariant) {
+                      return (
+                        <div
+                          key={variant.id}
+                          className="pfm-card p-3 rounded-xl border-dashed flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[var(--color-text-secondary)]">
+                              <Archive size={13} className="text-[var(--color-text-muted)] shrink-0" />
+                              <span className="truncate">
+                                {variant.color} / {variant.model}
+                                {variant.variantNote ? ` (${variant.variantNote})` : ''}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--pfm-card-bg)] border border-[var(--pfm-card-border)] text-[10.5px] font-semibold text-[var(--color-text-muted)]">
+                                Archived
+                              </span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => reactivateVariant(variant.id)}
+                            className="px-2.5 py-1.5 rounded-lg pfm-card text-[11.5px] font-semibold text-[var(--color-text-primary)] hover:border-[var(--pfm-gold)] flex items-center gap-1 cursor-pointer shrink-0"
+                          >
+                            <RotateCcw size={12} /> Reactivate
+                          </button>
+                        </div>
+                      );
+                    }
+
                     return (
                       <div
-                        key={item.id}
-                        draggable={!submitting}
-                        onDragStart={() => setDragPhotoIdx(idx)}
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={() => {
-                          if (dragPhotoIdx !== null && dragPhotoIdx !== idx) {
-                            moveImage(dragPhotoIdx, idx);
-                          }
-                          setDragPhotoIdx(null);
-                        }}
-                        onDragEnd={() => setDragPhotoIdx(null)}
-                        className={`relative group aspect-square rounded-xl overflow-hidden border bg-[var(--color-surface-card)] transition-all ${
-                          isFailed
-                            ? 'border-rose-500 ring-2 ring-rose-500/30'
-                            : isActiveUpload
-                            ? 'border-amber-400'
-                            : dragPhotoIdx === idx
-                            ? 'border-amber-500 opacity-60 scale-95'
-                            : 'border-[var(--color-border-primary)]'
+                        key={variant.id}
+                        className={`pfm-card p-3.5 rounded-xl space-y-3 ${
+                          stepErrors[`variant-dup-${variant.id}`]
+                            ? 'ring-2 ring-rose-500/30 border-rose-500'
+                            : ''
                         }`}
                       >
-                        {brokenImgIndexes[idx] ? (
-                          <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]">
-                            <ImageOff size={18} />
-                            <span className="text-[10px] mt-1 font-semibold">Load error</span>
-                          </div>
-                        ) : (
-                          <img
-                            src={displaySrc}
-                            alt={`Product ${idx + 1}`}
-                            className={`w-full h-full object-cover ${isActiveUpload ? 'opacity-80' : ''}`}
-                            referrerPolicy="no-referrer"
-                            onError={() =>
-                              setBrokenImgIndexes((prev) => ({ ...prev, [idx]: true }))
-                            }
-                          />
-                        )}
-
-                        {idx === 0 && (
-                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-gold-500 text-dark-bg text-[9px] font-black uppercase shadow-xs">
-                            Cover
-                          </span>
-                        )}
-
-                        {!isActiveUpload && !isFailed && (
-                          <span
-                            title={item.fallbackUsed ? 'Compact <=40KB fallback' : 'Upload complete'}
-                            className={`absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold flex items-center gap-0.5 shadow-xs ${
-                              item.fallbackUsed
-                                ? 'bg-amber-500/90 text-dark-bg'
-                                : 'bg-emerald-600/90 text-white'
-                            }`}
-                          >
-                            <Check size={10} />
-                            {item.sizeBytes ? formatBytesCompact(item.sizeBytes) : item.fallbackUsed ? '40KB' : 'Done'}
-                          </span>
-                        )}
-
-                        {isActiveUpload && (
-                          <div className="absolute inset-x-0 top-7 mx-1.5 px-2 py-1 rounded-lg bg-[var(--color-overlay)] text-white text-[10px] font-mono font-bold text-center shadow">
-                            <div className="w-full h-1 bg-slate-700 rounded-full overflow-hidden mb-1">
-                              <div
-                                className="h-full bg-gold-500 transition-all duration-150"
-                                style={{ width: `${item.progress}%` }}
-                              />
-                            </div>
-                            {item.status === 'preparing' ? 'Compressing...' : `Uploading ${item.progress}%`}
-                          </div>
-                        )}
-
-                        {isFailed && (
-                          <div className="absolute inset-0 bg-[var(--color-overlay)] p-2 flex flex-col items-center justify-center text-center text-white gap-1.5">
-                            <AlertCircle size={16} className="text-rose-400 shrink-0" />
-                            <span className="text-[9px] font-mono text-rose-300 leading-tight line-clamp-2">
-                              {item.errorCode || 'Failed'}
+                        <div className="flex flex-wrap justify-between items-center gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[12.5px] font-bold text-[var(--color-text-primary)]">
+                              Variant #{index + 1}
                             </span>
-                            <div className="flex items-center gap-1 mt-0.5">
-                              <button
-                                type="button"
-                                onClick={() => retryPhotoUpload(item.id)}
-                                className="px-2 py-1 rounded bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg text-[10px] font-black inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <RefreshCw size={10} /> Retry
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeImage(idx)}
-                                className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer"
-                              >
-                                Remove
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        {!isFailed && (
-                          <div className="absolute inset-x-0 bottom-0 p-1 bg-[var(--color-overlay)] flex items-center justify-between gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                            <div className="flex items-center gap-0.5">
-                              <span className="p-0.5 text-[var(--color-text-secondary)] cursor-grab hidden sm:inline-flex" title="Drag to reorder">
-                                <GripVertical size={12} />
+                            {variant.variantSku && (
+                              <span className="text-[11.5px] font-mono text-[var(--color-text-muted)]">
+                                · {variant.variantSku}
                               </span>
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={() => moveImage(idx, idx - 1)}
-                                title="Move Left"
-                                className="p-1 rounded text-white hover:bg-[var(--color-surface-card)]/90 disabled:opacity-30 cursor-pointer"
-                              >
-                                <ChevronLeft size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === photoItems.length - 1}
-                                onClick={() => moveImage(idx, idx + 1)}
-                                title="Move Right"
-                                className="p-1 rounded text-white hover:bg-[var(--color-surface-card)]/90 disabled:opacity-30 cursor-pointer"
-                              >
-                                <ChevronRight size={13} />
-                              </button>
-                              {idx > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => setAsPrimaryImage(idx)}
-                                  title="Make Cover Photo"
-                                  className="p-1 rounded text-amber-300 hover:bg-[var(--color-surface-card)]/90 cursor-pointer"
-                                >
-                                  <Star size={12} />
-                                </button>
-                              )}
-                            </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2.5">
+                            <label className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--color-text-secondary)] cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={inheritsProductPrice}
+                                onChange={(e) => {
+                                  const useSame = e.target.checked;
+                                  updateVariantFields(variant.id, {
+                                    sameAsProductPrice: useSame,
+                                    sellingPrice: Number(formSellingPrice || 0),
+                                    costPrice: Number(formCostPrice || 0),
+                                  });
+                                }}
+                                className="rounded border-[var(--pfm-input-border)] accent-[#d4af37]"
+                              />
+                              Same price as product
+                            </label>
                             <button
                               type="button"
-                              onClick={() => removeImage(idx)}
-                              title="Remove Photo"
-                              className="p-1 rounded text-rose-400 hover:bg-rose-500/30 cursor-pointer"
+                              onClick={() => duplicateVariantField(variant)}
+                              title="Duplicate Variant"
+                              aria-label="Duplicate Variant"
+                              className="p-1 text-[var(--color-text-muted)] hover:text-[var(--pfm-gold-text)] cursor-pointer"
                             >
-                              <Trash2 size={13} />
+                              <Copy size={14} />
                             </button>
+                            {formVariants.filter((v) => !v.inactive).length > 1 && (
+                              <button
+                                type="button"
+                                disabled={checkingVariantId === variant.id}
+                                onClick={() => void handleRequestRemoveVariant(variant)}
+                                className="p-1 text-[var(--color-text-muted)] hover:text-rose-500 cursor-pointer disabled:opacity-40"
+                                title="Remove or Archive Variant"
+                                aria-label="Remove or Archive Variant"
+                              >
+                                {checkingVariantId === variant.id ? (
+                                  <Loader2 size={14} className="animate-spin" />
+                                ) : (
+                                  <Trash2 size={14} />
+                                )}
+                              </button>
+                            )}
                           </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div
+                            data-pfm-field={`variant-color-${variant.id}`}
+                            className={shakingField === `variant-color-${variant.id}` ? 'pfm-shake' : ''}
+                          >
+                            <label className="pfm-label">
+                              Color / Finish <span className="text-rose-500 dark:text-rose-400">*</span>
+                            </label>
+                            <AttributeCombobox
+                              value={variant.color}
+                              options={productColors}
+                              builtinDefault="Default"
+                              placeholder="Select or add color..."
+                              searchPlaceholder="Search or + Add color..."
+                              hasError={Boolean(stepErrors[`variant-color-${variant.id}`])}
+                              onChange={(val) => {
+                                updateVariantFields(variant.id, { color: val });
+                                setStepErrors((prev) => ({
+                                  ...prev,
+                                  [`variant-color-${variant.id}`]: '',
+                                  [`variant-dup-${variant.id}`]: '',
+                                  variants: '',
+                                }));
+                              }}
+                              onCreateNew={handleAddCustomColor}
+                            />
+                            {stepErrors[`variant-color-${variant.id}`] && (
+                              <p className="text-[11.5px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
+                                {stepErrors[`variant-color-${variant.id}`]}
+                              </p>
+                            )}
+                          </div>
+
+                          <div
+                            data-pfm-field={`variant-model-${variant.id}`}
+                            className={shakingField === `variant-model-${variant.id}` ? 'pfm-shake' : ''}
+                          >
+                            <label className="pfm-label">
+                              Model / Size <span className="text-rose-500 dark:text-rose-400">*</span>
+                            </label>
+                            <AttributeCombobox
+                              value={variant.model}
+                              options={productModels}
+                              builtinDefault="Standard"
+                              placeholder="Select or add model..."
+                              searchPlaceholder="Search or + Add model..."
+                              hasError={Boolean(stepErrors[`variant-model-${variant.id}`])}
+                              onChange={(val) => {
+                                updateVariantFields(variant.id, { model: val });
+                                setStepErrors((prev) => ({
+                                  ...prev,
+                                  [`variant-model-${variant.id}`]: '',
+                                  [`variant-dup-${variant.id}`]: '',
+                                  variants: '',
+                                }));
+                              }}
+                              onCreateNew={handleAddCustomSize}
+                            />
+                            {stepErrors[`variant-model-${variant.id}`] && (
+                              <p className="text-[11.5px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
+                                {stepErrors[`variant-model-${variant.id}`]}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="pfm-label">Variant Note (Optional)</label>
+                            <input
+                              type="text"
+                              placeholder='e.g. "with box", "EU plug"'
+                              value={variant.variantNote || ''}
+                              onChange={(e) => {
+                                updateVariantFields(variant.id, { variantNote: e.target.value });
+                                setStepErrors((prev) => ({
+                                  ...prev,
+                                  [`variant-dup-${variant.id}`]: '',
+                                  variants: '',
+                                }));
+                              }}
+                              className="pfm-input py-2 px-3 text-[12.5px]"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="pfm-label">Variant SKU</label>
+                            <input
+                              type="text"
+                              placeholder={`${formSku || 'SKU'}-V${index + 1}`}
+                              value={variant.variantSku || ''}
+                              onChange={(e) =>
+                                updateVariantFields(variant.id, {
+                                  variantSku: e.target.value.toUpperCase(),
+                                })
+                              }
+                              className="pfm-input py-2 px-3 text-[12.5px] font-mono uppercase"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Per-variant pricing, stock & threshold */}
+                        <div className={`grid ${hideCostFields ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'} gap-2.5`}>
+                          {!hideCostFields && (
+                            <div
+                              data-pfm-field={`variant-cost-${variant.id}`}
+                              className={shakingField === `variant-cost-${variant.id}` ? 'pfm-shake' : ''}
+                            >
+                              <label className="pfm-label">Purchase Price (৳)</label>
+                              <div className="relative">
+                                {inheritsProductPrice && (
+                                  <Lock
+                                    size={12}
+                                    className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]"
+                                  />
+                                )}
+                                <input
+                                  type="number"
+                                  min={0}
+                                  disabled={inheritsProductPrice}
+                                  value={effectiveCost}
+                                  onChange={(e) =>
+                                    updateVariantFields(variant.id, {
+                                      sameAsProductPrice: false,
+                                      costPrice: e.target.value === '' ? 0 : Number(e.target.value),
+                                    })
+                                  }
+                                  className={`pfm-input py-2 text-[12.5px] font-mono tabular-nums ${
+                                    inheritsProductPrice ? 'pfm-input-locked pl-7 pr-2.5 cursor-not-allowed' : 'px-2.5'
+                                  }`}
+                                />
+                              </div>
+                              {stepErrors[`variant-cost-${variant.id}`] && (
+                                <p className="text-[11px] font-medium mt-0.5" style={{ color: 'var(--pfm-danger-text)' }}>
+                                  {stepErrors[`variant-cost-${variant.id}`]}
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          <div
+                            data-pfm-field={`variant-sell-${variant.id}`}
+                            className={shakingField === `variant-sell-${variant.id}` ? 'pfm-shake' : ''}
+                          >
+                            <label className="pfm-label">Selling Price (৳)</label>
+                            <div className="relative">
+                              {inheritsProductPrice && (
+                                <Lock
+                                  size={12}
+                                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]"
+                                />
+                              )}
+                              <input
+                                type="number"
+                                min={0}
+                                disabled={inheritsProductPrice}
+                                value={effectiveSell}
+                                onChange={(e) =>
+                                  updateVariantFields(variant.id, {
+                                    sameAsProductPrice: false,
+                                    sellingPrice: e.target.value === '' ? 0 : Number(e.target.value),
+                                  })
+                                }
+                                className={`pfm-input py-2 text-[12.5px] font-mono font-bold tabular-nums ${
+                                  inheritsProductPrice ? 'pfm-input-locked pl-7 pr-2.5 cursor-not-allowed' : 'px-2.5'
+                                }`}
+                              />
+                            </div>
+                            {stepErrors[`variant-sell-${variant.id}`] && (
+                              <p className="text-[11px] font-medium mt-0.5" style={{ color: 'var(--pfm-danger-text)' }}>
+                                {stepErrors[`variant-sell-${variant.id}`]}
+                              </p>
+                            )}
+                          </div>
+
+                          <div
+                            data-pfm-field={`variant-stock-${variant.id}`}
+                            className={shakingField === `variant-stock-${variant.id}` ? 'pfm-shake' : ''}
+                          >
+                            <label className="pfm-label">Stock Qty</label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={variant.stock}
+                              onChange={(e) =>
+                                updateVariantFields(variant.id, {
+                                  stock: e.target.value === '' ? 0 : Number(e.target.value),
+                                })
+                              }
+                              className="pfm-input py-2 px-2.5 text-[12.5px] font-mono font-bold tabular-nums"
+                            />
+                            {stepErrors[`variant-stock-${variant.id}`] && (
+                              <p className="text-[11px] font-medium mt-0.5" style={{ color: 'var(--pfm-danger-text)' }}>
+                                {stepErrors[`variant-stock-${variant.id}`]}
+                              </p>
+                            )}
+                          </div>
+
+                          <div>
+                            <label className="pfm-label">Low-Stock Alert</label>
+                            <input
+                              type="number"
+                              min={0}
+                              placeholder={String(formReorderThreshold || 5)}
+                              value={variant.reorderThreshold ?? ''}
+                              onChange={(e) =>
+                                updateVariantFields(variant.id, {
+                                  reorderThreshold:
+                                    e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)),
+                                })
+                              }
+                              className="pfm-input py-2 px-2.5 text-[12.5px] font-mono tabular-nums"
+                            />
+                          </div>
+                        </div>
+
+                        {inheritsProductPrice && (
+                          <p className="text-[11.5px] text-[var(--color-text-muted)] flex items-center gap-1.5 -mt-1">
+                            <Lock size={11} className="shrink-0" />
+                            <span>প্রোডাক্টের দাম ব্যবহার হচ্ছে</span>
+                          </p>
+                        )}
+
+                        {!hideCostFields && effectiveSell > 0 && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-[12px] border-t border-[var(--pfm-card-border)]">
+                            <span className="text-[var(--color-text-muted)]">
+                              Profit:{' '}
+                              <strong
+                                className={`font-mono tabular-nums ${
+                                  vProfit >= 0
+                                    ? 'text-[var(--color-success-text)]'
+                                    : 'text-[var(--color-danger-text)]'
+                                }`}
+                              >
+                                ৳{vProfit.toLocaleString()}
+                              </strong>
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-md font-mono font-bold text-[11.5px] tabular-nums ${
+                                vMargin > 0
+                                  ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)]'
+                                  : vMargin < 0
+                                  ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)]'
+                                  : 'bg-[var(--pfm-card-bg)] text-[var(--color-text-secondary)] border border-[var(--pfm-card-border)]'
+                              }`}
+                            >
+                              {vMargin}% {vMargin < 0 ? 'Loss' : 'Margin'}
+                            </span>
+                          </div>
+                        )}
+
+                        {!hideCostFields && isLoss && (
+                          <div
+                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11.5px] font-semibold"
+                            style={{
+                              backgroundColor: 'var(--pfm-warning-bg)',
+                              borderColor: 'var(--pfm-warning-border)',
+                              color: 'var(--pfm-warning-text)',
+                            }}
+                          >
+                            <AlertTriangle size={13} className="shrink-0" />
+                            <span>Selling price (৳{effectiveSell}) is lower than purchase price (৳{effectiveCost}).</span>
+                          </div>
+                        )}
+
+                        {stepErrors[`variant-dup-${variant.id}`] && (
+                          <p className="text-[11.5px] font-medium" style={{ color: 'var(--pfm-danger-text)' }}>
+                            {stepErrors[`variant-dup-${variant.id}`]}
+                          </p>
                         )}
                       </div>
                     );
                   })}
+                </div>
+              </div>
+            )}
 
-                  <label className="aspect-square rounded-xl border-2 border-dashed border-[var(--color-border-primary)] hover:border-amber-400 hover:bg-[var(--color-warning-bg)] flex flex-col items-center justify-center text-[var(--color-text-muted)] cursor-pointer transition-colors">
-                    <Upload size={18} />
-                    <span className="text-[10px] font-bold mt-1 uppercase tracking-wider">
-                      Add Photo
+            {/* STEP 4: PHOTOGRAPHY & BARCODE */}
+            {wizardStep === 4 && (
+              <div
+                key="step-4"
+                className={`pfm-section rounded-2xl p-4 sm:p-5 space-y-4 ${stepClass}`}
+              >
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-[14px] font-bold text-[var(--color-text-primary)]">
+                        Product Photos ({photoItems.length})
+                      </h3>
+                      <p className="text-[12px] text-[var(--color-text-muted)]">
+                        First photo is used as Cover. Drag or use arrows to reorder.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11.5px]">
+                      {(() => {
+                        const totalCompressedBytes = photoItems.reduce((s, p) => s + (p.sizeBytes || 0), 0);
+                        return totalCompressedBytes > 0 ? (
+                          <span className="font-mono font-semibold text-[var(--color-text-secondary)] tabular-nums">
+                            {formatBytesCompact(totalCompressedBytes)} uploaded
+                          </span>
+                        ) : null;
+                      })()}
+                      {uploadingImages && (
+                        <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: 'var(--pfm-warning-text)' }}>
+                          <Loader2 size={13} className="animate-spin" />
+                          Uploading...
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {photoFallbackNotice && (
+                    <div
+                      className="p-2.5 rounded-xl border text-[12px] flex items-start gap-2"
+                      style={{
+                        backgroundColor: 'var(--pfm-warning-bg)',
+                        borderColor: 'var(--pfm-warning-border)',
+                        color: 'var(--pfm-warning-text)',
+                      }}
+                    >
+                      <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                      <span>{photoFallbackNotice}</span>
+                    </div>
+                  )}
+
+                  {/* Dashed Gold Drag-and-Drop Zone */}
+                  <label
+                    data-drag-over={isDropzoneDragOver ? 'true' : 'false'}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDropzoneDragOver(true);
+                    }}
+                    onDragLeave={() => setIsDropzoneDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDropzoneDragOver(false);
+                      const droppedFiles = Array.from(e.dataTransfer.files || []) as File[];
+                      enqueueImageFiles(droppedFiles);
+                    }}
+                    className="pfm-dropzone rounded-xl px-4 py-5 flex flex-col items-center justify-center text-center cursor-pointer"
+                  >
+                    <div
+                      className="size-10 rounded-full flex items-center justify-center mb-2"
+                      style={{ backgroundColor: 'rgba(212, 175, 55, 0.18)', color: 'var(--pfm-gold-text)' }}
+                    >
+                      <Upload size={18} />
+                    </div>
+                    <span className="text-[13px] font-bold text-[var(--color-text-primary)]">
+                      Click to upload or drag &amp; drop photos
                     </span>
-                    <span className="text-[9px] text-[var(--color-text-muted)] mt-0.5">Max 8 MB</span>
+                    <span className="text-[11.5px] text-[var(--color-text-muted)] mt-0.5">
+                      JPG, PNG, WebP, HEIC · Max 8 MB per file
+                    </span>
                     <input
                       type="file"
                       className="hidden"
@@ -3065,268 +3383,463 @@ export default function ProductFormModal({
                       onChange={handleImageUpload}
                     />
                   </label>
-                </div>
 
-                <p className="mt-2.5 text-[11px] text-[var(--color-text-muted)] leading-relaxed">
-                  Note: Removing a photo unlinks it from this product in the ERP. Previously uploaded Cloudinary files remain in your media library because browser code never stores a Cloudinary API secret.
-                </p>
-              </div>
-
-              <div className="border-t border-[var(--color-border-primary)] pt-3.5 space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="text-xs font-bold text-[var(--color-text-muted)] uppercase tracking-wider">
-                    Live Barcode Tag Preview
-                  </span>
-                  <span className="text-[10px] font-mono font-bold text-[var(--color-warning-text)]">
-                    {editModeProduct?.barcodeValue || formSku || 'TEMP-SKU'}
-                  </span>
-                </div>
-                <div className="p-4 rounded-xl border border-[var(--color-border-primary)] flex justify-center" style={{ backgroundColor: '#f8fafc' }}>
-                  <Barcode
-                    value={editModeProduct?.barcodeValue || formSku || 'TEMP-SKU-CODE'}
-                    height={44}
-                    width={1.4}
-                    fontSize={9}
-                    margin={5}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 5: REVIEW & SAVE */}
-          {wizardStep === 5 && (
-            <div
-              key="step-5"
-              className="bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] p-5 rounded-2xl space-y-3 text-sm animate-fade-in"
-            >
-              <div className="bg-[var(--color-surface-card)] p-4 rounded-xl border border-[var(--color-border-primary)] space-y-2">
-                <h4 className="text-xs font-bold text-[var(--color-text-muted)] uppercase tracking-wider">
-                  Product Summary
-                </h4>
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <span className="text-[var(--color-text-muted)] block">Name</span>
-                    <span className="font-bold text-[var(--color-text-primary)]">{formName}</span>
-                  </div>
-                  <div>
-                    <span className="text-[var(--color-text-muted)] block">SKU</span>
-                    <span className="font-mono font-bold text-[var(--color-text-primary)]">{formSku}</span>
-                  </div>
-                  <div className="col-span-2">
-                    <span className="text-[var(--color-text-muted)] block">Category Path</span>
-                    <span className="font-semibold text-[var(--color-text-primary)]">
-                      {buildCategoryPathLabel({
-                        mainCategory: formMainCategory,
-                        subCategory: formSubCategory,
-                        childCategory: formChildCategory,
-                      })}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[var(--color-text-muted)] block">Brand &amp; Selling Sub-Brand</span>
-                    <span className="font-semibold text-[var(--color-text-primary)]">
-                      {formBrand || 'Generic'} ({formatBrandBadgeMeta(formSubBrand, subBrands, companySettings).label})
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[var(--color-text-muted)] block">Reorder Threshold</span>
-                    <span className="font-semibold text-[var(--color-text-primary)]">
-                      {formReorderThreshold} units
-                    </span>
-                  </div>
-                  {!hideCostFields && (
-                    <div>
-                      <span className="text-[var(--color-text-muted)] block">Default Purchase Price</span>
-                      <span className="font-mono font-bold text-[var(--color-text-primary)]">
-                        ৳{Number(formCostPrice || 0).toLocaleString()}
-                      </span>
-                    </div>
-                  )}
-                  <div>
-                    <span className="text-[var(--color-text-muted)] block">Selling Price (Range)</span>
-                    <span className="font-mono font-bold text-[var(--color-text-primary)]">
-                      {formatPriceRange(
-                        getProductSellingPriceRange({
-                          sellingPrice: Number(formSellingPrice || 0),
-                          variants: formVariants,
-                        })
-                      )}
-                    </span>
-                  </div>
-                </div>
-                {formDescription.trim() && (
-                  <div className="pt-2 border-t border-[var(--color-border-subtle)] text-xs">
-                    <span className="text-[var(--color-text-muted)] block">Description</span>
-                    <p className="text-[var(--color-text-primary)] mt-0.5">{formDescription}</p>
-                  </div>
-                )}
-                {formNotes.trim() && (
-                  <div className="pt-2 border-t border-[var(--color-border-subtle)] text-xs">
-                    <span className="text-[var(--color-text-muted)] block">Notes</span>
-                    <p className="text-[var(--color-text-primary)] mt-0.5">{formNotes}</p>
-                  </div>
-                )}
-              </div>
-
-              <div className="bg-[var(--color-surface-card)] p-4 rounded-xl border border-[var(--color-border-primary)] space-y-2">
-                <h4 className="text-xs font-bold text-[var(--color-text-muted)] uppercase tracking-wider">
-                  Variants ({formVariants.filter((v) => !v.inactive).length} active) • Total{' '}
-                  {formVariants.filter((v) => !v.inactive).reduce((s, v) => s + (Number(v.stock) || 0), 0)} pcs
-                </h4>
-                <div className="overflow-x-auto max-h-[210px] border border-[var(--color-border-subtle)] rounded-lg">
-                  <table className="w-full text-left border-collapse text-[11px]">
-                    <thead className="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] uppercase font-mono">
-                      <tr>
-                        <th className="py-1.5 px-2.5">Variant</th>
-                        <th className="py-1.5 px-2">SKU</th>
-                        {!hideCostFields && <th className="py-1.5 px-2 text-right">Cost</th>}
-                        <th className="py-1.5 px-2 text-right">Sell</th>
-                        {!hideCostFields && <th className="py-1.5 px-2 text-right">Margin</th>}
-                        <th className="py-1.5 px-2.5 text-right">Qty</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--color-border-subtle)]">
-                      {formVariants.map((v, i) => {
-                        const effSell =
-                          v.sameAsProductPrice !== false
-                            ? Number(formSellingPrice || 0)
-                            : Number(v.sellingPrice ?? formSellingPrice ?? 0);
-                        const effCost =
-                          v.sameAsProductPrice !== false
-                            ? Number(formCostPrice || 0)
-                            : Number(v.costPrice ?? formCostPrice ?? 0);
-                        const { marginPercent: vMargin } = computeVariantProfitMargin(effSell, effCost);
+                  {photoItems.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                      {photoItems.map((item, idx) => {
+                        const displaySrc = item.previewUrl.startsWith('blob:')
+                          ? item.previewUrl
+                          : imgUrl(item.thumbUrl || item.url || item.previewUrl, 'thumb');
+                        const isActiveUpload = item.status === 'preparing' || item.status === 'uploading';
+                        const isFailed = item.status === 'failed';
                         return (
-                          <tr key={v.id} className={v.inactive ? 'opacity-50 line-through' : ''}>
-                            <td className="py-1.5 px-2.5 font-semibold text-[var(--color-text-primary)]">
-                              #{i + 1}: {v.color} / {v.model}
-                              {v.variantNote ? (
-                                <span className="block text-[10px] text-[var(--color-text-muted)] font-normal">
-                                  {v.variantNote}
+                          <div
+                            key={item.id}
+                            draggable={!submitting}
+                            onDragStart={() => setDragPhotoIdx(idx)}
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={() => {
+                              if (dragPhotoIdx !== null && dragPhotoIdx !== idx) {
+                                moveImage(dragPhotoIdx, idx);
+                              }
+                              setDragPhotoIdx(null);
+                            }}
+                            onDragEnd={() => setDragPhotoIdx(null)}
+                            className={`pfm-card relative group aspect-square rounded-xl overflow-hidden transition-all ${
+                              isFailed
+                                ? 'border-rose-500 ring-2 ring-rose-500/30'
+                                : isActiveUpload
+                                ? 'border-[#d4af37]'
+                                : dragPhotoIdx === idx
+                                ? 'border-[#d4af37] opacity-60 scale-95'
+                                : ''
+                            }`}
+                          >
+                            {brokenImgIndexes[idx] ? (
+                              <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center text-[var(--color-text-muted)]">
+                                <ImageOff size={18} />
+                                <span className="text-[11px] mt-1 font-semibold">Load error</span>
+                              </div>
+                            ) : (
+                              <img
+                                src={displaySrc}
+                                alt={`Product ${idx + 1}`}
+                                className={`w-full h-full object-cover ${isActiveUpload ? 'opacity-80' : ''}`}
+                                referrerPolicy="no-referrer"
+                                onError={() =>
+                                  setBrokenImgIndexes((prev) => ({ ...prev, [idx]: true }))
+                                }
+                              />
+                            )}
+
+                            {idx === 0 && (
+                              <span
+                                className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold shadow-xs"
+                                style={{ backgroundColor: 'var(--pfm-gold)', color: '#0f172b' }}
+                              >
+                                Cover
+                              </span>
+                            )}
+
+                            {!isActiveUpload && !isFailed && (
+                              <span
+                                title={item.fallbackUsed ? 'Compact <=40KB fallback' : 'Upload complete'}
+                                className={`absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[9.5px] font-bold flex items-center gap-0.5 shadow-xs ${
+                                  item.fallbackUsed
+                                    ? 'bg-amber-500 text-[#0f172b]'
+                                    : 'bg-emerald-600 text-white'
+                                }`}
+                              >
+                                <Check size={10} />
+                                {item.sizeBytes ? formatBytesCompact(item.sizeBytes) : item.fallbackUsed ? '40KB' : 'Done'}
+                              </span>
+                            )}
+
+                            {isActiveUpload && (
+                              <div className="absolute inset-x-0 top-7 mx-1.5 px-2 py-1 rounded-lg bg-[#0f172b]/85 text-white text-[10px] font-mono font-bold text-center shadow">
+                                <div className="w-full h-1 bg-white/20 rounded-full overflow-hidden mb-1">
+                                  <div
+                                    className="h-full transition-all duration-150"
+                                    style={{ width: `${item.progress}%`, backgroundColor: 'var(--pfm-gold)' }}
+                                  />
+                                </div>
+                                {item.status === 'preparing' ? 'Compressing...' : `Uploading ${item.progress}%`}
+                              </div>
+                            )}
+
+                            {isFailed && (
+                              <div className="absolute inset-0 bg-[#0f172b]/85 p-2 flex flex-col items-center justify-center text-center text-white gap-1.5">
+                                <AlertCircle size={16} className="text-rose-400 shrink-0" />
+                                <span className="text-[10px] font-mono text-rose-300 leading-tight line-clamp-2">
+                                  {item.errorCode || 'Failed'}
                                 </span>
-                              ) : null}
-                            </td>
-                            <td className="py-1.5 px-2 font-mono text-[var(--color-text-muted)]">
-                              {v.variantSku || `${formSku}-V${i + 1}`}
-                            </td>
-                            {!hideCostFields && (
-                              <td className="py-1.5 px-2 text-right font-mono text-[var(--color-text-secondary)]">
-                                ৳{effCost.toLocaleString()}
-                              </td>
+                                <div className="flex items-center gap-1 mt-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => retryPhotoUpload(item.id)}
+                                    className="px-2 py-1 rounded text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                    style={{ backgroundColor: 'var(--pfm-gold)', color: '#0f172b' }}
+                                  >
+                                    <RefreshCw size={10} /> Retry
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeImage(idx)}
+                                    className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              </div>
                             )}
-                            <td className="py-1.5 px-2 text-right font-mono font-bold text-[var(--color-text-primary)]">
-                              ৳{effSell.toLocaleString()}
-                            </td>
-                            {!hideCostFields && (
-                              <td className="py-1.5 px-2 text-right font-mono font-semibold text-[var(--color-success-text)]">
-                                {vMargin}%
-                              </td>
+
+                            {!isFailed && (
+                              <div className="absolute inset-x-0 bottom-0 p-1 bg-[#0f172b]/75 flex items-center justify-between gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                                <div className="flex items-center gap-0.5">
+                                  <span className="p-0.5 text-slate-300 cursor-grab hidden sm:inline-flex" title="Drag to reorder">
+                                    <GripVertical size={12} />
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={idx === 0}
+                                    onClick={() => moveImage(idx, idx - 1)}
+                                    title="Move Left"
+                                    className="p-1 rounded text-white hover:bg-white/20 disabled:opacity-30 cursor-pointer"
+                                  >
+                                    <ChevronLeft size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={idx === photoItems.length - 1}
+                                    onClick={() => moveImage(idx, idx + 1)}
+                                    title="Move Right"
+                                    className="p-1 rounded text-white hover:bg-white/20 disabled:opacity-30 cursor-pointer"
+                                  >
+                                    <ChevronRight size={13} />
+                                  </button>
+                                  {idx > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setAsPrimaryImage(idx)}
+                                      title="Make Cover Photo"
+                                      className="p-1 rounded text-amber-300 hover:bg-white/20 cursor-pointer"
+                                    >
+                                      <Star size={12} />
+                                    </button>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => removeImage(idx)}
+                                  title="Remove Photo"
+                                  className="p-1 rounded text-rose-300 hover:bg-rose-500/35 cursor-pointer"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
                             )}
-                            <td className="py-1.5 px-2.5 text-right font-mono font-bold text-[var(--color-text-primary)]">
-                              {v.inactive ? 'Archived' : `${v.stock} pcs`}
-                            </td>
-                          </tr>
+                          </div>
                         );
                       })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                    </div>
+                  )}
 
-              {photoItems.length > 0 && (
-                <div className="bg-[var(--color-surface-card)] p-4 rounded-xl border border-[var(--color-border-primary)] space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-xs font-bold text-[var(--color-text-muted)] uppercase tracking-wider">
-                      Photos ({photoItems.length})
-                    </h4>
-                    {uploadingImages && (
-                      <span className="text-[11px] font-semibold text-[var(--color-warning-text)] flex items-center gap-1">
-                        <Loader2 size={12} className="animate-spin" />
-                        Uploading in background...
-                      </span>
-                    )}
-                    {hasFailedImages && (
-                      <span className="text-[11px] font-bold text-[var(--color-danger-text)]">
-                        Failed photo must be retried or removed
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex gap-2 overflow-x-auto py-1">
-                    {photoItems.map((p, idx) => (
-                      <div key={p.id} className="relative shrink-0">
-                        <img
-                          src={
-                            p.previewUrl.startsWith('blob:')
-                              ? p.previewUrl
-                              : imgUrl(p.thumbUrl || p.url || p.previewUrl, 'thumb')
-                          }
-                          alt={`Thumb ${idx + 1}`}
-                          className="w-12 h-12 object-cover rounded-lg border border-[var(--color-border-primary)]"
-                          referrerPolicy="no-referrer"
-                        />
-                        {(p.status === 'preparing' || p.status === 'uploading') && (
-                          <span className="absolute inset-x-0 bottom-0 bg-[var(--color-overlay)] text-amber-300 text-[9px] font-mono text-center rounded-b-lg">
-                            {p.progress}%
-                          </span>
-                        )}
-                        {p.status === 'failed' && (
-                          <span className="absolute inset-0 bg-rose-950/80 text-rose-200 text-[9px] font-bold flex items-center justify-center rounded-lg">
-                            ERR
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                  <p className="text-[12px] text-[var(--color-text-muted)] leading-relaxed">
+                    ছবি সরালে এই পণ্য থেকে লিংক খুলে যায়; ImageKit-এ আগে আপলোড করা ফাইল থেকে যায়।
+                  </p>
                 </div>
-              )}
 
-              {waitingForUploads && (
-                <div className="bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] rounded-xl p-3 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-bold text-[var(--color-warning-text)]">
-                    <span className="flex items-center gap-1.5">
-                      <Loader2 size={14} className="animate-spin" />
-                      Finishing photo upload...
+                <div className="border-t border-[var(--pfm-card-border)] pt-3.5 space-y-2">
+                  <div className="flex justify-between items-center">
+                    <span className="text-[12.5px] font-bold text-[var(--color-text-secondary)]">
+                      Live Barcode Preview
                     </span>
-                    <span className="font-mono">
-                      {Math.round(
-                        photoItems.reduce((s, p) => s + p.progress, 0) / Math.max(1, photoItems.length)
-                      )}%
+                    <span className="text-[12px] font-mono font-semibold" style={{ color: 'var(--pfm-gold-text)' }}>
+                      {editModeProduct?.barcodeValue || formSku || 'TEMP-SKU'}
                     </span>
                   </div>
-                  <div className="w-full h-1.5 bg-[var(--color-warning-bg)] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-amber-500 transition-all duration-150"
-                      style={{
-                        width: `${Math.round(
-                          photoItems.reduce((s, p) => s + p.progress, 0) / Math.max(1, photoItems.length)
-                        )}%`,
-                      }}
+                  <div className="p-4 rounded-xl bg-white border border-slate-200 flex justify-center shadow-xs">
+                    <Barcode
+                      value={editModeProduct?.barcodeValue || formSku || 'TEMP-SKU-CODE'}
+                      height={46}
+                      width={1.5}
+                      fontSize={10}
+                      margin={6}
                     />
                   </div>
                 </div>
-              )}
-            </div>
-          )}
-        </form>
+              </div>
+            )}
+
+            {/* STEP 5: REVIEW & SAVE */}
+            {wizardStep === 5 && (
+              <div
+                key="step-5"
+                className={`pfm-section rounded-2xl p-4 sm:p-5 space-y-3.5 ${stepClass}`}
+              >
+                <div className="pfm-card p-4 rounded-xl space-y-3">
+                  <h4 className="text-[13px] font-bold text-[var(--color-text-primary)]">
+                    Product Summary
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
+                    <div>
+                      <span className="text-[11.5px] text-[var(--color-text-muted)] block">Name</span>
+                      <span className="font-semibold text-[var(--color-text-primary)]">{formName}</span>
+                    </div>
+                    <div>
+                      <span className="text-[11.5px] text-[var(--color-text-muted)] block">SKU</span>
+                      <span className="font-mono font-semibold text-[var(--color-text-primary)]">{formSku}</span>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <span className="text-[11.5px] text-[var(--color-text-muted)] block">Category Path</span>
+                      <span className="font-semibold text-[var(--color-text-primary)]">
+                        {reviewCategoryPath}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[11.5px] text-[var(--color-text-muted)] block">Brand &amp; Sub-Brand</span>
+                      <span className="font-semibold text-[var(--color-text-primary)]">
+                        {formBrand || 'Generic'} ({formatBrandBadgeMeta(formSubBrand, subBrands, companySettings).label})
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[11.5px] text-[var(--color-text-muted)] block">Reorder Threshold</span>
+                      <span className="font-semibold font-mono tabular-nums text-[var(--color-text-primary)]">
+                        {formReorderThreshold} units
+                      </span>
+                    </div>
+                    {!hideCostFields && (
+                      <div>
+                        <span className="text-[11.5px] text-[var(--color-text-muted)] block">Default Purchase Price</span>
+                        <span className="font-mono font-bold tabular-nums text-[var(--color-text-primary)]">
+                          ৳{Number(formCostPrice || 0).toLocaleString()}
+                        </span>
+                      </div>
+                    )}
+                    <div>
+                      <span className="text-[11.5px] text-[var(--color-text-muted)] block">Selling Price</span>
+                      <span className="font-mono font-bold tabular-nums text-[var(--color-text-primary)]">
+                        {formatPriceRange(
+                          getProductSellingPriceRange({
+                            sellingPrice: Number(formSellingPrice || 0),
+                            variants: formVariants,
+                          })
+                        )}
+                      </span>
+                    </div>
+                    {canManageViewerPrices && (formFirstPrice !== '' || formLastPrice !== '') && (
+                      <div className="sm:col-span-2 pt-2 border-t border-[var(--pfm-card-border)] flex flex-wrap gap-x-6 gap-y-1 text-[12.5px]">
+                        <span>
+                          <span className="text-[var(--color-text-muted)]">Viewer First Price: </span>
+                          <strong className="font-mono tabular-nums text-[var(--color-text-primary)]">
+                            {formFirstPrice !== '' ? `৳${Number(formFirstPrice).toLocaleString()}` : 'সেট হয়নি'}
+                          </strong>
+                        </span>
+                        <span>
+                          <span className="text-[var(--color-text-muted)]">Last Price: </span>
+                          <strong className="font-mono tabular-nums text-[var(--color-text-primary)]">
+                            {formLastPrice !== '' ? `৳${Number(formLastPrice).toLocaleString()}` : 'সেট হয়নি'}
+                          </strong>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  {formDescription.trim() && (
+                    <div className="pt-2.5 border-t border-[var(--pfm-card-border)] text-[12.5px]">
+                      <span className="text-[11.5px] text-[var(--color-text-muted)] block">Description</span>
+                      <p className="text-[var(--color-text-primary)] mt-0.5 leading-relaxed">{formDescription}</p>
+                    </div>
+                  )}
+                  {formNotes.trim() && (
+                    <div className="pt-2.5 border-t border-[var(--pfm-card-border)] text-[12.5px]">
+                      <span className="text-[11.5px] text-[var(--color-text-muted)] block">Notes</span>
+                      <p className="text-[var(--color-text-primary)] mt-0.5 leading-relaxed">{formNotes}</p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="pfm-card p-4 rounded-xl space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-[13px] font-bold text-[var(--color-text-primary)]">
+                      Variants ({formVariants.filter((v) => !v.inactive).length} active)
+                    </h4>
+                    <span className="text-[12px] font-mono font-semibold tabular-nums text-[var(--color-text-secondary)]">
+                      Total {formVariants.filter((v) => !v.inactive).reduce((s, v) => s + (Number(v.stock) || 0), 0)} pcs
+                    </span>
+                  </div>
+                  <div className="pfm-scroll overflow-x-auto max-h-[220px] border border-[var(--pfm-card-border)] rounded-xl">
+                    <table className="w-full min-w-[460px] text-left border-collapse text-[12px]">
+                      <thead className="bg-[var(--pfm-card-bg)] text-[var(--color-text-secondary)] font-semibold border-b border-[var(--pfm-card-border)]">
+                        <tr>
+                          <th className="py-2 px-3">Variant</th>
+                          <th className="py-2 px-2.5">SKU</th>
+                          {!hideCostFields && <th className="py-2 px-2.5 text-right">Cost</th>}
+                          <th className="py-2 px-2.5 text-right">Sell</th>
+                          {!hideCostFields && <th className="py-2 px-2.5 text-right">Margin</th>}
+                          <th className="py-2 px-3 text-right">Qty</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--pfm-card-border)]">
+                        {formVariants.map((v, i) => {
+                          const effSell =
+                            v.sameAsProductPrice !== false
+                              ? Number(formSellingPrice || 0)
+                              : Number(v.sellingPrice ?? formSellingPrice ?? 0);
+                          const effCost =
+                            v.sameAsProductPrice !== false
+                              ? Number(formCostPrice || 0)
+                              : Number(v.costPrice ?? formCostPrice ?? 0);
+                          const { marginPercent: vMargin } = computeVariantProfitMargin(effSell, effCost);
+                          return (
+                            <tr key={v.id} className={v.inactive ? 'opacity-50 line-through' : ''}>
+                              <td className="py-2 px-3 font-semibold text-[var(--color-text-primary)]">
+                                {v.color} / {v.model}
+                                {v.variantNote ? (
+                                  <span className="block text-[11px] text-[var(--color-text-muted)] font-normal">
+                                    {v.variantNote}
+                                  </span>
+                                ) : null}
+                              </td>
+                              <td className="py-2 px-2.5 font-mono text-[var(--color-text-muted)]">
+                                {v.variantSku || `${formSku}-V${i + 1}`}
+                              </td>
+                              {!hideCostFields && (
+                                <td className="py-2 px-2.5 text-right font-mono tabular-nums text-[var(--color-text-secondary)]">
+                                  ৳{effCost.toLocaleString()}
+                                </td>
+                              )}
+                              <td className="py-2 px-2.5 text-right font-mono font-bold tabular-nums text-[var(--color-text-primary)]">
+                                ৳{effSell.toLocaleString()}
+                              </td>
+                              {!hideCostFields && (
+                                <td
+                                  className={`py-2 px-2.5 text-right font-mono font-semibold tabular-nums ${
+                                    vMargin < 0 ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-success-text)]'
+                                  }`}
+                                >
+                                  {vMargin}%
+                                </td>
+                              )}
+                              <td className="py-2 px-3 text-right font-mono font-bold tabular-nums text-[var(--color-text-primary)]">
+                                {v.inactive ? 'Archived' : `${v.stock} pcs`}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {photoItems.length > 0 && (
+                  <div className="pfm-card p-4 rounded-xl space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-[13px] font-bold text-[var(--color-text-primary)]">
+                        Photos ({photoItems.length})
+                      </h4>
+                      {uploadingImages && (
+                        <span className="text-[11.5px] font-semibold flex items-center gap-1" style={{ color: 'var(--pfm-warning-text)' }}>
+                          <Loader2 size={12} className="animate-spin" />
+                          Uploading...
+                        </span>
+                      )}
+                      {hasFailedImages && (
+                        <span className="text-[11.5px] font-semibold" style={{ color: 'var(--pfm-danger-text)' }}>
+                          Failed photo must be retried or removed
+                        </span>
+                      )}
+                    </div>
+                    <div className="pfm-scroll flex gap-2.5 overflow-x-auto pb-1">
+                      {photoItems.map((p, idx) => (
+                        <div key={p.id} className="relative shrink-0">
+                          <img
+                            src={
+                              p.previewUrl.startsWith('blob:')
+                                ? p.previewUrl
+                                : imgUrl(p.thumbUrl || p.url || p.previewUrl, 'thumb')
+                            }
+                            alt={`Thumb ${idx + 1}`}
+                            className="size-14 object-cover rounded-xl border border-[var(--pfm-card-border)]"
+                            referrerPolicy="no-referrer"
+                          />
+                          {idx === 0 && (
+                            <span
+                              className="absolute -top-1 -left-1 px-1.5 py-0.5 rounded text-[9px] font-bold"
+                              style={{ backgroundColor: 'var(--pfm-gold)', color: '#0f172b' }}
+                            >
+                              Cover
+                            </span>
+                          )}
+                          {(p.status === 'preparing' || p.status === 'uploading') && (
+                            <span className="absolute inset-x-0 bottom-0 bg-[#0f172b]/80 text-amber-300 text-[9px] font-mono text-center rounded-b-xl">
+                              {p.progress}%
+                            </span>
+                          )}
+                          {p.status === 'failed' && (
+                            <span className="absolute inset-0 bg-rose-950/85 text-rose-200 text-[10px] font-bold flex items-center justify-center rounded-xl">
+                              ERR
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {waitingForUploads && (
+                  <div
+                    className="rounded-xl p-3 border space-y-1.5"
+                    style={{
+                      backgroundColor: 'var(--pfm-warning-bg)',
+                      borderColor: 'var(--pfm-warning-border)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between text-[12px] font-semibold" style={{ color: 'var(--pfm-warning-text)' }}>
+                      <span className="flex items-center gap-1.5">
+                        <Loader2 size={14} className="animate-spin" />
+                        Finishing photo upload...
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {Math.round(
+                          photoItems.reduce((s, p) => s + p.progress, 0) / Math.max(1, photoItems.length)
+                        )}%
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--pfm-step-track)' }}>
+                      <div
+                        className="h-full transition-all duration-150"
+                        style={{
+                          width: `${Math.round(
+                            photoItems.reduce((s, p) => s + p.progress, 0) / Math.max(1, photoItems.length)
+                          )}%`,
+                          backgroundColor: 'var(--pfm-gold)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </form>
+        </div>
 
         {/* Sticky Footer */}
-        <div className="p-5 border-t border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] flex items-center justify-between gap-2.5 sticky bottom-0">
+        <div className="pfm-footer shrink-0 px-5 sm:px-6 py-3.5 flex items-center justify-between gap-2.5">
           {wizardStep > 1 ? (
             <button
               type="button"
               disabled={submitting || waitingForUploads}
               onClick={handlePrevStep}
-              className="px-4 py-2.5 bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] font-bold rounded-xl text-xs hover:bg-[var(--color-surface-muted)] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="pfm-card px-4 py-2.5 text-[var(--color-text-primary)] font-semibold rounded-xl text-[13px] hover:border-[var(--pfm-gold-border)] flex items-center gap-1.5 cursor-pointer disabled:opacity-45 whitespace-nowrap"
             >
-              <ArrowLeft size={14} /> Back
+              <ArrowLeft size={15} /> Back
             </button>
           ) : (
             <button
               type="button"
               disabled={submitting || waitingForUploads}
               onClick={handleCancelForm}
-              className="px-4 py-2.5 bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[var(--color-text-secondary)] font-bold rounded-xl text-xs hover:bg-[var(--color-surface-muted)] cursor-pointer disabled:opacity-50"
+              className="pfm-card px-4 py-2.5 text-[var(--color-text-secondary)] font-semibold rounded-xl text-[13px] hover:text-[var(--color-text-primary)] hover:border-[var(--pfm-gold-border)] cursor-pointer disabled:opacity-45 whitespace-nowrap"
             >
               Cancel
             </button>
@@ -3338,17 +3851,17 @@ export default function ProductFormModal({
                 type="button"
                 disabled={submitting || waitingForUploads || hasFailedImages || isOffline}
                 onClick={(e) => handleFormSubmit(e as any)}
-                className="px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl text-[13px] flex items-center gap-1.5 cursor-pointer disabled:opacity-45 whitespace-nowrap"
               >
                 {waitingForUploads ? (
                   <>
-                    <Loader2 size={14} className="animate-spin" />
-                    <span>Finishing photo upload...</span>
+                    <Loader2 size={15} className="animate-spin" />
+                    <span>Uploading...</span>
                   </>
                 ) : (
                   <>
-                    <Check size={14} />
-                    <span>{submitting ? 'Saving to server...' : isOffline ? 'Offline — Not Saved' : 'Save Changes'}</span>
+                    <Check size={15} />
+                    <span>{submitting ? 'Saving...' : isOffline ? 'Offline' : 'Save Changes'}</span>
                   </>
                 )}
               </button>
@@ -3359,35 +3872,37 @@ export default function ProductFormModal({
                 type="button"
                 disabled={submitting}
                 onClick={handleNextStep}
-                className="px-5 py-2.5 bg-gold-500 dark:bg-[var(--color-surface-muted)] hover:bg-[var(--color-app-gold-hover)] dark:hover:bg-[var(--color-surface-card)] text-dark-bg font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-5 py-2.5 font-bold rounded-xl text-[13px] flex items-center gap-1.5 cursor-pointer disabled:opacity-45 shadow-sm transition-transform active:scale-[0.98] whitespace-nowrap"
+                style={{ backgroundColor: 'var(--pfm-gold)', color: '#0f172b' }}
               >
-                Continue <ArrowRight size={14} />
+                Continue <ArrowRight size={15} />
               </button>
             ) : (
               <button
-                type="button"
+                type="submit"
+                form="pfm-product-form"
                 disabled={submitting || waitingForUploads || hasFailedImages || isOffline}
-                onClick={(e) => handleFormSubmit(e as any)}
-                className="px-5 py-2.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-5 py-2.5 font-bold rounded-xl text-[13px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-sm transition-transform active:scale-[0.98] whitespace-nowrap"
+                style={{ backgroundColor: 'var(--pfm-gold)', color: '#0f172b' }}
               >
                 {waitingForUploads ? (
                   <>
-                    <Loader2 size={14} className="animate-spin" />
-                    <span>Finishing photo upload...</span>
+                    <Loader2 size={15} className="animate-spin" />
+                    <span>Finishing upload...</span>
                   </>
                 ) : submitting ? (
                   <>
-                    <Loader2 size={14} className="animate-spin" />
-                    <span>{slowWriteWarning ? 'Not saved yet — waiting...' : 'Saving to server...'}</span>
+                    <Loader2 size={15} className="animate-spin" />
+                    <span>{slowWriteWarning ? 'Waiting...' : 'Saving...'}</span>
                   </>
                 ) : isOffline ? (
                   <>
-                    <AlertTriangle size={14} />
-                    <span>Offline — Not Saved</span>
+                    <AlertTriangle size={15} />
+                    <span>Offline</span>
                   </>
                 ) : (
                   <>
-                    <Check size={14} />
+                    <Check size={15} />
                     <span>
                       {editModeProduct
                         ? 'Save Changes'
@@ -3406,28 +3921,33 @@ export default function ProductFormModal({
       {/* Archive Variant With History Confirmation */}
       {archiveVariantConfirm && (
         <div
-          className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-xs"
+          className="pfm-backdrop fixed inset-0 z-[95] flex items-center justify-center p-4"
           onClick={(e) => {
             e.stopPropagation();
             setArchiveVariantConfirm(null);
           }}
         >
           <div
-            className="sm-modal-enter sm-glass-card border border-[var(--glass-border)] rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-2xl"
+            ref={archiveDialogRef}
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="pfm-archive-title"
+            tabIndex={-1}
+            className="pfm-shell rounded-2xl p-5 sm:p-6 max-w-sm w-full space-y-4 focus:outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-2.5">
               <Archive size={18} className="text-amber-500 shrink-0 mt-0.5" />
               <div>
-                <h3 className="text-sm font-black text-[var(--color-text-primary)]">
+                <h3 id="pfm-archive-title" className="text-[14px] font-bold text-[var(--color-text-primary)]">
                   Archive Variant Instead of Deleting?
                 </h3>
-                <p className="text-xs text-[var(--color-text-secondary)] mt-1 leading-relaxed">
+                <p className="text-[12.5px] text-[var(--color-text-secondary)] mt-1 leading-relaxed">
                   <strong>
                     {archiveVariantConfirm.variant.color} / {archiveVariantConfirm.variant.model}
                   </strong>{' '}
                   cannot be permanently deleted ({archiveVariantConfirm.reason}). Archiving hides it
-                  from new sales while keeping historical orders and reports intact.
+                  from new sales while keeping historical orders intact.
                 </p>
               </div>
             </div>
@@ -3435,14 +3955,15 @@ export default function ProductFormModal({
               <button
                 type="button"
                 onClick={() => setArchiveVariantConfirm(null)}
-                className="px-4 py-2 bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] rounded-xl text-xs font-bold cursor-pointer"
+                className="pfm-card px-4 py-2 text-[var(--color-text-primary)] rounded-xl text-[12.5px] font-semibold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={confirmArchiveVariant}
-                className="px-4 py-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg rounded-xl text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-xl text-[12.5px] font-bold cursor-pointer"
+                style={{ backgroundColor: 'var(--pfm-gold)', color: '#0f172b' }}
               >
                 Archive Variant
               </button>
@@ -3454,27 +3975,36 @@ export default function ProductFormModal({
       {/* Discard Confirmation */}
       {showDiscardConfirm && (
         <div
-          className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-[var(--color-overlay)] backdrop-blur-xs"
+          className="pfm-backdrop fixed inset-0 z-[96] flex items-center justify-center p-4"
           onClick={(e) => {
             e.stopPropagation();
             setShowDiscardConfirm(false);
           }}
         >
           <div
-            className="sm-modal-enter sm-glass-card border border-[var(--glass-border)] rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-2xl"
+            ref={discardDialogRef}
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="pfm-discard-title"
+            tabIndex={-1}
+            className="pfm-shell rounded-2xl p-5 sm:p-6 max-w-sm w-full space-y-4 focus:outline-none"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-sm font-black text-[var(--color-text-primary)]">Discard Unsaved Changes?</h3>
-            <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
-              Your edits have not been saved yet. Closing now will discard them.
-            </p>
+            <div className="space-y-1.5">
+              <h3 id="pfm-discard-title" className="text-[15px] font-bold text-[var(--color-text-primary)]">
+                পরিবর্তন হারিয়ে যাবে, বের হবেন?
+              </h3>
+              <p className="text-[12.5px] text-[var(--color-text-secondary)] leading-relaxed">
+                আপনার করা পরিবর্তন এখনো সংরক্ষিত হয়নি। এখন বন্ধ করলে এগুলো হারিয়ে যাবে।
+              </p>
+            </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowDiscardConfirm(false)}
-                className="px-4 py-2 bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] rounded-xl text-xs font-bold cursor-pointer"
+                className="pfm-card px-4 py-2 text-[var(--color-text-primary)] rounded-xl text-[12.5px] font-semibold cursor-pointer"
               >
-                Keep Editing
+                ফর্মে থাকুন
               </button>
               <button
                 type="button"
@@ -3483,9 +4013,9 @@ export default function ProductFormModal({
                   void cleanupUnsavedSessionUploads();
                   onClose();
                 }}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[12.5px] font-bold cursor-pointer"
               >
-                Discard
+                হ্যাঁ, বের হন
               </button>
             </div>
           </div>

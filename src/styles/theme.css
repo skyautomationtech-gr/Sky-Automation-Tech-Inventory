@@ -109,6 +109,38 @@
   --fin-hero-text-secondary: #cbd5e1;
   --fin-hero-text-muted: #b6c2d6;
   --fin-hero-gold-text: #e6c35a;
+
+  /* ProductFormModal Tokens (Light Mode — WCAG AA verified) */
+  --pfm-backdrop: rgba(15, 23, 43, 0.55);
+  --pfm-shell-bg: rgba(255, 255, 255, 0.96);
+  --pfm-shell-border: rgba(15, 23, 43, 0.12);
+  --pfm-shell-shadow: 0 24px 64px -16px rgba(15, 23, 43, 0.28), 0 4px 16px -4px rgba(15, 23, 43, 0.10);
+  --pfm-header-bg: rgba(255, 255, 255, 0.92);
+  --pfm-footer-bg: rgba(248, 250, 252, 0.95);
+  --pfm-card-bg: rgba(248, 250, 252, 0.78);
+  --pfm-card-elevated-bg: #ffffff;
+  --pfm-card-border: rgba(15, 23, 43, 0.10);
+  --pfm-input-bg: #ffffff;
+  --pfm-input-locked-bg: rgba(241, 245, 249, 0.85);
+  --pfm-input-border: rgba(15, 23, 43, 0.16);
+  --pfm-input-text: #0f172a;
+  --pfm-input-placeholder: #64748b;
+  --pfm-gold: #d4af37;
+  --pfm-gold-hover: #e2be4a;
+  --pfm-gold-text: #7c6109;
+  --pfm-gold-soft: rgba(212, 175, 55, 0.12);
+  --pfm-gold-border: rgba(184, 150, 40, 0.38);
+  --pfm-step-idle-bg: #ffffff;
+  --pfm-step-idle-border: #94a3b8;
+  --pfm-step-idle-text: #334155;
+  --pfm-step-track: rgba(15, 23, 43, 0.12);
+  --pfm-danger-text: #be123c;
+  --pfm-danger-border: rgba(225, 29, 72, 0.55);
+  --pfm-danger-ring: rgba(225, 29, 72, 0.18);
+  --pfm-warning-bg: #fffbeb;
+  --pfm-warning-border: rgba(217, 119, 6, 0.38);
+  --pfm-warning-text: #92400e;
+  --pfm-scroll-thumb: rgba(15, 23, 43, 0.22);
 }
 
 .dark {
@@ -217,4 +249,36 @@
   --fin-hero-text-secondary: #cbd5e1;
   --fin-hero-text-muted: #b6c2d6;
   --fin-hero-gold-text: #e6c35a;
+
+  /* ProductFormModal Tokens (Dark Mode — navy #0f172b + translucent glass) */
+  --pfm-backdrop: rgba(15, 23, 43, 0.62);
+  --pfm-shell-bg: rgba(15, 23, 43, 0.96);
+  --pfm-shell-border: rgba(255, 255, 255, 0.10);
+  --pfm-shell-shadow: 0 28px 72px -16px rgba(2, 6, 23, 0.78), 0 0 0 1px rgba(212, 175, 55, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --pfm-header-bg: rgba(15, 23, 43, 0.92);
+  --pfm-footer-bg: rgba(15, 23, 43, 0.95);
+  --pfm-card-bg: rgba(255, 255, 255, 0.05);
+  --pfm-card-elevated-bg: rgba(255, 255, 255, 0.05);
+  --pfm-card-border: rgba(255, 255, 255, 0.08);
+  --pfm-input-bg: rgba(15, 23, 43, 0.68);
+  --pfm-input-locked-bg: rgba(255, 255, 255, 0.04);
+  --pfm-input-border: rgba(255, 255, 255, 0.14);
+  --pfm-input-text: #e8ecf5;
+  --pfm-input-placeholder: #94a3b8;
+  --pfm-gold: #d4af37;
+  --pfm-gold-hover: #e6c35a;
+  --pfm-gold-text: #e6c35a;
+  --pfm-gold-soft: rgba(212, 175, 55, 0.12);
+  --pfm-gold-border: rgba(212, 175, 55, 0.36);
+  --pfm-step-idle-bg: rgba(255, 255, 255, 0.06);
+  --pfm-step-idle-border: rgba(148, 163, 184, 0.55);
+  --pfm-step-idle-text: #cbd5e1;
+  --pfm-step-track: rgba(255, 255, 255, 0.14);
+  --pfm-danger-text: #fda4af;
+  --pfm-danger-border: rgba(251, 113, 133, 0.65);
+  --pfm-danger-ring: rgba(251, 113, 133, 0.22);
+  --pfm-warning-bg: rgba(245, 158, 11, 0.14);
+  --pfm-warning-border: rgba(251, 191, 36, 0.38);
+  --pfm-warning-text: #fcd34d;
+  --pfm-scroll-thumb: rgba(148, 163, 184, 0.28);
 }
