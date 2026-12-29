@@ -36,6 +36,7 @@ import {
   type ViewerOrderItemIssue,
 } from '../utils/viewerOrders';
 import { getDhakaParts } from '../utils/dhakaDate';
+import { getEffectiveVariantPrices } from '../utils/staffCatalog';
 import type { Product, StaffOrder, StaffOrderItem, UserProfile } from '../types';
 
 type InboxTab = 'submitted' | 'confirmed' | 'rejected';
@@ -659,12 +660,11 @@ export default function ViewerOrdersInbox({ user }: ViewerOrdersInboxProps) {
               <div className="divide-y divide-[var(--color-border-subtle)] border-y border-[var(--color-border-subtle)]">
                 {effectiveItems.map((item, idx) => {
                   const realProd = realProductsMap[item.productId];
-                  const prodLastPrice =
-                    realProd && realProd.lastPrice !== null && realProd.lastPrice !== undefined
-                      ? Number(realProd.lastPrice)
-                      : null;
                   const itemErrs = mergedIssues.filter((iss) => iss.index === idx);
                   const variant = realProd?.variants?.find((v) => v.id === item.variantId);
+                  const prodLastPrice = realProd
+                    ? getEffectiveVariantPrices(realProd, variant).lastPrice
+                    : null;
                   const liveStock = variant
                     ? Math.max(0, (Number(variant.stock) || 0) - (Number(variant.reservedQty) || 0))
                     : null;

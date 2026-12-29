@@ -2,6 +2,7 @@ import { roundMoney2 } from '../finance/format';
 import { normalizeBdPhone } from '../preOrders/constants';
 import { getDhakaMonthPrefix } from './dhakaDate';
 import { getVariantAvailableStock } from './productVariants';
+import { getEffectiveVariantPrices } from './staffCatalog';
 import { renderOrderMessageTemplate, type StaffOrderMessageTemplates } from './staffConfig';
 import type {
   OrderItem,
@@ -71,6 +72,7 @@ export interface ViewerOrderItemIssue {
   index: number;
   productId: string;
   variantId: string;
+  variantLabel?: string;
   name: string;
   code:
     | 'invalid_qty'
@@ -197,15 +199,6 @@ export function buildViewerOrderMessage(params: {
   return rendered;
 }
 
-function resolveProductLastPrice(product: Partial<Product>): number | null {
-  if (product.lastPrice === undefined || product.lastPrice === null || (product.lastPrice as unknown) === '') {
-    return null;
-  }
-  const parsed = Number(product.lastPrice);
-  if (!Number.isFinite(parsed) || parsed < 0) return null;
-  return parsed;
-}
-
 function buildVariantLabel(variant: Variant): string {
   const color = String(variant.color || '').trim();
   const model = String(variant.model || '').trim();
@@ -220,7 +213,8 @@ function buildVariantLabel(variant: Variant): string {
  * Checks:
  *   (a) product exists, status === 'approved', archived !== true
  *   (b) variant exists/active & aggregated available stock >= total requested qty
- *   (c) product.lastPrice is set (otherwise exact reason "Last Price সেট নেই") & unitPrice >= lastPrice
+ *   (c) variant effective lastPrice (variant.lastPrice ?? legacy product.lastPrice) is set
+ *       and unitPrice >= lastPrice
  */
 export function validateViewerOrderItemsAgainstProducts(
   items: ReadonlyArray<StaffOrderItem>,
@@ -327,6 +321,7 @@ export function validateViewerOrderItemsAgainstProducts(
 
     const availStock = getVariantAvailableStock(variant);
     const totalReqQty = requestedByKey.get(`${item.productId}::${item.variantId}`) || qty;
+    const variantLabel = buildVariantLabel(variant);
     let itemHasError = false;
 
     if (totalReqQty > availStock) {
@@ -335,23 +330,25 @@ export function validateViewerOrderItemsAgainstProducts(
         index,
         productId: item.productId,
         variantId: item.variantId,
+        variantLabel,
         name: product.name || itemName,
         code: 'insufficient_stock',
-        reason: `স্টক কম (উপলব্ধ: ${availStock}, চাহিদা: ${totalReqQty})`,
+        reason: `স্টক কম (${variantLabel} — উপলব্ধ: ${availStock}, চাহিদা: ${totalReqQty})`,
         availableStock: availStock,
       });
     }
 
-    const lastPrice = resolveProductLastPrice(product);
+    const { lastPrice } = getEffectiveVariantPrices(product, variant);
     if (lastPrice === null) {
       itemHasError = true;
       issues.push({
         index,
         productId: item.productId,
         variantId: item.variantId,
+        variantLabel,
         name: product.name || itemName,
         code: 'last_price_missing',
-        reason: 'Last Price সেট নেই',
+        reason: `এই ভ্যারিয়েন্টের Last Price সেট নেই (${variantLabel})`,
       });
     } else if (unitPrice < lastPrice) {
       itemHasError = true;
@@ -359,9 +356,10 @@ export function validateViewerOrderItemsAgainstProducts(
         index,
         productId: item.productId,
         variantId: item.variantId,
+        variantLabel,
         name: product.name || itemName,
         code: 'below_last_price',
-        reason: `দাম Last Price (৳${lastPrice})-এর নিচে (৳${unitPrice})`,
+        reason: `দাম এই ভ্যারিয়েন্টের Last Price (৳${lastPrice})-এর নিচে (${variantLabel}, ৳${unitPrice})`,
         lastPrice,
       });
     }

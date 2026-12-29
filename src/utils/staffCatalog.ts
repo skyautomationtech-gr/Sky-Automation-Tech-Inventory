@@ -67,6 +67,10 @@ export interface StaffCatalogVariant {
   color: string;
   model: string;
   stock: number;
+  /** Optional effective Viewer starting price (omitted when unset) */
+  firstPrice?: number;
+  /** Optional effective Viewer floor price (omitted when unset) */
+  lastPrice?: number;
 }
 
 export interface StaffCatalogItem {
@@ -103,6 +107,31 @@ export function parseOptionalPrice(value: unknown): number | null {
   const num = Number(value);
   if (!Number.isFinite(num)) return NaN;
   return num;
+}
+
+function parseValidNonNegativePrice(value: unknown): number | null {
+  const parsed = parseOptionalPrice(value);
+  if (parsed === null || !Number.isFinite(parsed) || parsed < 0) return null;
+  return parsed;
+}
+
+/**
+ * Shared single-source-of-truth resolver for effective Viewer (Mobile Sales) prices:
+ *   effective = variant value ?? legacy product value ?? null
+ * Never mutates inputs; returns null when unset or invalid.
+ */
+export function getEffectiveVariantPrices(
+  product?: Partial<Pick<Product, 'firstPrice' | 'lastPrice'>> | null,
+  variant?: Partial<Pick<Variant, 'firstPrice' | 'lastPrice'>> | null
+): { firstPrice: number | null; lastPrice: number | null } {
+  const vFirst = parseValidNonNegativePrice(variant?.firstPrice);
+  const vLast = parseValidNonNegativePrice(variant?.lastPrice);
+  const pFirst = parseValidNonNegativePrice(product?.firstPrice);
+  const pLast = parseValidNonNegativePrice(product?.lastPrice);
+  return {
+    firstPrice: vFirst ?? pFirst ?? null,
+    lastPrice: vLast ?? pLast ?? null,
+  };
 }
 
 /**
@@ -180,13 +209,18 @@ export function buildStaffCatalogStockPatch(
   const rawVariants: any[] = Array.isArray(productData.variants) ? productData.variants : [];
   const activeRawVariants = rawVariants.filter((v) => v && !v.inactive);
 
-  const variants: StaffCatalogVariant[] = activeRawVariants.map((v, idx) => ({
-    id: String(v.id || `v-${idx + 1}`),
-    name: buildVariantDisplayName(v),
-    color: String(v.color || 'Default').trim(),
-    model: String(v.model || 'Standard').trim(),
-    stock: Math.max(0, Math.round(Number(v.stock) || 0)),
-  }));
+  const variants: StaffCatalogVariant[] = activeRawVariants.map((v, idx) => {
+    const eff = getEffectiveVariantPrices(productData, v);
+    return {
+      id: String(v.id || `v-${idx + 1}`),
+      name: buildVariantDisplayName(v),
+      color: String(v.color || 'Default').trim(),
+      model: String(v.model || 'Standard').trim(),
+      stock: Math.max(0, Math.round(Number(v.stock) || 0)),
+      ...(eff.firstPrice !== null ? { firstPrice: eff.firstPrice } : {}),
+      ...(eff.lastPrice !== null ? { lastPrice: eff.lastPrice } : {}),
+    };
+  });
 
   const totalStock =
     activeRawVariants.length > 0
@@ -204,8 +238,9 @@ export function buildStaffCatalogStockPatch(
  * STRICT ALLOW-LIST builder for `staff_catalog/{productId}`.
  * NEVER spreads or copies the full product object — picks only public sales fields.
  * Cost, landed cost, profit, supplier, and internal notes are strictly excluded.
- * Null `firstPrice`/`lastPrice` keys are omitted so non-admin `pending_review` creates
- * satisfy `!('firstPrice' in request.resource.data) && !('lastPrice' in request.resource.data)`.
+ * Each active variant carries its effective `firstPrice`/`lastPrice` (omitted when unset).
+ * Top-level `firstPrice`/`lastPrice` hold the minimum effective price across active
+ * variants (for "থেকে ৳X" display; omitted when no variant has a price).
  */
 export function buildStaffCatalogDoc(
   productId: string,
@@ -221,10 +256,27 @@ export function buildStaffCatalogDoc(
       ''
   ).trim();
 
-  const fpRaw = parseOptionalPrice(productData.firstPrice);
-  const lpRaw = parseOptionalPrice(productData.lastPrice);
-  const firstPrice = fpRaw !== null && Number.isFinite(fpRaw) && fpRaw >= 0 ? fpRaw : null;
-  const lastPrice = lpRaw !== null && Number.isFinite(lpRaw) && lpRaw >= 0 ? lpRaw : null;
+  // Top-level prices are strictly the minimum across active variants for "থেকে ৳X" display.
+  // If there are no active variants, fall back to valid legacy product-level values.
+  const variantFirstPrices = variants
+    .map((v) => v.firstPrice)
+    .filter((p): p is number => typeof p === 'number' && Number.isFinite(p) && p >= 0);
+  const variantLastPrices = variants
+    .map((v) => v.lastPrice)
+    .filter((p): p is number => typeof p === 'number' && Number.isFinite(p) && p >= 0);
+
+  const firstPrice =
+    variantFirstPrices.length > 0
+      ? Math.min(...variantFirstPrices)
+      : variants.length === 0
+        ? parseValidNonNegativePrice(productData.firstPrice)
+        : null;
+  const lastPrice =
+    variantLastPrices.length > 0
+      ? Math.min(...variantLastPrices)
+      : variants.length === 0
+        ? parseValidNonNegativePrice(productData.lastPrice)
+        : null;
 
   const status = String(productData.status || 'approved');
   const archived = Boolean(productData.archived);

@@ -17,6 +17,7 @@ import {
   STAFF_CATALOG_FORBIDDEN_KEYS,
   REBUILD_MAX_TOTAL_READS,
   validateViewerPrices,
+  getEffectiveVariantPrices,
   buildStaffCatalogDoc,
   buildStaffCatalogStockPatch,
   computeStaffCatalogRebuildPlan,
@@ -102,9 +103,9 @@ function run() {
     status: 'approved',
     archived: false,
     variants: [
-      { id: 'v1', color: 'Black', model: '3-Gang', stock: 7, costPrice: 500, sellingPrice: 1200 },
-      { id: 'v2', color: 'White', model: '3-Gang', stock: 3, costPrice: 500, sellingPrice: 1200 },
-      { id: 'v3', color: 'Gold', model: 'Old', stock: 99, inactive: true },
+      { id: 'v1', color: 'Black', model: '3-Gang', stock: 7, costPrice: 500, sellingPrice: 1200, firstPrice: 1400, lastPrice: 1100 },
+      { id: 'v2', color: 'White', model: '3-Gang', stock: 3, costPrice: 500, sellingPrice: 1200, firstPrice: 1250, lastPrice: 980 },
+      { id: 'v3', color: 'Gold', model: 'Old', stock: 99, inactive: true, firstPrice: 100, lastPrice: 50 },
     ],
   };
 
@@ -123,11 +124,26 @@ function run() {
   assert.equal(mirror.totalStock, 10, 'totalStock must sum active variants only');
   assert.equal(mirror.active, true);
   assert.equal(mirror.imageUrl, 'https://cdn.example.com/thumb.webp');
-  assert.equal(mirror.firstPrice, 1200);
-  assert.equal(mirror.lastPrice, 950);
+  // Top-level prices must be the minimum across active variants (inactive v3 excluded!)
+  assert.equal(mirror.firstPrice, 1250, 'Top-level firstPrice must be min across active variants');
+  assert.equal(mirror.lastPrice, 980, 'Top-level lastPrice must be min across active variants');
+  assert.equal(mirror.variants[0].firstPrice, 1400);
+  assert.equal(mirror.variants[0].lastPrice, 1100);
+  assert.equal(mirror.variants[1].firstPrice, 1250);
+  assert.equal(mirror.variants[1].lastPrice, 980);
   for (const v of mirror.variants) {
-    assert.deepEqual(Object.keys(v).sort(), ['color', 'id', 'model', 'name', 'stock']);
+    assert.deepEqual(Object.keys(v).sort(), ['color', 'firstPrice', 'id', 'lastPrice', 'model', 'name', 'stock']);
+    for (const bad of STAFF_CATALOG_FORBIDDEN_KEYS) {
+      assert.equal(bad in (v as any), false, `Forbidden field leaked into variant mirror: ${bad}`);
+    }
   }
+  // Effective price helper test (fallback & override)
+  const fallbackEff = getEffectiveVariantPrices({ firstPrice: 1200, lastPrice: 950 }, {});
+  assert.deepEqual(fallbackEff, { firstPrice: 1200, lastPrice: 950 });
+  const overrideEff = getEffectiveVariantPrices({ firstPrice: 1200, lastPrice: 950 }, { firstPrice: 1500, lastPrice: 1100 });
+  assert.deepEqual(overrideEff, { firstPrice: 1500, lastPrice: 1100 });
+  const partialEff = getEffectiveVariantPrices({ firstPrice: 1200, lastPrice: 950 }, { lastPrice: 1050 });
+  assert.deepEqual(partialEff, { firstPrice: 1200, lastPrice: 1050 });
 
   // Status & archive gating
   assert.equal(buildStaffCatalogDoc('p2', { ...leakyProduct, status: 'rejected' }).active, false);
@@ -232,8 +248,11 @@ function run() {
   assert.equal(pendingNoPrices.active, false);
   assert.equal('firstPrice' in pendingNoPrices, false, 'firstPrice key must be omitted when null');
   assert.equal('lastPrice' in pendingNoPrices, false, 'lastPrice key must be omitted when null');
+  assert.equal('firstPrice' in pendingNoPrices.variants[0], false, 'variant firstPrice key must be omitted when unset');
+  assert.equal('lastPrice' in pendingNoPrices.variants[0], false, 'variant lastPrice key must be omitted when unset');
 
   // Stock-only patch must ONLY contain variants, totalStock, updatedAt
+  // AND must preserve each active variant's effective firstPrice/lastPrice!
   const stockPatch = buildStaffCatalogStockPatch(
     {
       name: 'Should Not Appear',
@@ -241,8 +260,8 @@ function run() {
       lastPrice: 1,
       active: false,
       variants: [
-        { id: 'v1', color: 'Black', model: '3-Gang', stock: 4 },
-        { id: 'v2', color: 'White', model: '3-Gang', stock: 2 },
+        { id: 'v1', color: 'Black', model: '3-Gang', stock: 4, firstPrice: 1200, lastPrice: 950 },
+        { id: 'v2', color: 'White', model: '3-Gang', stock: 2, firstPrice: 1300, lastPrice: 1050 },
         { id: 'v3', color: 'Old', model: 'Old', stock: 99, inactive: true },
       ],
     },
@@ -251,6 +270,10 @@ function run() {
   assert.deepEqual(Object.keys(stockPatch).sort(), ['totalStock', 'updatedAt', 'variants']);
   assert.equal(stockPatch.totalStock, 6);
   assert.equal(stockPatch.variants.length, 2);
+  assert.equal(stockPatch.variants[0].firstPrice, 1200, 'Stock patch must preserve v1 firstPrice');
+  assert.equal(stockPatch.variants[0].lastPrice, 950, 'Stock patch must preserve v1 lastPrice');
+  assert.equal(stockPatch.variants[1].firstPrice, 1300, 'Stock patch must preserve v2 firstPrice');
+  assert.equal(stockPatch.variants[1].lastPrice, 1050, 'Stock patch must preserve v2 lastPrice');
 
   // Mirror policy evaluator matching PROPOSED_firestore.rules staff_catalog semantics
   const evalStaffCatalogUpdate = (

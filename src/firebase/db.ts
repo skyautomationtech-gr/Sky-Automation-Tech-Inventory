@@ -803,6 +803,8 @@ export function normalizeProduct(id: string, data: any): Product {
           v.reorderThreshold !== undefined && v.reorderThreshold !== null && v.reorderThreshold !== ''
             ? Number(v.reorderThreshold)
             : undefined;
+        const parsedVarFirstPrice = parseOptionalPrice(v.firstPrice);
+        const parsedVarLastPrice = parseOptionalPrice(v.lastPrice);
         return {
           id: v.id || `v-${idx + 1}`,
           color: v.color || 'Default',
@@ -815,6 +817,12 @@ export function normalizeProduct(id: string, data: any): Product {
             : {}),
           ...(parsedCost !== undefined && Number.isFinite(parsedCost) ? { costPrice: parsedCost } : {}),
           ...(parsedSell !== undefined && Number.isFinite(parsedSell) ? { sellingPrice: parsedSell } : {}),
+          ...(parsedVarFirstPrice !== null && Number.isFinite(parsedVarFirstPrice) && parsedVarFirstPrice >= 0
+            ? { firstPrice: parsedVarFirstPrice }
+            : {}),
+          ...(parsedVarLastPrice !== null && Number.isFinite(parsedVarLastPrice) && parsedVarLastPrice >= 0
+            ? { lastPrice: parsedVarLastPrice }
+            : {}),
           ...(typeof v.sameAsProductPrice === 'boolean'
             ? { sameAsProductPrice: v.sameAsProductPrice }
             : {}),

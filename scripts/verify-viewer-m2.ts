@@ -221,7 +221,7 @@ function run() {
   const adminActor = { uid: 'admin-1', name: 'Admin User' };
   const fixedNow = Date.UTC(2026, 11, 28, 10, 0, 0); // 2026-12 in Asia/Dhaka
 
-  console.log('1) Testing Confirm failure: unitPrice below lastPrice...');
+  console.log('1) Testing Confirm failure: unitPrice below variant lastPrice (with variant label)...');
   {
     const mem = createMemoryStore({
       staffOrders: [
@@ -229,33 +229,117 @@ function run() {
           items: [{ productId: 'prod-1', variantId: 'v1', name: 'Smart Switch', sku: 'S1', qty: 1, unitPrice: 1100 }],
         }),
       ],
-      products: [makeMockProduct({ lastPrice: 1200 })],
+      products: [
+        makeMockProduct({
+          firstPrice: null,
+          lastPrice: null,
+          variants: [
+            { id: 'v1', color: 'Black', model: '3-Gang', stock: 10, reservedQty: 2, firstPrice: 1500, lastPrice: 1200 },
+          ],
+        }),
+      ],
     });
     assert.throws(
       () => runConfirmViewerOrderWithStore({ staffOrderId: 'idem-order-001', actor: adminActor, nowMs: fixedNow }, mem.store),
-      (err: any) => err instanceof ViewerOrderValidationError && err.issues[0].code === 'below_last_price'
+      (err: any) =>
+        err instanceof ViewerOrderValidationError &&
+        err.issues[0].code === 'below_last_price' &&
+        err.issues[0].reason.includes('দাম এই ভ্যারিয়েন্টের Last Price (৳1200)-এর নিচে') &&
+        err.issues[0].reason.includes('Black / 3-Gang')
     );
-    assert.equal(mem.getTotalWrites(), 0, 'Must perform ZERO writes when price < lastPrice');
+    assert.equal(mem.getTotalWrites(), 0, 'Must perform ZERO writes when price < variant lastPrice');
     assert.equal(mem.orders.size, 0);
   }
-  console.log('   PASS: Below lastPrice blocked with zero writes.');
+  console.log('   PASS: Below variant lastPrice blocked with variant label and zero writes.');
 
-  console.log('2) Testing Confirm failure: lastPrice NOT set...');
+  console.log('2) Testing Confirm failure: neither variant nor legacy product has lastPrice...');
   {
     const mem = createMemoryStore({
       staffOrders: [makeMockStaffOrder()],
-      products: [makeMockProduct({ lastPrice: null })],
+      products: [
+        makeMockProduct({
+          lastPrice: null,
+          variants: [{ id: 'v1', color: 'Black', model: 'Standard', stock: 10, reservedQty: 2 }],
+        }),
+      ],
     });
     assert.throws(
       () => runConfirmViewerOrderWithStore({ staffOrderId: 'idem-order-001', actor: adminActor, nowMs: fixedNow }, mem.store),
       (err: any) =>
         err instanceof ViewerOrderValidationError &&
         err.issues[0].code === 'last_price_missing' &&
-        err.issues[0].reason === 'Last Price সেট নেই'
+        err.issues[0].reason.includes('এই ভ্যারিয়েন্টের Last Price সেট নেই') &&
+        err.issues[0].reason.includes('Black')
     );
     assert.equal(mem.getTotalWrites(), 0, 'Must perform ZERO writes when lastPrice is missing');
   }
-  console.log('   PASS: Missing lastPrice blocked with exact reason "Last Price সেট নেই".');
+  console.log('   PASS: Missing lastPrice blocked with variant label.');
+
+  console.log('2b) Testing legacy product-level lastPrice fallback & two variants with different prices...');
+  {
+    // Fallback to legacy product.lastPrice (1150) when variant has no own lastPrice
+    const memFallbackPass = createMemoryStore({
+      staffOrders: [
+        makeMockStaffOrder({
+          items: [{ productId: 'prod-1', variantId: 'v1', name: 'Smart Switch', sku: 'S1', qty: 1, unitPrice: 1150 }],
+        }),
+      ],
+      products: [
+        makeMockProduct({
+          firstPrice: 1400,
+          lastPrice: 1150,
+          variants: [{ id: 'v1', color: 'White', model: 'Standard', stock: 5, reservedQty: 0 }],
+        }),
+      ],
+    });
+    const fallbackRes = runConfirmViewerOrderWithStore(
+      { staffOrderId: 'idem-order-001', actor: adminActor, nowMs: fixedNow },
+      memFallbackPass.store
+    );
+    assert.equal(fallbackRes.status, 'confirmed', 'Should pass at legacy fallback lastPrice');
+
+    // Two variants on same product: v1 lastPrice=1000, v2 lastPrice=1500; unitPrice=1200 passes v1, fails v2
+    const twoVarProduct = makeMockProduct({
+      firstPrice: null,
+      lastPrice: null,
+      variants: [
+        { id: 'v1', color: 'Black', model: '1-Gang', stock: 5, reservedQty: 0, firstPrice: 1300, lastPrice: 1000 },
+        { id: 'v2', color: 'White', model: '2-Gang', stock: 5, reservedQty: 0, firstPrice: 1800, lastPrice: 1500 },
+      ],
+    });
+    const memV1Pass = createMemoryStore({
+      staffOrders: [
+        makeMockStaffOrder({
+          items: [{ productId: 'prod-1', variantId: 'v1', name: 'Smart Switch', sku: 'S1', qty: 1, unitPrice: 1200 }],
+        }),
+      ],
+      products: [twoVarProduct],
+    });
+    assert.equal(
+      runConfirmViewerOrderWithStore({ staffOrderId: 'idem-order-001', actor: adminActor, nowMs: fixedNow }, memV1Pass.store).status,
+      'confirmed',
+      'v1 should pass at ৳1200 (floor ৳1000)'
+    );
+
+    const memV2Fail = createMemoryStore({
+      staffOrders: [
+        makeMockStaffOrder({
+          items: [{ productId: 'prod-1', variantId: 'v2', name: 'Smart Switch', sku: 'S1', qty: 1, unitPrice: 1200 }],
+        }),
+      ],
+      products: [twoVarProduct],
+    });
+    assert.throws(
+      () => runConfirmViewerOrderWithStore({ staffOrderId: 'idem-order-001', actor: adminActor, nowMs: fixedNow }, memV2Fail.store),
+      (err: any) =>
+        err instanceof ViewerOrderValidationError &&
+        err.issues[0].code === 'below_last_price' &&
+        err.issues[0].lastPrice === 1500 &&
+        err.issues[0].reason.includes('White / 2-Gang')
+    );
+    assert.equal(memV2Fail.getTotalWrites(), 0, 'v2 below floor must perform ZERO writes');
+  }
+  console.log('   PASS: Legacy fallback and two-variant distinct floors verified.');
 
   console.log('3) Testing Confirm failure: insufficient available stock (respecting reservedQty)...');
   {

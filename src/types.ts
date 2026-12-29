@@ -96,6 +96,10 @@ export interface Variant {
   variantSku?: string;
   costPrice?: number;
   sellingPrice?: number;
+  /** Optional Viewer (Mobile Sales) starting selling price in BDT (key omitted when unset) */
+  firstPrice?: number;
+  /** Optional Viewer (Mobile Sales) floor selling price in BDT (key omitted when unset) */
+  lastPrice?: number;
   sameAsProductPrice?: boolean;
   reorderThreshold?: number;
   inactive?: boolean;

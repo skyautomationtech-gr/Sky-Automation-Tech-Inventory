@@ -90,7 +90,7 @@ import {
   generateProductIdempotencyId,
   isDuplicateProductKeyError,
 } from '../utils/pendingDuplicates';
-import { validateViewerPrices } from '../utils/staffCatalog';
+import { getEffectiveVariantPrices, validateViewerPrices } from '../utils/staffCatalog';
 import {
   computeViewerPriceFeedback,
   formatReviewCategoryPath,
@@ -179,8 +179,6 @@ export default function ProductFormModal({
   const [formNotes, setFormNotes] = useState('');
   const [formCostPrice, setFormCostPrice] = useState<number | ''>('');
   const [formSellingPrice, setFormSellingPrice] = useState<number | ''>('');
-  const [formFirstPrice, setFormFirstPrice] = useState<number | ''>('');
-  const [formLastPrice, setFormLastPrice] = useState<number | ''>('');
   const [formReorderThreshold, setFormReorderThreshold] = useState<number | ''>(5);
   const toast = useToast();
   const [formImages, setFormImages] = useState<string[]>([]);
@@ -309,6 +307,10 @@ export default function ProductFormModal({
   const [bulkApplySellPrice, setBulkApplySellPrice] = useState<string>('');
   const [bulkApplyCostPrice, setBulkApplyCostPrice] = useState<string>('');
   const [bulkApplyQty, setBulkApplyQty] = useState<string>('');
+  const [showBulkViewerPopover, setShowBulkViewerPopover] = useState(false);
+  const [bulkApplyFirstPrice, setBulkApplyFirstPrice] = useState<string>('');
+  const [bulkApplyLastPrice, setBulkApplyLastPrice] = useState<string>('');
+  const [bulkViewerError, setBulkViewerError] = useState<string>('');
   const [archiveVariantConfirm, setArchiveVariantConfirm] = useState<{
     variant: Variant;
     reason: string;
@@ -375,6 +377,10 @@ export default function ProductFormModal({
     setBulkApplySellPrice('');
     setBulkApplyCostPrice('');
     setBulkApplyQty('');
+    setShowBulkViewerPopover(false);
+    setBulkApplyFirstPrice('');
+    setBulkApplyLastPrice('');
+    setBulkViewerError('');
 
     // Abort & revoke any lingering uploads from prior modal session
     photoItemsRef.current.forEach((p) => {
@@ -412,16 +418,6 @@ export default function ProductFormModal({
       setFormNotes(editModeProduct.notes || '');
       setFormCostPrice(editModeProduct.costPrice ?? 0);
       setFormSellingPrice(editModeProduct.sellingPrice ?? '');
-      setFormFirstPrice(
-        editModeProduct.firstPrice !== undefined && editModeProduct.firstPrice !== null
-          ? editModeProduct.firstPrice
-          : ''
-      );
-      setFormLastPrice(
-        editModeProduct.lastPrice !== undefined && editModeProduct.lastPrice !== null
-          ? editModeProduct.lastPrice
-          : ''
-      );
       setFormReorderThreshold(editModeProduct.reorderThreshold ?? 5);
       const existingUrls = normalizeProductImages(editModeProduct);
       const existingThumbs = Array.isArray(editModeProduct.imageThumbs) ? editModeProduct.imageThumbs : [];
@@ -454,7 +450,7 @@ export default function ProductFormModal({
                 v.sameAsProductPrice !== undefined
                   ? v.sameAsProductPrice
                   : v.sellingPrice === undefined && v.costPrice === undefined;
-              return {
+              const cleanVar: Variant = {
                 ...v,
                 id: v.id || `var-${Date.now()}-${idx}`,
                 color: String(v.color ?? '').trim() || 'Default',
@@ -467,6 +463,13 @@ export default function ProductFormModal({
                 sellingPrice: resolveVariantSellingPrice(editModeProduct, v),
                 costPrice: resolveVariantCostPrice(editModeProduct, v),
               };
+              if (typeof v.firstPrice !== 'number' || !Number.isFinite(v.firstPrice) || v.firstPrice < 0) {
+                delete cleanVar.firstPrice;
+              }
+              if (typeof v.lastPrice !== 'number' || !Number.isFinite(v.lastPrice) || v.lastPrice < 0) {
+                delete cleanVar.lastPrice;
+              }
+              return cleanVar;
             })
           : [
               {
@@ -500,8 +503,6 @@ export default function ProductFormModal({
       setFormNotes('');
       setFormCostPrice(hideCostFields ? 0 : '');
       setFormSellingPrice('');
-      setFormFirstPrice('');
-      setFormLastPrice('');
       setFormReorderThreshold(5);
       photoItemsRef.current = [];
       setPhotoItems([]);
@@ -625,17 +626,6 @@ export default function ProductFormModal({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [isOpen, submitting, showDiscardConfirm, archiveVariantConfirm]);
 
-  const viewerPriceFeedback = React.useMemo(
-    () =>
-      computeViewerPriceFeedback({
-        firstPriceRaw: formFirstPrice,
-        lastPriceRaw: formLastPrice,
-        costPriceRaw: formCostPrice,
-        hideCostFields,
-      }),
-    [formFirstPrice, formLastPrice, formCostPrice, hideCostFields]
-  );
-
   if (!isOpen) return null;
 
   const isPendingEditContext =
@@ -717,11 +707,6 @@ export default function ProductFormModal({
       if (Number(formReorderThreshold) < 0) {
         errors.reorderThreshold = 'Reorder threshold cannot be negative';
       }
-      if (canManageViewerPrices) {
-        const viewerCheck = validateViewerPrices(formFirstPrice, formLastPrice);
-        if (viewerCheck.firstPriceError) errors.firstPrice = viewerCheck.firstPriceError;
-        if (viewerCheck.lastPriceError) errors.lastPrice = viewerCheck.lastPriceError;
-      }
     } else if (step === 3) {
       const activeVariants = formVariants.filter((v) => !v.inactive);
       if (activeVariants.length === 0) {
@@ -755,6 +740,15 @@ export default function ProductFormModal({
           }
           if (v.reorderThreshold !== undefined && Number(v.reorderThreshold) < 0) {
             errors[`variant-threshold-${v.id || idx}`] = `Threshold cannot be negative`;
+          }
+          if (canManageViewerPrices) {
+            const viewerCheck = validateViewerPrices(v.firstPrice, v.lastPrice);
+            if (viewerCheck.firstPriceError) {
+              errors[`variant-first-${v.id || idx}`] = viewerCheck.firstPriceError;
+            }
+            if (viewerCheck.lastPriceError) {
+              errors[`variant-last-${v.id || idx}`] = viewerCheck.lastPriceError;
+            }
           }
 
           if (cleanColor && cleanModel) {
@@ -856,20 +850,22 @@ export default function ProductFormModal({
         formNotes !== (editModeProduct.notes || '') ||
         (!isStaff && Number(formCostPrice) !== Number(editModeProduct.costPrice)) ||
         Number(formSellingPrice) !== Number(editModeProduct.sellingPrice) ||
-        (canManageViewerPrices &&
-          ((formFirstPrice === '' ? null : Number(formFirstPrice)) !== (editModeProduct.firstPrice ?? null) ||
-            (formLastPrice === '' ? null : Number(formLastPrice)) !== (editModeProduct.lastPrice ?? null))) ||
         Number(formReorderThreshold) !== Number(editModeProduct.reorderThreshold) ||
         photoItemsRef.current.some((p) => !p.isExisting) ||
         JSON.stringify(formImages) !== JSON.stringify(normalizeProductImages(editModeProduct)) ||
         JSON.stringify(formVariants) !== JSON.stringify(editModeProduct.variants || [])
       : formName.trim() !== '' ||
         Number(formSellingPrice) > 0 ||
-        (canManageViewerPrices && (formFirstPrice !== '' || formLastPrice !== '')) ||
         photoItemsRef.current.length > 0 ||
         formDescription.trim() !== '' ||
         formNotes.trim() !== '' ||
-        formVariants.some((v) => v.color !== 'Default' || v.model !== 'Standard');
+        formVariants.some(
+          (v) =>
+            v.color !== 'Default' ||
+            v.model !== 'Standard' ||
+            v.firstPrice !== undefined ||
+            v.lastPrice !== undefined
+        );
 
     if (isDirty) {
       setShowDiscardConfirm(true);
@@ -970,6 +966,32 @@ export default function ProductFormModal({
 
   const updateVariantFields = (id: string, patch: Partial<Variant>) => {
     setFormVariants((prev) => prev.map((v) => (v.id === id ? { ...v, ...patch } : v)));
+  };
+
+  /**
+   * Updates a variant's optional Viewer price, omitting the key completely when blank
+   * (never storing `undefined` or `null`).
+   */
+  const updateVariantViewerPrice = (
+    id: string,
+    field: 'firstPrice' | 'lastPrice',
+    rawValue: string
+  ) => {
+    setFormVariants((prev) =>
+      prev.map((v) => {
+        if (v.id !== id) return v;
+        const next: Variant = { ...v };
+        if (rawValue === '') {
+          delete next[field];
+        } else {
+          const parsed = Number(rawValue);
+          if (Number.isFinite(parsed)) {
+            next[field] = parsed;
+          }
+        }
+        return next;
+      })
+    );
   };
 
   const handleAddCustomColor = async (color: string): Promise<ProductColor> => {
@@ -1099,6 +1121,37 @@ export default function ProductFormModal({
       prev.map((v) => (v.inactive ? v : { ...v, stock: nextQty }))
     );
     toast.success(`Set stock quantity to ${nextQty} for all active variants.`);
+  };
+
+  const handleBulkApplyViewerPricesToAll = () => {
+    const check = validateViewerPrices(bulkApplyFirstPrice.trim(), bulkApplyLastPrice.trim());
+    if (!check.valid) {
+      setBulkViewerError(check.lastPriceError || check.firstPriceError || 'সঠিক দাম দিন।');
+      return;
+    }
+    setBulkViewerError('');
+    setFormVariants((prev) =>
+      prev.map((v) => {
+        if (v.inactive) return v;
+        const next: Variant = { ...v };
+        if (check.firstPrice !== null) next.firstPrice = check.firstPrice;
+        else delete next.firstPrice;
+        if (check.lastPrice !== null) next.lastPrice = check.lastPrice;
+        else delete next.lastPrice;
+        return next;
+      })
+    );
+    setStepErrors((prev) => {
+      const cleaned = { ...prev };
+      Object.keys(cleaned).forEach((k) => {
+        if (k.startsWith('variant-first-') || k.startsWith('variant-last-')) {
+          delete cleaned[k];
+        }
+      });
+      return cleaned;
+    });
+    setShowBulkViewerPopover(false);
+    toast.success('সব সক্রিয় ভ্যারিয়েন্টে First/Last Price বসানো হয়েছে।');
   };
 
   const startUploadForPhotoItem = (item: ProductPhotoItem): Promise<ProductPhotoItem | null> => {
@@ -1523,7 +1576,22 @@ export default function ProductFormModal({
 
       const preservedReserved = Number(existingV?.reservedQty ?? v.reservedQty) || 0;
       const vSku = (v.variantSku || '').trim().toUpperCase() || `${finalSku}-V${idx + 1}`;
-      return {
+      // Omit Viewer price keys completely when blank (never write undefined or null)
+      const viewerCheck = canManageViewerPrices
+        ? validateViewerPrices(v.firstPrice, v.lastPrice)
+        : null;
+      const keptFirstPrice = canManageViewerPrices
+        ? viewerCheck!.firstPrice
+        : typeof existingV?.firstPrice === 'number' && Number.isFinite(existingV.firstPrice) && existingV.firstPrice >= 0
+          ? existingV.firstPrice
+          : null;
+      const keptLastPrice = canManageViewerPrices
+        ? viewerCheck!.lastPrice
+        : typeof existingV?.lastPrice === 'number' && Number.isFinite(existingV.lastPrice) && existingV.lastPrice >= 0
+          ? existingV.lastPrice
+          : null;
+
+      const builtVariant: Variant = {
         ...v,
         color: cleanColor,
         model: cleanModel,
@@ -1540,6 +1608,11 @@ export default function ProductFormModal({
         ...(preservedReserved > 0 ? { reservedQty: preservedReserved } : {}),
         barcodeValue: vBarcodeValue,
       };
+      delete builtVariant.firstPrice;
+      delete builtVariant.lastPrice;
+      if (keptFirstPrice !== null) builtVariant.firstPrice = keptFirstPrice;
+      if (keptLastPrice !== null) builtVariant.lastPrice = keptLastPrice;
+      return builtVariant;
     });
 
     const finalizedPhotos = photoItemsRef.current.filter((p) => p.status === 'done' && p.url);
@@ -1564,15 +1637,6 @@ export default function ProductFormModal({
       subBrandId: effectiveSubBrand,
       costPrice: effectiveCostPrice,
       sellingPrice: effectiveSellingPrice,
-      ...(canManageViewerPrices
-        ? (() => {
-            const vc = validateViewerPrices(formFirstPrice, formLastPrice);
-            return {
-              firstPrice: vc.firstPrice,
-              lastPrice: vc.lastPrice,
-            };
-          })()
-        : {}),
       reorderThreshold: Number(formReorderThreshold || 0),
       images: cleanImages,
       imageUrls: cleanImages,
@@ -2428,147 +2492,6 @@ export default function ProductFormModal({
                   </div>
                 )}
 
-                {canManageViewerPrices && (
-                  <div className="pfm-viewer-card rounded-xl p-4 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="size-7 rounded-lg flex items-center justify-center shrink-0"
-                          style={{ backgroundColor: 'var(--pfm-gold-soft)', color: 'var(--pfm-gold-text)' }}
-                        >
-                          <Smartphone size={14} />
-                        </span>
-                        <div>
-                          <h4 className="text-[13px] font-bold text-[var(--color-text-primary)]">
-                            Viewer (Mobile Sales) Pricing
-                          </h4>
-                          <p className="text-[11.5px] text-[var(--color-text-muted)]">
-                            ফাঁকা রাখলে Viewer অ্যাপে &ldquo;দাম সেট হয়নি&rdquo; দেখাবে
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      <div
-                        data-pfm-field="firstPrice"
-                        className={shakingField === 'firstPrice' ? 'pfm-shake' : ''}
-                      >
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <label htmlFor="pfm-first-price" className="text-[12px] font-semibold text-[var(--color-text-secondary)]">
-                            First Price (শুরুর দাম)
-                          </label>
-                          {viewerPriceFeedback.firstPriceMargin !== null && (
-                            <span
-                              className={`px-1.5 py-0.5 rounded text-[11px] font-mono font-bold tabular-nums ${
-                                viewerPriceFeedback.firstPriceMargin >= 0
-                                  ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)]'
-                                  : 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]'
-                              }`}
-                            >
-                              {viewerPriceFeedback.firstPriceMargin}%
-                            </span>
-                          )}
-                        </div>
-                        <div
-                          className={`pfm-input-group flex rounded-xl ${
-                            stepErrors.firstPrice || viewerPriceFeedback.firstPriceError ? 'pfm-group-error' : ''
-                          }`}
-                        >
-                          <span className="pfm-input-group-prefix inline-flex items-center rounded-l-xl px-3 text-[13.5px] font-mono font-semibold">
-                            ৳
-                          </span>
-                          <input
-                            id="pfm-first-price"
-                            type="number"
-                            min={0}
-                            value={formFirstPrice}
-                            onChange={(e) => {
-                              setFormFirstPrice(e.target.value === '' ? '' : Number(e.target.value));
-                              if (stepErrors.firstPrice || stepErrors.lastPrice) {
-                                setStepErrors((prev) => ({ ...prev, firstPrice: '', lastPrice: '' }));
-                              }
-                            }}
-                            placeholder="ঐচ্ছিক"
-                            className="pfm-input rounded-l-none py-2.5 px-3 font-mono tabular-nums"
-                            aria-invalid={Boolean(stepErrors.firstPrice || viewerPriceFeedback.firstPriceError)}
-                          />
-                        </div>
-                        {(stepErrors.firstPrice || viewerPriceFeedback.firstPriceError) && (
-                          <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
-                            {stepErrors.firstPrice || viewerPriceFeedback.firstPriceError}
-                          </p>
-                        )}
-                      </div>
-
-                      <div
-                        data-pfm-field="lastPrice"
-                        className={shakingField === 'lastPrice' ? 'pfm-shake' : ''}
-                      >
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <label htmlFor="pfm-last-price" className="text-[12px] font-semibold text-[var(--color-text-secondary)]">
-                            Last Price (সর্বনিম্ন দাম)
-                          </label>
-                          {viewerPriceFeedback.lastPriceMargin !== null && (
-                            <span
-                              className={`px-1.5 py-0.5 rounded text-[11px] font-mono font-bold tabular-nums ${
-                                viewerPriceFeedback.lastPriceMargin >= 0
-                                  ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)]'
-                                  : 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]'
-                              }`}
-                            >
-                              {viewerPriceFeedback.lastPriceMargin}%
-                            </span>
-                          )}
-                        </div>
-                        <div
-                          className={`pfm-input-group flex rounded-xl ${
-                            stepErrors.lastPrice || viewerPriceFeedback.lastPriceError ? 'pfm-group-error' : ''
-                          }`}
-                        >
-                          <span className="pfm-input-group-prefix inline-flex items-center rounded-l-xl px-3 text-[13.5px] font-mono font-semibold">
-                            ৳
-                          </span>
-                          <input
-                            id="pfm-last-price"
-                            type="number"
-                            min={0}
-                            value={formLastPrice}
-                            onChange={(e) => {
-                              setFormLastPrice(e.target.value === '' ? '' : Number(e.target.value));
-                              if (stepErrors.lastPrice) {
-                                setStepErrors((prev) => ({ ...prev, lastPrice: '' }));
-                              }
-                            }}
-                            placeholder="ঐচ্ছিক"
-                            className="pfm-input rounded-l-none py-2.5 px-3 font-mono tabular-nums"
-                            aria-invalid={Boolean(stepErrors.lastPrice || viewerPriceFeedback.lastPriceError)}
-                          />
-                        </div>
-                        {(stepErrors.lastPrice || viewerPriceFeedback.lastPriceError) && (
-                          <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--pfm-danger-text)' }}>
-                            {stepErrors.lastPrice || viewerPriceFeedback.lastPriceError}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    {viewerPriceFeedback.belowCostWarning && (
-                      <div
-                        role="status"
-                        className="flex items-center gap-2 px-3 py-2 rounded-lg border text-[12px] font-semibold"
-                        style={{
-                          backgroundColor: 'var(--pfm-warning-bg)',
-                          borderColor: 'var(--pfm-warning-border)',
-                          color: 'var(--pfm-warning-text)',
-                        }}
-                      >
-                        <AlertTriangle size={14} className="shrink-0" />
-                        <span>{viewerPriceFeedback.belowCostMessage}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
 
                 <div
                   data-pfm-field="reorderThreshold"
@@ -2620,7 +2543,106 @@ export default function ProductFormModal({
                       </button>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canManageViewerPrices && (
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBulkViewerError('');
+                            setShowBulkViewerPopover((prev) => !prev);
+                          }}
+                          className="text-[11.5px] font-semibold px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 border cursor-pointer transition-colors"
+                          style={
+                            showBulkViewerPopover
+                              ? { backgroundColor: 'var(--pfm-gold-soft)', color: 'var(--pfm-gold-text)', borderColor: 'var(--pfm-gold)' }
+                              : {
+                                  backgroundColor: 'var(--pfm-card-elevated-bg)',
+                                  color: 'var(--color-text-primary)',
+                                  borderColor: 'var(--pfm-card-border)',
+                                }
+                          }
+                        >
+                          <Smartphone size={12} /> সব ভ্যারিয়েন্টে একই First/Last বসান
+                        </button>
+                        {showBulkViewerPopover && (
+                          <div className="pfm-shell fixed sm:absolute right-3 sm:right-0 top-auto sm:top-full mt-2 w-[calc(100vw-24px)] max-w-[300px] sm:w-[290px] rounded-xl p-3.5 z-30 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[12px] font-bold text-[var(--color-text-primary)]">
+                                সব ভ্যারিয়েন্টে First / Last Price
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setShowBulkViewerPopover(false)}
+                                className="p-0.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
+                                aria-label="Close"
+                              >
+                                <X size={13} />
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="text-[11px] font-semibold text-[var(--color-text-secondary)] block mb-1">
+                                  First Price (৳)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  placeholder="ফাঁকা"
+                                  value={bulkApplyFirstPrice}
+                                  onChange={(e) => {
+                                    setBulkApplyFirstPrice(e.target.value);
+                                    if (bulkViewerError) setBulkViewerError('');
+                                  }}
+                                  className="pfm-input py-1.5 px-2.5 text-[12px] font-mono tabular-nums"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[11px] font-semibold text-[var(--color-text-secondary)] block mb-1">
+                                  Last Price (৳)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  placeholder="ফাঁকা"
+                                  value={bulkApplyLastPrice}
+                                  onChange={(e) => {
+                                    setBulkApplyLastPrice(e.target.value);
+                                    if (bulkViewerError) setBulkViewerError('');
+                                  }}
+                                  className="pfm-input py-1.5 px-2.5 text-[12px] font-mono tabular-nums"
+                                />
+                              </div>
+                            </div>
+                            {bulkViewerError && (
+                              <p className="text-[11px] font-medium" style={{ color: 'var(--pfm-danger-text)' }}>
+                                {bulkViewerError}
+                              </p>
+                            )}
+                            <p className="text-[10.5px] text-[var(--color-text-muted)]">
+                              খালি রাখলে ভ্যারিয়েন্ট থেকে ওই দামটি মুছে যাবে।
+                            </p>
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setShowBulkViewerPopover(false)}
+                                className="px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold text-[var(--color-text-secondary)] hover:bg-[var(--pfm-card-bg)] cursor-pointer"
+                              >
+                                বাতিল
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleBulkApplyViewerPricesToAll}
+                                className="px-3 py-1.5 rounded-lg text-[11.5px] font-bold cursor-pointer"
+                                style={{ backgroundColor: 'var(--pfm-gold)', color: '#0f172b' }}
+                              >
+                                প্রয়োগ করুন
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={() => setShowCombGenerator((prev) => !prev)}
@@ -3287,6 +3309,212 @@ export default function ProductFormModal({
                           </div>
                         )}
 
+                        {canManageViewerPrices &&
+                          (() => {
+                            const vViewerFeedback = computeViewerPriceFeedback({
+                              firstPriceRaw: variant.firstPrice,
+                              lastPriceRaw: variant.lastPrice,
+                              costPriceRaw: effectiveCost,
+                              hideCostFields,
+                            });
+                            const legacyFirst =
+                              editModeProduct?.firstPrice !== undefined &&
+                              editModeProduct?.firstPrice !== null &&
+                              Number.isFinite(Number(editModeProduct.firstPrice))
+                                ? Number(editModeProduct.firstPrice)
+                                : null;
+                            const legacyLast =
+                              editModeProduct?.lastPrice !== undefined &&
+                              editModeProduct?.lastPrice !== null &&
+                              Number.isFinite(Number(editModeProduct.lastPrice))
+                                ? Number(editModeProduct.lastPrice)
+                                : null;
+                            const firstPlaceholder =
+                              legacyFirst !== null ? `পণ্যের মান: ${legacyFirst}` : 'ঐচ্ছিক';
+                            const lastPlaceholder =
+                              legacyLast !== null ? `পণ্যের মান: ${legacyLast}` : 'ঐচ্ছিক';
+                            const bothBlank =
+                              variant.firstPrice === undefined && variant.lastPrice === undefined;
+                            const firstErr =
+                              stepErrors[`variant-first-${variant.id}`] || vViewerFeedback.firstPriceError;
+                            const lastErr =
+                              stepErrors[`variant-last-${variant.id}`] || vViewerFeedback.lastPriceError;
+
+                            return (
+                              <div className="pfm-viewer-card rounded-xl p-3 space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      className="size-6 rounded-md flex items-center justify-center shrink-0"
+                                      style={{
+                                        backgroundColor: 'var(--pfm-gold-soft)',
+                                        color: 'var(--pfm-gold-text)',
+                                      }}
+                                    >
+                                      <Smartphone size={12} />
+                                    </span>
+                                    <div>
+                                      <span className="text-[12px] font-bold text-[var(--color-text-primary)]">
+                                        Viewer প্রাইসিং
+                                      </span>
+                                      <span className="text-[10.5px] text-[var(--color-text-muted)] block">
+                                        Last Price-এর নিচে Viewer অ্যাপে বিক্রি হবে না
+                                      </span>
+                                    </div>
+                                  </div>
+                                  {bothBlank && legacyFirst === null && legacyLast === null && (
+                                    <span className="text-[11px] font-medium text-[var(--color-text-muted)]">
+                                      দাম সেট হয়নি
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                  <div
+                                    data-pfm-field={`variant-first-${variant.id}`}
+                                    className={shakingField === `variant-first-${variant.id}` ? 'pfm-shake' : ''}
+                                  >
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                      <label
+                                        htmlFor={`pfm-v-first-${variant.id}`}
+                                        className="text-[11.5px] font-semibold text-[var(--color-text-secondary)]"
+                                      >
+                                        First Price (শুরু দাম)
+                                      </label>
+                                      {vViewerFeedback.firstPriceMargin !== null && (
+                                        <span
+                                          className={`px-1.5 py-0.5 rounded text-[10.5px] font-mono font-bold tabular-nums ${
+                                            vViewerFeedback.firstPriceMargin >= 0
+                                              ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)]'
+                                              : 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]'
+                                          }`}
+                                        >
+                                          {vViewerFeedback.firstPriceMargin}%
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div
+                                      className={`pfm-input-group flex rounded-xl ${
+                                        firstErr ? 'pfm-group-error' : ''
+                                      }`}
+                                    >
+                                      <span className="pfm-input-group-prefix inline-flex items-center rounded-l-xl px-2.5 text-[12.5px] font-mono font-semibold">
+                                        ৳
+                                      </span>
+                                      <input
+                                        id={`pfm-v-first-${variant.id}`}
+                                        type="number"
+                                        min={0}
+                                        value={variant.firstPrice ?? ''}
+                                        onChange={(e) => {
+                                          updateVariantViewerPrice(
+                                            variant.id,
+                                            'firstPrice',
+                                            e.target.value
+                                          );
+                                          if (
+                                            stepErrors[`variant-first-${variant.id}`] ||
+                                            stepErrors[`variant-last-${variant.id}`]
+                                          ) {
+                                            setStepErrors((prev) => ({
+                                              ...prev,
+                                              [`variant-first-${variant.id}`]: '',
+                                              [`variant-last-${variant.id}`]: '',
+                                            }));
+                                          }
+                                        }}
+                                        placeholder={firstPlaceholder}
+                                        className="pfm-input rounded-l-none py-2 px-2.5 text-[12.5px] font-mono tabular-nums"
+                                        aria-invalid={Boolean(firstErr)}
+                                      />
+                                    </div>
+                                    {firstErr && (
+                                      <p className="text-[11px] font-medium mt-0.5" style={{ color: 'var(--pfm-danger-text)' }}>
+                                        {firstErr}
+                                      </p>
+                                    )}
+                                  </div>
+
+                                  <div
+                                    data-pfm-field={`variant-last-${variant.id}`}
+                                    className={shakingField === `variant-last-${variant.id}` ? 'pfm-shake' : ''}
+                                  >
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                      <label
+                                        htmlFor={`pfm-v-last-${variant.id}`}
+                                        className="text-[11.5px] font-semibold text-[var(--color-text-secondary)]"
+                                      >
+                                        Last Price (সর্বনিম্ন দাম)
+                                      </label>
+                                      {vViewerFeedback.lastPriceMargin !== null && (
+                                        <span
+                                          className={`px-1.5 py-0.5 rounded text-[10.5px] font-mono font-bold tabular-nums ${
+                                            vViewerFeedback.lastPriceMargin >= 0
+                                              ? 'bg-[var(--color-success-bg)] text-[var(--color-success-text)]'
+                                              : 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]'
+                                          }`}
+                                        >
+                                          {vViewerFeedback.lastPriceMargin}%
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div
+                                      className={`pfm-input-group flex rounded-xl ${
+                                        lastErr ? 'pfm-group-error' : ''
+                                      }`}
+                                    >
+                                      <span className="pfm-input-group-prefix inline-flex items-center rounded-l-xl px-2.5 text-[12.5px] font-mono font-semibold">
+                                        ৳
+                                      </span>
+                                      <input
+                                        id={`pfm-v-last-${variant.id}`}
+                                        type="number"
+                                        min={0}
+                                        value={variant.lastPrice ?? ''}
+                                        onChange={(e) => {
+                                          updateVariantViewerPrice(
+                                            variant.id,
+                                            'lastPrice',
+                                            e.target.value
+                                          );
+                                          if (stepErrors[`variant-last-${variant.id}`]) {
+                                            setStepErrors((prev) => ({
+                                              ...prev,
+                                              [`variant-last-${variant.id}`]: '',
+                                            }));
+                                          }
+                                        }}
+                                        placeholder={lastPlaceholder}
+                                        className="pfm-input rounded-l-none py-2 px-2.5 text-[12.5px] font-mono tabular-nums"
+                                        aria-invalid={Boolean(lastErr)}
+                                      />
+                                    </div>
+                                    {lastErr && (
+                                      <p className="text-[11px] font-medium mt-0.5" style={{ color: 'var(--pfm-danger-text)' }}>
+                                        {lastErr}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {vViewerFeedback.belowCostWarning && (
+                                  <div
+                                    role="status"
+                                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11.5px] font-semibold"
+                                    style={{
+                                      backgroundColor: 'var(--pfm-warning-bg)',
+                                      borderColor: 'var(--pfm-warning-border)',
+                                      color: 'var(--pfm-warning-text)',
+                                    }}
+                                  >
+                                    <AlertTriangle size={13} className="shrink-0" />
+                                    <span>{vViewerFeedback.belowCostMessage}</span>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
+
                         {stepErrors[`variant-dup-${variant.id}`] && (
                           <p className="text-[11.5px] font-medium" style={{ color: 'var(--pfm-danger-text)' }}>
                             {stepErrors[`variant-dup-${variant.id}`]}
@@ -3627,22 +3855,6 @@ export default function ProductFormModal({
                         )}
                       </span>
                     </div>
-                    {canManageViewerPrices && (formFirstPrice !== '' || formLastPrice !== '') && (
-                      <div className="sm:col-span-2 pt-2 border-t border-[var(--pfm-card-border)] flex flex-wrap gap-x-6 gap-y-1 text-[12.5px]">
-                        <span>
-                          <span className="text-[var(--color-text-muted)]">Viewer First Price: </span>
-                          <strong className="font-mono tabular-nums text-[var(--color-text-primary)]">
-                            {formFirstPrice !== '' ? `৳${Number(formFirstPrice).toLocaleString()}` : 'সেট হয়নি'}
-                          </strong>
-                        </span>
-                        <span>
-                          <span className="text-[var(--color-text-muted)]">Last Price: </span>
-                          <strong className="font-mono tabular-nums text-[var(--color-text-primary)]">
-                            {formLastPrice !== '' ? `৳${Number(formLastPrice).toLocaleString()}` : 'সেট হয়নি'}
-                          </strong>
-                        </span>
-                      </div>
-                    )}
                   </div>
                   {formDescription.trim() && (
                     <div className="pt-2.5 border-t border-[var(--pfm-card-border)] text-[12.5px]">
@@ -3668,13 +3880,19 @@ export default function ProductFormModal({
                     </span>
                   </div>
                   <div className="pfm-scroll overflow-x-auto max-h-[220px] border border-[var(--pfm-card-border)] rounded-xl">
-                    <table className="w-full min-w-[460px] text-left border-collapse text-[12px]">
+                    <table className="w-full min-w-[540px] text-left border-collapse text-[12px]">
                       <thead className="bg-[var(--pfm-card-bg)] text-[var(--color-text-secondary)] font-semibold border-b border-[var(--pfm-card-border)]">
                         <tr>
                           <th className="py-2 px-3">Variant</th>
                           <th className="py-2 px-2.5">SKU</th>
                           {!hideCostFields && <th className="py-2 px-2.5 text-right">Cost</th>}
                           <th className="py-2 px-2.5 text-right">Sell</th>
+                          {canManageViewerPrices && (
+                            <>
+                              <th className="py-2 px-2.5 text-right">First</th>
+                              <th className="py-2 px-2.5 text-right">Last</th>
+                            </>
+                          )}
                           {!hideCostFields && <th className="py-2 px-2.5 text-right">Margin</th>}
                           <th className="py-2 px-3 text-right">Qty</th>
                         </tr>
@@ -3690,6 +3908,9 @@ export default function ProductFormModal({
                               ? Number(formCostPrice || 0)
                               : Number(v.costPrice ?? formCostPrice ?? 0);
                           const { marginPercent: vMargin } = computeVariantProfitMargin(effSell, effCost);
+                          const effViewer = getEffectiveVariantPrices(editModeProduct, v);
+                          const firstIsFallback = v.firstPrice === undefined && effViewer.firstPrice !== null;
+                          const lastIsFallback = v.lastPrice === undefined && effViewer.lastPrice !== null;
                           return (
                             <tr key={v.id} className={v.inactive ? 'opacity-50 line-through' : ''}>
                               <td className="py-2 px-3 font-semibold text-[var(--color-text-primary)]">
@@ -3711,6 +3932,34 @@ export default function ProductFormModal({
                               <td className="py-2 px-2.5 text-right font-mono font-bold tabular-nums text-[var(--color-text-primary)]">
                                 ৳{effSell.toLocaleString()}
                               </td>
+                              {canManageViewerPrices && (
+                                <>
+                                  <td
+                                    className={`py-2 px-2.5 text-right font-mono tabular-nums ${
+                                      firstIsFallback
+                                        ? 'text-[var(--color-text-muted)]'
+                                        : 'text-[var(--color-text-secondary)]'
+                                    }`}
+                                    title={firstIsFallback ? 'পণ্যের পুরনো মান' : undefined}
+                                  >
+                                    {effViewer.firstPrice !== null
+                                      ? `৳${effViewer.firstPrice.toLocaleString()}`
+                                      : '—'}
+                                  </td>
+                                  <td
+                                    className={`py-2 px-2.5 text-right font-mono tabular-nums ${
+                                      lastIsFallback
+                                        ? 'text-[var(--color-text-muted)]'
+                                        : 'text-[var(--color-text-secondary)]'
+                                    }`}
+                                    title={lastIsFallback ? 'পণ্যের পুরনো মান' : undefined}
+                                  >
+                                    {effViewer.lastPrice !== null
+                                      ? `৳${effViewer.lastPrice.toLocaleString()}`
+                                      : '—'}
+                                  </td>
+                                </>
+                              )}
                               {!hideCostFields && (
                                 <td
                                   className={`py-2 px-2.5 text-right font-mono font-semibold tabular-nums ${
