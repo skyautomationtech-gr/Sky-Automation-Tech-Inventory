@@ -1862,7 +1862,7 @@ export async function syncProductStockStatuses(): Promise<void> {
   }
 }
 
-function prepareVariantsForWrite(
+export function prepareVariantsForWrite(
   variants: Variant[],
   productSellingPrice?: number,
   productCostPrice?: number
@@ -1914,6 +1914,14 @@ function prepareVariantsForWrite(
       sellingPrice: sellPrice,
       costPrice,
     };
+    const parsedVarFirstPrice = parseOptionalPrice(v.firstPrice);
+    if (parsedVarFirstPrice !== null && Number.isFinite(parsedVarFirstPrice) && parsedVarFirstPrice >= 0) {
+      cleaned.firstPrice = parsedVarFirstPrice;
+    }
+    const parsedVarLastPrice = parseOptionalPrice(v.lastPrice);
+    if (parsedVarLastPrice !== null && Number.isFinite(parsedVarLastPrice) && parsedVarLastPrice >= 0) {
+      cleaned.lastPrice = parsedVarLastPrice;
+    }
     if (variantNote) cleaned.variantNote = variantNote;
     if (v.variantSku && v.variantSku.trim()) cleaned.variantSku = v.variantSku.trim().toUpperCase();
     if (v.reorderThreshold !== undefined && v.reorderThreshold !== null && Number.isFinite(Number(v.reorderThreshold))) {
