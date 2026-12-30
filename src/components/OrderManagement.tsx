@@ -87,6 +87,7 @@ import {
   recordOrderReturnCourierCostTransaction,
 } from '../finance/salesPosting';
 import { AnimatedNumber, useToast } from '../design-system';
+import { roundMoney2 } from '../finance/format';
 import SafeModalPortal from './SafeModalPortal';
 
 interface OrderManagementProps {
@@ -513,12 +514,19 @@ export default function OrderManagement({
   };
 
   const calculateSubtotal = () => {
-    return orderItems.reduce((acc, item) => acc + (item.qty * item.unitPrice), 0);
+    return roundMoney2(
+      orderItems.reduce(
+        (acc, item) => roundMoney2(acc + roundMoney2((Number(item.qty) || 0) * (Number(item.unitPrice) || 0))),
+        0
+      )
+    );
   };
 
   // Sync Payment Method and Status
   const orderSubtotal = calculateSubtotal();
-  const orderTotal = Math.max(0, orderSubtotal - (Number(orderDiscount) || 0) + (Number(orderShippingCharge) || 0));
+  const orderDiscountVal = Math.max(0, roundMoney2(Number(orderDiscount) || 0));
+  const orderShippingVal = Math.max(0, roundMoney2(Number(orderShippingCharge) || 0));
+  const orderTotal = Math.max(0, roundMoney2(orderSubtotal - orderDiscountVal + orderShippingVal));
   useEffect(() => {
     if (orderPaymentStatus === 'Paid') {
       setOrderAmountPaid(orderTotal);
@@ -599,9 +607,12 @@ export default function OrderManagement({
         return;
       }
 
-      // Calculate final due
-      const finalPaid = Number(orderAmountPaid) || 0;
-      const finalDue = Math.max(0, orderTotal - finalPaid);
+      // Calculate final due with consistent 2-decimal rounding
+      const finalDiscount = Math.max(0, roundMoney2(Number(orderDiscount) || 0));
+      const finalShipping = Math.max(0, roundMoney2(Number(orderShippingCharge) || 0));
+      const finalTotal = Math.max(0, roundMoney2(orderSubtotal - finalDiscount + finalShipping));
+      const finalPaid = Math.max(0, roundMoney2(Number(orderAmountPaid) || 0));
+      const finalDue = Math.max(0, roundMoney2(finalTotal - finalPaid));
 
       // Create Order document
       const orderPayload: Omit<Order, 'id'> = {
@@ -612,9 +623,9 @@ export default function OrderManagement({
         subBrandId: normalizedOrderBrand,
         salesChannel: orderSalesChannel,
         items: orderItems,
-        discountAmount: Number(orderDiscount) || 0,
-        shippingCharge: Number(orderShippingCharge) || 0,
-        totalAmount: orderTotal,
+        discountAmount: finalDiscount,
+        shippingCharge: finalShipping,
+        totalAmount: finalTotal,
         courier: orderCourier,
         courierTrackingNumber: '',
         paymentMethod: orderPaymentMethod,
@@ -638,14 +649,14 @@ export default function OrderManagement({
       const newOrderId = await addOrder(orderPayload);
       
       // Trigger fast incremental update of customer statistics (no extra collection scan)
-      await recalculateCustomerStats(finalCustomerId, { orderDelta: 1, ltvDelta: orderTotal });
+      await recalculateCustomerStats(finalCustomerId, { orderDelta: 1, ltvDelta: finalTotal });
 
       const createdOrder: Order = { id: newOrderId, ...orderPayload };
       setOrders(prev => [createdOrder, ...prev]);
       setCustomers(prev => prev.map(c => c.id === finalCustomerId ? {
         ...c,
         totalOrders: (c.totalOrders || 0) + 1,
-        lifetimeValue: (c.lifetimeValue || 0) + orderTotal,
+        lifetimeValue: roundMoney2((c.lifetimeValue || 0) + finalTotal),
       } : c));
 
       setSuccess(`Order #${newOrderId.substring(0, 8).toUpperCase()} placed successfully!`);
@@ -831,14 +842,15 @@ export default function OrderManagement({
     e.preventDefault();
     if (!selectedOrder) return;
     
-    const amt = parseFloat(paymentAmount);
+    const amt = roundMoney2(parseFloat(paymentAmount));
     if (isNaN(amt) || amt <= 0) {
       setError('Please enter a valid positive payment amount.');
       return;
     }
     
-    if (amt > selectedOrder.amountDue) {
-      setError(`Amount exceeds the order's remaining due of ৳${selectedOrder.amountDue.toLocaleString()}.`);
+    const currentOrderDue = roundMoney2(selectedOrder.amountDue || 0);
+    if (amt > currentOrderDue) {
+      setError(`Amount exceeds the order's remaining due of ৳${currentOrderDue.toLocaleString()}.`);
       return;
     }
     
@@ -857,8 +869,8 @@ export default function OrderManagement({
       setSuccess(`Successfully recorded payment of ৳${amt.toLocaleString()} via ${paymentMethod}!`);
       
       // Update local state
-      const newPaid = (selectedOrder.amountPaid || 0) + amt;
-      const newDue = Math.max(0, selectedOrder.totalAmount - newPaid);
+      const newPaid = roundMoney2((selectedOrder.amountPaid || 0) + amt);
+      const newDue = Math.max(0, roundMoney2((selectedOrder.totalAmount || 0) - newPaid));
       const newStatus = newDue <= 0 ? 'Paid' : 'Partial';
       
       const newHistoryEntry = {
@@ -1228,12 +1240,19 @@ export default function OrderManagement({
     try {
       const isConvertedPreOrder = editingOrder.source === 'pre_order';
       const finalItems = isConvertedPreOrder ? editingOrder.items : editItems;
-      const subtotal = finalItems.reduce((acc, it) => acc + (Number(it.unitPrice || 0) * Number(it.qty || 1)), 0);
-      const ship = isConvertedPreOrder ? Number(editingOrder.shippingCharge ?? 0) : (parseFloat(editShippingCharge) || 0);
-      const disc = isConvertedPreOrder ? Number(editingOrder.discountAmount ?? 0) : (parseFloat(editDiscountAmount) || 0);
-      const paid = isConvertedPreOrder ? Number(editingOrder.amountPaid ?? 0) : (parseFloat(editAmountPaid) || 0);
-      const totalAmount = isConvertedPreOrder ? Number(editingOrder.totalAmount ?? Math.max(0, subtotal + ship - disc)) : Math.max(0, subtotal + ship - disc);
-      const amountDue = Math.max(0, totalAmount - paid);
+      const subtotal = roundMoney2(
+        finalItems.reduce(
+          (acc, it) => roundMoney2(acc + roundMoney2(Number(it.unitPrice || 0) * Number(it.qty || 1))),
+          0
+        )
+      );
+      const ship = roundMoney2(isConvertedPreOrder ? Number(editingOrder.shippingCharge ?? 0) : (parseFloat(editShippingCharge) || 0));
+      const disc = roundMoney2(isConvertedPreOrder ? Number(editingOrder.discountAmount ?? 0) : (parseFloat(editDiscountAmount) || 0));
+      const paid = roundMoney2(isConvertedPreOrder ? Number(editingOrder.amountPaid ?? 0) : (parseFloat(editAmountPaid) || 0));
+      const totalAmount = isConvertedPreOrder
+        ? roundMoney2(Number(editingOrder.totalAmount ?? Math.max(0, roundMoney2(subtotal + ship - disc))))
+        : Math.max(0, roundMoney2(subtotal + ship - disc));
+      const amountDue = Math.max(0, roundMoney2(totalAmount - paid));
 
       let finalPaymentStatus: PaymentStatus = editPaymentStatus;
       if (amountDue === 0 && totalAmount > 0) {
@@ -1599,9 +1618,9 @@ export default function OrderManagement({
                       const itemCount = order.items.reduce((acc, i) => acc + i.qty, 0);
                       let totalCost = 0;
                       (order.items || []).forEach(it => {
-                        totalCost += resolveOrderItemUnitCost(it) * (Number(it.qty) || 1);
+                        totalCost = roundMoney2(totalCost + roundMoney2(resolveOrderItemUnitCost(it) * (Number(it.qty) || 1)));
                       });
-                      const profit = (Number(order.totalAmount) || 0) - totalCost;
+                      const profit = roundMoney2((Number(order.totalAmount) || 0) - totalCost);
                       const isSelected = selectedOrder?.id === order.id;
                       return (
                         <tr
@@ -1659,7 +1678,7 @@ export default function OrderManagement({
                             {itemCount}
                           </td>
                           <td className="py-3 px-4 text-right font-mono font-black text-gold-400">
-                            <div>৳{order.totalAmount.toLocaleString()}</div>
+                            <div>৳{roundMoney2(order.totalAmount || 0).toLocaleString()}</div>
                             {(() => {
                               const courierCalc = computeStaffCourierDue(order);
                               if (!courierCalc.isOwnDelivery && courierCalc.codAmount > 0 && order.status !== 'Returned/Cancelled') {
@@ -1801,9 +1820,9 @@ export default function OrderManagement({
                     {(() => {
                       let totalCost = 0;
                       (selectedOrder.items || []).forEach(it => {
-                        totalCost += resolveOrderItemUnitCost(it) * (Number(it.qty) || 1);
+                        totalCost = roundMoney2(totalCost + roundMoney2(resolveOrderItemUnitCost(it) * (Number(it.qty) || 1)));
                       });
-                      const profit = (Number(selectedOrder.totalAmount) || 0) - totalCost;
+                      const profit = roundMoney2((Number(selectedOrder.totalAmount) || 0) - totalCost);
                       return profit < 0 ? (
                         <span className="px-2 py-0.5 rounded text-[10px] font-mono font-black bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] uppercase">
                           LOSS: -৳{Math.abs(profit).toLocaleString()}
@@ -1823,14 +1842,14 @@ export default function OrderManagement({
                 <div className="grid grid-cols-2 gap-4 border-t border-[var(--color-border-primary)] pt-4 font-mono text-sm">
                   <div>
                     <span className="text-[10px] uppercase text-[var(--color-text-muted)] font-bold block">Grand Total</span>
-                    <AnimatedNumber value={selectedOrder.totalAmount} prefix="৳" className="text-base font-black text-[var(--color-text-primary)]" />
+                    <AnimatedNumber value={roundMoney2(selectedOrder.totalAmount || 0)} prefix="৳" className="text-base font-black text-[var(--color-text-primary)]" />
                   </div>
                   <div>
                     <span className="text-[10px] uppercase text-[var(--color-text-muted)] font-bold block">Status Paid</span>
                     <AnimatedNumber
-                      value={selectedOrder.amountPaid}
+                      value={roundMoney2(selectedOrder.amountPaid || 0)}
                       prefix="৳"
-                      className={`text-base font-black ${selectedOrder.amountDue === 0 ? 'text-[var(--color-success-text)]' : 'text-gold-400'}`}
+                      className={`text-base font-black ${roundMoney2(selectedOrder.amountDue || 0) === 0 ? 'text-[var(--color-success-text)]' : 'text-gold-400'}`}
                     />
                   </div>
                 </div>
@@ -1985,12 +2004,12 @@ export default function OrderManagement({
                     <div className="grid grid-cols-2 gap-2 text-sm font-mono border-t border-[var(--color-border-subtle)] pt-2.5">
                       <div>
                         <span className="text-[10px] uppercase text-[var(--color-text-muted)] font-bold block">Paid</span>
-                        <span className="font-black text-[var(--color-success-text)]">৳{selectedOrder.amountPaid.toLocaleString()}</span>
+                        <span className="font-black text-[var(--color-success-text)]">৳{roundMoney2(selectedOrder.amountPaid || 0).toLocaleString()}</span>
                       </div>
                       <div>
                         <span className="text-[10px] uppercase text-[var(--color-text-muted)] font-bold block">Outstanding</span>
-                        <span className={`font-black ${selectedOrder.amountDue > 0 ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-secondary)]'}`}>
-                          ৳{selectedOrder.amountDue.toLocaleString()}
+                        <span className={`font-black ${roundMoney2(selectedOrder.amountDue || 0) > 0 ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-secondary)]'}`}>
+                          ৳{roundMoney2(selectedOrder.amountDue || 0).toLocaleString()}
                         </span>
                       </div>
                     </div>
@@ -2155,14 +2174,14 @@ export default function OrderManagement({
                         </div>
                       ))}
                       <div className="pt-2 mt-2 border-t border-[var(--color-border-primary)] text-right">
-                        {selectedOrder.amountDue === 0 ? (
+                        {roundMoney2(selectedOrder.amountDue || 0) === 0 ? (
                           <div className="flex items-center justify-end gap-1 text-[var(--color-success-text)]">
                             <Check size={14} />
                             <span className="font-bold text-xs">Fully Settled</span>
                           </div>
                         ) : (
                           <span className="font-bold text-xs text-[var(--color-danger-text)] font-mono">
-                            Remaining Due: ৳{selectedOrder.amountDue.toLocaleString()}
+                            Remaining Due: ৳{roundMoney2(selectedOrder.amountDue || 0).toLocaleString()}
                           </span>
                         )}
                       </div>
@@ -2224,24 +2243,24 @@ export default function OrderManagement({
                 {isSuperAdmin && (() => {
                   let totalCOGS = 0;
                   const lines = (selectedOrder.items || []).map(item => {
-                    const unitCost = resolveOrderItemUnitCost(item);
-                    const unitSell = Number(item.unitPrice) || 0;
+                    const unitCost = roundMoney2(resolveOrderItemUnitCost(item));
+                    const unitSell = roundMoney2(Number(item.unitPrice) || 0);
                     const qty = Number(item.qty) || 1;
-                    const lineCost = unitCost * qty;
-                    const lineProfit = (unitSell - unitCost) * qty;
-                    totalCOGS += lineCost;
+                    const lineCost = roundMoney2(unitCost * qty);
+                    const lineProfit = roundMoney2((unitSell - unitCost) * qty);
+                    totalCOGS = roundMoney2(totalCOGS + lineCost);
                     return {
                       name: item.productName,
                       variant: item.variantLabel,
                       unitSell,
                       unitCost,
-                      margin: unitSell - unitCost,
+                      margin: roundMoney2(unitSell - unitCost),
                       qty,
                       lineProfit
                     };
                   });
-                  const totalRev = Number(selectedOrder.totalAmount) || 0;
-                  const netProfit = totalRev - totalCOGS;
+                  const totalRev = roundMoney2(Number(selectedOrder.totalAmount) || 0);
+                  const netProfit = roundMoney2(totalRev - totalCOGS);
                   const isLoss = netProfit < 0;
 
                   return (
@@ -2745,7 +2764,7 @@ export default function OrderManagement({
                         type="number"
                         value={orderAmountPaid}
                         disabled={orderPaymentStatus !== 'Partial'}
-                        onChange={(e) => setOrderAmountPaid(Math.max(0, parseInt(e.target.value) || 0))}
+                        onChange={(e) => setOrderAmountPaid(Math.max(0, roundMoney2(parseFloat(e.target.value) || 0)))}
                         className="w-full bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl py-2.5 px-3 text-sm font-mono font-bold text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500 disabled:opacity-50"
                         min={0}
                         max={orderTotal}
@@ -2758,16 +2777,16 @@ export default function OrderManagement({
                       <span>Items Subtotal:</span>
                       <span>৳{orderSubtotal.toLocaleString()}</span>
                     </div>
-                    { (Number(orderDiscount) || 0) > 0 && (
+                    { orderDiscountVal > 0 && (
                       <div className="flex justify-between text-[var(--color-success-text)]">
                         <span>Discount:</span>
-                        <span>-৳{(Number(orderDiscount) || 0).toLocaleString()}</span>
+                        <span>-৳{orderDiscountVal.toLocaleString()}</span>
                       </div>
                     )}
-                    { (Number(orderShippingCharge) || 0) > 0 && (
+                    { orderShippingVal > 0 && (
                       <div className="flex justify-between text-gold-400">
                         <span>Shipping Charge:</span>
-                        <span>+৳{(Number(orderShippingCharge) || 0).toLocaleString()}</span>
+                        <span>+৳{orderShippingVal.toLocaleString()}</span>
                       </div>
                     )}
                     <div className="flex justify-between text-[var(--color-text-primary)] font-black text-sm border-t border-[var(--color-border-primary)] pt-2">
@@ -2776,11 +2795,11 @@ export default function OrderManagement({
                     </div>
                     <div className="flex justify-between text-[var(--color-text-secondary)] border-t border-[var(--color-border-subtle)] pt-1">
                       <span>Amount Paid:</span>
-                      <span className="font-bold text-[var(--color-success-text)]">৳{orderAmountPaid.toLocaleString()}</span>
+                      <span className="font-bold text-[var(--color-success-text)]">৳{roundMoney2(orderAmountPaid).toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between text-[var(--color-text-secondary)]">
                       <span>Remaining Balance (Due):</span>
-                      <span className="font-bold text-[var(--color-danger-text)]">৳{Math.max(0, orderTotal - orderAmountPaid).toLocaleString()}</span>
+                      <span className="font-bold text-[var(--color-danger-text)]">৳{Math.max(0, roundMoney2(orderTotal - orderAmountPaid)).toLocaleString()}</span>
                     </div>
                   </div>
                 </div>
@@ -2837,16 +2856,16 @@ export default function OrderManagement({
                         <span>Subtotal:</span>
                         <span>৳{orderSubtotal.toLocaleString()}</span>
                       </div>
-                      { (Number(orderDiscount) || 0) > 0 && (
+                      { orderDiscountVal > 0 && (
                         <div className="flex justify-between text-[var(--color-success-text)] font-semibold">
                           <span>Discount:</span>
-                          <span>-৳{(Number(orderDiscount) || 0).toLocaleString()}</span>
+                          <span>-৳{orderDiscountVal.toLocaleString()}</span>
                         </div>
                       )}
-                      { (Number(orderShippingCharge) || 0) > 0 && (
+                      { orderShippingVal > 0 && (
                         <div className="flex justify-between text-gold-400 font-semibold">
                           <span>Delivery / Shipping Charge:</span>
-                          <span>+৳{(Number(orderShippingCharge) || 0).toLocaleString()}</span>
+                          <span>+৳{orderShippingVal.toLocaleString()}</span>
                         </div>
                       )}
                       <div className="flex justify-between items-center font-mono font-black text-sm pt-2 border-t border-[var(--color-border-primary)]">
@@ -3162,7 +3181,7 @@ export default function OrderManagement({
                     </thead>
                     <tbody className="divide-y divide-[var(--color-border-subtle)] text-sm">
                       {editItems.map((item, idx) => {
-                        const lineTotal = Number(item.unitPrice || 0) * Number(item.qty || 1);
+                        const lineTotal = roundMoney2(Number(item.unitPrice || 0) * Number(item.qty || 1));
                         return (
                           <tr key={idx} className="hover:bg-[var(--color-table-row-hover)] transition-colors">
                             <td className="py-2.5 px-3">
@@ -3356,12 +3375,17 @@ export default function OrderManagement({
                 </div>
 
                 {(() => {
-                  const subtotal = editItems.reduce((acc, it) => acc + (Number(it.unitPrice || 0) * Number(it.qty || 1)), 0);
-                  const ship = parseFloat(editShippingCharge) || 0;
-                  const disc = parseFloat(editDiscountAmount) || 0;
-                  const paid = parseFloat(editAmountPaid) || 0;
-                  const grandTotal = Math.max(0, subtotal + ship - disc);
-                  const due = Math.max(0, grandTotal - paid);
+                  const subtotal = roundMoney2(
+                    editItems.reduce(
+                      (acc, it) => roundMoney2(acc + roundMoney2(Number(it.unitPrice || 0) * Number(it.qty || 1))),
+                      0
+                    )
+                  );
+                  const ship = roundMoney2(parseFloat(editShippingCharge) || 0);
+                  const disc = roundMoney2(parseFloat(editDiscountAmount) || 0);
+                  const paid = roundMoney2(parseFloat(editAmountPaid) || 0);
+                  const grandTotal = Math.max(0, roundMoney2(subtotal + ship - disc));
+                  const due = Math.max(0, roundMoney2(grandTotal - paid));
 
                   return (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-5">

@@ -6,16 +6,12 @@ import {
   AlertCircle,
   Clock,
 } from 'lucide-react';
-import { Product, Variant, UserProfile, RolePermissionsMap } from '../types';
+import { Product, UserProfile, RolePermissionsMap } from '../types';
 import {
-  addStockLog,
-  updateProduct,
-  invalidateProductStockHistoryCache,
+  executeStockOperationTransaction,
   getVariantAvailableStock,
   getProductsPage,
   getProductById,
-  findProductInLocalCaches,
-  normalizeProduct,
 } from '../firebase/db';
 import { auth } from '../firebase/config';
 import { matchesGlobalBrandFilter } from '../utils/subBrands';
@@ -145,6 +141,7 @@ export default function StockOperations({
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = React.useRef(false);
 
   // Pre-fill variant prices on selection
   const selectedProduct = mergedProducts.find(p => p.id === selectedProductId);
@@ -204,125 +201,80 @@ export default function StockOperations({
 
   const handleTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || submitting) return;
     setError('');
     setSuccess('');
 
     if (!selectedProductId || !selectedVariantId) {
-      setError('Please select a product and specific variant.');
+      setError('অনুগ্রহ করে একটি পণ্য এবং নির্দিষ্ট ভ্যারিয়েন্ট নির্বাচন করুন।');
       return;
     }
 
     if (!selectedProduct || !selectedVariant) {
-      setError('Product configuration invalid.');
+      setError('পণ্যের তথ্য সঠিক নয়।');
       return;
     }
 
+    const MAX_STOCK_QTY = 1_000_000;
+    let submittedQty = 0;
+
+    if (activeAction === 'in' || activeAction === 'out') {
+      if (qty === '' || typeof qty !== 'number' || !Number.isFinite(qty) || !Number.isInteger(qty) || qty <= 0) {
+        setError('পরিমাণ অবশ্যই ০-এর বেশি পূর্ণসংখ্যা (integer) হতে হবে।');
+        return;
+      }
+      if (qty > MAX_STOCK_QTY) {
+        setError(`একবারে সর্বোচ্চ ${MAX_STOCK_QTY.toLocaleString()} পিস পর্যন্ত স্টক অপারেশন করা যাবে।`);
+        return;
+      }
+      submittedQty = qty;
+    } else {
+      if (
+        physicalCount === '' ||
+        typeof physicalCount !== 'number' ||
+        !Number.isFinite(physicalCount) ||
+        !Number.isInteger(physicalCount) ||
+        physicalCount < 0
+      ) {
+        setError('প্রকৃত স্টক সংখ্যা (Physical Count) অবশ্যই শূন্য বা ধনাত্মক পূর্ণসংখ্যা হতে হবে।');
+        return;
+      }
+      if (physicalCount > MAX_STOCK_QTY) {
+        setError(`সর্বোচ্চ ${MAX_STOCK_QTY.toLocaleString()} পিস পর্যন্ত স্টক সমন্বয় করা যাবে।`);
+        return;
+      }
+      submittedQty = physicalCount;
+    }
+
+    const parsedCost =
+      costPrice !== '' && !Number.isNaN(Number(costPrice)) && Number.isFinite(Number(costPrice))
+        ? Number(costPrice)
+        : undefined;
+    if (activeAction === 'in' && canViewCost && parsedCost !== undefined && parsedCost < 0) {
+      setError('ক্রয়মূল্য ঋণাত্মক হতে পারে না।');
+      return;
+    }
+
+    submittingRef.current = true;
     setSubmitting(true);
 
     try {
-      const currentStock = selectedVariant.stock || 0;
-      let newStock = currentStock;
-      let qtyChange = 0;
-      let reasonLabel = '';
-
-      if (activeAction === 'in') {
-        if (qty <= 0) {
-          setError('Quantity must be greater than zero.');
-          setSubmitting(false);
-          return;
-        }
-        qtyChange = qty;
-        newStock = currentStock + qty;
-        reasonLabel = 'Supplier Purchase';
-      } else if (activeAction === 'out') {
-        if (qty <= 0) {
-          setError('Quantity must be greater than zero.');
-          setSubmitting(false);
-          return;
-        }
-        const availStock = getVariantAvailableStock(selectedVariant);
-        const reserved = Number(selectedVariant.reservedQty) || 0;
-        if (qty > availStock) {
-          setError(
-            reserved > 0
-              ? `Insufficient available stock. Available is ${availStock} units (${reserved} units reserved for Pre-Orders out of ${currentStock} total).`
-              : `Insufficient stock. Current variant inventory is only ${currentStock} units.`
-          );
-          setSubmitting(false);
-          return;
-        }
-        qtyChange = -qty;
-        newStock = currentStock - qty;
-        reasonLabel = outReason;
-      } else if (activeAction === 'adjust') {
-        if (physicalCount < 0) {
-          setError('Physical count cannot be negative.');
-          setSubmitting(false);
-          return;
-        }
-        const minAllowed = Number(selectedVariant.reservedQty) || 0;
-        if (physicalCount < minAllowed) {
-          setError(`Cannot adjust physical count below ${minAllowed} units currently reserved for Pre-Orders.`);
-          setSubmitting(false);
-          return;
-        }
-        qtyChange = physicalCount - currentStock;
-        newStock = physicalCount;
-        reasonLabel = `Adjustment: ${adjustNote || 'Physical Stock Audit Count'}`;
-      }
-
-      // Update variant stock (and purchase cost on Stock In when permitted)
-      const parsedCost = costPrice !== '' && !Number.isNaN(Number(costPrice)) ? Number(costPrice) : undefined;
-      const shouldUpdateVariantCost =
-        activeAction === 'in' &&
-        canViewCost &&
-        parsedCost !== undefined &&
-        parsedCost >= 0;
-
-      const updatedVariants = selectedProduct.variants.map(v => {
-        if (v.id !== selectedVariantId) return v;
-        if (!shouldUpdateVariantCost) {
-          return { ...v, stock: newStock };
-        }
-        const prodBaseCost = Number(selectedProduct.costPrice) || 0;
-        const keepInheriting = v.sameAsProductPrice !== false && parsedCost === prodBaseCost;
-        return {
-          ...v,
-          stock: newStock,
-          costPrice: parsedCost,
-          sameAsProductPrice: keepInheriting,
-        };
-      });
-
-      // Perform update to Product Firestore document
-      await updateProduct(selectedProduct.id, {
-        variants: updatedVariants
-      });
-
-      // Log Stock Entry
-      await addStockLog({
+      const result = await executeStockOperationTransaction({
         productId: selectedProduct.id,
         variantId: selectedVariant.id,
-        productName: `${selectedProduct.name} (${formatVariantLabel(selectedVariant)})`,
-        type: activeAction === 'adjust' ? 'adjustment' : activeAction === 'in' ? 'in' : 'out',
-        qty: qtyChange,
-        reason: reasonLabel,
+        action: activeAction,
+        quantity: submittedQty,
         userId: user?.id || '',
         userName: user?.name || 'Operator',
-        beforeQty: currentStock,
-        afterQty: newStock,
+        outReason,
+        adjustNote,
         refNo: refNo || '',
         supplierName: activeAction === 'in' ? supplierName || '' : '',
-        purchasePrice: activeAction === 'in' && canViewCost ? (parsedCost ?? resolveVariantCostPrice(selectedProduct, selectedVariant)) : undefined
+        costPrice: parsedCost,
+        updateCostPrice: activeAction === 'in' && canViewCost && parsedCost !== undefined && parsedCost >= 0,
       });
-      invalidateProductStockHistoryCache(selectedProduct.id);
 
-      const updatedProduct =
-        findProductInLocalCaches(selectedProduct.id) ||
-        normalizeProduct(selectedProduct.id, {
-          ...selectedProduct,
-          variants: updatedVariants,
-        });
+      const updatedProduct = result.updatedProduct;
       setLazyProducts((prev) => {
         const exists = prev.some((p) => p.id === updatedProduct.id);
         return exists
@@ -331,11 +283,12 @@ export default function StockOperations({
       });
       onProductMutated?.(updatedProduct, 'upsert');
 
-      setSuccess(`Successfully executed inventory transaction! Stock updated.`);
+      setSuccess(`Successfully executed inventory transaction! Stock updated (${result.beforeQty} → ${result.afterQty}).`);
       resetForm();
     } catch (err: any) {
-      setError(err.message || 'Failed to complete transaction.');
+      setError(err?.message || 'স্টক অপারেশন সম্পন্ন করা যায়নি।');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -434,6 +387,9 @@ export default function StockOperations({
                   </label>
                   <input
                     type="number"
+                    min="1"
+                    max="1000000"
+                    step="1"
                     value={qty}
                     onChange={(e) => setQty(e.target.value === '' ? '' : Number(e.target.value))}
                     className="mt-1 w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-3 text-xs tabular-nums text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 focus:border-[var(--color-focus-ring)]"
@@ -477,6 +433,9 @@ export default function StockOperations({
                   </label>
                   <input
                     type="number"
+                    min="0"
+                    max="1000000"
+                    step="1"
                     value={physicalCount}
                     onChange={(e) => setPhysicalCount(e.target.value === '' ? '' : Number(e.target.value))}
                     className="mt-1 w-full h-9 bg-[var(--color-input-bg)] border border-[var(--color-input-border)] rounded-xl px-3 text-xs tabular-nums text-[var(--color-input-text)] focus:outline-hidden focus:ring-2 focus:ring-[var(--color-focus-ring)]/40 focus:border-[var(--color-focus-ring)]"
@@ -618,7 +577,7 @@ export default function StockOperations({
                 </div>
               )}
 
-              {activeAction === 'out' && qty > 0 && (
+              {activeAction === 'out' && typeof qty === 'number' && qty > 0 && (
                 <div className="p-3.5 bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] rounded-xl space-y-1 text-[var(--color-danger-text)] text-xs">
                   <p className="font-bold">Summary of proposed transaction:</p>
                   <p className="tabular-nums">• Stock will decrease from <span className="font-bold">{selectedVariant.stock}</span> to <span className="font-bold">{selectedVariant.stock - qty}</span> units.</p>

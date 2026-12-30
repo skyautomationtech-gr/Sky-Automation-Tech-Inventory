@@ -128,6 +128,7 @@ import {
   buildVariantUniquenessKey,
   computeNextSkuNumberFromSources,
   formatNewProductSku,
+  formatVariantLabel,
   getSessionSkuCacheEntry,
   getVariantAvailableStock,
   getProductAvailableStock,
@@ -2395,6 +2396,266 @@ export async function updateProduct(id: string, updatedFields: Partial<Product>)
       throw error;
     }
     handleFirestoreError(error, OperationType.UPDATE, 'products/' + id);
+  }
+}
+
+export class StockOperationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StockOperationError';
+  }
+}
+
+export interface StockOperationTransactionInput {
+  productId: string;
+  variantId: string;
+  action: 'in' | 'out' | 'adjust';
+  /** Positive integer for 'in'/'out'; non-negative integer physical count for 'adjust'. */
+  quantity: number;
+  userId: string;
+  userName: string;
+  outReason?: string;
+  adjustNote?: string;
+  refNo?: string;
+  supplierName?: string;
+  costPrice?: number;
+  updateCostPrice?: boolean;
+}
+
+export interface StockOperationTransactionResult {
+  updatedProduct: Product;
+  stockLog: StockLog;
+  beforeQty: number;
+  afterQty: number;
+  qtyChange: number;
+}
+
+const MAX_STOCK_OPERATION_QTY = 1_000_000;
+
+export async function executeStockOperationTransaction(
+  input: StockOperationTransactionInput
+): Promise<StockOperationTransactionResult> {
+  const productId = String(input.productId || '').trim();
+  const variantId = String(input.variantId || '').trim();
+  if (!productId || !variantId) {
+    throw new StockOperationError('অনুগ্রহ করে একটি পণ্য এবং নির্দিষ্ট ভ্যারিয়েন্ট নির্বাচন করুন।');
+  }
+
+  const rawQty = Number(input.quantity);
+  if (!Number.isFinite(rawQty) || !Number.isInteger(rawQty)) {
+    throw new StockOperationError('পরিমাণ অবশ্যই একটি পূর্ণসংখ্যা (integer) হতে হবে।');
+  }
+  if ((input.action === 'in' || input.action === 'out') && rawQty <= 0) {
+    throw new StockOperationError('স্টক ইন বা আউটের পরিমাণ শূন্যের (০) বেশি হতে হবে।');
+  }
+  if (input.action === 'adjust' && rawQty < 0) {
+    throw new StockOperationError('সমন্বিত স্টক (Physical Count) ঋণাত্মক হতে পারে না।');
+  }
+  if (rawQty > MAX_STOCK_OPERATION_QTY) {
+    throw new StockOperationError(
+      `একবারে সর্বোচ্চ ${MAX_STOCK_OPERATION_QTY.toLocaleString()} পিস পর্যন্ত স্টক অপারেশন অনুমোদিত।`
+    );
+  }
+
+  if (input.action === 'in' && input.updateCostPrice && input.costPrice !== undefined) {
+    const parsedCostCheck = Number(input.costPrice);
+    if (!Number.isFinite(parsedCostCheck) || parsedCostCheck < 0) {
+      throw new StockOperationError('ক্রয়মূল্য ঋণাত্মক বা অকার্যকর হতে পারে না।');
+    }
+  }
+
+  const prodRef = doc(db, 'products', productId);
+  let capturedUpdatedProduct: Product | null = null;
+  let capturedStockLog: StockLog | null = null;
+  let capturedBeforeQty = 0;
+  let capturedAfterQty = 0;
+  let capturedQtyChange = 0;
+
+  try {
+    await runWithNonBlockingStaffCatalogMirror('stockOperation', (includeMirror) =>
+      runTransaction(db, async (txn) => {
+        capturedUpdatedProduct = null;
+        capturedStockLog = null;
+        capturedBeforeQty = 0;
+        capturedAfterQty = 0;
+        capturedQtyChange = 0;
+
+        // ALL READS FIRST inside transaction
+        const [prodSnap, prevInvSummary] = await Promise.all([
+          txn.get(prodRef),
+          readDashboardInventoryInTxn(txn),
+        ]);
+
+        if (!prodSnap.exists()) {
+          throw new StockOperationError('পণ্যটি ডাটাবেসে পাওয়া যায়নি।');
+        }
+
+        const liveProd = { id: productId, ...(prodSnap.data() as Product) } as Product;
+        const liveVariants = Array.isArray(liveProd.variants) ? liveProd.variants : [];
+        const targetIdx = liveVariants.findIndex((v) => v.id === variantId);
+        if (targetIdx < 0) {
+          throw new StockOperationError('নির্বাচিত ভ্যারিয়েন্টটি পণ্যে পাওয়া যায়নি।');
+        }
+
+        const targetVar = liveVariants[targetIdx];
+        const currentStock = Number(targetVar.stock) || 0;
+        const reserved = Number(targetVar.reservedQty) || 0;
+        const availStock = Math.max(0, currentStock - reserved);
+
+        let newStock = currentStock;
+        let qtyChange = 0;
+        let logType: StockLogType = 'in';
+        let reasonLabel = '';
+
+        if (input.action === 'in') {
+          qtyChange = rawQty;
+          newStock = currentStock + rawQty;
+          logType = 'in';
+          reasonLabel = 'Supplier Purchase';
+        } else if (input.action === 'out') {
+          if (rawQty > availStock || currentStock - rawQty < 0) {
+            throw new StockOperationError(
+              reserved > 0
+                ? `নতুন স্টক ঋণাত্মক বা সংরক্ষিত স্টকের কম হতে পারে না! বিক্রয়যোগ্য স্টক মাত্র ${availStock} পিস (মোট ${currentStock} পিসের মধ্যে ${reserved} পিস প্রি-অর্ডারের জন্য সংরক্ষিত)।`
+                : `নতুন স্টক ঋণাত্মক হতে পারে না! বর্তমান লাইভ স্টক মাত্র ${currentStock} পিস।`
+            );
+          }
+          qtyChange = -rawQty;
+          newStock = currentStock - rawQty;
+          logType = 'out';
+          reasonLabel = input.outReason || 'Sale';
+        } else {
+          if (rawQty < reserved || rawQty < 0) {
+            throw new StockOperationError(
+              `নতুন স্টক ঋণাত্মক বা সংরক্ষিত স্টকের কম হতে পারে না! প্রি-অর্ডারের জন্য ${reserved} পিস সংরক্ষিত থাকায় প্রকৃত সংখ্যা ${reserved}-এর কম হতে পারবে না।`
+            );
+          }
+          qtyChange = rawQty - currentStock;
+          newStock = rawQty;
+          logType = 'adjustment';
+          reasonLabel = `Adjustment: ${input.adjustNote || 'Physical Stock Audit Count'}`;
+        }
+
+        const parsedCost =
+          input.action === 'in' &&
+          input.updateCostPrice &&
+          input.costPrice !== undefined &&
+          Number.isFinite(Number(input.costPrice)) &&
+          Number(input.costPrice) >= 0
+            ? roundMoney2(Number(input.costPrice))
+            : undefined;
+
+        const rawUpdatedVariants = liveVariants.map((v) => {
+          if (v.id !== variantId) return v;
+          if (parsedCost === undefined) {
+            return { ...v, stock: newStock };
+          }
+          const prodBaseCost = Number(liveProd.costPrice) || 0;
+          const keepInheriting = v.sameAsProductPrice !== false && parsedCost === prodBaseCost;
+          return {
+            ...v,
+            stock: newStock,
+            costPrice: parsedCost,
+            sameAsProductPrice: keepInheriting,
+          };
+        });
+
+        const updatedVariants = prepareVariantsForWrite(
+          rawUpdatedVariants,
+          liveProd.sellingPrice,
+          liveProd.costPrice
+        );
+        const activeVariants = updatedVariants.filter((v) => !v.inactive);
+        const totalQty = activeVariants.reduce((acc, v) => acc + (Number(v.stock) || 0), 0);
+        const totalReserved = activeVariants.reduce(
+          (acc, v) => acc + (Number(v.reservedQty) || 0),
+          0
+        );
+        const stockStatus = computeAvailableStockStatus(totalQty, totalReserved);
+        const nowTs = Date.now();
+
+        const prodUpdatePayload = sanitizeData({
+          variants: updatedVariants,
+          totalStock: totalQty,
+          reservedQty: totalReserved,
+          stockStatus,
+        });
+
+        const mergedNewProd = {
+          ...liveProd,
+          ...prodUpdatePayload,
+          id: productId,
+        } as Product;
+
+        const logRef = doc(collection(db, 'stockLogs'));
+        const purchasePriceVal =
+          input.action === 'in' && input.updateCostPrice
+            ? parsedCost ?? resolveVariantCostPrice(liveProd, targetVar)
+            : undefined;
+        const sanitizedLog = sanitizeData({
+          productId,
+          variantId: targetVar.id,
+          productName: `${liveProd.name} (${formatVariantLabel(targetVar)})`,
+          type: logType,
+          qty: qtyChange,
+          reason: reasonLabel,
+          userId: input.userId || '',
+          userName: input.userName || 'Operator',
+          beforeQty: currentStock,
+          afterQty: newStock,
+          refNo: input.refNo || '',
+          supplierName: input.action === 'in' ? input.supplierName || '' : '',
+          ...(purchasePriceVal !== undefined ? { purchasePrice: purchasePriceVal } : {}),
+          timestamp: nowTs,
+        });
+
+        // ALL WRITES ATOMICALLY IN SAME TRANSACTION
+        txn.update(prodRef, prodUpdatePayload);
+        if (includeMirror) {
+          updateStaffCatalogStockInTxn(txn, productId, mergedNewProd, nowTs);
+        }
+        txn.set(logRef, sanitizedLog);
+        writeDashboardInventoryDeltaInTxn(
+          txn,
+          prevInvSummary,
+          [{ productId, oldProduct: liveProd, newProduct: mergedNewProd }],
+          input.userId || auth?.currentUser?.uid,
+          nowTs
+        );
+
+        capturedUpdatedProduct = mergedNewProd;
+        capturedStockLog = { id: logRef.id, ...(sanitizedLog as any) } as StockLog;
+        capturedBeforeQty = currentStock;
+        capturedAfterQty = newStock;
+        capturedQtyChange = qtyChange;
+      })
+    );
+
+    perfTrackWrite('products/stockOperation', 1);
+
+    const normalizedProd = normalizeProduct(productId, capturedUpdatedProduct!);
+    upsertProductInCaches(normalizedProd);
+    invalidateProductStockHistoryCache(productId);
+    if (capturedStockLog) {
+      prependStockLogToCaches(capturedStockLog);
+    }
+
+    pushProductToReseller(normalizedProd, 'update').catch((e) =>
+      console.warn('Auto reseller sync failed:', e)
+    );
+
+    return {
+      updatedProduct: normalizedProd,
+      stockLog: capturedStockLog!,
+      beforeQty: capturedBeforeQty,
+      afterQty: capturedAfterQty,
+      qtyChange: capturedQtyChange,
+    };
+  } catch (error) {
+    if (error instanceof StockOperationError || (error as any)?.name === 'StockOperationError') {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, 'products/' + productId);
   }
 }
 
@@ -5253,41 +5514,84 @@ export async function voidInvoiceRecord(
   }
 }
 
+export class PaymentValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PaymentValidationError';
+  }
+}
+
 export async function recordOrderPayment(
   orderId: string,
   amount: number,
   method: string,
   userId: string,
   userName: string,
-  options?: { referenceNo?: string }
-): Promise<void> {
+  options?: { referenceNo?: string; paymentId?: string }
+): Promise<{ paymentId: string; alreadyRecorded: boolean }> {
   let linkedPreOrderId = '';
   const now = Date.now();
-  const payId = `ordpay_${now}_${Math.random().toString(36).slice(2, 7)}`;
+  const safeAmount = roundMoney2(amount);
+  if (!Number.isFinite(safeAmount) || safeAmount <= 0) {
+    throw new PaymentValidationError('পেমেন্টের পরিমাণ শূন্যের (০) চেয়ে বেশি হতে হবে।');
+  }
+
+  const customPayId = typeof options?.paymentId === 'string' ? options.paymentId.trim() : '';
+  const payId = customPayId || `ordpay_${now}_${Math.random().toString(36).slice(2, 7)}`;
   const payLedgerId = getOrderPaymentLedgerId(orderId, payId);
   const finSettingsPrelim = await getFinSettings().catch(() => getDefaultFinSettings());
   const prelimCashAccId = finSettingsPrelim.defaultCashAccountId || 'city_bank';
   let targetAccountId = resolveFinAccountIdForPaymentMethod(method, prelimCashAccId);
   const trimmedRef = options?.referenceNo?.trim() || '';
   const lockId = buildPaymentTxnLockId(method, trimmedRef);
+  let idempotentSkip = false;
 
   try {
     const orderRef = doc(db, 'orders', orderId);
     const lockRef = lockId ? doc(db, 'payments_txn_locks', lockId) : null;
     await runTransaction(db, async (transaction) => {
+      idempotentSkip = false;
       const orderSnap = await transaction.get(orderRef);
       if (!orderSnap.exists()) {
-        throw new Error('Order not found');
+        throw new PaymentValidationError('অর্ডারটি পাওয়া যায়নি।');
       }
-      
+
       const order = orderSnap.data() as Order;
+      const existingHistory = Array.isArray(order.paymentHistory) ? order.paymentHistory : [];
+
+      // Idempotency guard: if this exact paymentId was already persisted on the order, do NOT double-count or rewrite
+      if (customPayId && existingHistory.some((p) => p?.id === customPayId)) {
+        idempotentSkip = true;
+        return;
+      }
+
+      // Live due / overpayment protection inside transaction
+      const liveTotal = roundMoney2(Math.max(0, Number(order.totalAmount || 0)));
+      const livePaidBefore = roundMoney2(Math.max(0, Number(order.amountPaid || 0)));
+      const liveDue = roundMoney2(
+        Math.max(
+          0,
+          order.amountDue !== undefined && order.amountDue !== null
+            ? Number(order.amountDue)
+            : roundMoney2(liveTotal - livePaidBefore)
+        )
+      );
+      if (liveDue <= 0) {
+        throw new PaymentValidationError('এই অর্ডারের কোনো বকেয়া অবশিষ্ট নেই।');
+      }
+      if (safeAmount > liveDue) {
+        throw new PaymentValidationError(
+          `পেমেন্টের পরিমাণ (৳${safeAmount.toLocaleString()}) অবশিষ্ট বকেয়ার (৳${liveDue.toLocaleString()}) চেয়ে বেশি হতে পারে না।`
+        );
+      }
+
       const resolvedCourierPrelim = resolveFinCourierFromOrder(order);
       if (resolvedCourierPrelim.deliveryType === 'external_courier' && isCodPaymentMethod(method)) {
-        throw new Error(
+        throw new PaymentValidationError(
           `Cash on Delivery for external courier orders (${resolvedCourierPrelim.courierName}) cannot be recorded here. Settle courier remittance in Finance -> Courier Settlement.`
         );
       }
-      
+
       // Perform all reads first!
       const invoiceRef = order.invoiceId ? doc(db, 'invoices', order.invoiceId) : null;
       const preOrderRef =
@@ -5329,7 +5633,12 @@ export async function recordOrderPayment(
           orderId?: string;
           invoiceNumber?: string;
           amount?: number;
+          paymentId?: string;
         };
+        if (customPayId && existingLock.paymentId === customPayId) {
+          idempotentSkip = true;
+          return;
+        }
         const targetLabel = existingLock.preOrderNumber
           ? `Pre-Order ${existingLock.preOrderNumber}`
           : existingLock.invoiceNumber
@@ -5337,7 +5646,7 @@ export async function recordOrderPayment(
           : existingLock.orderId
           ? `Order ${existingLock.orderId}`
           : 'another payment';
-        throw new Error(
+        throw new PaymentValidationError(
           `DUPLICATE_TXN: Transaction ID "${trimmedRef}" (${method}) is already used on ${targetLabel}${
             existingLock.amount ? ` (৳${Number(existingLock.amount).toLocaleString()})` : ''
           }.`
@@ -5360,18 +5669,18 @@ export async function recordOrderPayment(
 
       if (shouldAutoPost && !payLedgerSnap.exists()) {
         if (!finAccSnap.exists()) {
-          throw new Error(
+          throw new PaymentValidationError(
             `Cannot record payment: Finance account "${targetAccountId}" was not found. Configure accounts in Finance first.`
           );
         }
         const finAcc = { ...(finAccSnap.data() as FinAccount), id: finAccSnap.id };
         if (!finAcc.active) {
-          throw new Error(`Cannot record payment: Finance account "${finAcc.name}" is inactive.`);
+          throw new PaymentValidationError(`Cannot record payment: Finance account "${finAcc.name}" is inactive.`);
         }
         const resolvedCourier = resolvedCourierPrelim;
         const isAfterSaleRecognition = saleLedgerSnap.exists();
         const lines = buildOrderPaymentLines({
-          amount: roundMoney2(amount),
+          amount: safeAmount,
           account: finAcc,
           isAfterSaleRecognition,
           isOwnDelivery: resolvedCourier.deliveryType === 'own_delivery',
@@ -5384,7 +5693,7 @@ export async function recordOrderPayment(
           type: isAfterSaleRecognition ? 'sale' : 'advance',
           amount: totals.totalDebit,
           category: isAfterSaleRecognition ? 'Sales Collection' : 'Order Prepaid',
-          description: `${isAfterSaleRecognition ? 'Collected due' : 'Prepaid'} ৳${roundMoney2(amount).toFixed(2)} via ${finAcc.name} for Order ${orderId} (${order.customerName})${trimmedRef ? ` · TrxID: ${trimmedRef}` : ''}`,
+          description: `${isAfterSaleRecognition ? 'Collected due' : 'Prepaid'} ৳${safeAmount.toFixed(2)} via ${finAcc.name} for Order ${orderId} (${order.customerName})${trimmedRef ? ` · TrxID: ${trimmedRef}` : ''}`,
           lines,
           totalDebit: totals.totalDebit,
           totalCredit: totals.totalCredit,
@@ -5427,7 +5736,7 @@ export async function recordOrderPayment(
             orderId,
             ...(order.invoiceId ? { invoiceNumber: order.invoiceId } : {}),
             paymentId: payId,
-            amount: roundMoney2(amount),
+            amount: safeAmount,
             status: 'verified',
             createdBy: userId,
             createdByName: userName,
@@ -5438,34 +5747,33 @@ export async function recordOrderPayment(
           })
         );
       }
-      
-      // Now perform order/invoice/preOrder writes atomically
-      const paymentHistory = order.paymentHistory || [];
+
+      // Now perform order/invoice/preOrder writes atomically using roundMoney2
       const newHistoryEntry: OrderPaymentHistory = {
         id: payId,
-        amount,
+        amount: safeAmount,
         method,
         ...(trimmedRef ? { referenceNo: trimmedRef } : {}),
         date: now,
         recordedBy: userName,
       };
-      
-      const updatedHistory = [...paymentHistory, newHistoryEntry];
-      const newAmountPaid = (order.amountPaid || 0) + amount;
-      const newAmountDue = Math.max(0, order.totalAmount - newAmountPaid);
-      
+
+      const updatedHistory = [...existingHistory, newHistoryEntry];
+      const newAmountPaid = roundMoney2(livePaidBefore + safeAmount);
+      const newAmountDue = roundMoney2(Math.max(0, roundMoney2(liveTotal - newAmountPaid)));
+
       let newPaymentStatus: PaymentStatus = 'Partial';
       if (newAmountDue <= 0) {
         newPaymentStatus = 'Paid';
-      } else if (newAmountPaid === 0) {
+      } else if (newAmountPaid <= 0) {
         newPaymentStatus = 'Due';
       }
-      
+
       transaction.update(orderRef, {
         paymentHistory: updatedHistory,
         amountPaid: newAmountPaid,
         amountDue: newAmountDue,
-        paymentStatus: newPaymentStatus
+        paymentStatus: newPaymentStatus,
       });
       writeDashboardSalesPeriodDeltaInTxn(
         transaction,
@@ -5481,13 +5789,13 @@ export async function recordOrderPayment(
         },
         now
       );
-      
+
       // Update active invoice if exists
       if (invoiceSnap && invoiceSnap.exists() && !invoiceSnap.data().voided && invoiceRef) {
         transaction.update(invoiceRef, {
           amountPaid: newAmountPaid,
           amountDue: newAmountDue,
-          paymentStatus: newPaymentStatus
+          paymentStatus: newPaymentStatus,
         });
       }
 
@@ -5507,16 +5815,22 @@ export async function recordOrderPayment(
       }
     });
 
-    // Invalidate caches to ensure real-time sync
-    dbCache.orders = null;
-    dbCache.invoices = null;
-    invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
-    perfTrackWrite('orders/recordPayment', 1);
+    if (!idempotentSkip) {
+      dbCache.orders = null;
+      dbCache.invoices = null;
+      invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
+      perfTrackWrite('orders/recordPayment', 1);
 
-    if (linkedPreOrderId) {
-      void triggerPublicTrackingSync(linkedPreOrderId).catch(() => {});
+      if (linkedPreOrderId) {
+        void triggerPublicTrackingSync(linkedPreOrderId).catch(() => {});
+      }
     }
+
+    return { paymentId: payId, alreadyRecorded: idempotentSkip };
   } catch (error) {
+    if (error instanceof PaymentValidationError || (error as any)?.name === 'PaymentValidationError') {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.UPDATE, `orders/${orderId}/recordPayment`);
   }
 }

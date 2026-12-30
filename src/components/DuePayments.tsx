@@ -32,6 +32,7 @@ import {
 } from '../utils/subBrands';
 import { useToast } from '../design-system';
 import { computeStaffCourierDue } from '../finance/salesPosting';
+import { roundMoney2 } from '../finance/format';
 
 interface DuePaymentsProps {
   user: UserProfile | null;
@@ -75,6 +76,35 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'bKash' | 'Nagad' | 'Rocket' | 'Bank'>('Cash');
   const [paymentRef, setPaymentRef] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
+  const [draftPaymentId, setDraftPaymentId] = useState('');
+  const draftPaymentIdRef = useRef('');
+
+  const createDraftPaymentId = () =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `ordpay_${crypto.randomUUID()}`
+      : `ordpay_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+
+  const openPaymentModal = (order: Order) => {
+    const newId = createDraftPaymentId();
+    draftPaymentIdRef.current = newId;
+    setDraftPaymentId(newId);
+    setPaymentAmount('');
+    setPaymentMethod('Cash');
+    setPaymentRef('');
+    setError('');
+    setSelectedOrderForPayment(order);
+  };
+
+  const closePaymentModal = () => {
+    if (isSubmittingRef.current) return;
+    draftPaymentIdRef.current = '';
+    setDraftPaymentId('');
+    setSelectedOrderForPayment(null);
+    setPaymentAmount('');
+    setPaymentRef('');
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery), 250);
@@ -170,35 +200,50 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
 
   const handleRecordPaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitting) return;
     if (!selectedOrderForPayment) return;
 
-    const amt = parseFloat(paymentAmount);
-    if (isNaN(amt) || amt <= 0) {
+    const rawAmt = parseFloat(paymentAmount);
+    const amt = roundMoney2(rawAmt);
+    if (!Number.isFinite(rawAmt) || isNaN(amt) || amt <= 0) {
       setError('Please provide a valid, positive payment amount.');
       return;
     }
 
-    if (amt > selectedOrderForPayment.amountDue) {
-      setError(`Cannot record a payment exceeding the outstanding due of ৳${selectedOrderForPayment.amountDue.toLocaleString()}.`);
+    const orderDue = roundMoney2(Number(selectedOrderForPayment.amountDue) || 0);
+    if (amt > orderDue) {
+      setError(`Cannot record a payment exceeding the outstanding due of ৳${orderDue.toLocaleString()}.`);
       return;
     }
 
+    const effectivePaymentId = draftPaymentIdRef.current || draftPaymentId || createDraftPaymentId();
+    draftPaymentIdRef.current = effectivePaymentId;
+
+    isSubmittingRef.current = true;
+    setIsSubmitting(true);
     setError('');
     setSuccess('');
     try {
-      await recordOrderPayment(
+      const result = await recordOrderPayment(
         selectedOrderForPayment.id,
         amt,
         paymentMethod,
         user?.id || 'sys',
         user?.name || 'Operator',
-        paymentMethod !== 'Cash' && paymentRef.trim() ? { referenceNo: paymentRef.trim() } : undefined
+        {
+          ...(paymentMethod !== 'Cash' && paymentRef.trim() ? { referenceNo: paymentRef.trim() } : {}),
+          paymentId: effectivePaymentId,
+        }
       );
 
-      const becameSettled = amt >= selectedOrderForPayment.amountDue;
-      const okMsg = `Successfully recorded a payment of ৳${amt.toLocaleString()} via ${paymentMethod} for ${selectedOrderForPayment.customerName}.`;
+      const becameSettled = amt >= orderDue;
+      const okMsg = result?.alreadyRecorded
+        ? `এই পেমেন্টটি ইতিমধ্যে রেকর্ড করা হয়েছে (${selectedOrderForPayment.customerName})।`
+        : `Successfully recorded a payment of ৳${amt.toLocaleString()} via ${paymentMethod} for ${selectedOrderForPayment.customerName}.`;
       setSuccess(okMsg);
       showToast(okMsg, 'success');
+      draftPaymentIdRef.current = '';
+      setDraftPaymentId('');
       setSelectedOrderForPayment(null);
       setPaymentAmount('');
       setPaymentRef('');
@@ -212,6 +257,9 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
       const errMsg = err?.message || 'Could not save payment to transaction logs. Please try again.';
       setError(errMsg);
       showToast(errMsg, 'error');
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -329,21 +377,22 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
     const a60: Order[] = [];
     let totalRec = 0, d0 = 0, d30 = 0, d60 = 0;
     for (const o of due) {
-      totalRec += o.amountDue;
+      const dueAmt = roundMoney2(Number(o.amountDue) || 0);
+      totalRec = roundMoney2(totalRec + dueAmt);
       const days = getDaysSinceOrder(o.createdAt);
-      if (days <= 30) { a0.push(o); d0 += o.amountDue; }
-      else if (days <= 60) { a30.push(o); d30 += o.amountDue; }
-      else { a60.push(o); d60 += o.amountDue; }
+      if (days <= 30) { a0.push(o); d0 = roundMoney2(d0 + dueAmt); }
+      else if (days <= 60) { a30.push(o); d30 = roundMoney2(d30 + dueAmt); }
+      else { a60.push(o); d60 = roundMoney2(d60 + dueAmt); }
     }
     return {
       stillDueOrders: due,
-      totalReceivable: totalRec,
+      totalReceivable: roundMoney2(totalRec),
       aging0to30: a0,
       aging30to60: a30,
       aging60Plus: a60,
-      due0to30Amt: d0,
-      due30to60Amt: d30,
-      due60PlusAmt: d60
+      due0to30Amt: roundMoney2(d0),
+      due30to60Amt: roundMoney2(d30),
+      due60PlusAmt: roundMoney2(d60)
     };
   }, [brandScopedOrders]);
 
@@ -551,7 +600,7 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                         <div className="flex items-center justify-center gap-2">
                           {order.amountDue > 0 && (
                             <button
-                              onClick={() => setSelectedOrderForPayment(order)}
+                              onClick={() => openPaymentModal(order)}
                               className="sm-btn-press px-3 py-1 bg-gold-500 hover:bg-gold-400 text-[#0f172b] text-xs font-bold rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0"
                             >
                               Settle Payment
@@ -609,13 +658,14 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
       {selectedOrderForPayment && (
         <SafeModalPortal
           isOpen={Boolean(selectedOrderForPayment)}
-          onClose={() => setSelectedOrderForPayment(null)}
+          disableClose={isSubmitting}
+          onClose={closePaymentModal}
         >
         <div
           role="dialog"
           aria-modal="true"
           className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-xs flex justify-end"
-          onClick={() => setSelectedOrderForPayment(null)}
+          onClick={closePaymentModal}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -624,7 +674,7 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
             <div>
               <div className="flex items-center justify-between pb-4 border-b border-[var(--color-border-subtle)]">
                 <h3 className="text-base font-bold text-[var(--color-text-primary)]">Record Settlement Payment</h3>
-                <button onClick={() => setSelectedOrderForPayment(null)} className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer">
+                <button onClick={closePaymentModal} disabled={isSubmitting} className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer disabled:opacity-40">
                   <X size={18} />
                 </button>
               </div>
@@ -640,7 +690,7 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[var(--color-text-muted)]">Outstanding Due:</span>
-                  <span className="font-black text-[var(--color-danger-text)] font-mono">৳ {selectedOrderForPayment.amountDue.toLocaleString()}</span>
+                  <span className="font-black text-[var(--color-danger-text)] font-mono">৳ {roundMoney2(selectedOrderForPayment.amountDue).toLocaleString()}</span>
                 </div>
                 {(() => {
                   const calc = computeStaffCourierDue(selectedOrderForPayment);
@@ -661,10 +711,14 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                   <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">Payment Amount (BDT)</label>
                   <input
                     type="number"
-                    placeholder={`Max ৳${selectedOrderForPayment.amountDue}`}
+                    step="any"
+                    min="0.01"
+                    max={roundMoney2(selectedOrderForPayment.amountDue)}
+                    disabled={isSubmitting}
+                    placeholder={`Max ৳${roundMoney2(selectedOrderForPayment.amountDue)}`}
                     value={paymentAmount}
                     onChange={(e) => setPaymentAmount(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500 disabled:opacity-60"
                     required
                   />
                 </div>
@@ -673,8 +727,9 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                   <label className="block font-semibold text-[var(--color-text-secondary)] mb-1">Payment Method</label>
                   <select
                     value={paymentMethod}
+                    disabled={isSubmitting}
                     onChange={(e: any) => setPaymentMethod(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500 cursor-pointer"
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500 cursor-pointer disabled:opacity-60"
                   >
                     <option value="Cash">Cash</option>
                     <option value="bKash">bKash</option>
@@ -691,10 +746,11 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                     </label>
                     <input
                       type="text"
+                      disabled={isSubmitting}
                       placeholder="e.g. BKASH TrxID or Bank Ref"
                       value={paymentRef}
                       onChange={(e) => setPaymentRef(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500 font-mono"
+                      className="w-full px-3 py-2 rounded-xl bg-[var(--color-input-bg)] border border-[var(--color-input-border)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500 font-mono disabled:opacity-60"
                     />
                   </div>
                 )}
@@ -702,16 +758,18 @@ export default function DuePayments({ user, subBrands, globalBrandFilter = 'ALL'
                 <div className="pt-4 flex justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => setSelectedOrderForPayment(null)}
-                    className="sm-btn-press px-4 py-2 rounded-xl font-bold bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] border border-[var(--color-border-primary)] cursor-pointer"
+                    disabled={isSubmitting}
+                    onClick={closePaymentModal}
+                    className="sm-btn-press px-4 py-2 rounded-xl font-bold bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] border border-[var(--color-border-primary)] cursor-pointer disabled:opacity-50"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="sm-btn-press px-4 py-2 rounded-xl font-bold bg-gold-500 hover:bg-gold-400 text-[#0f172b] cursor-pointer"
+                    disabled={isSubmitting}
+                    className="sm-btn-press px-4 py-2 rounded-xl font-bold bg-gold-500 hover:bg-gold-400 text-[#0f172b] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    Save Settlement
+                    {isSubmitting ? 'প্রক্রিয়াধীন…' : 'Save Settlement'}
                   </button>
                 </div>
               </form>

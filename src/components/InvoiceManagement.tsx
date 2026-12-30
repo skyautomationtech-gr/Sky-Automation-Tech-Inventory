@@ -36,6 +36,7 @@ import {
   sanitizeHexColor,
 } from '../utils/subBrands';
 import { AnimatedNumber } from '../design-system';
+import { roundMoney2 } from '../finance/format';
 
 interface InvoiceManagementProps {
   user: UserProfile | null;
@@ -489,7 +490,7 @@ export default function InvoiceManagement({
           <div className="bg-[var(--color-surface-muted)]/60 border border-[var(--color-border-primary)] rounded-2xl px-3.5 py-2.5">
             <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)] block">Billed Value</span>
             <AnimatedNumber
-              value={filteredInvoices.filter(i => !i.voided).reduce((s, i) => s + (i.totalAmount || 0), 0)}
+              value={roundMoney2(filteredInvoices.filter(i => !i.voided).reduce((s, i) => roundMoney2(s + (i.totalAmount || 0)), 0))}
               prefix="৳"
               className="text-lg font-black text-gold-400 font-mono"
             />
@@ -497,7 +498,7 @@ export default function InvoiceManagement({
           <div className="col-span-2 sm:col-span-1 bg-[var(--color-surface-muted)]/60 border border-[var(--color-border-primary)] rounded-2xl px-3.5 py-2.5">
             <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)] block">Outstanding</span>
             <AnimatedNumber
-              value={filteredInvoices.filter(i => !i.voided).reduce((s, i) => s + (i.amountDue || 0), 0)}
+              value={roundMoney2(filteredInvoices.filter(i => !i.voided).reduce((s, i) => roundMoney2(s + (i.amountDue || 0)), 0))}
               prefix="৳"
               className="text-lg font-black text-[var(--color-danger-text)] font-mono"
             />
@@ -681,11 +682,11 @@ export default function InvoiceManagement({
                     <td className="py-3.5 px-6 text-[var(--color-text-muted)] font-mono">
                       {inv.generatedAt ? new Date(inv.generatedAt).toLocaleDateString('en-GB') : 'N/A'}
                     </td>
-                    <td className={`py-3.5 px-6 font-mono font-bold ${(inv.amountDue || 0) > 0 && !inv.voided ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-secondary)]'}`}>
-                      ৳{(inv.amountDue || 0).toLocaleString()}
+                    <td className={`py-3.5 px-6 font-mono font-bold ${roundMoney2(inv.amountDue || 0) > 0 && !inv.voided ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-secondary)]'}`}>
+                      ৳{roundMoney2(inv.amountDue || 0).toLocaleString()}
                     </td>
                     <td className="py-3.5 px-6 font-mono font-black text-gold-400">
-                      ৳{(inv.totalAmount || 0).toLocaleString()}
+                      ৳{roundMoney2(inv.totalAmount || 0).toLocaleString()}
                     </td>
                     <td className="py-3.5 px-6">
                       <span className={`inline-block text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full border transition-colors ${
@@ -824,7 +825,7 @@ export default function InvoiceManagement({
                 )}
 
                 <a
-                  href={`${publicVerificationBaseUrl}/?inv=${encodeURIComponent(selectedInvoice.invoiceNumber || selectedInvoice.id || '')}&due=${selectedInvoice.amountDue ?? (selectedInvoice.totalAmount - (selectedInvoice.amountPaid || 0))}&paid=${selectedInvoice.amountPaid || 0}&total=${selectedInvoice.totalAmount || 0}&brand=${encodeURIComponent(selectedInvoice.subBrand || '')}&name=${encodeURIComponent(selectedInvoice.customerName || '')}&phone=${encodeURIComponent(selectedInvoice.customerPhone || '')}`}
+                  href={`${publicVerificationBaseUrl}/?inv=${encodeURIComponent(selectedInvoice.invoiceNumber || selectedInvoice.id || '')}&due=${roundMoney2(selectedInvoice.amountDue ?? Math.max(0, roundMoney2((selectedInvoice.totalAmount || 0) - (selectedInvoice.amountPaid || 0))))}&paid=${roundMoney2(selectedInvoice.amountPaid || 0)}&total=${roundMoney2(selectedInvoice.totalAmount || 0)}&brand=${encodeURIComponent(selectedInvoice.subBrand || '')}&name=${encodeURIComponent(selectedInvoice.customerName || '')}&phone=${encodeURIComponent(selectedInvoice.customerPhone || '')}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="sm-btn-press flex items-center gap-1.5 bg-[var(--color-success-bg)] hover:bg-emerald-500/25 text-[var(--color-success-text)] text-xs font-bold px-3 py-2 rounded-xl border border-[var(--color-success-border)] shadow-xs transition-all cursor-pointer"
@@ -922,17 +923,22 @@ export default function InvoiceManagement({
                 const subBrandInfo = getSubBrandCompanyInfo(selectedInvoice.subBrand, effectiveCompanySettings, subBrands);
                 const brandAccentHex = sanitizeHexColor(subBrandInfo.accentColor, '#0F172A');
                 const relatedOrder = selectedInvoice.orderId ? orders.find(o => o.id === selectedInvoice.orderId) : null;
-                const itemSubtotal = (selectedInvoice.items || []).reduce((acc, item) => acc + ((item.qty || 0) * (item.unitPrice || 0)), 0);
-                const discountAmt = (selectedInvoice.discountAmount ?? relatedOrder?.discountAmount ?? 0) || 0;
-                const shippingAmt = (selectedInvoice.shippingCharge ?? relatedOrder?.shippingCharge ?? 0) || 0;
-                const grandTotal = Math.max(0, itemSubtotal - discountAmt + shippingAmt);
+                const itemSubtotal = roundMoney2(
+                  (selectedInvoice.items || []).reduce(
+                    (acc, item) => roundMoney2(acc + roundMoney2((item.qty || 0) * (item.unitPrice || 0))),
+                    0
+                  )
+                );
+                const discountAmt = roundMoney2((selectedInvoice.discountAmount ?? relatedOrder?.discountAmount ?? 0) || 0);
+                const shippingAmt = roundMoney2((selectedInvoice.shippingCharge ?? relatedOrder?.shippingCharge ?? 0) || 0);
+                const grandTotal = Math.max(0, roundMoney2(itemSubtotal - discountAmt + shippingAmt));
 
                 // Financial settlement calculation:
-                const rawPaidAmt = (selectedInvoice.amountPaid ?? relatedOrder?.amountPaid ?? 0) || 0;
-                const calculatedDue = Math.max(0, grandTotal - rawPaidAmt);
+                const rawPaidAmt = roundMoney2((selectedInvoice.amountPaid ?? relatedOrder?.amountPaid ?? 0) || 0);
+                const calculatedDue = Math.max(0, roundMoney2(grandTotal - rawPaidAmt));
                 const isPaidStatus = selectedInvoice.paymentStatus === 'Paid' && calculatedDue === 0;
                 const paidAmt = isPaidStatus ? grandTotal : rawPaidAmt;
-                const dueAmt = isPaidStatus ? 0 : ((selectedInvoice.amountDue ?? calculatedDue) || 0);
+                const dueAmt = isPaidStatus ? 0 : roundMoney2((selectedInvoice.amountDue ?? calculatedDue) || 0);
                 const isCOD = dueAmt > 0;
 
                 // Helper for clean SKU lookup
@@ -1152,7 +1158,7 @@ export default function InvoiceManagement({
                             {(selectedInvoice.items || []).map((item, idx) => {
                               const qty = item?.qty || 0;
                               const unitPrice = item?.unitPrice || 0;
-                              const total = qty * unitPrice;
+                              const total = roundMoney2(qty * unitPrice);
                               return (
                                 <tr key={idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
                                   <td className="py-2.5 px-3 text-center text-xs font-black text-[#0f172a]">{idx + 1}</td>
@@ -1341,9 +1347,9 @@ export default function InvoiceManagement({
                           {/* DYNAMIC QR CODE WITH CLEAR SCAN CAPTION */}
                           {(() => {
                             const invCode = selectedInvoice.invoiceNumber || selectedInvoice.id || '';
-                            const totalAmount = selectedInvoice.totalAmount || 0;
-                            const amountPaid = selectedInvoice.amountPaid || 0;
-                            const dueVal = (selectedInvoice.amountDue ?? (totalAmount - amountPaid)) || 0;
+                            const totalAmount = roundMoney2(selectedInvoice.totalAmount || 0);
+                            const amountPaid = roundMoney2(selectedInvoice.amountPaid || 0);
+                            const dueVal = roundMoney2((selectedInvoice.amountDue ?? Math.max(0, roundMoney2(totalAmount - amountPaid))) || 0);
                             const paidVal = amountPaid;
                             const brandCode = selectedInvoice.subBrand || 'GZ';
                             
