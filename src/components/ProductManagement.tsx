@@ -45,7 +45,9 @@ import DeletionRequestsPanel from './DeletionRequestsPanel';
 import ArchiveProductsPanel from './ArchiveProductsPanel';
 import OutOfStockPanel from './OutOfStockPanel';
 import AttributesPanel from './AttributesPanel';
+import BrandsPanel from './BrandsPanel';
 import { getAttributePermissions } from '../utils/productAttributes';
+import { getBrandPermissions, type BrandWritePayload } from '../utils/brandsManagement';
 import { canPerformRestock } from '../utils/outOfStock';
 import {
   buildApproveProductPayload,
@@ -604,26 +606,15 @@ export default function ProductManagement({
   const [bulkTargetBrand, setBulkTargetBrand] = useState<string>(defaultSellingSubBrand);
   const [bulkAssigning, setBulkAssigning] = useState(false);
 
-  // Category and Brand editing state
+  // Category editing state
   const [newCatName, setNewCatName] = useState('');
   const [newCatSub, setNewCatSub] = useState('');
-  const [newBrandName, setNewBrandName] = useState('');
-  const [newBrandLogoUrl, setNewBrandLogoUrl] = useState('');
-  const [newBrandSubBrands, setNewBrandSubBrands] = useState<string[]>([defaultSellingSubBrand]);
-  const [newBrandCategories, setNewBrandCategories] = useState<string[]>([]);
 
-  const [editingBrandLogoUrl, setEditingBrandLogoUrl] = useState('');
-  const [editingBrandSubBrands, setEditingBrandSubBrands] = useState<string[]>([]);
-  const [editingBrandCategories, setEditingBrandCategories] = useState<string[]>([]);
-  
   const [deletingCatId, setDeletingCatId] = useState<string | null>(null);
-  const [deletingBrandId, setDeletingBrandId] = useState<string | null>(null);
 
-  // Inline edit states for categories & brands
+  // Inline edit state for categories
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editingCatName, setEditingCatName] = useState<string>('');
-  const [editingBrandId, setEditingBrandId] = useState<string | null>(null);
-  const [editingBrandName, setEditingBrandName] = useState<string>('');
 
   // Custom confirmation dialog state
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -1067,39 +1058,6 @@ export default function ProductManagement({
       setTimeout(() => setFormError(''), 3500);
     }
   };
-
-  const handleUpdateBrand = async (
-    id: string, 
-    name: string, 
-    logoUrl?: string, 
-    subBrands?: string[], 
-    categories?: string[]
-  ) => {
-    if (!name.trim()) return;
-    setFormError('');
-    setFormSuccess('');
-    try {
-      const cleanName = name.trim();
-      await updateBrand(id, cleanName, logoUrl, subBrands, categories);
-      setEditingBrandId(null);
-      onBrandMutated?.(
-        {
-          id,
-          name: cleanName,
-          ...(logoUrl !== undefined ? { logoUrl } : {}),
-          ...(subBrands !== undefined ? { associatedSubBrands: subBrands } : {}),
-          ...(categories !== undefined ? { associatedCategories: categories } : {}),
-        },
-        'upsert'
-      );
-      setFormSuccess('Brand updated successfully!');
-      setTimeout(() => setFormSuccess(''), 3500);
-    } catch (err: any) {
-      setFormError(err.message || 'Failed to update brand.');
-      setTimeout(() => setFormError(''), 3500);
-    }
-  };
-
 
   // Barcode & bulk printing states
   const [selectedBarcodeTab, setSelectedBarcodeTab] = useState<'sku' | 'variants'>('sku');
@@ -1774,64 +1732,6 @@ export default function ProductManagement({
           setFormError(`Failed to delete category: ${err.message || 'Permission denied'}`);
         } finally {
           setDeletingCatId(null);
-        }
-      }
-    );
-  };
-
-  // Brand CRUD Handlers
-  const handleAddBrand = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError('');
-    setFormSuccess('');
-    if (!newBrandName.trim()) return;
-    
-    try {
-      const createdBrand = await addBrand(
-        newBrandName.trim(),
-        newBrandLogoUrl.trim() || undefined,
-        newBrandSubBrands,
-        newBrandCategories
-      );
-      onBrandMutated?.(createdBrand, 'upsert');
-      setFormSuccess(`Brand "${newBrandName}" created successfully!`);
-      setNewBrandName('');
-      setNewBrandLogoUrl('');
-      setNewBrandSubBrands([defaultSellingSubBrand]);
-      setNewBrandCategories([]);
-    } catch (err: any) {
-      setFormError(err.message || 'Failed to create brand.');
-    }
-  };
-
-  const handleDeleteBrand = async (id: string, name: string) => {
-    if (isStaff) return;
-    
-    setFormError('');
-    setFormSuccess('');
-    
-    // Check if brand is in use
-    const inUse = effectiveProducts.some(p => p.brand === name && !p.archived);
-    if (inUse) {
-      setFormError(`Cannot delete brand "${name}" because it is currently in use by one or more products. Please reassign those products first.`);
-      return;
-    }
-    
-    showConfirm(
-      "Delete Brand?",
-      `Are you sure you want to delete the brand "${name}"?`,
-      async () => {
-        setDeletingBrandId(id);
-        try {
-          await deleteBrand(id);
-          onBrandMutated?.({ id, name }, 'remove');
-          setFormSuccess(`Successfully deleted brand "${name}"`);
-          setTimeout(() => setFormSuccess(''), 3500);
-        } catch (err: any) {
-          console.warn("Delete brand failed:", err.message || err);
-          setFormError(`Failed to delete brand: ${err.message || 'Permission denied'}`);
-        } finally {
-          setDeletingBrandId(null);
         }
       }
     );
@@ -3890,304 +3790,68 @@ export default function ProductManagement({
 
       {/* SUB TAB 3: BRAND & DIVISION MODULE */}
       {activeSubTab === 'brands' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-          
-          {/* Add Brand Form */}
-          <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-primary)] shadow-xs space-y-4 lg:col-span-1">
-            <div className="flex items-center justify-between border-b border-[var(--color-border-subtle)] pb-3">
-              <div>
-                <h3 className="text-sm font-extrabold text-[var(--color-text-primary)]">Add Brand Record</h3>
-                <p className="text-[11px] text-[var(--color-text-muted)] font-medium">Create a new brand or sub-brand division</p>
-              </div>
-              <span className="p-2 bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] rounded-xl">
-                <Tag size={16} />
-              </span>
-            </div>
-
-            <form onSubmit={handleAddBrand} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">
-                  Brand Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Sky Automation Tech"
-                  value={newBrandName}
-                  onChange={(e) => setNewBrandName(e.target.value)}
-                  className="w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-sm text-[var(--color-text-primary)] focus:bg-[var(--color-surface-card)] focus:border-amber-400 focus:outline-hidden font-medium"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1">
-                  Logo Image URL (Optional)
-                </label>
-                <input
-                  type="url"
-                  placeholder="https://example.com/logo.png"
-                  value={newBrandLogoUrl}
-                  onChange={(e) => setNewBrandLogoUrl(e.target.value)}
-                  className="w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-sm text-[var(--color-text-primary)] focus:bg-[var(--color-surface-card)] focus:border-amber-400 focus:outline-hidden text-xs font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1.5">
-                  Associated Selling Sub-Brands
-                </label>
-                <div className="flex flex-wrap gap-2 bg-[var(--color-surface-muted)] p-2.5 rounded-xl border border-[var(--color-border-primary)]">
-                  {activeSellingSubBrands.map((brandMeta) => {
-                    const sb = brandMeta.shortCode;
-                    const isChecked = newBrandSubBrands.includes(sb);
-                    return (
-                      <label 
-                        key={sb} 
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all border ${
-                          isChecked ? 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)]' : 'bg-[var(--color-surface-card)] border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)]'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setNewBrandSubBrands([...newBrandSubBrands, sb]);
-                            } else {
-                              setNewBrandSubBrands(newBrandSubBrands.filter(s => s !== sb));
-                            }
-                          }}
-                          className="sr-only"
-                        />
-                        <span>{brandMeta.name} ({sb})</span>
-                        {isChecked && <Check size={12} className="text-[var(--color-warning-text)]" />}
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] mb-1.5">
-                  Associated Categories
-                </label>
-                <div className="max-h-36 overflow-y-auto space-y-1 bg-[var(--color-surface-muted)] p-2.5 rounded-xl border border-[var(--color-border-primary)]">
-                  {categories.filter(c => c.level === 'main' || !c.level).map((cat) => {
-                    const isChecked = newBrandCategories.includes(cat.name);
-                    return (
-                      <label 
-                        key={cat.id} 
-                        className="flex items-center justify-between p-1.5 rounded-lg hover:bg-[var(--color-surface-card)] text-xs font-medium text-[var(--color-text-primary)] cursor-pointer"
-                      >
-                        <span>{cat.name}</span>
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setNewBrandCategories([...newBrandCategories, cat.name]);
-                            } else {
-                              setNewBrandCategories(newBrandCategories.filter(c => c !== cat.name));
-                            }
-                          }}
-                          className="rounded text-amber-500 focus:ring-amber-400"
-                        />
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold py-2.5 rounded-xl text-sm transition-all shadow-md cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Plus size={16} />
-                Create Brand
-              </button>
-            </form>
-          </div>
-
-          {/* List Brands & Computed Metrics */}
-          <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-primary)] shadow-xs space-y-4 lg:col-span-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border-subtle)] pb-3">
-              <div>
-                <h3 className="text-sm font-extrabold text-[var(--color-text-primary)]">Brand Management & Metrics</h3>
-                <p className="text-[11px] text-[var(--color-text-muted)] font-medium">{brands.length} Brands registered in SkyMart catalog</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => exportBrandsToCSV(brands, products)}
-                className="flex items-center gap-1.5 py-1.5 px-3 bg-[var(--color-success-bg)] hover:bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-xs font-bold text-[var(--color-success-text)] rounded-xl cursor-pointer transition-colors shadow-2xs"
-                title="Bulk Export all Brands to CSV with stock metrics"
-              >
-                <Download size={13} className="text-[var(--color-success-text)]" />
-                Bulk CSV Export
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[600px] overflow-y-auto pr-1">
-              {brands.length === 0 ? (
-                <div className="col-span-2 py-12 text-center text-[var(--color-text-muted)] text-xs font-medium">
-                  No brands registered yet. Create your first brand on the left.
-                </div>
-              ) : (
-                brands.map((brand) => {
-                  // Compute Metrics
-                  const brandProds = products.filter(p => p.brand === brand.name && !p.archived);
-                  const totalProds = brandProds.length;
-                  let inStockCount = 0;
-                  let outOfStockCount = 0;
-                  let totalUnits = 0;
-
-                  brandProds.forEach(p => {
-                    const stock = p.variants?.reduce((sum, v) => sum + (v.stock || 0), 0) ?? (p.totalStock || 0);
-                    totalUnits += stock;
-                    if (stock > 0) inStockCount++;
-                    else outOfStockCount++;
-                  });
-
-                  const isEditing = editingBrandId === brand.id;
-
-                  return (
-                    <div key={brand.id} className="p-4 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-muted)] rounded-2xl border border-[var(--color-border-primary)] shadow-2xs space-y-3 transition-all group">
-                      
-                      {isEditing ? (
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block text-[10px] font-bold uppercase text-[var(--color-text-muted)]">Name</label>
-                            <input
-                              type="text"
-                              value={editingBrandName}
-                              onChange={(e) => setEditingBrandName(e.target.value)}
-                              className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl px-2.5 py-1 text-xs font-bold text-[var(--color-text-primary)]"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold uppercase text-[var(--color-text-muted)]">Logo URL</label>
-                            <input
-                              type="text"
-                              value={editingBrandLogoUrl}
-                              onChange={(e) => setEditingBrandLogoUrl(e.target.value)}
-                              placeholder="https://..."
-                              className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl px-2.5 py-1 text-xs font-mono text-[var(--color-text-primary)]"
-                            />
-                          </div>
-                          <div className="flex items-center gap-2 pt-1">
-                            <button
-                              onClick={() => handleUpdateBrand(
-                                brand.id, 
-                                editingBrandName, 
-                                editingBrandLogoUrl, 
-                                editingBrandSubBrands, 
-                                editingBrandCategories
-                              )}
-                              className="px-3 py-1 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 cursor-pointer flex items-center gap-1"
-                            >
-                              <Check size={12} /> Save
-                            </button>
-                            <button
-                              onClick={() => setEditingBrandId(null)}
-                              className="px-3 py-1 bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] rounded-lg text-xs font-bold hover:bg-[var(--color-border-primary)] cursor-pointer flex items-center gap-1"
-                            >
-                              <X size={12} /> Cancel
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          {/* Brand Header */}
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-2.5">
-                              {brand.logoUrl ? (
-                                <img src={imgUrl(brand.logoUrl, 'thumb')} alt={brand.name} loading="lazy" className="w-8 h-8 rounded-lg object-contain border border-[var(--color-border-primary)] p-0.5" style={{ backgroundColor: '#f8fafc' }} />
-                              ) : (
-                                <div className="w-8 h-8 rounded-lg bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] font-extrabold text-xs flex items-center justify-center shrink-0">
-                                  {brand.name.substring(0, 2).toUpperCase()}
-                                </div>
-                              )}
-                              <div>
-                                <h4 className="text-sm font-extrabold text-[var(--color-text-primary)] leading-tight">{brand.name}</h4>
-                                {brand.associatedSubBrands && brand.associatedSubBrands.length > 0 && (
-                                  <div className="flex items-center gap-1 mt-0.5">
-                                    {brand.associatedSubBrands.map(sb => (
-                                      <span key={sb} className="text-[9px] font-bold uppercase tracking-wider bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] px-1.5 py-0.2 rounded">
-                                        {sb}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-
-                            {!isStaff && (
-                              <div className="flex items-center gap-1">
-                                <button
-                                  onClick={() => {
-                                    setEditingBrandId(brand.id);
-                                    setEditingBrandName(brand.name);
-                                    setEditingBrandLogoUrl(brand.logoUrl || '');
-                                    setEditingBrandSubBrands(brand.associatedSubBrands || []);
-                                    setEditingBrandCategories(brand.associatedCategories || []);
-                                  }}
-                                  className="p-1 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)] transition-all cursor-pointer opacity-80 group-hover:opacity-100"
-                                  title="Edit Brand"
-                                >
-                                  <Edit3 size={13} />
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteBrand(brand.id, brand.name)}
-                                  disabled={deletingBrandId === brand.id}
-                                  className={`p-1 rounded-lg ${deletingBrandId === brand.id ? 'text-[var(--color-text-secondary)] cursor-not-allowed' : 'text-[var(--color-text-muted)] hover:text-red-500 hover:bg-[var(--color-danger-bg)]'}`}
-                                  title="Delete Brand"
-                                >
-                                  {deletingBrandId === brand.id ? <div className="w-3.5 h-3.5 border-2 border-red-400 border-t-transparent rounded-full animate-spin" /> : <Trash2 size={13} />}
-                                </button>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Categories Badges */}
-                          {brand.associatedCategories && brand.associatedCategories.length > 0 && (
-                            <div className="flex flex-wrap gap-1">
-                              {brand.associatedCategories.map(cat => (
-                                <span key={cat} className="text-[10px] font-medium bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] px-1.5 py-0.2 rounded-md">
-                                  {cat}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Auto-computed Metrics Grid */}
-                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--color-border-primary)] text-xs">
-                            <div className="bg-[var(--color-surface-card)] p-2 rounded-xl border border-[var(--color-border-subtle)] flex flex-col">
-                              <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Total Products</span>
-                              <span className="text-sm font-black text-[var(--color-text-primary)] mt-0.5">{totalProds} items</span>
-                            </div>
-                            <div className="bg-[var(--color-surface-card)] p-2 rounded-xl border border-[var(--color-border-subtle)] flex flex-col">
-                              <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Total Inventory</span>
-                              <span className="text-sm font-black text-[var(--color-info-text)] mt-0.5">{totalUnits} units</span>
-                            </div>
-                            <div className="bg-[var(--color-success-bg)] p-2 rounded-xl border border-[var(--color-success-border)] flex flex-col">
-                              <span className="text-[10px] font-bold text-[var(--color-success-text)] uppercase tracking-wider">In Stock</span>
-                              <span className="text-sm font-black text-[var(--color-success-text)] mt-0.5">{inStockCount} items</span>
-                            </div>
-                            <div className="bg-[var(--color-danger-bg)] p-2 rounded-xl border border-[var(--color-danger-border)] flex flex-col">
-                              <span className="text-[10px] font-bold text-rose-500 uppercase tracking-wider">Out of Stock</span>
-                              <span className="text-sm font-black text-[var(--color-danger-text)] mt-0.5">{outOfStockCount} items</span>
-                            </div>
-                          </div>
-                        </>
-                      )}
-
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-        </div>
+        <BrandsPanel
+          brands={brands}
+          categories={categories}
+          loadedProducts={effectiveProducts}
+          activeSellingSubBrands={activeSellingSubBrands}
+          defaultSellingSubBrand={defaultSellingSubBrand}
+          user={user}
+          onRefresh={async () => {
+            await onRefreshData?.(true, {
+              tab: 'products',
+              subTab: 'brands',
+              skipProductsBump: true,
+            });
+          }}
+          onCreateBrand={async (payload: BrandWritePayload) => {
+            if (!getBrandPermissions(user).canWrite) {
+              throw new Error('শুধু Admin বা Super Admin ব্র্যান্ড তৈরি করতে পারেন।');
+            }
+            const createdBrand = await addBrand(
+              payload.name,
+              payload.logoUrl,
+              payload.associatedSubBrands,
+              payload.associatedCategories
+            );
+            onBrandMutated?.(createdBrand, 'upsert');
+            return createdBrand;
+          }}
+          onUpdateBrand={async (id: string, payload: BrandWritePayload) => {
+            if (!getBrandPermissions(user).canWrite) {
+              throw new Error('শুধু Admin বা Super Admin ব্র্যান্ড এডিট করতে পারেন।');
+            }
+            await updateBrand(
+              id,
+              payload.name,
+              payload.logoUrl,
+              payload.associatedSubBrands,
+              payload.associatedCategories
+            );
+            onBrandMutated?.(
+              {
+                id,
+                name: payload.name,
+                ...(payload.logoUrl !== undefined ? { logoUrl: payload.logoUrl } : {}),
+                associatedSubBrands: payload.associatedSubBrands,
+                associatedCategories: payload.associatedCategories,
+              },
+              'upsert'
+            );
+          }}
+          onDeleteBrand={async (id: string, name: string) => {
+            if (!getBrandPermissions(user).canWrite) {
+              throw new Error('শুধু Admin বা Super Admin ব্র্যান্ড মুছে ফেলতে পারেন।');
+            }
+            await deleteBrand(id);
+            onBrandMutated?.({ id, name }, 'remove');
+          }}
+          onExportCsv={() => exportBrandsToCSV(brands, effectiveProducts)}
+          onViewBrandProducts={(brandName: string) => {
+            setFilterBrand(brandName);
+            handleSelectSubTab('catalog');
+          }}
+        />
       )}
 
       {/* SUB TAB: PENDING PRODUCTS FOR APPROVAL */}
