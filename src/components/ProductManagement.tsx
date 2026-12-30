@@ -42,6 +42,7 @@ import { STAFF_CATALOG_WARNING_EVENT } from '../utils/staffCatalog';
 import PendingProductReviewModal from './PendingProductReviewModal';
 import PendingApprovalsPanel from './PendingApprovalsPanel';
 import DeletionRequestsPanel from './DeletionRequestsPanel';
+import ArchiveProductsPanel from './ArchiveProductsPanel';
 import {
   buildApproveProductPayload,
   buildRejectProductPayload,
@@ -4565,95 +4566,53 @@ export default function ProductManagement({
 
       {/* SUB TAB: ARCHIVE */}
       {activeSubTab === 'archive' && isSuperAdmin && (
-        <div className="bg-[var(--color-surface-card)] rounded-2xl shadow-sm border border-[var(--color-border-subtle)] overflow-hidden p-6 space-y-4">
-          <div className="flex justify-between items-center">
-            <div>
-              <h3 className="text-sm font-black text-[var(--color-text-primary)]">Archived Products</h3>
-              <p className="text-sm text-[var(--color-text-muted)]">Soft-deleted products that have been hidden from the active catalog.</p>
-            </div>
-          </div>
-          
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm text-[var(--color-text-secondary)]">
-              <thead>
-                <tr className="bg-[var(--color-surface-muted)] border-b border-[var(--color-border-subtle)] text-sm font-mono tracking-wider text-[var(--color-text-muted)] uppercase">
-                  <th className="py-3 px-4 font-bold">Image</th>
-                  <th className="py-3 px-3 font-bold">Product Info</th>
-                  <th className="py-3 px-3 font-bold text-center">Division</th>
-                  <th className="py-3 px-3 font-bold text-right">Price</th>
-                  <th className="py-3 px-4 text-center font-bold">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border-subtle)]">
-                {effectiveProducts.filter(p => p.archived).length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-10 text-center text-[var(--color-text-muted)] italic">
-                      {pageLoading ? 'Loading archived products...' : 'No archived products found.'}
-                    </td>
-                  </tr>
-                ) : (
-                  effectiveProducts.filter(p => p.archived).map((product) => {
-                    return (
-                      <tr key={product.id} className="hover:bg-[var(--color-surface-muted)] transition-colors">
-                        <td className="py-3 px-4">
-                          <ProductThumbnail product={product} />
-                        </td>
-                        <td className="py-3 px-3">
-                          <p className="font-bold text-[var(--color-text-primary)] leading-tight">{product.name}</p>
-                          <p className="text-sm text-[var(--color-text-muted)] font-mono mt-0.5">{product.sku}</p>
-                          <div className="flex flex-wrap gap-1.5 mt-1">
-                            <span className="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] text-[9px] font-mono font-bold px-1 rounded">
-                              {product.brand}
-                            </span>
-                            <span className="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] text-[9px] font-mono font-bold px-1 rounded">
-                              {product.category}
-                            </span>
-                            {product.deletionStatus === 'pending_approval' && (
-                              <span className="bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] text-[9px] font-mono font-bold px-1.5 py-0.5 rounded animate-pulse">
-                                Deletion Pending
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          {renderSubBrandBadge(product.subBrand)}
-                        </td>
-                        <td className="py-3 px-3 text-right">
-                          <p className="font-bold text-[var(--color-text-primary)] font-mono">{formatPriceRange(getProductSellingPriceRange(product))}</p>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <div className="flex items-center justify-center gap-2">
-                            <button
-                              onClick={() => handleUnarchiveProduct(product)}
-                              disabled={product.deletionStatus === 'pending_approval'}
-                              className={`px-3 py-1.5 font-bold text-sm rounded-lg cursor-pointer flex items-center justify-center gap-1.5 transition-all ${
-                                product.deletionStatus === 'pending_approval'
-                                  ? 'bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] cursor-not-allowed opacity-50'
-                                  : 'bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg'
-                              }`}
-                              title={product.deletionStatus === 'pending_approval' ? "Cannot restore a product with pending deletion." : "Restore to Catalog"}
-                            >
-                              Restore to Catalog
-                            </button>
-                            {(user?.role === 'admin' || user?.role === 'superadmin') && (
-                              <button
-                                onClick={() => handleDeleteClick(product)}
-                                className="p-1.5 bg-[var(--color-danger-bg)] hover:bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] hover:text-[var(--color-danger-text)] rounded-lg cursor-pointer transition-colors flex items-center justify-center"
-                                title={user?.role === 'superadmin' ? "Permanently Delete Product" : "Submit Deletion Request"}
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <ArchiveProductsPanel
+          allProducts={effectiveProducts}
+          loading={pageLoading}
+          error={pageError}
+          isSuperAdmin={isSuperAdmin}
+          canViewCost={canViewCost}
+          userRole={user?.role}
+          hasMorePage={hasMorePage}
+          pageIndex={pageIndex}
+          onPrevPage={() => {
+            if (pageIndex > 0) {
+              void loadPagedTab(pageIndex - 1, cursorHistory[pageIndex - 1] ?? null);
+            }
+          }}
+          onNextPage={() => {
+            if (hasMorePage && nextCursor) {
+              void loadPagedTab(pageIndex + 1, nextCursor);
+            }
+          }}
+          onRefresh={() => {
+            setPageIndex(0);
+            pageIndexRef.current = 0;
+            setCursorHistory([null]);
+            cursorHistoryRef.current = [null];
+            setInternalRefreshTick((t) => t + 1);
+          }}
+          renderSubBrandBadge={renderSubBrandBadge}
+          checkReferences={checkProductReferences}
+          onRestoreUpdate={async (productId, payload) => {
+            await updateProduct(productId, payload);
+          }}
+          onPermanentDelete={async (product) => {
+            await deleteProduct(product.id);
+          }}
+          onLocalRestoreUpsert={(product) => {
+            const restoredProd =
+              findProductInLocalCaches(product.id) ||
+              normalizeProduct(product.id, { ...product, archived: false });
+            applyLocalProductMutation(restoredProd, 'upsert');
+          }}
+          onLocalRemove={(product) => {
+            applyLocalProductMutation(product, 'remove');
+            if (selectedProduct?.id === product.id) {
+              setSelectedProduct(null);
+            }
+          }}
+        />
       )}
 
       {/* SUB TAB: DELETION REQUESTS */}
