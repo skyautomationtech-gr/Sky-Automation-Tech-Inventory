@@ -43,6 +43,8 @@ import PendingProductReviewModal from './PendingProductReviewModal';
 import PendingApprovalsPanel from './PendingApprovalsPanel';
 import DeletionRequestsPanel from './DeletionRequestsPanel';
 import ArchiveProductsPanel from './ArchiveProductsPanel';
+import OutOfStockPanel from './OutOfStockPanel';
+import { canPerformRestock } from '../utils/outOfStock';
 import {
   buildApproveProductPayload,
   buildRejectProductPayload,
@@ -142,6 +144,7 @@ import {
   localStore,
   findProductInLocalCaches,
   normalizeProduct,
+  executeStockOperationTransaction,
 } from '../firebase/db';
 import {
   findDuplicateGroupsInPending,
@@ -4470,98 +4473,50 @@ export default function ProductManagement({
 
       {/* SUB TAB: OUT OF STOCK */}
       {activeSubTab === 'out_of_stock' && (
-        <div className="bg-[var(--color-surface-card)] rounded-2xl shadow-sm border border-[var(--color-border-subtle)] overflow-hidden p-6 space-y-4">
-          <div className="flex justify-between items-center">
-            <div>
-              <h3 className="text-sm font-black text-[var(--color-text-primary)]">Out of Stock</h3>
-              <p className="text-sm text-[var(--color-text-muted)]">Products with 0 inventory remaining. Restock to move them back to the active catalog.</p>
-            </div>
-          </div>
-          
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm text-[var(--color-text-secondary)]">
-              <thead>
-                <tr className="bg-[var(--color-surface-muted)] border-b border-[var(--color-border-subtle)] text-sm font-mono tracking-wider text-[var(--color-text-muted)] uppercase">
-                  <th className="py-3 px-4 font-bold">Image</th>
-                  <th className="py-3 px-3 font-bold">Product Info</th>
-                  <th className="py-3 px-3 font-bold text-center">Division</th>
-                  <th className="py-3 px-3 font-bold text-right">Price</th>
-                  <th className="py-3 px-3 font-bold text-center">Stock</th>
-                  <th className="py-3 px-4 text-center font-bold">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border-subtle)]">
-                {effectiveProducts.filter(p => (p.stockStatus === 'out_of_stock' || getProductAvailableStock(p) <= 0) && !p.archived).length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-10 text-center text-[var(--color-text-muted)] italic">
-                      {pageLoading ? 'Loading out of stock products...' : 'No out of stock products found.'}
-                    </td>
-                  </tr>
-                ) : (
-                  effectiveProducts.filter(p => (p.stockStatus === 'out_of_stock' || getProductAvailableStock(p) <= 0) && !p.archived).map((product) => {
-                    const totalQty = getActiveVariants(product).reduce((s, v) => s + (v.stock || 0), 0);
-                    const reservedQty = Number(product.reservedQty) || 0;
-                    const sellRange = getProductSellingPriceRange(product);
-                    return (
-                      <tr key={product.id} className="hover:bg-[var(--color-surface-muted)] transition-colors">
-                        <td className="py-3 px-4">
-                          <ProductThumbnail product={product} />
-                        </td>
-                        <td className="py-3 px-3">
-                          <p className="font-bold text-[var(--color-text-primary)] leading-tight">{product.name}</p>
-                          <p className="text-sm text-[var(--color-text-muted)] font-mono mt-0.5">{product.sku}</p>
-                          <div className="flex flex-wrap gap-1.5 mt-1">
-                            <span className="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] text-[9px] font-mono font-bold px-1 rounded">
-                              {product.brand}
-                            </span>
-                            <span className="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] text-[9px] font-mono font-bold px-1 rounded">
-                              {product.category}
-                            </span>
-                            {reservedQty > 0 && (
-                              <span className="bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] text-[9px] font-mono font-bold px-1.5 rounded">
-                                {(product.reservedForPreOrders || []).map(r => r.preOrderNumber).join(', ') || 'Pre-Order Reserved'}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          {renderSubBrandBadge(product.subBrand)}
-                        </td>
-                        <td className="py-3 px-3 text-right">
-                          <p className="font-bold text-[var(--color-text-primary)] font-mono">{formatPriceRange(sellRange)}</p>
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                           {reservedQty > 0 && totalQty > 0 ? (
-                             <span className="text-[var(--color-warning-text)] font-black text-xs bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] px-2 py-1 rounded-md">
-                               0 avail (Res: {reservedQty} / {totalQty})
-                             </span>
-                           ) : (
-                             <span className="text-[var(--color-danger-text)] font-black text-sm bg-[var(--color-danger-bg)] px-2 py-1 rounded-md">0 pcs</span>
-                           )}
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <button
-                            onClick={() => {
-                              if (onNavigateToStock) {
-                                onNavigateToStock(product.id);
-                              } else {
-                                setSelectedProduct(product);
-                                handleSelectSubTab('catalog');
-                              }
-                            }}
-                            className="bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg px-3 py-1.5 font-bold text-sm rounded-lg cursor-pointer flex items-center justify-center gap-1.5 shadow-xs transition-colors mx-auto"
-                          >
-                            <PackagePlus size={14} /> Restock
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <OutOfStockPanel
+          allProducts={effectiveProducts}
+          loading={pageLoading}
+          error={pageError}
+          canRestock={canPerformRestock(user, rolePermissions)}
+          canViewCost={canViewCost}
+          currentUserId={user?.id || ''}
+          currentUserName={user?.name || 'Operator'}
+          hasMorePage={hasMorePage}
+          pageIndex={pageIndex}
+          onPrevPage={() => {
+            if (pageIndex > 0) {
+              void loadPagedTab(pageIndex - 1, cursorHistory[pageIndex - 1] ?? null);
+            }
+          }}
+          onNextPage={() => {
+            if (hasMorePage && nextCursor) {
+              void loadPagedTab(pageIndex + 1, nextCursor);
+            }
+          }}
+          onRefresh={() => {
+            setPageIndex(0);
+            pageIndexRef.current = 0;
+            setCursorHistory([null]);
+            cursorHistoryRef.current = [null];
+            setInternalRefreshTick((t) => t + 1);
+          }}
+          renderSubBrandBadge={renderSubBrandBadge}
+          onExecuteStockIn={executeStockOperationTransaction}
+          onLocalUpsert={(updatedProduct) => {
+            applyLocalProductMutation(updatedProduct, 'upsert');
+          }}
+          onOpenFullStockOps={(productId) => {
+            if (onNavigateToStock) {
+              onNavigateToStock(productId);
+            } else {
+              const target = effectiveProducts.find((p) => p.id === productId);
+              if (target) {
+                setSelectedProduct(target);
+              }
+              handleSelectSubTab('catalog');
+            }
+          }}
+        />
       )}
 
       {/* SUB TAB: ARCHIVE */}
