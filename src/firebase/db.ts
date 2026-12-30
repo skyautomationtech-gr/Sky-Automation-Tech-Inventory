@@ -4836,9 +4836,17 @@ export async function findInvoiceForVerification(
 ): Promise<{ invoice: Invoice | null; order: Order | null }> {
   const cleanRef = (invoiceRef || '').trim();
   if (!cleanRef) return { invoice: null, order: null };
+
+  if (typeof (auth as any)?.authStateReady === 'function') {
+    await (auth as any).authStateReady().catch(() => undefined);
+  }
+  if (!auth?.currentUser) {
+    return { invoice: null, order: null };
+  }
+
   const targetLower = cleanRef.toLowerCase();
 
-  // 1. Check local cache first (0 Firestore reads if hit)
+  // 1. Check local cache first (0 Firestore reads if hit; authenticated sessions only)
   const cachedInvoices = dbCache.invoices || localStore.get<Invoice[]>('invoices') || [];
   const cachedOrders = dbCache.orders || localStore.get<Order[]>('orders') || [];
   const cachedInv = cachedInvoices.find(
@@ -4850,7 +4858,7 @@ export async function findInvoiceForVerification(
     let matchedOrd: Order | null = cachedInv.orderId
       ? cachedOrders.find((o) => o.id === cachedInv.orderId) || null
       : null;
-    if (!matchedOrd && cachedInv.orderId && auth?.currentUser) {
+    if (!matchedOrd && cachedInv.orderId) {
       matchedOrd = await getOrderById(cachedInv.orderId).catch(() => null);
     }
     return { invoice: cachedInv, order: matchedOrd };
@@ -4863,11 +4871,6 @@ export async function findInvoiceForVerification(
   ) || null;
   if (cachedOrdFallback) {
     return { invoice: null, order: cachedOrdFallback };
-  }
-
-  // Respect Firestore rules when unauthenticated (public verification falls back cleanly to signed QR URL params)
-  if (!auth?.currentUser) {
-    return { invoice: null, order: null };
   }
 
   return dedupeDbRead(`findInvoiceForVerification:${targetLower}`, async () => {

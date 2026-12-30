@@ -1,6 +1,23 @@
+import { auth } from '../firebase/config';
+
 export interface EmailSendResult {
   success: boolean;
   error?: string;
+}
+
+export type OtpEmailFlow = 'login' | 'signup' | 'forgot_password';
+
+async function getOptionalAuthHeaders(): Promise<Record<string, string>> {
+  const currentUser = auth?.currentUser;
+  if (!currentUser || typeof currentUser.getIdToken !== 'function') {
+    return {};
+  }
+  try {
+    const idToken = await currentUser.getIdToken();
+    return idToken ? { Authorization: `Bearer ${idToken}` } : {};
+  } catch {
+    return {};
+  }
 }
 
 async function postServerEmailEndpoint(
@@ -9,11 +26,13 @@ async function postServerEmailEndpoint(
   fallbackError: string
 ): Promise<EmailSendResult> {
   try {
+    const authHeaders = await getOptionalAuthHeaders();
     const response = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
+        ...authHeaders,
       },
       body: JSON.stringify(payload),
     });
@@ -58,7 +77,8 @@ async function postServerEmailEndpoint(
 export async function sendOTPEmail(
   email: string,
   otp: string,
-  name: string = 'User'
+  name: string = 'User',
+  options?: { flow?: OtpEmailFlow }
 ): Promise<EmailSendResult> {
   const cleanEmail = (email || '').trim();
   if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
@@ -67,13 +87,18 @@ export async function sendOTPEmail(
   }
   const cleanName = (name || 'User').trim() || 'User';
 
+  const payload: Record<string, string> = {
+    email: cleanEmail,
+    otp: String(otp || '').trim(),
+    name: cleanName,
+  };
+  if (options?.flow) {
+    payload.flow = options.flow;
+  }
+
   return postServerEmailEndpoint(
     '/api/email/send-otp',
-    {
-      email: cleanEmail,
-      otp: String(otp || '').trim(),
-      name: cleanName,
-    },
+    payload,
     'Could not send verification email.'
   );
 }
@@ -93,7 +118,6 @@ export async function sendWelcomeEmail(
     return { success: false, error: 'A valid recipient email address is required.' };
   }
   const cleanName = (name || 'Employee').trim() || 'Employee';
-  const loginUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
   return postServerEmailEndpoint(
     '/api/email/send-welcome',
@@ -101,7 +125,6 @@ export async function sendWelcomeEmail(
       email: cleanEmail,
       employeeId: String(employeeId || '').trim(),
       name: cleanName,
-      loginUrl,
     },
     'Could not send welcome email.'
   );

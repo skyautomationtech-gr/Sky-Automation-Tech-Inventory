@@ -63,6 +63,11 @@ export default function InvoiceManagement({
     () => companySettingsProp ?? localStore.get<CompanySettings>('company_settings')
   );
   const effectiveCompanySettings = companySettingsProp ?? companySettings;
+  const publicVerificationBaseUrl = (() => {
+    const raw = (effectiveCompanySettings?.publicAppUrl || '').trim().replace(/\/+$/, '');
+    if (raw && /^https?:\/\//i.test(raw)) return raw;
+    return typeof window !== 'undefined' ? window.location.origin.replace(/\/+$/, '') : '';
+  })();
   const [loading, setLoading] = useState<boolean>(() => !(localStore.get<Invoice[]>('invoices')?.length));
   const [lastInvoiceDoc, setLastInvoiceDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [totalInvoicesCount, setTotalInvoicesCount] = useState<number>(0);
@@ -819,11 +824,11 @@ export default function InvoiceManagement({
                 )}
 
                 <a
-                  href={`https://sky-automation-tech-inventory.vercel.app/?inv=${encodeURIComponent(selectedInvoice.invoiceNumber || selectedInvoice.id || '')}&due=${selectedInvoice.amountDue ?? (selectedInvoice.totalAmount - (selectedInvoice.amountPaid || 0))}&paid=${selectedInvoice.amountPaid || 0}&total=${selectedInvoice.totalAmount || 0}&brand=${encodeURIComponent(selectedInvoice.subBrand || '')}&name=${encodeURIComponent(selectedInvoice.customerName || '')}&phone=${encodeURIComponent(selectedInvoice.customerPhone || '')}`}
+                  href={`${publicVerificationBaseUrl}/?inv=${encodeURIComponent(selectedInvoice.invoiceNumber || selectedInvoice.id || '')}&due=${selectedInvoice.amountDue ?? (selectedInvoice.totalAmount - (selectedInvoice.amountPaid || 0))}&paid=${selectedInvoice.amountPaid || 0}&total=${selectedInvoice.totalAmount || 0}&brand=${encodeURIComponent(selectedInvoice.subBrand || '')}&name=${encodeURIComponent(selectedInvoice.customerName || '')}&phone=${encodeURIComponent(selectedInvoice.customerPhone || '')}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="sm-btn-press flex items-center gap-1.5 bg-[var(--color-success-bg)] hover:bg-emerald-500/25 text-[var(--color-success-text)] text-xs font-bold px-3 py-2 rounded-xl border border-[var(--color-success-border)] shadow-xs transition-all cursor-pointer"
-                  title="Open live invoice verification page on Vercel"
+                  title="Open live invoice verification page"
                 >
                   <ExternalLink size={14} />
                   <span>Test Vercel Verification Link</span>
@@ -1342,9 +1347,8 @@ export default function InvoiceManagement({
                             const paidVal = amountPaid;
                             const brandCode = selectedInvoice.subBrand || 'GZ';
                             
-                            // Domain target: Use live production Vercel URL as primary verification endpoint
-                            const vercelDomain = 'https://sky-automation-tech-inventory.vercel.app';
-                            const qrUrl = `${vercelDomain}/?inv=${encodeURIComponent(invCode)}&d=${dueVal}&p=${paidVal}&t=${totalAmount}&b=${encodeURIComponent(brandCode)}&bn=${encodeURIComponent(subBrandInfo.companyName)}`;
+                            // Domain target: Use configured publicAppUrl with current origin fallback
+                            const qrUrl = `${publicVerificationBaseUrl}/?inv=${encodeURIComponent(invCode)}&d=${dueVal}&p=${paidVal}&t=${totalAmount}&b=${encodeURIComponent(brandCode)}&bn=${encodeURIComponent(subBrandInfo.companyName)}`;
 
                             return (
                               <a 

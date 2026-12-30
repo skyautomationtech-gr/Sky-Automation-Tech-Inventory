@@ -3,6 +3,7 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 import { handleImageKitAuthRequest } from "./api/_imagekit.js";
 import {
+  applyCorsHeaders,
   handleEmailStatus,
   handleSendOtpRequest,
   handleSendWelcomeRequest,
@@ -15,21 +16,66 @@ async function startServer() {
 
   app.use("/api", express.json({ limit: "32kb" }));
 
-  app.get("/api/email/status", (_req: Request, res: Response) => {
+  app.all("/api/email/status", (req: Request, res: Response) => {
+    const corsAllowed = applyCorsHeaders(req, res, "GET, OPTIONS");
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "OPTIONS") {
+      res.setHeader("Allow", "GET, OPTIONS");
+      res.status(corsAllowed ? 204 : 403).end();
+      return;
+    }
+    if (req.method !== "GET") {
+      res.setHeader("Allow", "GET, OPTIONS");
+      res.status(405).json({ ok: false, code: "METHOD_NOT_ALLOWED", error: "Method not allowed" });
+      return;
+    }
+    if (!corsAllowed) {
+      res.status(403).json({ ok: false, code: "FORBIDDEN_ORIGIN", error: "Cross-origin requests are not allowed." });
+      return;
+    }
     const result = handleEmailStatus();
-    res.setHeader("Cache-Control", "no-store");
     res.status(result.status).json(result.body);
   });
 
-  app.post("/api/email/send-otp", async (req: Request, res: Response) => {
+  app.all("/api/email/send-otp", async (req: Request, res: Response) => {
+    const corsAllowed = applyCorsHeaders(req, res, "POST, OPTIONS");
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "OPTIONS") {
+      res.setHeader("Allow", "POST, OPTIONS");
+      res.status(corsAllowed ? 204 : 403).end();
+      return;
+    }
+    if (req.method !== "POST") {
+      res.setHeader("Allow", "POST, OPTIONS");
+      res.status(405).json({ success: false, code: "METHOD_NOT_ALLOWED", error: "Method not allowed" });
+      return;
+    }
+    if (!corsAllowed) {
+      res.status(403).json({ success: false, code: "FORBIDDEN_ORIGIN", error: "Cross-origin requests are not allowed." });
+      return;
+    }
     const result = await handleSendOtpRequest(req, req.body);
-    res.setHeader("Cache-Control", "no-store");
     res.status(result.status).json(result.body);
   });
 
-  app.post("/api/email/send-welcome", async (req: Request, res: Response) => {
-    const result = await handleSendWelcomeRequest(req, req.body);
+  app.all("/api/email/send-welcome", async (req: Request, res: Response) => {
+    const corsAllowed = applyCorsHeaders(req, res, "POST, OPTIONS");
     res.setHeader("Cache-Control", "no-store");
+    if (req.method === "OPTIONS") {
+      res.setHeader("Allow", "POST, OPTIONS");
+      res.status(corsAllowed ? 204 : 403).end();
+      return;
+    }
+    if (req.method !== "POST") {
+      res.setHeader("Allow", "POST, OPTIONS");
+      res.status(405).json({ success: false, code: "METHOD_NOT_ALLOWED", error: "Method not allowed" });
+      return;
+    }
+    if (!corsAllowed) {
+      res.status(403).json({ success: false, code: "FORBIDDEN_ORIGIN", error: "Cross-origin requests are not allowed." });
+      return;
+    }
+    const result = await handleSendWelcomeRequest(req, req.body);
     res.status(result.status).json(result.body);
   });
 

@@ -1,14 +1,26 @@
+import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
 import nodemailer from 'nodemailer';
 
 const DEFAULT_SMTP_USER = 'skyautomationtech@gmail.com';
+const DEFAULT_PUBLIC_APP_URL = 'https://sat-erp.vercel.app';
+const PERMANENT_SUPER_ADMIN_EMAIL = 'skyautomationtech@gmail.com';
+
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_REGEX = /^\d{6}$/;
+const ALLOWED_OTP_FLOWS = new Set(['login', 'signup', 'forgot_password']);
 
 const RATE_WINDOW_MS = 10 * 60 * 1000;
-const MAX_REQUESTS_PER_IP = 15;
-const MAX_REQUESTS_PER_EMAIL = 6;
+const MAX_UNAUTH_OTP_PER_IP = 3;
+const MAX_UNAUTH_OTP_PER_EMAIL = 3;
+const MAX_AUTH_OTP_PER_IP = 15;
+const MAX_AUTH_OTP_PER_EMAIL = 6;
+const MAX_WELCOME_PER_IP = 20;
+const MAX_WELCOME_PER_UID = 20;
 const MAX_BODY_BYTES = 32 * 1024;
+const AUTH_VERIFY_TIMEOUT_MS = 10_000;
+
 const rateBuckets = new Map<string, number[]>();
 
 export interface JsonHttpResult {
@@ -16,14 +28,171 @@ export interface JsonHttpResult {
   body: Record<string, any>;
 }
 
+export type FetchLike = typeof fetch;
+
+export interface VerifiedFirebaseUser {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+}
+
+interface AccountsLookupUser {
+  localId?: string;
+  email?: string;
+  emailVerified?: boolean;
+  disabled?: boolean;
+}
+
+interface AccountsLookupResponse {
+  users?: AccountsLookupUser[];
+}
+
+interface FirestoreUserDocResponse {
+  fields?: {
+    role?: { stringValue?: string };
+    active?: { booleanValue?: boolean };
+    status?: { stringValue?: string };
+  };
+}
+
+interface FirebaseAppletConfigFile {
+  apiKey?: unknown;
+  projectId?: unknown;
+  firestoreDatabaseId?: unknown;
+}
+
+interface SmtpTransporterLike {
+  sendMail(mailOptions: Record<string, any>): Promise<any>;
+}
+
+let cachedConfigFile: FirebaseAppletConfigFile | null | undefined;
+let testFetchOverride: FetchLike | null = null;
+let testNowOverride: (() => number) | null = null;
+let testTransporterFactoryOverride: ((user: string, pass: string) => SmtpTransporterLike) | null = null;
+
+export function __setSmtpTestHooks(hooks: {
+  fetchImpl?: FetchLike | null;
+  nowMs?: (() => number) | null;
+  transporterFactory?: ((user: string, pass: string) => SmtpTransporterLike) | null;
+  resetRateLimits?: boolean;
+}): void {
+  if ('fetchImpl' in hooks) {
+    testFetchOverride = hooks.fetchImpl ?? null;
+  }
+  if ('nowMs' in hooks) {
+    testNowOverride = hooks.nowMs ?? null;
+  }
+  if ('transporterFactory' in hooks) {
+    testTransporterFactoryOverride = hooks.transporterFactory ?? null;
+  }
+  if (hooks.resetRateLimits) {
+    rateBuckets.clear();
+  }
+}
+
+function nowMillis(): number {
+  return testNowOverride ? testNowOverride() : Date.now();
+}
+
+function readFirebaseConfigFile(): FirebaseAppletConfigFile | null {
+  if (cachedConfigFile !== undefined) return cachedConfigFile;
+  const candidatePath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+  try {
+    if (fs.existsSync(candidatePath)) {
+      const parsed = JSON.parse(fs.readFileSync(candidatePath, 'utf8')) as FirebaseAppletConfigFile;
+      cachedConfigFile = parsed && typeof parsed === 'object' ? parsed : null;
+      return cachedConfigFile;
+    }
+  } catch {
+    // Ignore file read/parse issues
+  }
+  cachedConfigFile = null;
+  return null;
+}
+
+export function getFirebaseServerConfig(): {
+  apiKey: string;
+  projectId: string;
+  databaseId: string;
+} {
+  const fileConfig = readFirebaseConfigFile();
+  const fileApiKey = typeof fileConfig?.apiKey === 'string' ? fileConfig.apiKey.trim() : '';
+  const fileProjectId = typeof fileConfig?.projectId === 'string' ? fileConfig.projectId.trim() : '';
+  const fileDatabaseId =
+    typeof fileConfig?.firestoreDatabaseId === 'string' ? fileConfig.firestoreDatabaseId.trim() : '';
+
+  const apiKey = (
+    process.env.FIREBASE_API_KEY ||
+    process.env.VITE_FIREBASE_API_KEY ||
+    fileApiKey
+  ).trim();
+
+  const projectId = (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    fileProjectId
+  ).trim();
+
+  const databaseId = (
+    process.env.FIREBASE_DATABASE_ID ||
+    process.env.VITE_FIREBASE_DATABASE_ID ||
+    fileDatabaseId ||
+    '(default)'
+  ).trim();
+
+  return { apiKey, projectId, databaseId };
+}
+
+export function getServerPublicAppUrl(): string {
+  const candidates = [
+    process.env.APP_PUBLIC_URL,
+    process.env.VITE_PUBLIC_APP_URL,
+    process.env.APP_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : '',
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+    DEFAULT_PUBLIC_APP_URL,
+  ];
+
+  for (const raw of candidates) {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.origin.replace(/\/+$/, '');
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+  return DEFAULT_PUBLIC_APP_URL;
+}
+
 function getHeader(req: IncomingMessage, name: string): string {
-  const val = req.headers[name.toLowerCase()];
+  const val = req.headers?.[name.toLowerCase()];
   if (Array.isArray(val)) return val[0] || '';
   return typeof val === 'string' ? val : '';
 }
 
+function extractBearerHeader(req: IncomingMessage): {
+  hasAuthHeader: boolean;
+  token: string;
+} {
+  const authHeader = getHeader(req, 'authorization').trim();
+  if (!authHeader) {
+    return { hasAuthHeader: false, token: '' };
+  }
+  const match = /^Bearer\s+(\S+)$/i.exec(authHeader);
+  return {
+    hasAuthHeader: true,
+    token: match?.[1]?.trim() || '',
+  };
+}
+
 function isRateLimited(bucketKey: string, maxRequests: number): boolean {
-  const now = Date.now();
+  const now = nowMillis();
   const prev = rateBuckets.get(bucketKey) || [];
   const active = prev.filter((ts) => now - ts < RATE_WINDOW_MS);
   if (active.length >= maxRequests) {
@@ -82,30 +251,116 @@ export function getSmtpConfig() {
   return { user, pass };
 }
 
-function isAllowedOrigin(req: IncomingMessage): boolean {
-  const hostCandidates = [
-    getHeader(req, 'x-forwarded-host'),
-    getHeader(req, 'host'),
-  ]
-    .flatMap((v) => v.split(','))
-    .map((v) => v.trim().toLowerCase())
-    .filter(Boolean);
+function parseAllowedHostFromValue(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const url = new URL(withProto);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return url.host.toLowerCase();
+  } catch {
+    return '';
+  }
+}
 
-  const origin = getHeader(req, 'origin');
+function getAllowedHosts(req: IncomingMessage): Set<string> {
+  const hosts = new Set<string>();
+  const requestHostHeaders = [getHeader(req, 'x-forwarded-host'), getHeader(req, 'host')];
+  for (const headerVal of requestHostHeaders) {
+    for (const part of headerVal.split(',')) {
+      const normalized = part.trim().toLowerCase();
+      if (normalized) hosts.add(normalized);
+    }
+  }
+
+  const configuredHosts = [
+    process.env.APP_PUBLIC_URL || '',
+    process.env.VITE_PUBLIC_APP_URL || '',
+    process.env.APP_URL || '',
+    process.env.VERCEL_URL || '',
+    process.env.VERCEL_PROJECT_PRODUCTION_URL || '',
+    process.env.VERCEL_BRANCH_URL || '',
+  ];
+  for (const raw of configuredHosts) {
+    const parsedHost = parseAllowedHostFromValue(raw);
+    if (parsedHost) hosts.add(parsedHost);
+  }
+
+  return hosts;
+}
+
+export function applyCorsHeaders(
+  req: IncomingMessage,
+  res: ServerResponse,
+  allowedMethods: string
+): boolean {
+  const allowedHosts = getAllowedHosts(req);
+  const origin = getHeader(req, 'origin').trim();
+
+  res.setHeader('Vary', 'Origin');
+
   if (origin) {
     try {
-      const originHost = new URL(origin).host.toLowerCase();
-      return Boolean(hostCandidates.length > 0 && hostCandidates.includes(originHost));
+      const parsed = new URL(origin);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return false;
+      }
+      const originHost = parsed.host.toLowerCase();
+      if (allowedHosts.size === 0 || !allowedHosts.has(originHost)) {
+        return false;
+      }
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Methods', allowedMethods);
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+      return true;
     } catch {
       return false;
     }
   }
 
-  const referer = getHeader(req, 'referer');
+  const referer = getHeader(req, 'referer').trim();
   if (referer) {
     try {
-      const refHost = new URL(referer).host.toLowerCase();
-      return Boolean(hostCandidates.length > 0 && hostCandidates.includes(refHost));
+      const parsed = new URL(referer);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return false;
+      }
+      const refHost = parsed.host.toLowerCase();
+      return allowedHosts.size > 0 && allowedHosts.has(refHost);
+    } catch {
+      return false;
+    }
+  }
+
+  if (String(req.method || 'GET').toUpperCase() === 'GET') {
+    return allowedHosts.size > 0;
+  }
+
+  return getHeader(req, 'x-requested-with') === 'XMLHttpRequest';
+}
+
+function isAllowedOrigin(req: IncomingMessage): boolean {
+  const allowedHosts = getAllowedHosts(req);
+  const origin = getHeader(req, 'origin').trim();
+  if (origin) {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+      const originHost = parsed.host.toLowerCase();
+      return allowedHosts.size > 0 && allowedHosts.has(originHost);
+    } catch {
+      return false;
+    }
+  }
+
+  const referer = getHeader(req, 'referer').trim();
+  if (referer) {
+    try {
+      const parsed = new URL(referer);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+      const refHost = parsed.host.toLowerCase();
+      return allowedHosts.size > 0 && allowedHosts.has(refHost);
     } catch {
       return false;
     }
@@ -114,7 +369,125 @@ function isAllowedOrigin(req: IncomingMessage): boolean {
   return getHeader(req, 'x-requested-with') === 'XMLHttpRequest';
 }
 
-function createGmailTransporter(user: string, pass: string) {
+export async function verifyFirebaseIdToken(
+  idToken: string,
+  firebaseApiKey: string
+): Promise<VerifiedFirebaseUser | null> {
+  if (!idToken || !firebaseApiKey) return null;
+  const fetchFn = testFetchOverride || fetch;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), AUTH_VERIFY_TIMEOUT_MS);
+
+  try {
+    const endpoint = `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(
+      firebaseApiKey
+    )}`;
+    const response = await fetchFn(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ idToken }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const data = (await response.json()) as AccountsLookupResponse;
+    const user = Array.isArray(data?.users) ? data.users[0] : undefined;
+    if (!user?.localId || user.disabled === true) {
+      return null;
+    }
+
+    const email = typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
+    return {
+      uid: String(user.localId),
+      email,
+      emailVerified: user.emailVerified === true,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function verifyAdminCallerViaFirestore(
+  verifiedUser: VerifiedFirebaseUser,
+  idToken: string,
+  projectId: string,
+  databaseId: string
+): Promise<'ok' | 'unauthorized' | 'forbidden' | 'error'> {
+  if (verifiedUser.emailVerified && verifiedUser.email === PERMANENT_SUPER_ADMIN_EMAIL) {
+    return 'ok';
+  }
+  if (!projectId || !databaseId) {
+    return 'error';
+  }
+
+  const fetchFn = testFetchOverride || fetch;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), AUTH_VERIFY_TIMEOUT_MS);
+
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      projectId
+    )}/databases/${encodeURIComponent(databaseId)}/documents/users/${encodeURIComponent(
+      verifiedUser.uid
+    )}`;
+
+    const response = await fetchFn(endpoint, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+      signal: controller.signal,
+    });
+
+    if (response.status === 401) return 'unauthorized';
+    if (response.status === 403 || response.status === 404) return 'forbidden';
+    if (!response.ok) return 'error';
+
+    const docData = (await response.json()) as FirestoreUserDocResponse;
+    const fields = docData?.fields;
+    if (!fields || typeof fields !== 'object') {
+      return 'forbidden';
+    }
+
+    const active =
+      fields.active && typeof fields.active.booleanValue === 'boolean'
+        ? fields.active.booleanValue
+        : true;
+    const status =
+      typeof fields.status?.stringValue === 'string'
+        ? fields.status.stringValue.trim().toLowerCase()
+        : 'approved';
+    const role =
+      typeof fields.role?.stringValue === 'string'
+        ? fields.role.stringValue.trim().toLowerCase()
+        : 'staff';
+
+    if (
+      active !== false &&
+      status === 'approved' &&
+      (role === 'admin' || role === 'superadmin' || role === 'super_admin')
+    ) {
+      return 'ok';
+    }
+    return 'forbidden';
+  } catch {
+    return 'error';
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function createGmailTransporter(user: string, pass: string): SmtpTransporterLike {
+  if (testTransporterFactoryOverride) {
+    return testTransporterFactoryOverride(user, pass);
+  }
   return nodemailer.createTransport({
     host: 'smtp.gmail.com',
     port: 465,
@@ -133,13 +506,12 @@ function formatSmtpError(err: any): string {
   const code = String(err?.code || '').toUpperCase();
   const respCode = Number(err?.responseCode || 0);
   if (code === 'EAUTH' || respCode === 535 || respCode === 534) {
-    return 'Gmail rejected SMTP login. Check SMTP_USER and SMTP_APP_PASSWORD in Environment Variables / Secrets.';
+    return 'Email delivery authentication failed.';
   }
   if (code === 'ETIMEDOUT' || code === 'ESOCKET' || code === 'ECONNECTION') {
-    return 'Could not connect to Gmail SMTP server (smtp.gmail.com:465).';
+    return 'Could not connect to email delivery server.';
   }
-  const msg = typeof err?.message === 'string' ? err.message : 'Unknown SMTP error';
-  return msg.slice(0, 220);
+  return 'Could not deliver email at this time.';
 }
 
 export async function readJsonBody(req: IncomingMessage & { body?: any }): Promise<Record<string, any> | null> {
@@ -148,7 +520,8 @@ export async function readJsonBody(req: IncomingMessage & { body?: any }): Promi
   }
   if (typeof req.body === 'string') {
     try {
-      return JSON.parse(req.body);
+      const parsed = JSON.parse(req.body);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
     } catch {
       return null;
     }
@@ -174,7 +547,12 @@ export async function readJsonBody(req: IncomingMessage & { body?: any }): Promi
       settled = true;
       try {
         const raw = Buffer.concat(chunks).toString('utf8').trim();
-        resolve(raw ? JSON.parse(raw) : {});
+        if (!raw) {
+          resolve({});
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        resolve(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null);
       } catch {
         resolve(null);
       }
@@ -191,7 +569,7 @@ export function sendJson(res: ServerResponse, status: number, payload: Record<st
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
-  res.end(JSON.stringify(payload));
+  res.end(status === 204 ? '' : JSON.stringify(payload));
 }
 
 export function handleEmailStatus(): JsonHttpResult {
@@ -216,32 +594,63 @@ export async function handleSendOtpRequest(
     };
   }
 
-  const clientIp = getClientIp(req);
-  if (isRateLimited(`ip:otp:${clientIp}`, MAX_REQUESTS_PER_IP)) {
-    return {
-      status: 429,
-      body: { success: false, code: 'RATE_LIMITED', error: 'Too many OTP requests. Please wait a few minutes.' },
-    };
+  const firebaseConfig = getFirebaseServerConfig();
+  const { hasAuthHeader, token } = extractBearerHeader(req);
+  let verifiedUser: VerifiedFirebaseUser | null = null;
+
+  if (hasAuthHeader) {
+    if (!token) {
+      return {
+        status: 401,
+        body: { success: false, code: 'UNAUTHORIZED', error: 'Invalid authentication token.' },
+      };
+    }
+    if (!firebaseConfig.apiKey) {
+      return {
+        status: 500,
+        body: { success: false, code: 'AUTH_CONFIG_MISSING', error: 'Server authentication verification is unavailable.' },
+      };
+    }
+    verifiedUser = await verifyFirebaseIdToken(token, firebaseConfig.apiKey);
+    if (!verifiedUser || !verifiedUser.email) {
+      return {
+        status: 401,
+        body: { success: false, code: 'UNAUTHORIZED', error: 'Authentication token is invalid or expired.' },
+      };
+    }
   }
 
   const body = parsedBody !== undefined ? parsedBody : await readJsonBody(req);
-  if (!body || typeof body !== 'object') {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return {
       status: 400,
       body: { success: false, code: 'INVALID_BODY', error: 'Invalid JSON request payload.' },
     };
   }
 
-  const emailRaw = typeof body.email === 'string' ? body.email.trim() : '';
-  const otpRaw = typeof body.otp === 'string' ? body.otp.trim() : '';
-  const nameClean = stripControlChars(body.name, 80) || 'Operator';
-
-  if (!emailRaw || emailRaw.length > 254 || /[\r\n]/.test(emailRaw) || !EMAIL_REGEX.test(emailRaw)) {
+  const flowRaw = typeof body.flow === 'string' ? body.flow.trim().toLowerCase() : '';
+  if (flowRaw && !ALLOWED_OTP_FLOWS.has(flowRaw)) {
     return {
       status: 400,
-      body: { success: false, code: 'INVALID_EMAIL', error: 'A valid recipient email address is required.' },
+      body: { success: false, code: 'INVALID_FLOW', error: 'Unsupported verification flow.' },
     };
   }
+
+  if (flowRaw === 'login' && !verifiedUser) {
+    return {
+      status: 401,
+      body: { success: false, code: 'UNAUTHORIZED', error: 'Authentication required for login verification.' },
+    };
+  }
+
+  if (body.name !== undefined && typeof body.name !== 'string') {
+    return {
+      status: 400,
+      body: { success: false, code: 'INVALID_NAME', error: 'Recipient name must be text.' },
+    };
+  }
+
+  const otpRaw = typeof body.otp === 'string' ? body.otp.trim() : '';
   if (!OTP_REGEX.test(otpRaw)) {
     return {
       status: 400,
@@ -249,8 +658,35 @@ export async function handleSendOtpRequest(
     };
   }
 
-  const normalizedEmail = emailRaw.toLowerCase();
-  if (isRateLimited(`email:otp:${normalizedEmail}`, MAX_REQUESTS_PER_EMAIL)) {
+  let targetEmail = '';
+  if (verifiedUser) {
+    // When authenticated, send strictly to the token owner's verified email;
+    // ignore any client-supplied email/to address.
+    targetEmail = verifiedUser.email;
+  } else {
+    const emailRaw = typeof body.email === 'string' ? body.email.trim() : '';
+    if (!emailRaw || emailRaw.length > 254 || /[\r\n\0]/.test(emailRaw) || !EMAIL_REGEX.test(emailRaw)) {
+      return {
+        status: 400,
+        body: { success: false, code: 'INVALID_EMAIL', error: 'A valid recipient email address is required.' },
+      };
+    }
+    targetEmail = emailRaw.toLowerCase();
+  }
+
+  const clientIp = getClientIp(req);
+  const ipLimit = verifiedUser ? MAX_AUTH_OTP_PER_IP : MAX_UNAUTH_OTP_PER_IP;
+  const emailLimit = verifiedUser ? MAX_AUTH_OTP_PER_EMAIL : MAX_UNAUTH_OTP_PER_EMAIL;
+  const scopePrefix = verifiedUser ? 'auth' : 'unauth';
+
+  if (isRateLimited(`ip:otp:${scopePrefix}:${clientIp}`, ipLimit)) {
+    return {
+      status: 429,
+      body: { success: false, code: 'RATE_LIMITED', error: 'Too many OTP requests. Please wait a few minutes.' },
+    };
+  }
+
+  if (isRateLimited(`email:otp:${scopePrefix}:${targetEmail}`, emailLimit)) {
     return {
       status: 429,
       body: {
@@ -261,6 +697,7 @@ export async function handleSendOtpRequest(
     };
   }
 
+  const nameClean = stripControlChars(body.name, 80) || 'Operator';
   const { user, pass } = getSmtpConfig();
   if (!user || !pass) {
     return {
@@ -268,7 +705,7 @@ export async function handleSendOtpRequest(
       body: {
         success: false,
         code: 'SMTP_NOT_CONFIGURED',
-        error: 'Gmail SMTP App Password (SMTP_APP_PASSWORD) is not configured in server/Vercel Environment Variables.',
+        error: 'Email delivery service is not configured on the server.',
       },
     };
   }
@@ -280,7 +717,7 @@ export async function handleSendOtpRequest(
     const transporter = createGmailTransporter(user, pass);
     await transporter.sendMail({
       from: `"Stock Mate" <${user}>`,
-      to: emailRaw,
+      to: targetEmail,
       replyTo: user,
       subject: `${otpRaw} is your Stock Mate verification code`,
       text: [
@@ -313,7 +750,10 @@ export async function handleSendOtpRequest(
     });
     return { status: 200, body: { success: true, provider: 'smtp' } };
   } catch (err: any) {
-    console.error('[SMTP send-otp Error]', err?.code || err?.message || err);
+    console.error('[SMTP send-otp Error]', {
+      code: err?.code || 'UNKNOWN',
+      responseCode: err?.responseCode || 0,
+    });
     return {
       status: 502,
       body: {
@@ -336,8 +776,60 @@ export async function handleSendWelcomeRequest(
     };
   }
 
+  const { token } = extractBearerHeader(req);
+  if (!token) {
+    return {
+      status: 401,
+      body: { success: false, code: 'UNAUTHORIZED', error: 'Authentication required.' },
+    };
+  }
+
+  const firebaseConfig = getFirebaseServerConfig();
+  if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
+    return {
+      status: 500,
+      body: { success: false, code: 'AUTH_CONFIG_MISSING', error: 'Server authentication verification is unavailable.' },
+    };
+  }
+
+  const verifiedUser = await verifyFirebaseIdToken(token, firebaseConfig.apiKey);
+  if (!verifiedUser) {
+    return {
+      status: 401,
+      body: { success: false, code: 'UNAUTHORIZED', error: 'Authentication token is invalid or expired.' },
+    };
+  }
+
+  const roleCheck = await verifyAdminCallerViaFirestore(
+    verifiedUser,
+    token,
+    firebaseConfig.projectId,
+    firebaseConfig.databaseId
+  );
+  if (roleCheck === 'unauthorized') {
+    return {
+      status: 401,
+      body: { success: false, code: 'UNAUTHORIZED', error: 'Authentication token is invalid or expired.' },
+    };
+  }
+  if (roleCheck === 'forbidden') {
+    return {
+      status: 403,
+      body: { success: false, code: 'FORBIDDEN', error: 'Only active admins can send approval welcome emails.' },
+    };
+  }
+  if (roleCheck === 'error') {
+    return {
+      status: 503,
+      body: { success: false, code: 'AUTH_CHECK_UNAVAILABLE', error: 'Could not verify administrator permissions.' },
+    };
+  }
+
   const clientIp = getClientIp(req);
-  if (isRateLimited(`ip:welcome:${clientIp}`, MAX_REQUESTS_PER_IP)) {
+  if (
+    isRateLimited(`uid:welcome:${verifiedUser.uid}`, MAX_WELCOME_PER_UID) ||
+    isRateLimited(`ip:welcome:${clientIp}`, MAX_WELCOME_PER_IP)
+  ) {
     return {
       status: 429,
       body: { success: false, code: 'RATE_LIMITED', error: 'Too many welcome email requests. Please wait a few minutes.' },
@@ -345,20 +837,25 @@ export async function handleSendWelcomeRequest(
   }
 
   const body = parsedBody !== undefined ? parsedBody : await readJsonBody(req);
-  if (!body || typeof body !== 'object') {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return {
       status: 400,
       body: { success: false, code: 'INVALID_BODY', error: 'Invalid JSON request payload.' },
     };
   }
 
+  if (body.name !== undefined && typeof body.name !== 'string') {
+    return {
+      status: 400,
+      body: { success: false, code: 'INVALID_NAME', error: 'Recipient name must be text.' },
+    };
+  }
+
   const emailRaw = typeof body.email === 'string' ? body.email.trim() : '';
   const employeeIdClean = stripControlChars(body.employeeId, 40);
   const nameClean = stripControlChars(body.name, 80) || 'Employee';
-  const loginUrlRaw = stripControlChars(body.loginUrl, 300);
-  const safeLoginUrl = /^https?:\/\//i.test(loginUrlRaw) ? loginUrlRaw : '';
 
-  if (!emailRaw || emailRaw.length > 254 || /[\r\n]/.test(emailRaw) || !EMAIL_REGEX.test(emailRaw)) {
+  if (!emailRaw || emailRaw.length > 254 || /[\r\n\0]/.test(emailRaw) || !EMAIL_REGEX.test(emailRaw)) {
     return {
       status: 400,
       body: { success: false, code: 'INVALID_EMAIL', error: 'A valid recipient email address is required.' },
@@ -371,6 +868,9 @@ export async function handleSendWelcomeRequest(
     };
   }
 
+  // Always derive login link from server configuration; ignore any client loginUrl.
+  const safeLoginUrl = getServerPublicAppUrl();
+
   const { user, pass } = getSmtpConfig();
   if (!user || !pass) {
     return {
@@ -378,7 +878,7 @@ export async function handleSendWelcomeRequest(
       body: {
         success: false,
         code: 'SMTP_NOT_CONFIGURED',
-        error: 'Gmail SMTP App Password (SMTP_APP_PASSWORD) is not configured in server/Vercel Environment Variables.',
+        error: 'Email delivery service is not configured on the server.',
       },
     };
   }
@@ -391,7 +891,7 @@ export async function handleSendWelcomeRequest(
     const transporter = createGmailTransporter(user, pass);
     await transporter.sendMail({
       from: `"Stock Mate" <${user}>`,
-      to: emailRaw,
+      to: emailRaw.toLowerCase(),
       replyTo: user,
       subject: 'Welcome to Stock Mate!',
       text: [
@@ -427,7 +927,10 @@ export async function handleSendWelcomeRequest(
     });
     return { status: 200, body: { success: true, provider: 'smtp' } };
   } catch (err: any) {
-    console.error('[SMTP send-welcome Error]', err?.code || err?.message || err);
+    console.error('[SMTP send-welcome Error]', {
+      code: err?.code || 'UNKNOWN',
+      responseCode: err?.responseCode || 0,
+    });
     return {
       status: 502,
       body: {
