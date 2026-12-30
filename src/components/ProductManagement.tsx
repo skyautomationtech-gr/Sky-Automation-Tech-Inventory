@@ -44,6 +44,8 @@ import PendingApprovalsPanel from './PendingApprovalsPanel';
 import DeletionRequestsPanel from './DeletionRequestsPanel';
 import ArchiveProductsPanel from './ArchiveProductsPanel';
 import OutOfStockPanel from './OutOfStockPanel';
+import AttributesPanel from './AttributesPanel';
+import { getAttributePermissions } from '../utils/productAttributes';
 import { canPerformRestock } from '../utils/outOfStock';
 import {
   buildApproveProductPayload,
@@ -74,8 +76,6 @@ import {
   getProductSellingPriceRange,
   isProductOrAnyVariantLowStock,
   isVariantActive,
-  normalizeAttributeCompareKey,
-  normalizeAttributeName,
   resolveVariantCostPrice,
   resolveVariantReorderThreshold,
   resolveVariantSellingPrice,
@@ -619,12 +619,6 @@ export default function ProductManagement({
   const [deletingCatId, setDeletingCatId] = useState<string | null>(null);
   const [deletingBrandId, setDeletingBrandId] = useState<string | null>(null);
 
-  // Attributes states
-  const [newColorName, setNewColorName] = useState('');
-  const [newModelName, setNewModelName] = useState('');
-  const [deletingColorId, setDeletingColorId] = useState<string | null>(null);
-  const [deletingModelId, setDeletingModelId] = useState<string | null>(null);
-  
   // Inline edit states for categories & brands
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editingCatName, setEditingCatName] = useState<string>('');
@@ -1838,121 +1832,6 @@ export default function ProductManagement({
           setFormError(`Failed to delete brand: ${err.message || 'Permission denied'}`);
         } finally {
           setDeletingBrandId(null);
-        }
-      }
-    );
-  };
-
-  const handleAddColor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError('');
-    setFormSuccess('');
-    const trimmed = normalizeAttributeName(newColorName);
-    if (!trimmed) {
-      setFormError('Color name is required.');
-      return;
-    }
-    const compareKey = normalizeAttributeCompareKey(trimmed);
-    const existing = productColors.find((c) => normalizeAttributeCompareKey(c.name) === compareKey);
-    if (existing || compareKey === 'default') {
-      setFormError(`Color "${existing?.name || 'Default'}" already exists (duplicates are prevented).`);
-      return;
-    }
-    
-    try {
-      const createdColor = await addProductColor(trimmed);
-      onColorMutated?.(createdColor, 'upsert');
-      setFormSuccess(`Color "${trimmed}" created!`);
-      setNewColorName('');
-      setTimeout(() => setFormSuccess(''), 3000);
-    } catch (err: any) {
-      setFormError(`Failed to create color: ${err.message || 'Permission denied'}`);
-    }
-  };
-
-  const handleDeleteColor = async (id: string, name: string) => {
-    if (isStaff) return;
-    
-    setFormError('');
-    setFormSuccess('');
-    
-    // Check if color is in use
-    const inUse = effectiveProducts.some(p => (p.variants || []).some(v => v.color === name) && !p.archived);
-    if (inUse) {
-      setFormError(`Cannot delete color "${name}" because it is currently in use by one or more products.`);
-      return;
-    }
-    
-    showConfirm(
-      "Delete Color?",
-      `Are you sure you want to delete the color "${name}"?`,
-      async () => {
-        setDeletingColorId(id);
-        try {
-          await deleteProductColor(id);
-          onColorMutated?.({ id, name }, 'remove');
-          setFormSuccess(`Successfully deleted color "${name}"`);
-          setTimeout(() => setFormSuccess(''), 3500);
-        } catch (err: any) {
-          setFormError(`Failed to delete color: ${err.message || 'Permission denied'}`);
-        } finally {
-          setDeletingColorId(null);
-        }
-      }
-    );
-  };
-
-  const handleAddModel = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError('');
-    setFormSuccess('');
-    const trimmed = newModelName.trim();
-    if (!trimmed) return;
-    const compareKey = normalizeAttributeCompareKey(trimmed);
-    const existing = productModels.find((m) => normalizeAttributeCompareKey(m.name) === compareKey);
-    if (existing || compareKey === 'standard') {
-      setFormError(`Model/Size "${existing?.name || 'Standard'}" already exists (duplicates are prevented).`);
-      return;
-    }
-    
-    try {
-      const createdModel = await addProductModel(trimmed);
-      onModelMutated?.(createdModel, 'upsert');
-      setFormSuccess(`Model/Size "${trimmed}" created!`);
-      setNewModelName('');
-      setTimeout(() => setFormSuccess(''), 3000);
-    } catch (err: any) {
-      setFormError(`Failed to create model: ${err.message || 'Permission denied'}`);
-    }
-  };
-
-  const handleDeleteModel = async (id: string, name: string) => {
-    if (isStaff) return;
-    
-    setFormError('');
-    setFormSuccess('');
-    
-    // Check if model is in use
-    const inUse = effectiveProducts.some(p => (p.variants || []).some(v => v.model === name) && !p.archived);
-    if (inUse) {
-      setFormError(`Cannot delete model/size "${name}" because it is currently in use by one or more products.`);
-      return;
-    }
-    
-    showConfirm(
-      "Delete Model/Size?",
-      `Are you sure you want to delete the model/size "${name}"?`,
-      async () => {
-        setDeletingModelId(id);
-        try {
-          await deleteProductModel(id);
-          onModelMutated?.({ id, name }, 'remove');
-          setFormSuccess(`Successfully deleted model/size "${name}"`);
-          setTimeout(() => setFormSuccess(''), 3500);
-        } catch (err: any) {
-          setFormError(`Failed to delete model: ${err.message || 'Permission denied'}`);
-        } finally {
-          setDeletingModelId(null);
         }
       }
     );
@@ -4314,110 +4193,47 @@ export default function ProductManagement({
       {/* SUB TAB: PENDING PRODUCTS FOR APPROVAL */}
       {/* SUB TAB: ATTRIBUTES CRUD */}
       {activeSubTab === 'attributes' && !isStaff && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-          {/* Colors Management */}
-          <div className="space-y-6">
-            <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-subtle)] shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-[var(--color-text-primary)] font-sans">Add Color Record</h3>
-              <form onSubmit={handleAddColor} className="space-y-4">
-                <div>
-                  <label className="block text-sm font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Color Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={newColorName}
-                    onChange={(e) => setNewColorName(e.target.value)}
-                    placeholder="e.g. Space Black"
-                    className="mt-1 w-full p-2.5 bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg text-sm focus:bg-[var(--color-surface-card)] focus:outline-hidden focus:ring-2 focus:ring-gold-500 transition-all"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={!newColorName.trim()}
-                  className="sm-btn-press w-full flex items-center justify-center gap-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-[#0f172b] p-2.5 rounded-lg text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                >
-                  <Plus size={16} /> Add Color
-                </button>
-              </form>
-            </div>
-            <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-subtle)] shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-[var(--color-text-primary)] font-sans">Active Product Colors</h3>
-              {productColors.length === 0 ? (
-                <div className="text-center py-6 text-[var(--color-text-muted)] text-sm">No colors added yet.</div>
-              ) : (
-                <div className="space-y-2">
-                  {[...productColors].sort((a, b) => a.name.localeCompare(b.name)).map((c) => (
-                    <div key={c.id} className="flex items-center justify-between p-3 border border-[var(--color-border-subtle)] rounded-lg hover:border-[var(--color-border-primary)] transition-colors bg-[var(--color-surface-card)]">
-                      <span className="text-sm font-bold text-[var(--color-text-primary)]">{c.name}</span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleDeleteColor(c.id, c.name)}
-                          disabled={deletingColorId === c.id}
-                          className="p-1.5 text-[var(--color-text-muted)] hover:text-red-500 transition-colors disabled:opacity-50"
-                          title="Delete Color"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-          {/* Models Management */}
-          <div className="space-y-6">
-            <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-subtle)] shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-[var(--color-text-primary)] font-sans">Add Model/Size Record</h3>
-              <form onSubmit={handleAddModel} className="space-y-4">
-                <div>
-                  <label className="block text-sm font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Model/Size Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={newModelName}
-                    onChange={(e) => setNewModelName(e.target.value)}
-                    placeholder="e.g. 256GB / XL / Standard"
-                    className="mt-1 w-full p-2.5 bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-lg text-sm focus:bg-[var(--color-surface-card)] focus:outline-hidden focus:ring-2 focus:ring-gold-500 transition-all"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={!newModelName.trim()}
-                  className="sm-btn-press w-full flex items-center justify-center gap-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-[#0f172b] p-2.5 rounded-lg text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                >
-                  <Plus size={16} /> Add Model/Size
-                </button>
-              </form>
-            </div>
-            <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-subtle)] shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-[var(--color-text-primary)] font-sans">Active Product Models & Sizes</h3>
-              {productModels.length === 0 ? (
-                <div className="text-center py-6 text-[var(--color-text-muted)] text-sm">No models/sizes added yet.</div>
-              ) : (
-                <div className="space-y-2">
-                  {productModels.sort((a,b) => a.name.localeCompare(b.name)).map((m) => (
-                    <div key={m.id} className="flex items-center justify-between p-3 border border-[var(--color-border-subtle)] rounded-lg hover:border-[var(--color-border-primary)] transition-colors bg-[var(--color-surface-card)]">
-                      <div className="flex items-center gap-3">
-                        <span className="text-sm font-bold text-[var(--color-text-primary)]">{m.name}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleDeleteModel(m.id, m.name)}
-                          disabled={deletingModelId === m.id}
-                          className="p-1.5 text-[var(--color-text-muted)] hover:text-red-500 transition-colors disabled:opacity-50"
-                          title="Delete Model/Size"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <AttributesPanel
+          productColors={productColors}
+          productModels={productModels}
+          loadedProducts={effectiveProducts}
+          user={user}
+          loading={pageLoading}
+          error={pageError}
+          onRefresh={async () => {
+            await onRefreshData?.(true, { tab: 'products', subTab: 'attributes' });
+          }}
+          onAddColor={async (name) => {
+            if (!getAttributePermissions(user).canAdd) {
+              throw new Error('আপনার রঙ যোগ করার অনুমতি নেই।');
+            }
+            const created = await addProductColor(name);
+            onColorMutated?.(created, 'upsert');
+            return created;
+          }}
+          onDeleteColor={async (id, name) => {
+            if (!getAttributePermissions(user).canDelete) {
+              throw new Error('শুধু অ্যাডমিন বা সুপার অ্যাডমিন রঙ মুছতে পারবেন।');
+            }
+            await deleteProductColor(id);
+            onColorMutated?.({ id, name }, 'remove');
+          }}
+          onAddModel={async (name) => {
+            if (!getAttributePermissions(user).canAdd) {
+              throw new Error('আপনার মডেল/সাইজ যোগ করার অনুমতি নেই।');
+            }
+            const created = await addProductModel(name);
+            onModelMutated?.(created, 'upsert');
+            return created;
+          }}
+          onDeleteModel={async (id, name) => {
+            if (!getAttributePermissions(user).canDelete) {
+              throw new Error('শুধু অ্যাডমিন বা সুপার অ্যাডমিন মডেল/সাইজ মুছতে পারবেন।');
+            }
+            await deleteProductModel(id);
+            onModelMutated?.({ id, name }, 'remove');
+          }}
+        />
       )}
       {activeSubTab === 'pending' && isSuperAdmin && (
         <PendingApprovalsPanel
