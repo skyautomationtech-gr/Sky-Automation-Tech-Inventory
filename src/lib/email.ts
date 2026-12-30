@@ -3,6 +3,8 @@ import { auth } from '../firebase/config';
 export interface EmailSendResult {
   success: boolean;
   error?: string;
+  challenge?: string;
+  expiresAt?: number;
 }
 
 export type OtpEmailFlow = 'login' | 'signup' | 'forgot_password';
@@ -47,7 +49,15 @@ async function postServerEmailEndpoint(
 
     const data = await response.json().catch(() => null);
     if (response.ok && data?.success) {
-      return { success: true };
+      return {
+        success: true,
+        ...(typeof data.challenge === 'string' && data.challenge
+          ? { challenge: data.challenge }
+          : {}),
+        ...(typeof data.expiresAt === 'number' && Number.isFinite(data.expiresAt)
+          ? { expiresAt: data.expiresAt }
+          : {}),
+      };
     }
 
     const code = typeof data?.code === 'string' ? data.code : '';
@@ -89,11 +99,15 @@ export async function sendOTPEmail(
 
   const payload: Record<string, string> = {
     email: cleanEmail,
-    otp: String(otp || '').trim(),
     name: cleanName,
   };
-  if (options?.flow) {
-    payload.flow = options.flow;
+  if (options?.flow === 'login') {
+    payload.flow = 'login';
+  } else {
+    payload.otp = String(otp || '').trim();
+    if (options?.flow) {
+      payload.flow = options.flow;
+    }
   }
 
   return postServerEmailEndpoint(

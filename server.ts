@@ -8,6 +8,10 @@ import {
   handleSendOtpRequest,
   handleSendWelcomeRequest,
 } from "./api/_smtp.js";
+import {
+  handleCheckProofRequest,
+  handleVerifyOtpRequest,
+} from "./api/_authProof.js";
 
 async function startServer() {
   const app = express();
@@ -76,6 +80,48 @@ async function startServer() {
       return;
     }
     const result = await handleSendWelcomeRequest(req, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.all("/api/auth/verify-otp", async (req: Request, res: Response) => {
+    const corsAllowed = applyCorsHeaders(req, res, "POST, OPTIONS");
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "OPTIONS") {
+      res.setHeader("Allow", "POST, OPTIONS");
+      res.status(corsAllowed ? 204 : 403).end();
+      return;
+    }
+    if (req.method !== "POST") {
+      res.setHeader("Allow", "POST, OPTIONS");
+      res.status(405).json({ success: false, code: "METHOD_NOT_ALLOWED", error: "Method not allowed" });
+      return;
+    }
+    if (!corsAllowed) {
+      res.status(403).json({ success: false, code: "FORBIDDEN_ORIGIN", error: "Cross-origin requests are not allowed." });
+      return;
+    }
+    const result = await handleVerifyOtpRequest(req, req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.all("/api/auth/check-proof", async (req: Request, res: Response) => {
+    const corsAllowed = applyCorsHeaders(req, res, "POST, OPTIONS");
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "OPTIONS") {
+      res.setHeader("Allow", "POST, OPTIONS");
+      res.status(corsAllowed ? 204 : 403).end();
+      return;
+    }
+    if (req.method !== "POST") {
+      res.setHeader("Allow", "POST, OPTIONS");
+      res.status(405).json({ valid: false, code: "METHOD_NOT_ALLOWED", error: "Method not allowed" });
+      return;
+    }
+    if (!corsAllowed) {
+      res.status(403).json({ valid: false, code: "FORBIDDEN_ORIGIN", error: "Cross-origin requests are not allowed." });
+      return;
+    }
+    const result = await handleCheckProofRequest(req, req.body);
     res.status(result.status).json(result.body);
   });
 

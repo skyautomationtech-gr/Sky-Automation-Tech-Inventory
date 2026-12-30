@@ -17,6 +17,7 @@ import {
 import { deleteDoc, doc, setDoc } from '../firebase/meteredFirestore';
 import { auth as firebaseAuth, authPersistenceReady, db, isFirebaseConfigured } from '../firebase/config';
 import { sendOTPEmail } from '../lib/email';
+import { clearOtpProof, saveOtpProof, verifyLoginOtpOnServer } from '../lib/authProof';
 import { UserProfile, UserRole } from '../types';
 import { getSellingSubBrands } from '../utils/subBrands';
 import { APP_LOGO_URL, APP_NAME } from '../utils/brandLogos';
@@ -134,6 +135,7 @@ export default function SplashAndAuth({
   // OTP State for Login
   const [otpSent, setOtpSent] = useState(false);
   const [generatedOtp, setGeneratedOtp] = useState('');
+  const [loginChallenge, setLoginChallenge] = useState('');
   const [loginOtpExpiresAt, setLoginOtpExpiresAt] = useState<number | null>(null);
   const [loginOtpAttempts, setLoginOtpAttempts] = useState(0);
   const [userEnteredOtp, setUserEnteredOtp] = useState('');
@@ -414,8 +416,9 @@ export default function SplashAndAuth({
       // Ensure persistence is initialized before signing in
       await authPersistenceReady;
 
-      // Clear any previous OTP flag on interactive sign-in until OTP is verified for this sign-in
+      // Clear any previous OTP flag/proof on interactive sign-in until OTP is verified for this sign-in
       try {
+        clearOtpProof();
         sessionStorage.removeItem('sat_otp_verified');
         localStorage.removeItem('sat_otp_verified');
         localStorage.removeItem('sat_active_uid');
@@ -540,15 +543,16 @@ export default function SplashAndAuth({
         }
       }
 
-      const otp = generateSecureOtp();
       const now = Date.now();
-      setGeneratedOtp(otp);
-      setLoginOtpExpiresAt(now + OTP_TTL_MS);
       setLoginOtpAttempts(0);
       setUserEnteredOtp('');
       setTempUserId(profile.id);
       
       if (profile.role === 'staff') {
+        const otp = generateSecureOtp();
+        setLoginChallenge('');
+        setGeneratedOtp(otp);
+        setLoginOtpExpiresAt(now + OTP_TTL_MS);
         if (!firebaseAuth.currentUser) {
           setGeneratedOtp('');
           setLoginOtpExpiresAt(null);
@@ -574,9 +578,14 @@ export default function SplashAndAuth({
           setError(dbErr?.message || 'Could not generate verification code, try again.');
         }
       } else {
-        const emailRes = await sendOTPEmail(cleanEmail, otp, profile.name, { flow: 'login' });
-        if (!emailRes.success) {
+        // Email-OTP login: NEVER generate or store OTP in browser; server creates OTP & returns signed challenge.
+        setGeneratedOtp('');
+        setLoginChallenge('');
+        setLoginOtpExpiresAt(null);
+        const emailRes = await sendOTPEmail(cleanEmail, '', profile.name, { flow: 'login' });
+        if (!emailRes.success || !emailRes.challenge) {
           setGeneratedOtp('');
+          setLoginChallenge('');
           setLoginOtpExpiresAt(null);
           setTempUserId('');
           if (firebaseAuth.currentUser) {
@@ -584,6 +593,8 @@ export default function SplashAndAuth({
           }
           setError(emailRes.error || 'Could not send the code, try again');
         } else {
+          setLoginChallenge(emailRes.challenge);
+          setLoginOtpExpiresAt(emailRes.expiresAt || now + OTP_TTL_MS);
           setOtpSent(true);
           setInfoMessage(`A verification code was sent to ${cleanEmail}.`);
         }
@@ -615,7 +626,9 @@ export default function SplashAndAuth({
       return;
     }
 
-    if (!generatedOtp) {
+    const isServerChallengeFlow = Boolean(loginChallenge);
+
+    if (!isServerChallengeFlow && !generatedOtp) {
       setOtpSent(false);
       setError('No active verification code. Please sign in again.');
       return;
@@ -623,12 +636,15 @@ export default function SplashAndAuth({
 
     if (loginOtpExpiresAt && Date.now() > loginOtpExpiresAt) {
       setGeneratedOtp('');
+      setLoginChallenge('');
       setLoginOtpExpiresAt(null);
       setLoginOtpAttempts(0);
       setUserEnteredOtp('');
       setOtpSent(false);
       if (currentUser) {
-        void deleteDoc(doc(db, 'liveLoginCodes', tempUserId || currentUser.uid)).catch(() => {});
+        if (!isServerChallengeFlow) {
+          void deleteDoc(doc(db, 'liveLoginCodes', tempUserId || currentUser.uid)).catch(() => {});
+        }
         try { await signOut(firebaseAuth); } catch {}
       }
       setError('Verification code expired. Please sign in again.');
@@ -637,21 +653,73 @@ export default function SplashAndAuth({
 
     if (loginOtpAttempts >= MAX_OTP_ATTEMPTS) {
       setGeneratedOtp('');
+      setLoginChallenge('');
       setLoginOtpExpiresAt(null);
       setLoginOtpAttempts(0);
       setUserEnteredOtp('');
       setOtpSent(false);
       if (currentUser) {
-        void deleteDoc(doc(db, 'liveLoginCodes', tempUserId || currentUser.uid)).catch(() => {});
+        if (!isServerChallengeFlow) {
+          void deleteDoc(doc(db, 'liveLoginCodes', tempUserId || currentUser.uid)).catch(() => {});
+        }
         try { await signOut(firebaseAuth); } catch {}
       }
       setError('Too many incorrect verification attempts. Please sign in again.');
       return;
     }
 
-    if (userEnteredOtp.trim() === generatedOtp.trim() && generatedOtp.trim() !== '') {
-      // Consume OTP immediately (single-use)
+    let isOtpValid = false;
+    let verifiedProofToken = '';
+
+    if (isServerChallengeFlow) {
+      setLoading(true);
+      const verifyRes = await verifyLoginOtpOnServer(loginChallenge, userEnteredOtp.trim());
+      if (verifyRes.success && verifyRes.proof) {
+        isOtpValid = true;
+        verifiedProofToken = verifyRes.proof;
+      } else {
+        setLoading(false);
+        const nextAttempts = loginOtpAttempts + 1;
+        setLoginOtpAttempts(nextAttempts);
+        const mustReset =
+          verifyRes.code === 'TOO_MANY_ATTEMPTS' ||
+          verifyRes.code === 'AUTH_PROOF_SECRET_NOT_CONFIGURED' ||
+          verifyRes.code === 'UNAUTHORIZED' ||
+          nextAttempts >= MAX_OTP_ATTEMPTS;
+
+        if (mustReset) {
+          setLoginChallenge('');
+          setLoginOtpExpiresAt(null);
+          setLoginOtpAttempts(0);
+          setUserEnteredOtp('');
+          setOtpSent(false);
+          if (currentUser) {
+            try { await signOut(firebaseAuth); } catch {}
+          }
+          setError(
+            verifyRes.code === 'TOO_MANY_ATTEMPTS' ||
+              verifyRes.code === 'AUTH_PROOF_SECRET_NOT_CONFIGURED' ||
+              verifyRes.code === 'UNAUTHORIZED'
+              ? verifyRes.error || 'Too many incorrect verification attempts. Please sign in again.'
+              : 'Too many incorrect verification attempts. Please sign in again.'
+          );
+        } else {
+          setError(
+            verifyRes.code === 'NETWORK_ERROR'
+              ? verifyRes.error || 'Could not reach verification service. Please try again.'
+              : 'Incorrect verification code. Please try again.'
+          );
+        }
+        return;
+      }
+    } else if (userEnteredOtp.trim() === generatedOtp.trim() && generatedOtp.trim() !== '') {
+      isOtpValid = true;
+    }
+
+    if (isOtpValid) {
+      // Consume OTP / challenge immediately (single-use)
       setGeneratedOtp('');
+      setLoginChallenge('');
       setLoginOtpExpiresAt(null);
       setLoginOtpAttempts(0);
       setLoading(true);
@@ -695,8 +763,20 @@ export default function SplashAndAuth({
         }
 
         try {
-          sessionStorage.setItem('sat_otp_verified', 'true');
-          localStorage.setItem('sat_otp_verified', 'true');
+          if (profile.role === 'staff') {
+            sessionStorage.setItem('sat_otp_verified', 'true');
+            localStorage.setItem('sat_otp_verified', 'true');
+          } else {
+            if (!verifiedProofToken) {
+              clearOtpProof();
+              setError('Verification proof missing. Please sign in again.');
+              setLoading(false);
+              return;
+            }
+            saveOtpProof(verifiedProofToken);
+            sessionStorage.removeItem('sat_otp_verified');
+            localStorage.removeItem('sat_otp_verified');
+          }
           if (currentUser?.uid) {
             localStorage.setItem('sat_active_uid', currentUser.uid);
           }
@@ -721,6 +801,7 @@ export default function SplashAndAuth({
       setLoginOtpAttempts(nextAttempts);
       if (nextAttempts >= MAX_OTP_ATTEMPTS) {
         setGeneratedOtp('');
+        setLoginChallenge('');
         setLoginOtpExpiresAt(null);
         setLoginOtpAttempts(0);
         setUserEnteredOtp('');
@@ -1069,15 +1150,20 @@ export default function SplashAndAuth({
                   <button
                     type="button"
                     onClick={async () => {
+                      const wasChallengeFlow = Boolean(loginChallenge);
                       setOtpSent(false);
                       setGeneratedOtp('');
+                      setLoginChallenge('');
                       setLoginOtpExpiresAt(null);
                       setLoginOtpAttempts(0);
                       setUserEnteredOtp('');
                       setError('');
                       setInfoMessage('');
+                      clearOtpProof();
                       if (firebaseAuth.currentUser) {
-                        void deleteDoc(doc(db, 'liveLoginCodes', tempUserId || firebaseAuth.currentUser.uid)).catch(() => {});
+                        if (!wasChallengeFlow) {
+                          void deleteDoc(doc(db, 'liveLoginCodes', tempUserId || firebaseAuth.currentUser.uid)).catch(() => {});
+                        }
                         try { await signOut(firebaseAuth); } catch {}
                       }
                     }}

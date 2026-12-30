@@ -160,6 +160,7 @@ const PRESERVED_LOCAL_STORAGE_PREFIXES = [
   'sat_data_epoch_',
   'sat_theme',
   'theme',
+  'sat_otp_proof',
   'sat_otp_verified',
   'sat_active_uid',
   'sat_user_session',

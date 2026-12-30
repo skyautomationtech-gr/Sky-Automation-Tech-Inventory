@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
@@ -20,6 +21,10 @@ const MAX_WELCOME_PER_IP = 20;
 const MAX_WELCOME_PER_UID = 20;
 const MAX_BODY_BYTES = 32 * 1024;
 const AUTH_VERIFY_TIMEOUT_MS = 10_000;
+export const MIN_AUTH_PROOF_SECRET_LENGTH = 32;
+export const LOGIN_OTP_CHALLENGE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+export const LOGIN_OTP_PROOF_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const BASE64URL_REGEX = /^[A-Za-z0-9_-]+$/;
 
 const rateBuckets = new Map<string, number[]>();
 
@@ -176,7 +181,7 @@ function getHeader(req: IncomingMessage, name: string): string {
   return typeof val === 'string' ? val : '';
 }
 
-function extractBearerHeader(req: IncomingMessage): {
+export function extractBearerHeader(req: IncomingMessage): {
   hasAuthHeader: boolean;
   token: string;
 } {
@@ -188,6 +193,81 @@ function extractBearerHeader(req: IncomingMessage): {
   return {
     hasAuthHeader: true,
     token: match?.[1]?.trim() || '',
+  };
+}
+
+export function getAuthProofSecret(): string | null {
+  const raw = typeof process.env.AUTH_PROOF_SECRET === 'string'
+    ? process.env.AUTH_PROOF_SECRET.trim()
+    : '';
+  if (raw.length < MIN_AUTH_PROOF_SECRET_LENGTH) {
+    return null;
+  }
+  return raw;
+}
+
+export function generateServerLoginOtp(): string {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+export function sha256Hex(input: string): string {
+  return crypto.createHash('sha256').update(input, 'utf8').digest('hex');
+}
+
+export function hmacSha256Buffer(secret: string, data: string): Buffer {
+  return crypto.createHmac('sha256', secret).update(data, 'utf8').digest();
+}
+
+export function encodeBase64UrlJson(obj: Record<string, any>): string {
+  return Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
+}
+
+export function decodeBase64UrlJson(segment: string): Record<string, any> | null {
+  if (!segment || !BASE64URL_REGEX.test(segment) || segment.length > 2048) {
+    return null;
+  }
+  try {
+    const raw = Buffer.from(segment, 'base64url').toString('utf8');
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed as Record<string, any>;
+  } catch {
+    return null;
+  }
+}
+
+export function decodeStrictHmacSig(segment: string): Buffer | null {
+  if (!segment || !BASE64URL_REGEX.test(segment)) {
+    return null;
+  }
+  try {
+    const buf = Buffer.from(segment, 'base64url');
+    if (buf.length !== 32 || buf.toString('base64url') !== segment) {
+      return null;
+    }
+    return buf;
+  } catch {
+    return null;
+  }
+}
+
+export function createOtpChallenge(
+  uid: string,
+  otp: string,
+  secret: string,
+  nowMs: number = nowMillis()
+): { challenge: string; expiresAt: number } {
+  const nonce = crypto.randomBytes(16).toString('base64url');
+  const expiresAt = nowMs + LOGIN_OTP_CHALLENGE_TTL_MS;
+  const payload = { uid, nonce, exp: expiresAt };
+  const payloadB64 = encodeBase64UrlJson(payload);
+  const otpHash = sha256Hex(`${otp}${nonce}`);
+  const sig = hmacSha256Buffer(secret, `${payloadB64}.${otpHash}`).toString('base64url');
+  return {
+    challenge: `${payloadB64}.${sig}`,
+    expiresAt,
   };
 }
 
@@ -211,7 +291,7 @@ function isRateLimited(bucketKey: string, maxRequests: number): boolean {
   return false;
 }
 
-function getClientIp(req: IncomingMessage): string {
+export function getClientIp(req: IncomingMessage): string {
   const fwd = getHeader(req, 'x-forwarded-for');
   if (fwd.trim()) {
     return fwd.split(',')[0].trim();
@@ -340,7 +420,7 @@ export function applyCorsHeaders(
   return getHeader(req, 'x-requested-with') === 'XMLHttpRequest';
 }
 
-function isAllowedOrigin(req: IncomingMessage): boolean {
+export function isAllowedOrigin(req: IncomingMessage): boolean {
   const allowedHosts = getAllowedHosts(req);
   const origin = getHeader(req, 'origin').trim();
   if (origin) {
@@ -636,11 +716,26 @@ export async function handleSendOtpRequest(
     };
   }
 
-  if (flowRaw === 'login' && !verifiedUser) {
-    return {
-      status: 401,
-      body: { success: false, code: 'UNAUTHORIZED', error: 'Authentication required for login verification.' },
-    };
+  const isLoginFlow = flowRaw === 'login';
+  let authProofSecret: string | null = null;
+  if (isLoginFlow) {
+    if (!verifiedUser) {
+      return {
+        status: 401,
+        body: { success: false, code: 'UNAUTHORIZED', error: 'Authentication required for login verification.' },
+      };
+    }
+    authProofSecret = getAuthProofSecret();
+    if (!authProofSecret) {
+      return {
+        status: 503,
+        body: {
+          success: false,
+          code: 'AUTH_PROOF_SECRET_NOT_CONFIGURED',
+          error: 'Authentication proof secret is not configured on the server.',
+        },
+      };
+    }
   }
 
   if (body.name !== undefined && typeof body.name !== 'string') {
@@ -650,7 +745,12 @@ export async function handleSendOtpRequest(
     };
   }
 
-  const otpRaw = typeof body.otp === 'string' ? body.otp.trim() : '';
+  // For login flow, ALWAYS generate OTP on the server and ignore any client-supplied otp.
+  const otpRaw = isLoginFlow
+    ? generateServerLoginOtp()
+    : typeof body.otp === 'string'
+      ? body.otp.trim()
+      : '';
   if (!OTP_REGEX.test(otpRaw)) {
     return {
       status: 400,
@@ -748,6 +848,19 @@ export async function handleSendOtpRequest(
         </div>
       `,
     });
+    if (isLoginFlow && verifiedUser && authProofSecret) {
+      const { challenge, expiresAt } = createOtpChallenge(verifiedUser.uid, otpRaw, authProofSecret);
+      // Never return the OTP in the response body
+      return {
+        status: 200,
+        body: {
+          success: true,
+          provider: 'smtp',
+          challenge,
+          expiresAt,
+        },
+      };
+    }
     return { status: 200, body: { success: true, provider: 'smtp' } };
   } catch (err: any) {
     console.error('[SMTP send-otp Error]', {

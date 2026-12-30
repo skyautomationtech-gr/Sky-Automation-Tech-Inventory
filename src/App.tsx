@@ -2,6 +2,12 @@ import React, { Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from './firebase/config';
 import {
+  checkOtpProofOnServer,
+  clearOtpProof,
+  getStoredOtpProof,
+  isOfflineOtpProofUnexpired,
+} from './lib/authProof';
+import {
   getUserProfile,
   findUserProfileByEmail,
   createUserProfile,
@@ -324,6 +330,7 @@ const hasCachedUserSession = (): boolean => {
   if (typeof window === 'undefined') return false;
   try {
     return Boolean(
+      getStoredOtpProof() ||
       localStorage.getItem('sat_user_session') ||
       localStorage.getItem('sat_otp_verified') === 'true' ||
       sessionStorage.getItem('sat_otp_verified') === 'true' ||
@@ -337,6 +344,7 @@ const hasCachedUserSession = (): boolean => {
 const clearCachedAuthSession = () => {
   if (typeof window === 'undefined') return;
   try {
+    clearOtpProof();
     sessionStorage.removeItem('sat_otp_verified');
     localStorage.removeItem('sat_otp_verified');
     localStorage.removeItem('sat_user_session');
@@ -564,24 +572,77 @@ function AppContent() {
     setAuthReady(true);
     setProfileLoadError(null);
 
-    // Check device-bound OTP verified marker BEFORE hitting Firestore so password-only
-    // pre-OTP sign-in transitions in SplashAndAuth do not trigger duplicate profile reads.
-    let isOtpVerified = false;
+    // Verify signed server OTP proof BEFORE hitting Firestore for email-OTP roles.
+    // Legacy sat_otp_verified alone never grants access to Admin/Super Admin/Manager.
+    const storedProof = getStoredOtpProof();
+    let legacyOtpFlag = false;
+    let verifiedUid: string | null = null;
     try {
-      const otpFlag =
+      legacyOtpFlag =
         sessionStorage.getItem('sat_otp_verified') === 'true' ||
         localStorage.getItem('sat_otp_verified') === 'true';
-      const verifiedUid = localStorage.getItem('sat_active_uid');
-      isOtpVerified = otpFlag && (!verifiedUid || verifiedUid === firebaseUser.uid);
+      verifiedUid = localStorage.getItem('sat_active_uid');
     } catch {}
 
-    if (!isOtpVerified) {
+    if (verifiedUid && verifiedUid !== firebaseUser.uid) {
+      clearOtpProof();
+      try {
+        sessionStorage.removeItem('sat_otp_verified');
+        localStorage.removeItem('sat_otp_verified');
+      } catch {}
       if (!isMountedRef.current) return;
       setUser(null);
       setProfileLoaded(false);
       setProfileLoadError(null);
       setAuthChecking(false);
       return;
+    }
+
+    if (!storedProof && !legacyOtpFlag) {
+      if (!isMountedRef.current) return;
+      setUser(null);
+      setProfileLoaded(false);
+      setProfileLoadError(null);
+      setAuthChecking(false);
+      return;
+    }
+
+    let otpProofVerified = false;
+    if (storedProof) {
+      const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+      if (isOnlineNow) {
+        const proofCheck = await checkOtpProofOnServer(storedProof);
+        otpProofVerified = proofCheck.valid === true;
+        if (!otpProofVerified) {
+          clearOtpProof();
+          try {
+            sessionStorage.removeItem('sat_otp_verified');
+            localStorage.removeItem('sat_otp_verified');
+          } catch {}
+          if (!isMountedRef.current) return;
+          setUser(null);
+          setProfileLoaded(false);
+          setProfileLoadError(null);
+          setAuthChecking(false);
+          return;
+        }
+      } else {
+        // Offline APK fallback: allow only while proof payload exp has not passed
+        otpProofVerified = isOfflineOtpProofUnexpired(storedProof, firebaseUser.uid);
+        if (!otpProofVerified) {
+          clearOtpProof();
+          try {
+            sessionStorage.removeItem('sat_otp_verified');
+            localStorage.removeItem('sat_otp_verified');
+          } catch {}
+          if (!isMountedRef.current) return;
+          setUser(null);
+          setProfileLoaded(false);
+          setProfileLoadError(null);
+          setAuthChecking(false);
+          return;
+        }
+      }
     }
 
     let profile: UserProfile | null = null;
@@ -711,9 +772,30 @@ function AppContent() {
       }
     } catch {}
 
+    // Enforce signed OTP proof for all non-staff accounts. Legacy sat_otp_verified
+    // alone never grants console access to Admin / Super Admin / Manager.
+    if (profile.role !== 'staff' && !otpProofVerified) {
+      clearOtpProof();
+      try {
+        sessionStorage.removeItem('sat_otp_verified');
+        localStorage.removeItem('sat_otp_verified');
+      } catch {}
+      if (!isMountedRef.current) return;
+      setUser(null);
+      setProfileLoaded(false);
+      setProfileLoadError(null);
+      setAuthChecking(false);
+      return;
+    }
+
     try {
-      sessionStorage.setItem('sat_otp_verified', 'true');
-      localStorage.setItem('sat_otp_verified', 'true');
+      if (profile.role === 'staff') {
+        sessionStorage.setItem('sat_otp_verified', 'true');
+        localStorage.setItem('sat_otp_verified', 'true');
+      } else {
+        sessionStorage.removeItem('sat_otp_verified');
+        localStorage.removeItem('sat_otp_verified');
+      }
       localStorage.setItem('sat_active_uid', firebaseUser.uid);
       localStorage.setItem('sat_user_session', JSON.stringify(profile));
     } catch {}
@@ -1300,9 +1382,24 @@ function AppContent() {
       auth?.currentUser?.uid && profile.id !== auth.currentUser.uid
         ? { ...profile, id: auth.currentUser.uid }
         : profile;
+
+    if (effectiveProfile.role !== 'staff' && !getStoredOtpProof()) {
+      console.warn('App: Blocked handleAuthSuccess for non-staff user without server OTP proof.');
+      clearCachedAuthSession();
+      setUser(null);
+      setProfileLoaded(false);
+      setSessionExpiredMessage('Session expired, please log in again');
+      return;
+    }
+
     try {
-      sessionStorage.setItem('sat_otp_verified', 'true');
-      localStorage.setItem('sat_otp_verified', 'true');
+      if (effectiveProfile.role === 'staff') {
+        sessionStorage.setItem('sat_otp_verified', 'true');
+        localStorage.setItem('sat_otp_verified', 'true');
+      } else {
+        sessionStorage.removeItem('sat_otp_verified');
+        localStorage.removeItem('sat_otp_verified');
+      }
       if (auth?.currentUser?.uid) {
         localStorage.setItem('sat_active_uid', auth.currentUser.uid);
       }
