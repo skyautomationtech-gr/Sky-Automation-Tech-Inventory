@@ -40,6 +40,7 @@ import { RebuildStaffCatalogModal } from './RebuildStaffCatalogModal';
 import ProductFormModal from './ProductFormModal';
 import { STAFF_CATALOG_WARNING_EVENT } from '../utils/staffCatalog';
 import PendingProductReviewModal from './PendingProductReviewModal';
+import DeletionRequestsPanel from './DeletionRequestsPanel';
 import ProductStockHistoryTab from './ProductStockHistoryTab';
 import ErrorBoundary from './ErrorBoundary';
 import SafeModalPortal from './SafeModalPortal';
@@ -5414,104 +5415,39 @@ export default function ProductManagement({
 
       {/* SUB TAB: DELETION REQUESTS */}
       {activeSubTab === 'deletion_requests' && user?.role === 'superadmin' && (
-        <div className="bg-[var(--color-surface-card)] rounded-2xl shadow-sm border border-[var(--color-border-subtle)] overflow-hidden p-6 space-y-4">
-          <div>
-            <h3 className="text-sm font-black text-[var(--color-text-primary)]">Pending Deletion Requests</h3>
-            <p className="text-sm text-[var(--color-text-muted)]">Products flagged for deletion by administrators. Super Admin review required.</p>
-          </div>
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {effectiveProducts.filter(p => p.deletionStatus === 'pending_approval').length === 0 ? (
-              <div className="col-span-full py-10 text-center text-[var(--color-text-muted)] italic text-sm">
-                {pageLoading ? 'Loading deletion requests...' : 'No pending deletion requests found.'}
-              </div>
-            ) : (
-              effectiveProducts.filter(p => p.deletionStatus === 'pending_approval').map((product) => {
-                return (
-                  <div key={product.id} className="bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-2xl p-4 space-y-3 flex flex-col justify-between sm-modal-enter">
-                    <div className="space-y-3">
-                      <div className="flex justify-between items-start gap-2">
-                        <div>
-                          {renderSubBrandBadge(product.subBrand)}
-                          <h4 className="text-sm font-black text-[var(--color-text-primary)] mt-1.5">{product.name}</h4>
-                          <p className="text-[9px] font-mono font-bold text-[var(--color-text-muted)] uppercase mt-0.5">SKU: {product.sku}</p>
-                        </div>
-                        <ProductThumbnail
-                          product={product}
-                          className="w-12 h-12 object-cover rounded-xl border border-[var(--color-border-primary)]"
-                          fallbackClassName="w-12 h-12 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]"
-                        />
-                      </div>
-                      
-                      <div className="grid grid-cols-2 gap-y-2 gap-x-4 border-t border-[var(--color-border-subtle)] pt-2 text-sm">
-                        <div>
-                          <span className="text-[var(--color-text-muted)] font-medium block">Category:</span>
-                          <span className="font-semibold text-[var(--color-text-primary)] truncate block">{product.category}</span>
-                        </div>
-                        <div>
-                          <span className="text-[var(--color-text-muted)] font-medium block">Brand:</span>
-                          <span className="font-semibold text-[var(--color-text-primary)] truncate block">{product.brand}</span>
-                        </div>
-                      </div>
-                    </div>
-                    
-                    {!isSuperAdmin ? (
-                      <div className="border-t border-[var(--color-border-primary)] pt-3 p-2.5 bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] rounded-xl text-center text-xs text-[var(--color-warning-text)] font-bold flex items-center justify-center gap-1.5">
-                        <Clock size={13} className="text-[var(--color-warning-text)]" />
-                        Awaiting Super Admin Approval
-                      </div>
-                    ) : (
-                      <div className="border-t border-[var(--color-border-primary)] pt-3 flex gap-2">
-                        <button
-                          onClick={() => {
-                            showConfirm(
-                              "Approve Deletion?",
-                              `Are you sure you want to permanently delete "${product.name}"? This action cannot be undone.`,
-                              async () => {
-                                await executePermanentDelete(product, async () => {
-                                  applyLocalProductMutation(product, 'remove');
-                                  setFormSuccess(`Permanently deleted "${product.name}".`);
-                                  setTimeout(() => setFormSuccess(''), 3000);
-                                });
-                              }
-                            );
-                          }}
-                          className="flex-grow py-1.5 bg-rose-500 hover:bg-rose-600 text-dark-bg font-bold text-sm rounded-lg shadow-3xs cursor-pointer flex items-center justify-center gap-1 transition-all"
-                        >
-                          <Check size={12} /> Approve (Delete)
-                        </button>
-                        <button
-                          onClick={async () => {
-                            showConfirm(
-                              "Reject Deletion?",
-                              `Are you sure you want to reject the deletion request for "${product.name}"? The product will remain in the catalog.`,
-                              async () => {
-                                try {
-                                  await updateProduct(product.id, { deletionStatus: null });
-                                  const updatedProd =
-                                    findProductInLocalCaches(product.id) ||
-                                    normalizeProduct(product.id, { ...product, deletionStatus: null });
-                                  applyLocalProductMutation(updatedProd, 'upsert');
-                                  setFormSuccess(`Rejected deletion request for "${product.name}".`);
-                                  setTimeout(() => setFormSuccess(''), 3000);
-                                } catch (err: any) {
-                                  setFormError(`Failed to reject deletion request: ${err.message || err}`);
-                                }
-                              }
-                            );
-                          }}
-                          className="flex-grow py-1.5 bg-[var(--color-surface-card-hover)] hover:bg-[var(--color-border-primary)] text-[var(--color-text-primary)] font-bold text-sm rounded-lg cursor-pointer flex items-center justify-center gap-1 transition-all"
-                        >
-                          <X size={12} /> Reject
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
+        <DeletionRequestsPanel
+          products={effectiveProducts}
+          loading={pageLoading}
+          error={pageError}
+          isSuperAdmin={isSuperAdmin}
+          renderSubBrandBadge={renderSubBrandBadge}
+          onRefresh={() => {
+            setPageIndex(0);
+            pageIndexRef.current = 0;
+            setCursorHistory([null]);
+            cursorHistoryRef.current = [null];
+            setInternalRefreshTick((t) => t + 1);
+          }}
+          checkReferences={checkProductReferences}
+          onPermanentDelete={async (product) => {
+            await deleteProduct(product.id);
+          }}
+          onRejectUpdate={async (productId, payload) => {
+            await updateProduct(productId, payload);
+          }}
+          onLocalRemove={(product) => {
+            applyLocalProductMutation(product, 'remove');
+            if (selectedProduct?.id === product.id) {
+              setSelectedProduct(null);
+            }
+          }}
+          onLocalRejectUpsert={(product) => {
+            const updatedProd =
+              findProductInLocalCaches(product.id) ||
+              normalizeProduct(product.id, { ...product, deletionStatus: null });
+            applyLocalProductMutation(updatedProd, 'upsert');
+          }}
+        />
       )}
 
       {/* UNIFIED ADD / EDIT PRODUCT MODAL (Same Photo Compression/Upload & Validation Across Roles) */}
