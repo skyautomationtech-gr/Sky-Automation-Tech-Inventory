@@ -23,6 +23,20 @@ const VERIFY_BLOCK_DURATION_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_VERIFY_FAILURES = 5;
 const OTP_REGEX = /^\d{6}$/;
 
+/**
+ * Normalizes OTP input by converting Bengali (০-৯) and Arabic-Indic (٠-٩) digits
+ * to ASCII (0-9), trimming whitespace, and removing any non-digit characters.
+ * Leading zeros are preserved because the value remains a string.
+ */
+export function normalizeOtpDigits(raw: string): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u09E6-\u09EF]/g, (ch) => String(ch.charCodeAt(0) - 0x09e6))
+    .replace(/[\u0660-\u0669]/g, (ch) => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/\D+/g, '')
+    .trim();
+}
+
 interface FailureBucket {
   timestamps: number[];
   blockedUntil: number;
@@ -85,7 +99,7 @@ export function verifyOtpChallengeSignature(
   if (typeof challenge !== 'string' || typeof otp !== 'string') {
     return { valid: false };
   }
-  const cleanOtp = otp.trim();
+  const cleanOtp = normalizeOtpDigits(otp);
   if (!OTP_REGEX.test(cleanOtp)) {
     return { valid: false };
   }
@@ -301,7 +315,7 @@ export async function handleVerifyOtpRequest(
   }
 
   const challenge = typeof body.challenge === 'string' ? body.challenge.trim() : '';
-  const otp = typeof body.otp === 'string' ? body.otp.trim() : '';
+  const otp = typeof body.otp === 'string' ? normalizeOtpDigits(body.otp) : '';
 
   if (!challenge || !OTP_REGEX.test(otp)) {
     recordVerifyFailure(uidBucketKey, nowMs);

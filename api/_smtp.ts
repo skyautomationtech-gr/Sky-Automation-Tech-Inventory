@@ -824,7 +824,7 @@ export async function handleSendOtpRequest(
         `Hello ${nameClean},`,
         '',
         `Your Stock Mate 6-digit verification code is: ${otpRaw}`,
-        'This code expires in 5 minutes. Do not share it with anyone.',
+        'This code is valid for 5 minutes. Never share it with anyone.',
         '',
         'If you did not request this code, please ignore this message.',
       ].join('\n'),
@@ -842,7 +842,7 @@ export async function handleSendOtpRequest(
               ${safeOtp}
             </div>
             <p style="margin: 0; font-size: 12px; line-height: 1.5; color: #64748b;">
-              This code is valid for <strong>5 minutes</strong> and for a single verification attempt. Never share it with anyone.
+              This code is valid for <strong>5 minutes</strong>. Never share it with anyone.
             </p>
           </div>
         </div>

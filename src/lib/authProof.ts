@@ -2,6 +2,19 @@ import { auth } from '../firebase/config';
 
 export const OTP_PROOF_STORAGE_KEY = 'sat_otp_proof';
 
+/**
+ * Normalizes OTP input: converts Bengali (০-৯) and Arabic-Indic (٠-٩) digits
+ * to ASCII (0-9), trims whitespace, removes non-digits, and keeps leading zeros.
+ */
+export function normalizeOtpDigits(raw: string): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u09E6-\u09EF]/g, (ch) => String(ch.charCodeAt(0) - 0x09e6))
+    .replace(/[\u0660-\u0669]/g, (ch) => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/\D+/g, '')
+    .trim();
+}
+
 export interface VerifyOtpServerResult {
   success: boolean;
   proof?: string;
@@ -114,7 +127,7 @@ export async function verifyLoginOtpOnServer(
       },
       body: JSON.stringify({
         challenge: String(challenge || '').trim(),
-        otp: String(otp || '').trim(),
+        otp: normalizeOtpDigits(String(otp || '')),
       }),
     });
 

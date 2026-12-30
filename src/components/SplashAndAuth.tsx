@@ -17,7 +17,7 @@ import {
 import { deleteDoc, doc, setDoc } from '../firebase/meteredFirestore';
 import { auth as firebaseAuth, authPersistenceReady, db, isFirebaseConfigured } from '../firebase/config';
 import { sendOTPEmail } from '../lib/email';
-import { clearOtpProof, saveOtpProof, verifyLoginOtpOnServer } from '../lib/authProof';
+import { clearOtpProof, normalizeOtpDigits, saveOtpProof, verifyLoginOtpOnServer } from '../lib/authProof';
 import { UserProfile, UserRole } from '../types';
 import { getSellingSubBrands } from '../utils/subBrands';
 import { APP_LOGO_URL, APP_NAME } from '../utils/brandLogos';
@@ -141,6 +141,11 @@ export default function SplashAndAuth({
   const [loginOtpAttempts, setLoginOtpAttempts] = useState(0);
   const [userEnteredOtp, setUserEnteredOtp] = useState('');
   const [tempUserId, setTempUserId] = useState('');
+  const loginChallengeRef = useRef('');
+  const loginSubmittingRef = useRef(false);
+  const verifySubmittingRef = useRef(false);
+  const loginOtpSeqRef = useRef(0);
+  loginChallengeRef.current = loginChallenge;
 
   // Brute-force Login Protection (5 failed attempts -> 60s cooldown)
   const [loginFailedAttempts, setLoginFailedAttempts] = useState<number>(() => {
@@ -434,6 +439,7 @@ export default function SplashAndAuth({
   // Handle standard Login submission
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loginSubmittingRef.current) return;
     setError('');
     setInfoMessage('');
 
@@ -452,6 +458,7 @@ export default function SplashAndAuth({
       return;
     }
 
+    loginSubmittingRef.current = true;
     perfMarkLoginClicked();
     perfStartTimer('auth_credentials_and_otp_send');
     setLoading(true);
@@ -627,13 +634,20 @@ export default function SplashAndAuth({
         }
       } else {
         // Email-OTP login: NEVER generate or store OTP in browser; server creates OTP & returns signed challenge.
+        const reqSeq = ++loginOtpSeqRef.current;
         setGeneratedOtp('');
         setLoginChallenge('');
+        loginChallengeRef.current = '';
         setLoginOtpExpiresAt(null);
         const emailRes = await sendOTPEmail(cleanEmail, '', profile.name, { flow: 'login' });
+        // Ignore stale response if a newer login OTP request has already been started
+        if (loginOtpSeqRef.current !== reqSeq) {
+          return;
+        }
         if (!emailRes.success || !emailRes.challenge) {
           setGeneratedOtp('');
           setLoginChallenge('');
+          loginChallengeRef.current = '';
           setLoginOtpExpiresAt(null);
           setTempUserId('');
           if (firebaseAuth.currentUser) {
@@ -641,9 +655,11 @@ export default function SplashAndAuth({
           }
           setError(emailRes.error || 'Could not send the code, try again');
         } else {
+          loginChallengeRef.current = emailRes.challenge;
           setLoginChallenge(emailRes.challenge);
           setLoginOtpExpiresAt(emailRes.expiresAt || now + OTP_TTL_MS);
           setOtpSent(true);
+          setError('');
           setInfoMessage(`A verification code was sent to ${cleanEmail}.`);
         }
       }
@@ -655,6 +671,7 @@ export default function SplashAndAuth({
         setError('Authentication failed. Please check your credentials and try again.');
       }
     } finally {
+      loginSubmittingRef.current = false;
       perfEndTimer('auth_credentials_and_otp_send');
       setLoading(false);
     }
@@ -663,18 +680,23 @@ export default function SplashAndAuth({
   // Verify OTP Code for Login (OTP is strictly an additional check AFTER a real Firebase Auth sign-in)
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (verifySubmittingRef.current) return;
     setError('');
+    setInfoMessage('');
 
     const currentUser = firebaseAuth.currentUser;
     if (isFirebaseConfigured && !currentUser) {
       setOtpSent(false);
       setGeneratedOtp('');
+      setLoginChallenge('');
+      loginChallengeRef.current = '';
       setLoginOtpExpiresAt(null);
       setError('Session expired, please log in again');
       return;
     }
 
-    const isServerChallengeFlow = Boolean(loginChallenge);
+    const activeChallenge = loginChallengeRef.current || loginChallenge;
+    const isServerChallengeFlow = Boolean(activeChallenge);
 
     if (!isServerChallengeFlow && !generatedOtp) {
       setOtpSent(false);
@@ -685,6 +707,7 @@ export default function SplashAndAuth({
     if (loginOtpExpiresAt && Date.now() > loginOtpExpiresAt) {
       setGeneratedOtp('');
       setLoginChallenge('');
+      loginChallengeRef.current = '';
       setLoginOtpExpiresAt(null);
       setLoginOtpAttempts(0);
       setUserEnteredOtp('');
@@ -702,6 +725,7 @@ export default function SplashAndAuth({
     if (loginOtpAttempts >= MAX_OTP_ATTEMPTS) {
       setGeneratedOtp('');
       setLoginChallenge('');
+      loginChallengeRef.current = '';
       setLoginOtpExpiresAt(null);
       setLoginOtpAttempts(0);
       setUserEnteredOtp('');
@@ -716,51 +740,68 @@ export default function SplashAndAuth({
       return;
     }
 
+    const normalizedOtp = normalizeOtpDigits(userEnteredOtp);
+    if (!/^\d{6}$/.test(normalizedOtp)) {
+      setError('Please enter a valid 6-digit verification code.');
+      return;
+    }
+
     let isOtpValid = false;
     let verifiedProofToken = '';
 
     if (isServerChallengeFlow) {
+      verifySubmittingRef.current = true;
       setLoading(true);
-      const verifyRes = await verifyLoginOtpOnServer(loginChallenge, userEnteredOtp.trim());
-      if (verifyRes.success && verifyRes.proof) {
-        isOtpValid = true;
-        verifiedProofToken = verifyRes.proof;
-      } else {
-        setLoading(false);
-        const nextAttempts = loginOtpAttempts + 1;
-        setLoginOtpAttempts(nextAttempts);
-        const mustReset =
-          verifyRes.code === 'TOO_MANY_ATTEMPTS' ||
-          verifyRes.code === 'AUTH_PROOF_SECRET_NOT_CONFIGURED' ||
-          verifyRes.code === 'UNAUTHORIZED' ||
-          nextAttempts >= MAX_OTP_ATTEMPTS;
-
-        if (mustReset) {
-          setLoginChallenge('');
-          setLoginOtpExpiresAt(null);
-          setLoginOtpAttempts(0);
-          setUserEnteredOtp('');
-          setOtpSent(false);
-          if (currentUser) {
-            try { await signOut(firebaseAuth); } catch {}
-          }
-          setError(
-            verifyRes.code === 'TOO_MANY_ATTEMPTS' ||
-              verifyRes.code === 'AUTH_PROOF_SECRET_NOT_CONFIGURED' ||
-              verifyRes.code === 'UNAUTHORIZED'
-              ? verifyRes.error || 'Too many incorrect verification attempts. Please sign in again.'
-              : 'Too many incorrect verification attempts. Please sign in again.'
-          );
+      try {
+        const verifyRes = await verifyLoginOtpOnServer(activeChallenge, normalizedOtp);
+        if (verifyRes.success && verifyRes.proof) {
+          isOtpValid = true;
+          verifiedProofToken = verifyRes.proof;
         } else {
-          setError(
-            verifyRes.code === 'NETWORK_ERROR'
-              ? verifyRes.error || 'Could not reach verification service. Please try again.'
-              : 'Incorrect verification code. Please try again.'
-          );
+          setLoading(false);
+          const isAuthCodeWrong = !verifyRes.code || verifyRes.code === 'INVALID_OTP';
+          const nextAttempts = isAuthCodeWrong ? loginOtpAttempts + 1 : loginOtpAttempts;
+          if (isAuthCodeWrong) {
+            setLoginOtpAttempts(nextAttempts);
+          }
+          const mustReset =
+            verifyRes.code === 'TOO_MANY_ATTEMPTS' ||
+            verifyRes.code === 'AUTH_PROOF_SECRET_NOT_CONFIGURED' ||
+            verifyRes.code === 'UNAUTHORIZED' ||
+            nextAttempts >= MAX_OTP_ATTEMPTS;
+
+          if (mustReset) {
+            setLoginChallenge('');
+            loginChallengeRef.current = '';
+            setLoginOtpExpiresAt(null);
+            setLoginOtpAttempts(0);
+            setUserEnteredOtp('');
+            setOtpSent(false);
+            if (currentUser) {
+              try { await signOut(firebaseAuth); } catch {}
+            }
+            setError(
+              verifyRes.code === 'TOO_MANY_ATTEMPTS' ||
+                verifyRes.code === 'AUTH_PROOF_SECRET_NOT_CONFIGURED' ||
+                verifyRes.code === 'UNAUTHORIZED'
+                ? verifyRes.error || 'Too many incorrect verification attempts. Please sign in again.'
+                : 'Too many incorrect verification attempts. Please sign in again.'
+            );
+          } else {
+            setError(
+              isAuthCodeWrong
+                ? 'Incorrect verification code. Please try again.'
+                : verifyRes.error || 'Could not reach verification service. Please try again.'
+            );
+          }
+          return;
         }
-        return;
+      } finally {
+        if (!isOtpValid) {
+          verifySubmittingRef.current = false;
+        }
       }
-    } else if (userEnteredOtp.trim() === generatedOtp.trim() && generatedOtp.trim() !== '') {
+    } else if (normalizedOtp === normalizeOtpDigits(generatedOtp) && generatedOtp.trim() !== '') {
       isOtpValid = true;
     }
 
@@ -768,6 +809,7 @@ export default function SplashAndAuth({
       // Consume OTP / challenge immediately (single-use)
       setGeneratedOtp('');
       setLoginChallenge('');
+      loginChallengeRef.current = '';
       setLoginOtpExpiresAt(null);
       setLoginOtpAttempts(0);
       setLoading(true);
@@ -842,6 +884,7 @@ export default function SplashAndAuth({
       } catch (err: any) {
         setError(err.message || 'Error initializing profile after OTP.');
       } finally {
+        verifySubmittingRef.current = false;
         setLoading(false);
       }
     } else {
@@ -1131,8 +1174,8 @@ export default function SplashAndAuth({
               </div>
             )}
 
-            {/* Info Alert Box */}
-            {infoMessage && (
+            {/* Info Alert Box (never shown alongside an active red error alert) */}
+            {infoMessage && !error && (
               <div className="mb-5 bg-emerald-500/12 border border-emerald-400/35 text-emerald-200 p-3.5 rounded-xl text-xs sm:text-sm flex items-start gap-2.5 animate-fade-in">
                 <CheckCircle2 size={17} className="text-emerald-400 shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0">
@@ -1176,10 +1219,19 @@ export default function SplashAndAuth({
                     <KeyRound className="absolute top-3.5 left-3.5 text-slate-400" size={18} />
                     <input
                       type="text"
-                      maxLength={6}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
                       placeholder="6-digit code"
                       value={userEnteredOtp}
-                      onChange={(e) => setUserEnteredOtp(e.target.value.replace(/\D/g, ''))}
+                      onChange={(e) => setUserEnteredOtp(normalizeOtpDigits(e.target.value).slice(0, 6))}
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData?.getData('text') || '';
+                        const normalized = normalizeOtpDigits(pasted).slice(0, 6);
+                        if (normalized) {
+                          e.preventDefault();
+                          setUserEnteredOtp(normalized);
+                        }
+                      }}
                       className="pl-11 w-full bg-[#0f172b]/80 border border-white/10 rounded-xl py-3 text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-gold-500 focus:border-transparent text-center text-xl tracking-widest font-mono font-bold"
                       required
                     />

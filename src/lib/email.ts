@@ -81,8 +81,16 @@ async function postServerEmailEndpoint(
   }
 }
 
+const inFlightLoginOtpRequests = new Map<string, Promise<EmailSendResult>>();
+
+export function resetLoginOtpInFlightForTests(): void {
+  inFlightLoginOtpRequests.clear();
+}
+
 /**
  * Sends an OTP verification email via server-side Gmail SMTP (/api/email/send-otp).
+ * For `flow: 'login'`, enforces a client-side in-flight guard so concurrent duplicate calls
+ * for the same email share one request instead of sending two competing OTP codes/challenges.
  */
 export async function sendOTPEmail(
   email: string,
@@ -103,11 +111,27 @@ export async function sendOTPEmail(
   };
   if (options?.flow === 'login') {
     payload.flow = 'login';
-  } else {
-    payload.otp = String(otp || '').trim();
-    if (options?.flow) {
-      payload.flow = options.flow;
+    const inFlightKey = cleanEmail.toLowerCase();
+    const existing = inFlightLoginOtpRequests.get(inFlightKey);
+    if (existing) {
+      return existing;
     }
+    const reqPromise = postServerEmailEndpoint(
+      '/api/email/send-otp',
+      payload,
+      'Could not send verification email.'
+    ).finally(() => {
+      if (inFlightLoginOtpRequests.get(inFlightKey) === reqPromise) {
+        inFlightLoginOtpRequests.delete(inFlightKey);
+      }
+    });
+    inFlightLoginOtpRequests.set(inFlightKey, reqPromise);
+    return reqPromise;
+  }
+
+  payload.otp = String(otp || '').trim();
+  if (options?.flow) {
+    payload.flow = options.flow;
   }
 
   return postServerEmailEndpoint(
