@@ -1,6 +1,8 @@
 import React, { ReactNode } from 'react';
 import { AlertTriangle, RefreshCw, Home, RotateCcw, X } from 'lucide-react';
 import {
+  CHUNK_FALLBACK_MESSAGE,
+  CHUNK_RETRY_BUTTON_LABEL,
   clearAssetCacheAndHardReload,
   isChunkOrStaleExportError,
 } from '../utils/lazyWithRetry';
@@ -80,9 +82,11 @@ export class ErrorBoundary extends (React.Component as any) {
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-[var(--color-text-primary)]">
-                    {this.props.fallbackTitle || 'দুঃখিত, এই অংশটি দেখানো যায়নি'}
+                    {isStaleChunk
+                      ? CHUNK_FALLBACK_MESSAGE
+                      : this.props.fallbackTitle || 'দুঃখিত, এই অংশটি দেখানো যায়নি'}
                   </p>
-                  {this.state.error?.message && (
+                  {!isStaleChunk && this.state.error?.message && (
                     <p className="text-xs text-[var(--color-danger-text)] break-words mt-1">
                       {this.state.error.message}
                     </p>
@@ -111,7 +115,7 @@ export class ErrorBoundary extends (React.Component as any) {
                   className="cs-btn-primary !min-h-8 !py-1.5 !px-3 !text-xs"
                 >
                   <RefreshCw size={12} />
-                  {isStaleChunk ? 'Refresh App' : 'আবার চেষ্টা করুন'}
+                  {CHUNK_RETRY_BUTTON_LABEL}
                 </button>
               </div>
             </div>
@@ -170,6 +174,39 @@ export class ErrorBoundary extends (React.Component as any) {
         );
       }
 
+      if (isStaleChunk) {
+        return (
+          <div className="min-h-[240px] p-4 sm:p-6 flex items-center justify-center">
+            <div className="sm-glass-card w-full max-w-sm p-6 rounded-2xl border border-[var(--color-warning-border)] text-center space-y-4">
+              <div className="w-11 h-11 mx-auto rounded-xl bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] flex items-center justify-center">
+                <AlertTriangle size={22} />
+              </div>
+              <p className="text-sm font-semibold text-[var(--color-text-primary)] leading-relaxed">
+                {CHUNK_FALLBACK_MESSAGE}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="cs-btn-primary !px-4 !py-2 !text-xs !rounded-xl"
+                >
+                  <RefreshCw size={14} />
+                  {CHUNK_RETRY_BUTTON_LABEL}
+                </button>
+                <button
+                  type="button"
+                  onClick={this.handleHardRefresh}
+                  className="cs-btn-secondary !px-3.5 !py-2 !text-xs !rounded-xl"
+                >
+                  <RotateCcw size={13} />
+                  ক্যাশ রিফ্রেশ
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
       return (
         <div className="min-h-[300px] p-8 flex flex-col items-center justify-center text-center sm-glass-card rounded-3xl border border-[var(--color-danger-border)] m-4">
           <div className="w-14 h-14 bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] rounded-2xl flex items-center justify-center mb-4">
@@ -179,9 +216,7 @@ export class ErrorBoundary extends (React.Component as any) {
             {this.props.fallbackTitle || 'Something went wrong in this section'}
           </h2>
           <p className="text-sm text-[var(--color-text-secondary)] max-w-md mb-4">
-            {isStaleChunk
-              ? 'An updated version of the app was deployed or a cached page chunk is outdated. Clear Cache & Reload to load the latest files.'
-              : 'An unexpected error occurred while loading this view. You can reload the section or navigate back safely.'}
+            An unexpected error occurred while loading this view. You can reload the section or navigate back safely.
           </p>
           {this.props.modulePath && (
             <p className="text-xs font-mono cs-sub-surface text-[var(--color-text-secondary)] px-3 py-1 rounded-lg mb-3 max-w-lg break-all">
@@ -199,8 +234,8 @@ export class ErrorBoundary extends (React.Component as any) {
               onClick={this.handleReset}
               className="cs-btn-primary !px-5 !py-2.5 !text-sm !rounded-xl"
             >
-              {isStaleChunk ? <RotateCcw size={16} /> : <RefreshCw size={16} />}
-              {isStaleChunk ? 'Clear Cache & Reload' : 'Retry'}
+              <RefreshCw size={16} />
+              Retry
             </button>
             <button
               type="button"

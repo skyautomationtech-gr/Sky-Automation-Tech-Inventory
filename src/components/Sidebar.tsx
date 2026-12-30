@@ -21,6 +21,7 @@ import {
 } from '../utils/subBrands';
 import { APP_LOGO_URL, APP_NAME, resolveAppLogoUrl } from '../utils/brandLogos';
 import { getImageUrl } from '../utils/imgUrl';
+import { registerNativeOverlayBackHandler } from '../utils/androidBackButton';
 
 interface SidebarProps {
   currentTab: string;
@@ -186,6 +187,14 @@ export default function Sidebar({
       setHoveredFlyout(null);
     }
   }, [isCollapsed]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    return registerNativeOverlayBackHandler(() => {
+      setIsOpen(false);
+      return true;
+    });
+  }, [isOpen, setIsOpen]);
 
   const activeTargetElement = useCallback((): HTMLButtonElement | null => {
     if (!activeMatch?.group) return null;

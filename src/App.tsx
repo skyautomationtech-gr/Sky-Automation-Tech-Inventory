@@ -96,6 +96,10 @@ import ErrorBoundary from './components/ErrorBoundary';
 import SafeModalPortal from './components/SafeModalPortal';
 import { getModalEscapeStackSize } from './hooks/useBodyScrollLock';
 import { lazyWithRetry } from './utils/lazyWithRetry';
+import {
+  attachNativeBackButtonListener,
+  isNativeAndroidPlatform,
+} from './utils/androidBackButton';
 import SplashAndAuth from './components/SplashAndAuth';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { VersionUpdateToast } from './components/VersionUpdateToast';
@@ -354,7 +358,7 @@ const clearCachedAuthSession = () => {
 };
 
 function AppContent() {
-  const { showToast } = useToast();
+  const { showToast, toast } = useToast();
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authChecking, setAuthChecking] = useState<boolean>(true);
   const [authReady, setAuthReady] = useState<boolean>(false);
@@ -390,6 +394,13 @@ function AppContent() {
   const [isOnboarding, setIsOnboarding] = useState(false);
   const [currentTab, setCurrentTab] = useState('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const nativeNavHistoryRef = useRef<Array<{ tab: string; subAction?: string }>>([]);
+  const isPoppingNativeHistoryRef = useRef(false);
+  const currentTabRef = useRef(currentTab);
+  currentTabRef.current = currentTab;
+  const userRef = useRef(user);
+  userRef.current = user;
+  const navigateToTabRef = useRef<(tab: string, subAction?: string, initialId?: string | null) => void>(() => {});
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('sat_sidebar_collapsed') === 'true';
@@ -1760,6 +1771,22 @@ function AppContent() {
     }
 
     const normalizedSub = normalizeDefaultSubAction(resolvedTab, subAction);
+    if (
+      isNativeAndroidPlatform() &&
+      !isPoppingNativeHistoryRef.current &&
+      (resolvedTab !== currentTab || normalizedSub !== currentSubAction)
+    ) {
+      const prevEntry = { tab: currentTab, subAction: currentSubAction };
+      const stack = nativeNavHistoryRef.current;
+      const last = stack[stack.length - 1];
+      if (!last || last.tab !== prevEntry.tab || last.subAction !== prevEntry.subAction) {
+        stack.push(prevEntry);
+        if (stack.length > 30) {
+          stack.shift();
+        }
+      }
+    }
+    isPoppingNativeHistoryRef.current = false;
     perfSetScreen(resolvedTab);
     setMeterScreen(resolvedTab);
     setCurrentTab(resolvedTab);
@@ -1859,6 +1886,39 @@ function AppContent() {
     }
     performNavigate(tab, subAction, initialId);
   };
+  navigateToTabRef.current = navigateToTab;
+
+  // Reset native tab history when user logs out or switches account
+  useEffect(() => {
+    if (!user?.id) {
+      nativeNavHistoryRef.current = [];
+      isPoppingNativeHistoryRef.current = false;
+    }
+  }, [user?.id]);
+
+  // Single native Android Back button listener (strict no-op on web / Vercel)
+  useEffect(() => {
+    return attachNativeBackButtonListener({
+      canNavigateBack: () =>
+        Boolean(
+          userRef.current &&
+            (nativeNavHistoryRef.current.length > 0 || currentTabRef.current !== 'dashboard')
+        ),
+      onNavigateBack: () => {
+        const stack = nativeNavHistoryRef.current;
+        const target = stack.length > 0 ? stack.pop()! : { tab: 'dashboard', subAction: undefined };
+        isPoppingNativeHistoryRef.current = true;
+        navigateToTabRef.current(target.tab, target.subAction);
+        // If dirty-state guard kept us on the same screen, clear popping flag
+        window.setTimeout(() => {
+          isPoppingNativeHistoryRef.current = false;
+        }, 0);
+      },
+      onShowExitToast: (message) => {
+        toast({ type: 'info', message, duration: 2000 });
+      },
+    });
+  }, [toast]);
 
   const [isBumpingDataEpoch, setIsBumpingDataEpoch] = useState(false);
   const [dataEpochMessage, setDataEpochMessage] = useState<string | null>(null);

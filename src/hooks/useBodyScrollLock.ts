@@ -156,18 +156,29 @@ export function getModalEscapeStackSize(): number {
   return escapeStack.length;
 }
 
+export type ModalCloseAttemptResult = 'closed' | 'blocked' | 'none';
+
+/**
+ * Attempts to close the topmost modal on the shared LIFO Escape stack.
+ * Distinguishes between no modal open ('none'), a non-closable busy modal ('blocked'),
+ * and a modal that was closed ('closed').
+ */
+export function tryCloseTopModal(): ModalCloseAttemptResult {
+  if (escapeStack.length === 0) return 'none';
+  const top = escapeStack[escapeStack.length - 1];
+  if (top.canClose && !top.canClose()) {
+    return 'blocked';
+  }
+  top.handler();
+  return 'closed';
+}
+
 /**
  * Dispatches an Escape close action against the topmost stack entry.
  * Returns true if a handler was invoked, false otherwise.
  */
 export function dispatchTopModalEscape(): boolean {
-  if (escapeStack.length === 0) return false;
-  const top = escapeStack[escapeStack.length - 1];
-  if (top.canClose && !top.canClose()) {
-    return false;
-  }
-  top.handler();
-  return true;
+  return tryCloseTopModal() === 'closed';
 }
 
 export function resetModalEscapeStackForTests(): void {

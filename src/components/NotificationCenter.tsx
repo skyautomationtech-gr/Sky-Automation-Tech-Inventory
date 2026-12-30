@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { registerNativeOverlayBackHandler } from '../utils/androidBackButton';
 import {
   Bell,
   BellOff,
@@ -390,9 +391,15 @@ export default function NotificationCenter({
 
     document.addEventListener('mousedown', handleMouseDown);
     window.addEventListener('keydown', handleKeyDown);
+    const unregisterNativeBack = registerNativeOverlayBackHandler(() => {
+      setIsOpen(false);
+      triggerRef.current?.focus();
+      return true;
+    });
     return () => {
       document.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('keydown', handleKeyDown);
+      unregisterNativeBack();
     };
   }, [isOpen]);
 

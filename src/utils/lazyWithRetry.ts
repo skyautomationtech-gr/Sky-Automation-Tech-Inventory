@@ -3,6 +3,9 @@ import { RefreshCw, AlertTriangle, RotateCcw } from 'lucide-react';
 
 const CHUNK_RETRY_PREFIX = 'sat_chunk_reload_v2_';
 const LEGACY_CHUNK_RETRY_PREFIX = 'sat_chunk_reload_v1_';
+const SESSION_AUTO_RELOAD_KEY = 'sat_chunk_auto_reloaded_once';
+export const CHUNK_FALLBACK_MESSAGE = 'পেজটি লোড করা যায়নি — ইন্টারনেট বা নতুন ভার্সন হতে পারে';
+export const CHUNK_RETRY_BUTTON_LABEL = 'আবার চেষ্টা করুন';
 
 export interface LazyWithRetryOptions {
   exportName?: string;
@@ -21,6 +24,8 @@ export function isChunkOrStaleExportError(error: unknown): boolean {
   return (
     msg.includes('failed to fetch dynamically imported module') ||
     msg.includes('importing a module script failed') ||
+    msg.includes('failed to load module script') ||
+    msg.includes('load failed') ||
     msg.includes('chunkloaderror') ||
     msg.includes('loading chunk') ||
     msg.includes('mime type text/html') ||
@@ -119,7 +124,12 @@ export async function clearAssetCacheAndHardReload(): Promise<void> {
     const toRemove: string[] = [];
     for (let i = 0; i < window.sessionStorage.length; i++) {
       const k = window.sessionStorage.key(i);
-      if (k && (k.startsWith(CHUNK_RETRY_PREFIX) || k.startsWith(LEGACY_CHUNK_RETRY_PREFIX))) {
+      if (
+        k &&
+        (k.startsWith(CHUNK_RETRY_PREFIX) ||
+          k.startsWith(LEGACY_CHUNK_RETRY_PREFIX) ||
+          k === SESSION_AUTO_RELOAD_KEY)
+      ) {
         toRemove.push(k);
       }
     }
@@ -236,18 +246,25 @@ export function lazyWithRetry<T extends ComponentType<any>>(
   const compact = Boolean(options?.compact);
 
   return lazy(async () => {
-    const storageKey = `${CHUNK_RETRY_PREFIX}${label.replace(/[^a-zA-Z0-9]/g, '_')}`;
-    const hasReloaded = getRetryFlag(storageKey);
+    const isOffline =
+      typeof navigator !== 'undefined' && navigator.onLine === false;
+    const hasAutoReloadedSession = getRetryFlag(SESSION_AUTO_RELOAD_KEY);
 
     try {
       const result = await importWithBust<T>(importFn, modulePathOrLabel, label, exportName);
-      clearRetryFlag(storageKey);
+      clearRetryFlag(`${CHUNK_RETRY_PREFIX}${label.replace(/[^a-zA-Z0-9]/g, '_')}`);
       return result;
     } catch (error: any) {
-      if (isChunkOrStaleExportError(error) && !hasReloaded && typeof window !== 'undefined') {
-        setRetryFlag(storageKey);
+      // Auto-reload at most ONCE per session on stale-chunk errors when online (no infinite loops)
+      if (
+        isChunkOrStaleExportError(error) &&
+        !isOffline &&
+        !hasAutoReloadedSession &&
+        typeof window !== 'undefined'
+      ) {
+        setRetryFlag(SESSION_AUTO_RELOAD_KEY);
         console.warn(
-          `[Auto-Recovery] Detected stale chunk failure for "${label}". Clearing stale asset caches & reloading...`
+          `[Auto-Recovery] Detected stale chunk failure for "${label}". Clearing stale asset caches & reloading once...`
         );
         await clearStaleAssetCachesAndUpdateSW();
         try {
@@ -260,35 +277,13 @@ export function lazyWithRetry<T extends ComponentType<any>>(
         return new Promise<{ default: T }>(() => {});
       }
 
-      const initialError =
-        error instanceof Error ? error.message : String(error || `Failed to load ${label}`);
-
-      const InlineChunkRecovery: React.FC<any> = (componentProps) => {
-        const [LoadedComp, setLoadedComp] = useState<T | null>(null);
+      const InlineChunkRecovery: React.FC<any> = () => {
         const [retrying, setRetrying] = useState(false);
         const [clearing, setClearing] = useState(false);
-        const [errMsg, setErrMsg] = useState(initialError);
 
-        if (LoadedComp) {
-          return React.createElement(LoadedComp, componentProps);
-        }
-
-        const handleRetry = async () => {
+        const handleReload = () => {
           setRetrying(true);
-          try {
-            clearRetryFlag(storageKey);
-            await clearStaleAssetCachesAndUpdateSW();
-            const res = await importWithBust<T>(importFn, modulePathOrLabel, label, exportName);
-            setLoadedComp(() => res.default);
-          } catch (retryErr: any) {
-            setErrMsg(
-              retryErr instanceof Error
-                ? retryErr.message
-                : String(retryErr || `Failed to load ${label}`)
-            );
-          } finally {
-            setRetrying(false);
-          }
+          window.location.reload();
         };
 
         const handleClearReload = async () => {
@@ -301,7 +296,7 @@ export function lazyWithRetry<T extends ComponentType<any>>(
             'div',
             {
               className:
-                'p-3 m-2 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-left space-y-2',
+                'sm-glass-card p-3 m-2 rounded-xl border border-[var(--color-warning-border)] text-left space-y-2',
             },
             React.createElement(
               'div',
@@ -311,18 +306,9 @@ export function lazyWithRetry<T extends ComponentType<any>>(
                 className: 'text-[var(--color-warning-text)] shrink-0 mt-0.5',
               }),
               React.createElement(
-                'div',
-                { className: 'min-w-0 flex-1' },
-                React.createElement(
-                  'p',
-                  { className: 'text-xs font-bold text-[var(--color-text-primary)] truncate' },
-                  `Failed to load ${label}`
-                ),
-                React.createElement(
-                  'p',
-                  { className: 'text-[11px] text-[var(--color-danger-text)] break-words mt-0.5' },
-                  errMsg
-                )
+                'p',
+                { className: 'text-xs font-semibold text-[var(--color-text-primary)] leading-snug min-w-0 flex-1' },
+                CHUNK_FALLBACK_MESSAGE
               )
             ),
             React.createElement(
@@ -332,26 +318,15 @@ export function lazyWithRetry<T extends ComponentType<any>>(
                 'button',
                 {
                   type: 'button',
-                  onClick: handleRetry,
+                  onClick: handleReload,
                   disabled: retrying || clearing,
-                  className: 'cs-btn-primary !min-h-8 !py-1 !px-3',
+                  className: 'cs-btn-primary !min-h-8 !py-1 !px-3 !text-xs',
                 },
                 React.createElement(RefreshCw, {
                   size: 12,
                   className: retrying ? 'animate-spin' : '',
                 }),
-                retrying ? 'Retrying...' : 'Retry'
-              ),
-              React.createElement(
-                'button',
-                {
-                  type: 'button',
-                  onClick: handleClearReload,
-                  disabled: clearing,
-                  className: 'cs-btn-secondary !min-h-8 !py-1 !px-2.5',
-                },
-                React.createElement(RotateCcw, { size: 12 }),
-                clearing ? 'Clearing...' : 'Refresh App'
+                CHUNK_RETRY_BUTTON_LABEL
               )
             )
           );
@@ -360,62 +335,55 @@ export function lazyWithRetry<T extends ComponentType<any>>(
         return React.createElement(
           'div',
           {
-            className:
-              'min-h-[280px] p-6 sm:p-8 flex flex-col items-center justify-center text-center sm-glass-card rounded-3xl border border-[var(--color-warning-border)] m-2 sm:m-4',
+            className: 'min-h-[240px] p-4 sm:p-6 flex items-center justify-center',
           },
           React.createElement(
             'div',
             {
               className:
-                'w-12 h-12 rounded-2xl bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] flex items-center justify-center mb-3 border border-[var(--color-warning-border)]',
+                'sm-glass-card w-full max-w-sm p-6 rounded-2xl border border-[var(--color-warning-border)] text-center space-y-4',
             },
-            React.createElement(AlertTriangle, { size: 24 })
-          ),
-          React.createElement(
-            'h2',
-            { className: 'text-lg font-bold text-[var(--color-text-primary)] mb-1' },
-            `${label} needs a refresh`
-          ),
-          React.createElement(
-            'p',
-            { className: 'text-sm text-[var(--color-text-secondary)] max-w-md mb-4' },
-            'A newer version of the app may be available, or a cached file is outdated. Click Refresh App to load the latest version.'
-          ),
-          React.createElement(
-            'p',
-            {
-              className:
-                'text-xs font-mono text-[var(--color-text-secondary)] cs-sub-surface px-3 py-1.5 rounded-lg mb-5 max-w-lg break-words',
-            },
-            errMsg
-          ),
-          React.createElement(
-            'div',
-            { className: 'flex flex-wrap items-center justify-center gap-3' },
             React.createElement(
-              'button',
+              'div',
               {
-                type: 'button',
-                onClick: handleClearReload,
-                disabled: clearing || retrying,
-                className: 'cs-btn-primary !px-5 !py-2.5 !text-sm !rounded-xl',
+                className:
+                  'w-11 h-11 mx-auto rounded-xl bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] flex items-center justify-center border border-[var(--color-warning-border)]',
               },
-              React.createElement(RotateCcw, { size: 15 }),
-              clearing ? 'Clearing Cache...' : 'Clear Cache & Reload'
+              React.createElement(AlertTriangle, { size: 22 })
             ),
             React.createElement(
-              'button',
-              {
-                type: 'button',
-                onClick: handleRetry,
-                disabled: retrying || clearing,
-                className: 'cs-btn-secondary !px-4 !py-2.5 !text-sm !rounded-xl',
-              },
-              React.createElement(RefreshCw, {
-                size: 15,
-                className: retrying ? 'animate-spin' : '',
-              }),
-              retrying ? 'Retrying...' : 'Retry'
+              'p',
+              { className: 'text-sm font-semibold text-[var(--color-text-primary)] leading-relaxed' },
+              CHUNK_FALLBACK_MESSAGE
+            ),
+            React.createElement(
+              'div',
+              { className: 'flex flex-wrap items-center justify-center gap-2' },
+              React.createElement(
+                'button',
+                {
+                  type: 'button',
+                  onClick: handleReload,
+                  disabled: retrying || clearing,
+                  className: 'cs-btn-primary !px-4 !py-2 !text-xs !rounded-xl',
+                },
+                React.createElement(RefreshCw, {
+                  size: 14,
+                  className: retrying ? 'animate-spin' : '',
+                }),
+                CHUNK_RETRY_BUTTON_LABEL
+              ),
+              React.createElement(
+                'button',
+                {
+                  type: 'button',
+                  onClick: handleClearReload,
+                  disabled: clearing || retrying,
+                  className: 'cs-btn-secondary !px-3.5 !py-2 !text-xs !rounded-xl',
+                },
+                React.createElement(RotateCcw, { size: 13 }),
+                clearing ? 'ক্যাশ পরিষ্কার হচ্ছে...' : 'ক্যাশ রিফ্রেশ'
+              )
             )
           )
         );
@@ -431,10 +399,10 @@ export function initPreloadErrorRecovery(): void {
 
   window.addEventListener('vite:preloadError', (event: any) => {
     event.preventDefault();
-    const storageKey = `${CHUNK_RETRY_PREFIX}global_preload`;
-    if (!getRetryFlag(storageKey)) {
-      setRetryFlag(storageKey);
-      console.warn('[Auto-Recovery] vite:preloadError caught. Clearing stale caches & reloading...');
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (!isOffline && !getRetryFlag(SESSION_AUTO_RELOAD_KEY)) {
+      setRetryFlag(SESSION_AUTO_RELOAD_KEY);
+      console.warn('[Auto-Recovery] vite:preloadError caught. Clearing stale caches & reloading once...');
       void clearStaleAssetCachesAndUpdateSW().finally(() => {
         try {
           const url = new URL(window.location.href);
@@ -463,52 +431,52 @@ export const ChunkErrorFallback: React.FC<ChunkErrorFallbackProps> = ({ onRetry 
 
   return React.createElement(
     'div',
-    { className: 'flex flex-col items-center justify-center min-h-[50vh] p-6 text-center' },
+    { className: 'flex items-center justify-center min-h-[40vh] p-4' },
     React.createElement(
       'div',
       {
         className:
-          'w-16 h-16 rounded-2xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[var(--color-warning-text)] flex items-center justify-center mb-4',
+          'sm-glass-card w-full max-w-sm p-6 rounded-2xl border border-[var(--color-warning-border)] text-center space-y-4',
       },
-      React.createElement(AlertTriangle, { size: 32 })
-    ),
-    React.createElement(
-      'h3',
-      { className: 'text-xl font-bold text-[var(--color-text-primary)] mb-2' },
-      'New Version Available / Cached Asset Outdated'
-    ),
-    React.createElement(
-      'p',
-      { className: 'text-sm text-[var(--color-text-secondary)] max-w-md mb-6' },
-      'The application was updated on the server. Your browser loaded an older cached script or chunk that is no longer available.'
-    ),
-    React.createElement(
-      'div',
-      { className: 'flex items-center gap-3' },
       React.createElement(
-        'button',
+        'div',
         {
-          type: 'button',
-          onClick: () => {
-            if (onRetry) onRetry();
-            else window.location.reload();
-          },
           className:
-            'sm-btn-press inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-[#0f172b] font-bold text-xs transition-colors cursor-pointer shadow-md',
+            'w-11 h-11 mx-auto rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] text-[var(--color-warning-text)] flex items-center justify-center',
         },
-        React.createElement(RefreshCw, { size: 15 }),
-        'Reload App'
+        React.createElement(AlertTriangle, { size: 22 })
       ),
       React.createElement(
-        'button',
-        {
-          type: 'button',
-          disabled: clearing,
-          onClick: handleClearCacheAndReload,
-          className:
-            'sm-btn-press inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] font-semibold text-xs transition-colors cursor-pointer',
-        },
-        clearing ? 'Clearing...' : 'Clear Cache & Reload'
+        'p',
+        { className: 'text-sm font-semibold text-[var(--color-text-primary)] leading-relaxed' },
+        CHUNK_FALLBACK_MESSAGE
+      ),
+      React.createElement(
+        'div',
+        { className: 'flex flex-wrap items-center justify-center gap-2' },
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () => {
+              if (onRetry) onRetry();
+              else window.location.reload();
+            },
+            className: 'cs-btn-primary !px-4 !py-2 !text-xs !rounded-xl',
+          },
+          React.createElement(RefreshCw, { size: 14 }),
+          CHUNK_RETRY_BUTTON_LABEL
+        ),
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            disabled: clearing,
+            onClick: handleClearCacheAndReload,
+            className: 'cs-btn-secondary !px-3.5 !py-2 !text-xs !rounded-xl',
+          },
+          clearing ? 'ক্যাশ পরিষ্কার হচ্ছে...' : 'ক্যাশ রিফ্রেশ'
+        )
       )
     )
   );

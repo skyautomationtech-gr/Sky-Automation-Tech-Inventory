@@ -17,6 +17,82 @@ function readBuildVersionInfo(): { buildId?: string; version?: string; builtAt?:
   return {};
 }
 
+function createLucideDirectImportPlugin() {
+  const iconExportMap = new Map<string, string>();
+  let initialized = false;
+
+  const ensureLoaded = () => {
+    if (initialized) return;
+    initialized = true;
+    try {
+      const esmDir = path.resolve(__dirname, 'node_modules', 'lucide-react', 'dist', 'esm');
+      const barrelFile = path.join(esmDir, 'lucide-react.js');
+      if (!fs.existsSync(barrelFile)) return;
+      const barrel = fs.readFileSync(barrelFile, 'utf8');
+      for (const m of barrel.matchAll(/export\s+\{([^}]+)\}\s+from\s+['"](\.\/icons\/[^'"]+)['"]/g)) {
+        const target = path.resolve(esmDir, m[2]);
+        for (const part of m[1].split(',')) {
+          const [orig, alias] = part.trim().split(/\s+as\s+/).map((s) => s.trim());
+          if (orig === 'default' && alias) {
+            iconExportMap.set(alias, target);
+          }
+        }
+      }
+    } catch {
+      // Safe fallback: leave barrel imports untouched if lucide-react layout changes
+    }
+  };
+
+  return {
+    name: 'lucide-direct-import',
+    apply: 'build' as const,
+    enforce: 'pre' as const,
+    transform(code: string, id: string) {
+      if (id.includes('node_modules') || !code.includes('lucide-react') || !/\.[jt]sx?$/.test(id)) {
+        return null;
+      }
+      ensureLoaded();
+      if (iconExportMap.size === 0) return null;
+
+      let changed = false;
+      const transformed = code.replace(
+        /import\s*\{([^}]+)\}\s*from\s*['"]lucide-react['"];?/g,
+        (fullMatch, specifiers: string) => {
+          const items = specifiers.split(',').map((s) => s.trim()).filter(Boolean);
+          const directImports: string[] = [];
+          const leftover: string[] = [];
+
+          for (const rawItem of items) {
+            const cleanItem = rawItem.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').trim();
+            if (!cleanItem) continue;
+            if (cleanItem.startsWith('type ')) {
+              leftover.push(cleanItem);
+              continue;
+            }
+            const [orig, alias] = cleanItem.split(/\s+as\s+/).map((s) => s.trim());
+            const localName = alias || orig;
+            const target = iconExportMap.get(orig);
+            if (target) {
+              directImports.push(`import ${localName} from ${JSON.stringify(target)};`);
+            } else {
+              leftover.push(cleanItem);
+            }
+          }
+
+          if (directImports.length === 0) return fullMatch;
+          changed = true;
+          if (leftover.length > 0) {
+            directImports.push(`import { ${leftover.join(', ')} } from 'lucide-react';`);
+          }
+          return directImports.join('\n');
+        }
+      );
+
+      return changed ? { code: transformed, map: null } : null;
+    },
+  };
+}
+
 export default defineConfig(() => {
   const buildVersionInfo = readBuildVersionInfo();
   return {
@@ -24,6 +100,7 @@ export default defineConfig(() => {
       __APP_VERSION_INFO__: JSON.stringify(buildVersionInfo),
     },
     plugins: [
+      createLucideDirectImportPlugin(),
       react(),
       tailwindcss(),
       VitePWA({
@@ -149,6 +226,7 @@ export default defineConfig(() => {
       keepNames: true,
     },
     build: {
+      sourcemap: false,
       chunkSizeWarningLimit: 700,
       reportCompressedSize: false,
       rollupOptions: {

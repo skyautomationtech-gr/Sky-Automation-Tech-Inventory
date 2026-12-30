@@ -53,6 +53,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
+import { registerNativeAuthBackHandler } from '../utils/androidBackButton';
 
 interface SplashAndAuthProps {
   onAuthSuccess: (user: UserProfile) => void;
@@ -197,6 +198,53 @@ export default function SplashAndAuth({
       setShowSplash(false);
     }
   }, [sessionExpiredMessage]);
+
+  useEffect(() => {
+    return registerNativeAuthBackHandler(() => {
+      if (otpSent) {
+        const wasChallengeFlow = Boolean(loginChallenge);
+        setOtpSent(false);
+        setGeneratedOtp('');
+        setLoginChallenge('');
+        setLoginOtpExpiresAt(null);
+        setLoginOtpAttempts(0);
+        setUserEnteredOtp('');
+        setError('');
+        setInfoMessage('');
+        clearOtpProof();
+        if (firebaseAuth.currentUser) {
+          if (!wasChallengeFlow) {
+            void deleteDoc(doc(db, 'liveLoginCodes', tempUserId || firebaseAuth.currentUser.uid)).catch(() => {});
+          }
+          void signOut(firebaseAuth).catch(() => {});
+        }
+        return true;
+      }
+      if (isForgotPassword) {
+        setError('');
+        setInfoMessage('');
+        if (forgotStep > 1) {
+          setForgotStep(1);
+        } else {
+          setIsForgotPassword(false);
+          setForgotStep(1);
+        }
+        return true;
+      }
+      if (!isLogin) {
+        setError('');
+        setInfoMessage('');
+        if (signupStep > 1) {
+          setSignupStep((prev) => Math.max(1, prev - 1));
+        } else {
+          setIsLogin(true);
+          setSignupStep(1);
+        }
+        return true;
+      }
+      return false;
+    });
+  }, [otpSent, loginChallenge, tempUserId, isForgotPassword, forgotStep, isLogin, signupStep]);
 
   // Cooldown timers
   useEffect(() => {

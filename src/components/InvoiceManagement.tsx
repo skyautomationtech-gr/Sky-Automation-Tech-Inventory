@@ -38,6 +38,7 @@ import {
 } from '../utils/subBrands';
 import { AnimatedNumber } from '../design-system';
 import { roundMoney2 } from '../finance/format';
+import { registerNativePrintBackHandler } from '../utils/androidBackButton';
 
 interface InvoiceManagementProps {
   user: UserProfile | null;
@@ -100,6 +101,38 @@ export default function InvoiceManagement({
   // Signature States
   const [isDrawing, setIsDrawing] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const pdfTaskIdRef = useRef(0);
+  const printTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!selectedInvoice) return;
+    return registerNativePrintBackHandler(() => {
+      const hadPendingPrint = printTimerRef.current !== null;
+      if (hadPendingPrint) {
+        window.clearTimeout(printTimerRef.current!);
+        printTimerRef.current = null;
+      }
+      if (isGeneratingPdf || hadPendingPrint) {
+        pdfTaskIdRef.current += 1;
+        setIsGeneratingPdf(false);
+        setLoading(false);
+        setSelectedInvoice(null);
+        return true;
+      }
+      return false;
+    });
+  }, [selectedInvoice, isGeneratingPdf]);
+
+  useEffect(() => {
+    return () => {
+      pdfTaskIdRef.current += 1;
+      if (printTimerRef.current !== null) {
+        window.clearTimeout(printTimerRef.current);
+        printTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Responsive A4 preview scaling (print & PDF stay untouched at real 210mm A4)
   const A4_PREVIEW_WIDTH_PX = 794;
@@ -438,7 +471,11 @@ export default function InvoiceManagement({
   const handlePrint = async () => {
     await ensureBengaliFontLoaded();
     preparePrintSignature();
-    setTimeout(() => {
+    if (printTimerRef.current !== null) {
+      window.clearTimeout(printTimerRef.current);
+    }
+    printTimerRef.current = window.setTimeout(() => {
+      printTimerRef.current = null;
       window.print();
     }, 150);
   };
@@ -447,10 +484,13 @@ export default function InvoiceManagement({
   const downloadPDF = async (invoice: Invoice) => {
     const element = document.getElementById('invoice-print-area');
     if (!element) return;
-    
+    const taskId = ++pdfTaskIdRef.current;
+
     try {
       setLoading(true);
+      setIsGeneratingPdf(true);
       await ensureBengaliFontLoaded();
+      if (pdfTaskIdRef.current !== taskId) return;
       preparePrintSignature();
 
       const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
@@ -458,6 +498,7 @@ export default function InvoiceManagement({
         import('jspdf'),
         new Promise(resolve => setTimeout(resolve, 250)),
       ]);
+      if (pdfTaskIdRef.current !== taskId) return;
 
       const canvas = await html2canvas(element, {
         scale: 2, // 2x scale for crisp print quality
@@ -479,6 +520,7 @@ export default function InvoiceManagement({
           sanitizeClonedDomForHtml2Canvas(clonedDoc, 'invoice-print-area');
         }
       });
+      if (pdfTaskIdRef.current !== taskId) return;
       
       const imgData = canvas.toDataURL('image/jpeg', 0.98);
       const pdf = new jsPDF({
@@ -509,14 +551,19 @@ export default function InvoiceManagement({
           heightLeft -= pdfHeight;
         }
       }
+      if (pdfTaskIdRef.current !== taskId) return;
       
       pdf.save(`${invoice.invoiceNumber}.pdf`);
       setSuccess('PDF generated and downloaded successfully!');
     } catch (err) {
+      if (pdfTaskIdRef.current !== taskId) return;
       console.error('PDF Generation Error:', err);
       setError(`PDF Generation Error: ${err instanceof Error ? err.message : 'Unknown error occurred'}`);
     } finally {
-      setLoading(false);
+      if (pdfTaskIdRef.current === taskId) {
+        setIsGeneratingPdf(false);
+        setLoading(false);
+      }
     }
   };
 
