@@ -9,6 +9,7 @@
         "@capacitor/camera": "^8.2.1",
         "@capacitor/cli": "^8.4.2",
         "@capacitor/core": "^8.4.2",
+        "@fontsource/noto-sans-bengali": "^6.0.0",
         "@tailwindcss/vite": "^4.1.14",
         "@types/express": "^4.17.21",
         "@types/node": "^22.14.0",
@@ -397,6 +398,8 @@
     "@firebase/util": ["@firebase/util@1.15.1", "", { "dependencies": { "tslib": "^2.1.0" } }, "sha512-LUdM4Wg7YM9Pq/49nGYySJA0CSQEKnGffFzWV8+6gXN7mGxn+FL1IqvFbuZUtAQcfZgHYDwCE1wwlK7rB7gl2g=="],
 
     "@firebase/webchannel-wrapper": ["@firebase/webchannel-wrapper@1.0.6", "", {}, "sha512-Vr/Mqu79dMwGRAyGbJ4uN4+BtXB3/mRTdzetD1daWNeG8QaWuzhhbG77GltO5c0yYmYls8i250iX73624GJd7Q=="],
+
+    "@fontsource/noto-sans-bengali": ["@fontsource/noto-sans-bengali@6.0.0", "", {}, "sha512-Q/liNqH6dT9MJTYPT6OZauK2Buh6YIMUuaMJhGC5L89keCGsaLzjTXHjybsXcrArq4qyL36I53CH/Or567Pt9Q=="],
 
     "@grpc/grpc-js": ["@grpc/grpc-js@1.9.16", "", { "dependencies": { "@grpc/proto-loader": "^0.7.8", "@types/node": ">=12.12.47" } }, "sha512-wE4Ut/olIzfKqp631XrG+wbF0v1vWFN4YL9FyXC2LJiG33DsV7PLzURjrCvY/6je2ntdRkeLpPDluzSRGaVltQ=="],
 

@@ -60,12 +60,16 @@ export default defineConfig(() => {
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/__/, /^\/assets\//],
           maximumFileSizeToCacheInBytes: 2 * 1024 * 1024, // 2 MB app-shell cap
-          // Precache ONLY the app shell (index.html, entry CSS/JS); includeAssets & manifest are added automatically by VitePWA
+          // Precache ONLY the app shell + locally bundled offline Bengali fonts; includeAssets & manifest are added automatically by VitePWA
           globPatterns: [
             'index.html',
             'assets/index-*.{js,css}',
             'assets/vendor-react-*.js',
             'assets/vendor-icons-*.js',
+            'assets/bengaliFont-*.js',
+            'assets/bengali-*.css',
+            'assets/latin-*.css',
+            'assets/noto-sans-bengali-*.woff2',
           ],
           globIgnores: [
             '**/vendor-charts-*.js',

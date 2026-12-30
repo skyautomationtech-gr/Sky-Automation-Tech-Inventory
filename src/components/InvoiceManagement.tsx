@@ -27,6 +27,7 @@ import { getRolePermissions, getCachedRolePermissionsSync } from '../firebase/pr
 import { getBrandLogo, getSubBrandCompanyInfo } from '../utils/brandLogos';
 import { getImageUrl } from '../utils/imgUrl';
 import { sanitizeClonedDomForHtml2Canvas } from '../utils/html2canvasColorSanitize';
+import { BENGALI_FONT_FAMILY, ensureBengaliFontLoaded } from '../utils/bengaliFont';
 import {
   formatBrandBadgeMeta,
   getSellingSubBrands,
@@ -160,6 +161,10 @@ export default function InvoiceManagement({
   useEffect(() => {
     fetchData(dateFrom, dateTo);
   }, [dateFrom, dateTo]);
+
+  useEffect(() => {
+    void ensureBengaliFontLoaded();
+  }, []);
 
   const handleLoadMoreInvoices = async () => {
     if (!lastInvoiceDoc || loadingMore) return;
@@ -378,7 +383,8 @@ export default function InvoiceManagement({
     }
   };
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
+    await ensureBengaliFontLoaded();
     preparePrintSignature();
     setTimeout(() => {
       window.print();
@@ -392,6 +398,7 @@ export default function InvoiceManagement({
     
     try {
       setLoading(true);
+      await ensureBengaliFontLoaded();
       preparePrintSignature();
 
       const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
@@ -958,22 +965,21 @@ export default function InvoiceManagement({
                     id="invoice-print-area" 
                     style={{ width: '210mm', minHeight: '297mm', boxSizing: 'border-box' }}
                   >
-                    {/* Embedded fonts and standard A4 print style */}
+                    {/* Locally bundled Noto Sans Bengali + offline A4 print style */}
                     <style dangerouslySetInnerHTML={{__html: `
-                      @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@1,600&family=Dancing+Script:wght@600;700&display=swap');
                       @page {
                         size: A4 portrait;
                         margin: 0;
                       }
                       #invoice-print-area { 
-                        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; 
+                        font-family: ${BENGALI_FONT_FAMILY}; 
                         color: #0f172a;
                         background-color: #ffffff;
                         width: 210mm;
                         min-height: 297mm;
                       }
-                      .cursive-font { font-family: 'Dancing Script', cursive; }
-                      .serif-font { font-family: 'Playfair Display', serif; }
+                      .cursive-font { font-family: 'Segoe Script', 'Brush Script MT', 'Apple Chancery', cursive; }
+                      .serif-font { font-family: Georgia, 'Times New Roman', Times, serif; }
                       @media print {
                         html, body {
                           width: 210mm !important;
