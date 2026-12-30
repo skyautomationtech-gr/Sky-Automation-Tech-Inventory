@@ -40,7 +40,12 @@ import { RebuildStaffCatalogModal } from './RebuildStaffCatalogModal';
 import ProductFormModal from './ProductFormModal';
 import { STAFF_CATALOG_WARNING_EVENT } from '../utils/staffCatalog';
 import PendingProductReviewModal from './PendingProductReviewModal';
+import PendingApprovalsPanel from './PendingApprovalsPanel';
 import DeletionRequestsPanel from './DeletionRequestsPanel';
+import {
+  buildApproveProductPayload,
+  buildRejectProductPayload,
+} from '../utils/pendingApprovals';
 import ProductStockHistoryTab from './ProductStockHistoryTab';
 import ErrorBoundary from './ErrorBoundary';
 import SafeModalPortal from './SafeModalPortal';
@@ -399,6 +404,12 @@ export default function ProductManagement({
   const [rejectModalReason, setRejectModalReason] = useState('');
   const [rejectModalError, setRejectModalError] = useState('');
   const [submittingReject, setSubmittingReject] = useState(false);
+  const [pendingVisibleOrderIds, setPendingVisibleOrderIds] = useState<string[]>([]);
+  const [pendingExternalAction, setPendingExternalAction] = useState<{
+    type: 'approve' | 'reject';
+    product: Product;
+    nonce: number;
+  } | null>(null);
 
   const pendingDuplicateGroups = useMemo(
     () => findDuplicateGroupsInPending(pendingItems),
@@ -1349,6 +1360,38 @@ export default function ProductManagement({
     setIsDrawerOpen(true);
   };
 
+  // Raw single approve helper — preserves exact Firestore write payload & notification,
+  // rethrowing errors so sequential bulk actions can handle partial failures safely.
+  const approvePendingProductRaw = async (product: Product) => {
+    if (!isSuperAdmin) return;
+    const nowTs = Date.now();
+    const payload = buildApproveProductPayload(product, user, nowTs);
+    await updateProduct(product.id, payload);
+
+    const submitterUid = product.submittedBy?.uid || product.createdById;
+    await addNotification({
+      type: 'product_review',
+      title: 'Product Approved',
+      message: `Your product "${product.name}" (SKU: ${product.sku}) was approved by ${user?.name || 'Super Admin'} and published to the catalog.`,
+      targetScreen: 'products',
+      subAction: 'catalog',
+      targetId: product.id,
+      ...(submitterUid ? { targetUserId: submitterUid } : {}),
+      forRoles: ['admin', 'manager', 'staff'],
+    });
+
+    const approvedProd =
+      findProductInLocalCaches(product.id) ||
+      normalizeProduct(product.id, {
+        ...product,
+        ...payload,
+      });
+    applyLocalProductMutation(approvedProd, 'upsert');
+    if (reviewProductId === product.id) {
+      setReviewProductId(null);
+    }
+  };
+
   // Pending Queue Approval & Rejection Logic (preserves Super Admin only approval rules)
   const executeApproveProduct = async (product: Product) => {
     if (!isSuperAdmin) return;
@@ -1356,62 +1399,7 @@ export default function ProductManagement({
     setFormError('');
     setFormSuccess('');
     try {
-      const nowTs = Date.now();
-      const existingHistory: ProductEditHistoryEntry[] = Array.isArray(product.editHistory)
-        ? product.editHistory
-        : [];
-      const approvedEntry: ProductEditHistoryEntry = {
-        id: `eh-${nowTs}-${Math.random().toString(36).slice(2, 6)}`,
-        editedByUid: user?.id || '',
-        editedByName: user?.name || 'Super Admin',
-        editedByRole: user?.role || 'superadmin',
-        editedAt: nowTs,
-        action: 'approved',
-        changes: [],
-      };
-
-      await updateProduct(product.id, {
-        status: 'approved',
-        rejectionReason: '',
-        approvedBy: {
-          uid: user?.id || '',
-          name: user?.name || 'Super Admin',
-          role: user?.role || 'superadmin',
-        },
-        approvedAt: nowTs,
-        editHistory: [...existingHistory, approvedEntry],
-      });
-
-      const submitterUid = product.submittedBy?.uid || product.createdById;
-      await addNotification({
-        type: 'product_review',
-        title: 'Product Approved',
-        message: `Your product "${product.name}" (SKU: ${product.sku}) was approved by ${user?.name || 'Super Admin'} and published to the catalog.`,
-        targetScreen: 'products',
-        subAction: 'catalog',
-        targetId: product.id,
-        ...(submitterUid ? { targetUserId: submitterUid } : {}),
-        forRoles: ['admin', 'manager', 'staff'],
-      });
-
-      const approvedProd =
-        findProductInLocalCaches(product.id) ||
-        normalizeProduct(product.id, {
-          ...product,
-          status: 'approved',
-          rejectionReason: '',
-          approvedBy: {
-            uid: user?.id || '',
-            name: user?.name || 'Super Admin',
-            role: user?.role || 'superadmin',
-          },
-          approvedAt: nowTs,
-          editHistory: [...existingHistory, approvedEntry],
-        });
-      applyLocalProductMutation(approvedProd, 'upsert');
-      if (reviewProductId === product.id) {
-        setReviewProductId(null);
-      }
+      await approvePendingProductRaw(product);
       setFormSuccess(`Approved "${product.name}" and notified submitter.`);
       setTimeout(() => setFormSuccess(''), 3500);
     } catch (err: any) {
@@ -1420,6 +1408,42 @@ export default function ProductManagement({
       setTimeout(() => setFormError(''), 4000);
     } finally {
       setPendingActionLoadingId(null);
+    }
+  };
+
+  // Raw single reject helper — preserves exact Firestore write payload & required reason
+  const rejectPendingProductRaw = async (product: Product, reason: string) => {
+    if (!isSuperAdmin) return;
+    const trimmedReason = reason.trim();
+    if (!trimmedReason) {
+      throw new Error('Rejection reason is required.');
+    }
+    const nowTs = Date.now();
+    const payload = buildRejectProductPayload(product, user, trimmedReason, nowTs);
+    await updateProduct(product.id, payload);
+
+    const submitterUid = product.submittedBy?.uid || product.createdById;
+    await addNotification({
+      type: 'product_review',
+      title: 'Product Rejected',
+      message: `Your product "${product.name}" (SKU: ${product.sku}) was rejected. Reason: ${trimmedReason}`,
+      rejectionReason: trimmedReason,
+      targetScreen: 'products',
+      subAction: 'catalog',
+      targetId: product.id,
+      ...(submitterUid ? { targetUserId: submitterUid } : {}),
+      forRoles: ['admin', 'manager', 'staff'],
+    });
+
+    const rejectedProd =
+      findProductInLocalCaches(product.id) ||
+      normalizeProduct(product.id, {
+        ...product,
+        ...payload,
+      });
+    applyLocalProductMutation(rejectedProd, 'upsert');
+    if (reviewProductId === product.id) {
+      setReviewProductId(null);
     }
   };
 
@@ -1436,72 +1460,11 @@ export default function ProductManagement({
 
   const handleConfirmRejectProduct = async (product: Product, reason: string) => {
     if (!isSuperAdmin) return;
-    const trimmedReason = reason.trim();
-    if (!trimmedReason) {
-      throw new Error('Rejection reason is required.');
-    }
     setPendingActionLoadingId(product.id);
     setFormError('');
     setFormSuccess('');
     try {
-      const nowTs = Date.now();
-      const existingHistory: ProductEditHistoryEntry[] = Array.isArray(product.editHistory)
-        ? product.editHistory
-        : [];
-      const rejectedEntry: ProductEditHistoryEntry = {
-        id: `eh-${nowTs}-${Math.random().toString(36).slice(2, 6)}`,
-        editedByUid: user?.id || '',
-        editedByName: user?.name || 'Super Admin',
-        editedByRole: user?.role || 'superadmin',
-        editedAt: nowTs,
-        action: 'rejected',
-        note: trimmedReason,
-        changes: [],
-      };
-
-      await updateProduct(product.id, {
-        status: 'rejected',
-        rejectionReason: trimmedReason,
-        rejectedBy: {
-          uid: user?.id || '',
-          name: user?.name || 'Super Admin',
-          role: user?.role || 'superadmin',
-        },
-        rejectedAt: nowTs,
-        editHistory: [...existingHistory, rejectedEntry],
-      });
-
-      const submitterUid = product.submittedBy?.uid || product.createdById;
-      await addNotification({
-        type: 'product_review',
-        title: 'Product Rejected',
-        message: `Your product "${product.name}" (SKU: ${product.sku}) was rejected. Reason: ${trimmedReason}`,
-        rejectionReason: trimmedReason,
-        targetScreen: 'products',
-        subAction: 'catalog',
-        targetId: product.id,
-        ...(submitterUid ? { targetUserId: submitterUid } : {}),
-        forRoles: ['admin', 'manager', 'staff'],
-      });
-
-      const rejectedProd =
-        findProductInLocalCaches(product.id) ||
-        normalizeProduct(product.id, {
-          ...product,
-          status: 'rejected',
-          rejectionReason: trimmedReason,
-          rejectedBy: {
-            uid: user?.id || '',
-            name: user?.name || 'Super Admin',
-            role: user?.role || 'superadmin',
-          },
-          rejectedAt: nowTs,
-          editHistory: [...existingHistory, rejectedEntry],
-        });
-      applyLocalProductMutation(rejectedProd, 'upsert');
-      if (reviewProductId === product.id) {
-        setReviewProductId(null);
-      }
+      await rejectPendingProductRaw(product, reason);
       setFormSuccess(`Rejected "${product.name}" and notified submitter.`);
       setTimeout(() => setFormSuccess(''), 3500);
     } catch (err: any) {
@@ -4452,777 +4415,57 @@ export default function ProductManagement({
           </div>
         </div>
       )}
-      {activeSubTab === 'pending' && isSuperAdmin && (() => {
-        const allPendingProducts = [...pendingItems].sort(
-          (a, b) => (b.submittedAt || b.createdAt || 0) - (a.submittedAt || a.createdAt || 0)
-        );
-
-        // Build unique submitters for filter dropdown
-        const submitterOptionsMap = new Map<string, string>();
-        allPendingProducts.forEach((p) => {
-          const key = p.submittedBy?.uid || p.createdById || p.submittedBy?.name || p.createdBy || 'unknown';
-          const label = p.submittedBy?.name || p.createdBy || 'Unknown';
-          if (!submitterOptionsMap.has(key)) {
-            submitterOptionsMap.set(key, label);
+      {activeSubTab === 'pending' && isSuperAdmin && (
+        <PendingApprovalsPanel
+          pendingItems={pendingItems}
+          loading={pendingLoading}
+          loadingMore={pendingLoadingMore}
+          error={pendingError}
+          hasMore={pendingHasMore}
+          lastLoadedAt={pendingLastLoadedAt}
+          reconcileNote={pendingReconcileNote}
+          isSuperAdmin={isSuperAdmin}
+          canViewCost={canViewCost}
+          subBrands={subBrands}
+          companySettings={companySettings}
+          duplicateGroups={pendingDuplicateGroups}
+          duplicateIds={pendingDuplicateIds}
+          showDuplicatesPanel={showDuplicatesPanel}
+          onToggleDuplicatesPanel={(open) =>
+            setShowDuplicatesPanel((prev) => (typeof open === 'boolean' ? open : !prev))
           }
-        });
-        const submitterOptions = Array.from(submitterOptionsMap.entries());
-
-        const searchLower = pendingSearch.trim().toLowerCase();
-        const filteredPendingProducts = allPendingProducts.filter((p) => {
-          const subName = (p.submittedBy?.name || p.createdBy || 'Unknown').toLowerCase();
-          const subKey = p.submittedBy?.uid || p.createdById || p.submittedBy?.name || p.createdBy || 'unknown';
-          const catPath = buildCategoryPathLabel(p).toLowerCase();
-
-          const matchesQuery =
-            !searchLower ||
-            (p.name || '').toLowerCase().includes(searchLower) ||
-            (p.sku || '').toLowerCase().includes(searchLower) ||
-            (p.brand || '').toLowerCase().includes(searchLower) ||
-            catPath.includes(searchLower) ||
-            subName.includes(searchLower);
-
-          const matchesSubBrand =
-            !pendingSubBrandFilter
-              ? true
-              : pendingSubBrandFilter === 'NEEDS_ASSIGNMENT'
-              ? productNeedsBrandAssignment(p, subBrands, companySettings)
-              : pendingSubBrandFilter === 'LEGACY_SAT'
-              ? isLegacySatCode(p.subBrand)
-              : normalizeSubBrandCode(p.subBrand) === normalizeSubBrandCode(pendingSubBrandFilter);
-
-          const matchesSubmitter =
-            !pendingSubmitterFilter || subKey === pendingSubmitterFilter;
-
-          return matchesQuery && matchesSubBrand && matchesSubmitter;
-        });
-
-        const hasActiveFilters = Boolean(
-          pendingSearch.trim() || pendingSubBrandFilter || pendingSubmitterFilter
-        );
-        const hiddenByFilters = Math.max(0, allPendingProducts.length - filteredPendingProducts.length);
-        const approvableFilteredCount = filteredPendingProducts.filter(
-          (p) => !pendingDuplicateIds.has(p.id)
-        ).length;
-        const skippedFilteredDupes = filteredPendingProducts.length - approvableFilteredCount;
-
-        return (
-          <div className="w-full bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border-primary)] shadow-xs overflow-hidden">
-            {/* Queue Header */}
-            <div className="px-5 py-4 border-b border-[var(--color-border-primary)] flex flex-wrap items-center justify-between gap-3 bg-[var(--color-surface-muted)]">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h3 className="text-base font-black text-[var(--color-text-primary)]">
-                    Pending Products Approval Queue
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-[var(--color-warning-text)] border border-amber-500/30 text-xs font-mono font-bold tabular-nums">
-                    {allPendingProducts.length}{pendingHasMore ? '+' : ''} Pending
-                  </span>
-                  {pendingDuplicateGroups.length > 0 && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-rose-500/15 text-[var(--color-danger-text)] border border-rose-500/30 text-xs font-mono font-bold tabular-nums">
-                      {pendingDuplicateGroups.length} Duplicate Group{pendingDuplicateGroups.length > 1 ? 's' : ''}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
-                  Loaded fresh from server{pendingLastLoadedAt ? ` at ${formatShortDateTime(pendingLastLoadedAt)}` : ''}.
-                  {pendingReconcileNote ? ` • ${pendingReconcileNote}` : ''}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowDuplicatesPanel((v) => !v)}
-                  className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    pendingDuplicateGroups.length > 0
-                      ? 'bg-[var(--color-danger-bg)] border-[var(--color-danger-border)] text-[var(--color-danger-text)] hover:bg-[var(--color-danger-bg)]'
-                      : 'bg-[var(--color-surface-card)] border-[var(--color-border-primary)] text-[var(--color-text-primary)] hover:bg-[var(--color-surface-muted)]'
-                  }`}
-                >
-                  <Copy size={13} />
-                  <span>
-                    Find duplicates{pendingDuplicateGroups.length > 0 ? ` (${pendingDuplicateGroups.length})` : ''}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={refreshQueueWithState}
-                  disabled={pendingLoading}
-                  className="px-3 py-2 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] hover:bg-[var(--color-surface-muted)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <RefreshCw size={13} className={pendingLoading ? 'animate-spin' : ''} />
-                  <span>Refresh</span>
-                </button>
-
-                {filteredPendingProducts.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={pendingLoading || Boolean(pendingActionLoadingId)}
-                    onClick={() => handleApproveAllPending(filteredPendingProducts)}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50 transition-colors"
-                    title={
-                      skippedFilteredDupes > 0
-                        ? `Skips ${skippedFilteredDupes} duplicate-flagged product(s)`
-                        : undefined
-                    }
-                  >
-                    <Check size={13} />
-                    <span>
-                      Approve All ({approvableFilteredCount})
-                      {skippedFilteredDupes > 0 ? ` · ${skippedFilteredDupes} dup skipped` : ''}
-                    </span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Active Filter Visibility Banner (never silently hide pending docs) */}
-            {hasActiveFilters && (
-              <div className="px-5 py-2.5 bg-[var(--color-warning-bg)] border-b border-[var(--color-warning-border)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-warning-text)] font-semibold">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle size={14} className="shrink-0 text-amber-500" />
-                  <span>
-                    Filter active: showing {filteredPendingProducts.length} of {allPendingProducts.length} loaded pending products
-                    {hiddenByFilters > 0 ? ` (${hiddenByFilters} hidden by active filters)` : ''}.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPendingSearch('');
-                    setPendingSubBrandFilter('');
-                    setPendingSubmitterFilter('');
-                  }}
-                  className="text-xs font-bold underline cursor-pointer"
-                >
-                  Show all loaded
-                </button>
-              </div>
-            )}
-
-            {/* Duplicate Cleanup Tool Panel (Super Admin only, 0 extra reads) */}
-            {showDuplicatesPanel && (
-              <div className="px-5 py-4 bg-[var(--color-danger-bg)] border-b border-[var(--color-danger-border)] space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h4 className="text-sm font-black text-[var(--color-text-primary)] flex items-center gap-2">
-                      <Copy size={15} className="text-rose-500" />
-                      <span>Duplicate Detection (Loaded List — 0 extra reads)</span>
-                    </h4>
-                    <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">
-                      Groups pending items sharing the same SKU, barcode, or normalized name + brand + category.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowDuplicatesPanel(false)}
-                    className="p-1.5 rounded-lg hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-muted)] cursor-pointer"
-                    aria-label="Close duplicate panel"
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
-
-                {pendingDuplicateGroups.length === 0 ? (
-                  <div className="p-4 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-success-border)] text-xs font-semibold text-[var(--color-success-text)] flex items-center gap-2">
-                    <CheckCircle2 size={15} />
-                    <span>No duplicates found among the {allPendingProducts.length} loaded pending products.</span>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {pendingDuplicateGroups.map((group) => {
-                      const selectedKeepId = dupSelectedKeepByGroup[group.groupKey] || group.newestId;
-                      const isGroupDeleting = dupDeletingGroupKey === group.groupKey;
-                      const reasonLabels = group.reasons
-                        .map((r) =>
-                          r === 'sku' ? 'Same SKU' : r === 'barcode' ? 'Same Barcode' : 'Same Name+Brand+Category'
-                        )
-                        .join(' · ');
-
-                      return (
-                        <div
-                          key={group.groupKey}
-                          className="rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-danger-border)] p-4 space-y-3"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="px-2 py-0.5 rounded bg-rose-500/15 text-[var(--color-danger-text)] text-[11px] font-bold">
-                                {group.products.length} items · {reasonLabels}
-                              </span>
-                              <span className="text-[11px] font-mono text-[var(--color-text-muted)]">
-                                {group.matchValues.join(', ')}
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={isGroupDeleting}
-                                onClick={() => handleCleanupDuplicateGroup(group, 'newest')}
-                                className="px-2.5 py-1.5 rounded-lg bg-gold-500 dark:bg-[var(--color-surface-muted)] text-dark-bg text-[11px] font-bold cursor-pointer disabled:opacity-50"
-                              >
-                                Keep newest
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isGroupDeleting}
-                                onClick={() => handleCleanupDuplicateGroup(group, 'oldest')}
-                                className="px-2.5 py-1.5 rounded-lg bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] text-[11px] font-bold cursor-pointer disabled:opacity-50"
-                              >
-                                Keep oldest
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isGroupDeleting}
-                                onClick={() => handleCleanupDuplicateGroup(group, 'selected')}
-                                className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
-                              >
-                                {isGroupDeleting && <Loader2 size={12} className="animate-spin" />}
-                                <span>Keep selected, delete the rest</span>
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                            {group.products.map((p) => {
-                              const isKeep = p.id === selectedKeepId;
-                              const isNewest = p.id === group.newestId;
-                              const isOldest = p.id === group.oldestId;
-                              const submitter = p.submittedBy?.name || p.createdBy || 'Unknown';
-                              const totalQty = getActiveVariants(p).reduce(
-                                (s, v) => s + (Number(v.stock) || 0),
-                                0
-                              );
-                              return (
-                                <label
-                                  key={p.id}
-                                  className={`flex flex-col gap-2 p-3 rounded-xl border cursor-pointer transition-colors ${
-                                    isKeep
-                                      ? 'border-emerald-500 bg-[var(--color-success-bg)]'
-                                      : 'border-[var(--color-border-primary)] bg-[var(--color-surface-muted)]'
-                                  }`}
-                                >
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div className="flex items-center gap-2">
-                                      <input
-                                        type="radio"
-                                        name={`keep-${group.groupKey}`}
-                                        checked={isKeep}
-                                        onChange={() =>
-                                          setDupSelectedKeepByGroup((prev) => ({
-                                            ...prev,
-                                            [group.groupKey]: p.id,
-                                          }))
-                                        }
-                                        className="accent-emerald-600"
-                                      />
-                                      <span className="text-[11px] font-bold text-[var(--color-text-primary)]">
-                                        {isKeep ? 'Keep this' : 'Delete'}
-                                      </span>
-                                    </div>
-                                    <div className="flex items-center gap-1">
-                                      {isNewest && (
-                                        <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-[var(--color-info-text)] text-[10px] font-bold">
-                                          Newest
-                                        </span>
-                                      )}
-                                      {isOldest && !isNewest && (
-                                        <span className="px-1.5 py-0.5 rounded bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] text-[10px] font-bold">
-                                          Oldest
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                  <div className="flex items-start gap-2.5">
-                                    <ProductThumbnail
-                                      product={p}
-                                      className="w-10 h-10 object-cover rounded-lg border border-[var(--color-border-primary)] shrink-0"
-                                      fallbackClassName="w-10 h-10 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)] shrink-0"
-                                    />
-                                    <div className="min-w-0 text-xs">
-                                      <p className="font-bold text-[var(--color-text-primary)] truncate">{p.name}</p>
-                                      <p className="font-mono text-[11px] text-[var(--color-text-muted)] truncate">
-                                        SKU: {p.sku || '—'} · Stock: {totalQty}
-                                      </p>
-                                      {p.barcodeValue && (
-                                        <p className="font-mono text-[10px] text-[var(--color-text-muted)] truncate">
-                                          BC: {p.barcodeValue}
-                                        </p>
-                                      )}
-                                    </div>
-                                  </div>
-                                  <div className="text-[11px] text-[var(--color-text-muted)] border-t border-[var(--color-border-primary)] pt-1.5 space-y-0.5">
-                                    <p>Submitted by: <strong className="text-[var(--color-text-primary)]">{submitter}</strong></p>
-                                    <p className="font-mono">At: {formatShortDateTime(p.submittedAt || p.createdAt)}</p>
-                                    <p className="font-mono text-[10px] text-[var(--color-text-muted)] truncate">ID: {p.id}</p>
-                                  </div>
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Search & Filters Row */}
-            <div className="px-5 py-3.5 border-b border-[var(--color-border-primary)] bg-[var(--color-surface-card)] grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-              <div className="md:col-span-6 relative">
-                <Search
-                  size={15}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]"
-                />
-                <input
-                  type="text"
-                  value={pendingSearch}
-                  onChange={(e) => setPendingSearch(e.target.value)}
-                  placeholder="Search by product name, SKU, category, brand, or submitter..."
-                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-amber-400/30"
-                />
-              </div>
-
-              <div className="md:col-span-3">
-                <select
-                  value={pendingSubBrandFilter}
-                  onChange={(e) => setPendingSubBrandFilter(e.target.value)}
-                  aria-label="Filter by Sub-Brand"
-                  className="w-full px-3 py-2 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] text-sm text-[var(--color-text-primary)] font-semibold cursor-pointer"
-                >
-                  <option value="">All Selling Sub-Brands</option>
-                  {allSellingSubBrands.map((sb) => (
-                    <option key={sb.shortCode} value={sb.shortCode}>
-                      {sb.shortCode} — {sb.name}
-                    </option>
-                  ))}
-                  <option value="NEEDS_ASSIGNMENT">Needs Brand Assignment</option>
-                  <option value="LEGACY_SAT">Legacy (SAT)</option>
-                </select>
-              </div>
-
-              <div className="md:col-span-3 flex items-center gap-2">
-                <select
-                  value={pendingSubmitterFilter}
-                  onChange={(e) => setPendingSubmitterFilter(e.target.value)}
-                  aria-label="Filter by Submitter"
-                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] text-sm text-[var(--color-text-primary)] font-semibold cursor-pointer"
-                >
-                  <option value="">Submitted by: Everyone</option>
-                  {submitterOptions.map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPendingSearch('');
-                      setPendingSubBrandFilter('');
-                      setPendingSubmitterFilter('');
-                    }}
-                    className="px-2.5 py-2 rounded-xl bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] text-xs font-bold cursor-pointer shrink-0"
-                    title="Reset filters"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Body States: Error / Skeleton / Empty / Full-Width Table */}
-            {pendingError ? (
-              <div className="p-8 flex flex-col items-center justify-center text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-rose-500/15 text-rose-500 flex items-center justify-center border border-rose-500/25">
-                  <AlertCircle size={22} />
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-[var(--color-text-primary)]">
-                    Unable to Load Pending Queue
-                  </p>
-                  <p className="text-xs text-[var(--color-text-muted)] mt-1">
-                    {pendingError}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={refreshQueueWithState}
-                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <RefreshCw size={13} />
-                  <span>Retry</span>
-                </button>
-              </div>
-            ) : pendingLoading && allPendingProducts.length === 0 ? (
-              <div className="p-5 space-y-3" aria-busy="true" aria-label="Loading pending products">
-                {[0, 1, 2, 3].map((idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center gap-4 p-3 rounded-xl bg-[var(--color-surface-muted)] animate-pulse"
-                  >
-                    <div className="w-11 h-11 rounded-xl bg-[var(--color-surface-card-hover)] shrink-0" />
-                    <div className="flex-1 grid grid-cols-4 gap-3">
-                      <div className="h-4 rounded bg-[var(--color-surface-card-hover)]" />
-                      <div className="h-4 rounded bg-[var(--color-surface-card-hover)]" />
-                      <div className="h-4 rounded bg-[var(--color-surface-card-hover)]" />
-                      <div className="h-4 rounded bg-[var(--color-surface-card-hover)]" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : allPendingProducts.length === 0 ? (
-              <div className="py-16 px-6 text-center flex flex-col items-center justify-center space-y-3">
-                <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 text-[var(--color-success-text)] border border-emerald-500/20 flex items-center justify-center">
-                  <Inbox size={26} />
-                </div>
-                <div>
-                  <p className="text-sm font-black text-[var(--color-text-primary)]">
-                    No products waiting for approval
-                  </p>
-                  <p className="text-xs text-[var(--color-text-muted)] mt-1">
-                    New or edited items submitted by Staff & Admin operators will appear here.
-                  </p>
-                </div>
-              </div>
-            ) : filteredPendingProducts.length === 0 ? (
-              <div className="py-12 px-6 text-center flex flex-col items-center justify-center space-y-3">
-                <p className="text-sm font-bold text-[var(--color-text-primary)]">
-                  No pending products match your current search or filters.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPendingSearch('');
-                    setPendingSubBrandFilter('');
-                    setPendingSubmitterFilter('');
-                  }}
-                  className="px-3.5 py-1.5 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-xs font-bold text-[var(--color-text-primary)] cursor-pointer"
-                >
-                  Clear Filters
-                </button>
-              </div>
-            ) : (
-              <>
-                {/* Full-Width Desktop / Laptop Table */}
-                <div className="hidden md:block w-full overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-sm">
-                    <thead>
-                      <tr className="bg-[var(--color-surface-muted)] border-b border-[var(--color-border-primary)] text-[11px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
-                        <th className="py-3.5 px-4 font-bold">Image</th>
-                        <th className="py-3.5 px-3 font-bold">Product Name & SKU</th>
-                        <th className="py-3.5 px-3 font-bold text-center">Sub-Brand</th>
-                        <th className="py-3.5 px-3 font-bold">Category / Brand</th>
-                        {canViewCost && (
-                          <th className="py-3.5 px-3 font-bold text-right">Purchase Price</th>
-                        )}
-                        <th className="py-3.5 px-3 font-bold text-right">Selling Price</th>
-                        <th className="py-3.5 px-3 font-bold text-right">Total Stock</th>
-                        <th className="py-3.5 px-3 font-bold">Submitted by</th>
-                        <th className="py-3.5 px-3 font-bold">Submitted at</th>
-                        <th className="py-3.5 px-4 font-bold text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--color-border-subtle)] text-[var(--color-text-primary)]">
-                      {filteredPendingProducts.map((product) => {
-                        const totalQty = getActiveVariants(product).reduce(
-                          (s, v) => s + (Number(v.stock) || 0),
-                          0
-                        );
-                        const sellRange = getProductSellingPriceRange(product);
-                        const costRange = getProductCostPriceRange(product);
-                        const submitterName =
-                          product.submittedBy?.name || product.createdBy || 'Unknown';
-                        const submitterRole = product.submittedBy?.role || 'operator';
-                        const submittedAt = product.submittedAt || product.createdAt;
-                        const isBusy = pendingActionLoadingId === product.id;
-                        const isDup = pendingDuplicateIds.has(product.id);
-
-                        return (
-                          <tr
-                            key={product.id}
-                            onClick={() => setReviewProductId(product.id)}
-                            className={`transition-colors cursor-pointer group ${
-                              isDup
-                                ? 'bg-[var(--color-danger-bg)] hover:bg-[var(--color-danger-bg)]'
-                                : 'hover:bg-[var(--color-warning-bg)]'
-                            }`}
-                          >
-                            <td className="py-3 px-4">
-                              <ProductThumbnail
-                                product={product}
-                                showCountBadge
-                                className="w-11 h-11 object-cover rounded-xl border border-[var(--color-border-primary)]"
-                                fallbackClassName="w-11 h-11 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]"
-                              />
-                            </td>
-                            <td className="py-3 px-3 min-w-[210px] max-w-[300px]">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <p className="font-bold text-[var(--color-text-primary)] leading-snug group-hover:text-[var(--color-warning-text)] dark:group-hover:text-amber-400 transition-colors">
-                                  {product.name}
-                                </p>
-                                {isDup && (
-                                  <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-[var(--color-danger-text)] border border-rose-500/30 text-[10px] font-bold uppercase">
-                                    Duplicate
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                                <span className="text-[11px] font-mono font-semibold text-[var(--color-text-muted)]">
-                                  {product.sku}
-                                </span>
-                                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]">
-                                  {getActiveVariants(product).length} var
-                                </span>
-                              </div>
-                            </td>
-                            <td className="py-3 px-3 text-center">
-                              {renderSubBrandBadge(product.subBrand)}
-                            </td>
-                            <td className="py-3 px-3 min-w-[160px] max-w-[240px]">
-                              <p
-                                className="text-xs font-semibold text-[var(--color-text-primary)] truncate"
-                                title={buildCategoryPathLabel(product)}
-                              >
-                                {buildCategoryPathLabel(product)}
-                              </p>
-                              <p className="text-[11px] text-[var(--color-text-muted)] truncate mt-0.5">
-                                {product.brand || 'Generic'}
-                              </p>
-                            </td>
-                            {canViewCost && (
-                              <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-[var(--color-text-primary)] whitespace-nowrap">
-                                {formatPriceRange(costRange)}
-                              </td>
-                            )}
-                            <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-[var(--color-text-primary)] whitespace-nowrap">
-                              {formatPriceRange(sellRange)}
-                            </td>
-                            <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-[var(--color-text-primary)] whitespace-nowrap">
-                              {totalQty} pcs
-                            </td>
-                            <td className="py-3 px-3 min-w-[140px]">
-                              <div className="flex items-center gap-2">
-                                <span className="w-7 h-7 rounded-lg bg-gold-500/20 text-[var(--color-warning-text)] border border-amber-400/30 flex items-center justify-center text-[10px] font-black shrink-0">
-                                  <User size={13} />
-                                </span>
-                                <div className="min-w-0">
-                                  <p className="text-xs font-bold text-[var(--color-text-primary)] truncate">
-                                    {submitterName}
-                                  </p>
-                                  <p className="text-[10px] font-mono uppercase text-[var(--color-text-muted)]">
-                                    {submitterRole}
-                                  </p>
-                                </div>
-                              </div>
-                            </td>
-                            <td className="py-3 px-3 text-xs font-mono text-[var(--color-text-muted)] whitespace-nowrap">
-                              {formatShortDateTime(submittedAt)}
-                            </td>
-                            <td
-                              className="py-3 px-4 text-right whitespace-nowrap"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => setReviewProductId(product.id)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-gold-500 hover:bg-[var(--color-app-gold-hover)] dark:bg-[var(--color-surface-muted)] dark:hover:bg-[var(--color-surface-card)] text-dark-bg text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                >
-                                  <Eye size={13} />
-                                  <span>Review</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => openEditDrawer(product, true)}
-                                  title="Edit pending product"
-                                  className="p-1.5 rounded-lg bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] cursor-pointer disabled:opacity-50"
-                                >
-                                  <Edit3 size={13} />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => handleRequestApproveProduct(product)}
-                                  title="Approve product"
-                                  className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                >
-                                  {isBusy ? (
-                                    <Loader2 size={13} className="animate-spin" />
-                                  ) : (
-                                    <Check size={13} />
-                                  )}
-                                  <span>Approve</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => {
-                                    setRejectModalProduct(product);
-                                    setRejectModalReason('');
-                                    setRejectModalError('');
-                                  }}
-                                  title="Reject product"
-                                  className="px-2.5 py-1.5 rounded-lg bg-[var(--color-danger-bg)] hover:bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                >
-                                  <X size={13} />
-                                  <span>Reject</span>
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Mobile Compact Card List */}
-                <div className="md:hidden divide-y divide-[var(--color-border-subtle)]">
-                  {filteredPendingProducts.map((product) => {
-                    const totalQty = getActiveVariants(product).reduce(
-                      (s, v) => s + (Number(v.stock) || 0),
-                      0
-                    );
-                    const sellRange = getProductSellingPriceRange(product);
-                    const costRange = getProductCostPriceRange(product);
-                    const submitterName =
-                      product.submittedBy?.name || product.createdBy || 'Unknown';
-                    const submittedAt = product.submittedAt || product.createdAt;
-                    const isBusy = pendingActionLoadingId === product.id;
-
-                    return (
-                      <div
-                        key={product.id}
-                        onClick={() => setReviewProductId(product.id)}
-                        className="p-4 space-y-3 hover:bg-[var(--color-surface-muted)] cursor-pointer"
-                      >
-                        <div className="flex items-start gap-3">
-                          <ProductThumbnail
-                            product={product}
-                            showCountBadge
-                            className="w-12 h-12 object-cover rounded-xl border border-[var(--color-border-primary)]"
-                            fallbackClassName="w-12 h-12 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]"
-                          />
-                          <div className="flex-1 min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              {renderSubBrandBadge(product.subBrand)}
-                              <span className="text-[11px] font-mono text-[var(--color-text-muted)] truncate">
-                                {product.sku}
-                              </span>
-                              {pendingDuplicateIds.has(product.id) && (
-                                <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-[var(--color-danger-text)] border border-rose-500/30 text-[10px] font-bold uppercase">
-                                  Duplicate
-                                </span>
-                              )}
-                            </div>
-                            <h4 className="text-sm font-bold text-[var(--color-text-primary)] mt-0.5">
-                              {product.name}
-                            </h4>
-                            <p className="text-xs text-[var(--color-text-muted)] truncate">
-                              {buildCategoryPathLabel(product)} • {product.brand}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-3 gap-2 text-xs bg-[var(--color-surface-muted)] p-2.5 rounded-xl">
-                          {canViewCost && (
-                            <div>
-                              <span className="text-[10px] text-[var(--color-text-muted)] block">Cost</span>
-                              <span className="font-mono font-bold">
-                                {formatPriceRange(costRange)}
-                              </span>
-                            </div>
-                          )}
-                          <div>
-                            <span className="text-[10px] text-[var(--color-text-muted)] block">Selling</span>
-                            <span className="font-mono font-bold">
-                              {formatPriceRange(sellRange)}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-[10px] text-[var(--color-text-muted)] block">Stock</span>
-                            <span className="font-mono font-bold">{totalQty} pcs</span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between text-[11px] text-[var(--color-text-muted)]">
-                          <span>By {submitterName}</span>
-                          <span className="font-mono">{formatShortDateTime(submittedAt)}</span>
-                        </div>
-
-                        <div
-                          className="grid grid-cols-4 gap-1.5"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setReviewProductId(product.id)}
-                            className="py-2 rounded-lg bg-gold-500 dark:bg-[var(--color-surface-muted)] text-dark-bg text-xs font-bold cursor-pointer"
-                          >
-                            Review
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openEditDrawer(product, true)}
-                            className="py-2 rounded-lg bg-[var(--color-surface-muted)] text-[var(--color-text-primary)] text-xs font-bold cursor-pointer"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleRequestApproveProduct(product)}
-                            className="py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                          >
-                            Approve
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => {
-                              setRejectModalProduct(product);
-                              setRejectModalReason('');
-                              setRejectModalError('');
-                            }}
-                            className="py-2 rounded-lg bg-rose-600 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                          >
-                            Reject
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Cursor Pagination Footer (100 docs/page from server) */}
-                {pendingHasMore && (
-                  <div className="px-5 py-3.5 border-t border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs text-[var(--color-text-muted)]">
-                      Showing {allPendingProducts.length} pending products from server. More exist.
-                    </p>
-                    <button
-                      type="button"
-                      disabled={pendingLoadingMore}
-                      onClick={() => void loadPendingFresh(true)}
-                      className="px-4 py-2 rounded-xl bg-gold-500 dark:bg-[var(--color-surface-muted)] text-dark-bg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      {pendingLoadingMore && <Loader2 size={13} className="animate-spin" />}
-                      <span>{pendingLoadingMore ? 'Loading more...' : 'Load more'}</span>
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        );
-      })()}
+          dupSelectedKeepByGroup={dupSelectedKeepByGroup}
+          onSelectKeepDuplicate={(groupKey, productId) =>
+            setDupSelectedKeepByGroup((prev) => ({
+              ...prev,
+              [groupKey]: productId,
+            }))
+          }
+          dupDeletingGroupKey={dupDeletingGroupKey}
+          onCleanupDuplicateGroup={handleCleanupDuplicateGroup}
+          renderSubBrandBadge={renderSubBrandBadge}
+          onRefresh={refreshQueueWithState}
+          onLoadMore={() => loadPendingFresh(true)}
+          onReview={(prod) => setReviewProductId(prod.id)}
+          onEdit={(prod) => openEditDrawer(prod, true)}
+          onApproveOneRaw={approvePendingProductRaw}
+          onRejectOneRaw={rejectPendingProductRaw}
+          onVisibleOrderChange={setPendingVisibleOrderIds}
+          externalActionRequest={pendingExternalAction}
+          onClearExternalAction={() => setPendingExternalAction(null)}
+          onNotify={(kind, message) => {
+            if (kind === 'success') {
+              setFormError('');
+              setFormSuccess(message);
+              setTimeout(() => setFormSuccess(''), 4500);
+            } else {
+              setFormSuccess('');
+              setFormError(message);
+              setTimeout(() => setFormError(''), 5500);
+            }
+          }}
+        />
+      )}
 
       {/* SUB TAB: OUT OF STOCK */}
       {activeSubTab === 'out_of_stock' && (
@@ -5500,32 +4743,66 @@ export default function ProductManagement({
       )}
 
       {/* FULL-SCREEN PENDING PRODUCT REVIEW MODAL & IMAGE LIGHTBOX */}
-      <PendingProductReviewModal
-        product={reviewProduct}
-        isOpen={Boolean(reviewProduct)}
-        isStaff={isStaff}
-        user={user}
-        rolePermissions={rolePermissions}
-        canApprove={isSuperAdmin}
-        canEdit={Boolean(
-          reviewProduct &&
-            (isSuperAdmin ||
-              (reviewProduct.status === 'pending_review' &&
-                ((reviewProduct.submittedBy?.uid &&
-                  reviewProduct.submittedBy.uid === user?.id) ||
-                  (reviewProduct.createdById &&
-                    reviewProduct.createdById === user?.id))))
-        )}
-        actionLoading={Boolean(
-          reviewProduct && pendingActionLoadingId === reviewProduct.id
-        )}
-        subBrands={subBrands}
-        companySettings={companySettings}
-        onClose={() => setReviewProductId(null)}
-        onEdit={(prod) => openEditDrawer(prod, true)}
-        onRequestApprove={(prod) => handleRequestApproveProduct(prod)}
-        onConfirmReject={handleConfirmRejectProduct}
-      />
+      {(() => {
+        const orderedIds =
+          pendingVisibleOrderIds.length > 0
+            ? pendingVisibleOrderIds.filter((id) => pendingItems.some((p) => p.id === id))
+            : pendingItems.map((p) => p.id);
+        const curIdx = reviewProduct ? orderedIds.indexOf(reviewProduct.id) : -1;
+        const canNavQueue = Boolean(reviewProduct && reviewProduct.status === 'pending_review' && curIdx !== -1 && orderedIds.length > 1);
+
+        return (
+          <PendingProductReviewModal
+            product={reviewProduct}
+            isOpen={Boolean(reviewProduct)}
+            isStaff={isStaff}
+            user={user}
+            rolePermissions={rolePermissions}
+            canApprove={isSuperAdmin}
+            canEdit={Boolean(
+              reviewProduct &&
+                (isSuperAdmin ||
+                  (reviewProduct.status === 'pending_review' &&
+                    ((reviewProduct.submittedBy?.uid &&
+                      reviewProduct.submittedBy.uid === user?.id) ||
+                      (reviewProduct.createdById &&
+                        reviewProduct.createdById === user?.id))))
+            )}
+            actionLoading={Boolean(
+              reviewProduct && pendingActionLoadingId === reviewProduct.id
+            )}
+            subBrands={subBrands}
+            companySettings={companySettings}
+            isDuplicate={Boolean(reviewProduct && pendingDuplicateIds.has(reviewProduct.id))}
+            queueIndex={canNavQueue ? curIdx : undefined}
+            queueTotal={canNavQueue ? orderedIds.length : undefined}
+            hasPrev={canNavQueue && curIdx > 0}
+            hasNext={canNavQueue && curIdx < orderedIds.length - 1}
+            onNavigatePrev={() => {
+              if (curIdx > 0) setReviewProductId(orderedIds[curIdx - 1]);
+            }}
+            onNavigateNext={() => {
+              if (curIdx >= 0 && curIdx < orderedIds.length - 1) {
+                setReviewProductId(orderedIds[curIdx + 1]);
+              }
+            }}
+            onClose={() => setReviewProductId(null)}
+            onEdit={(prod) => openEditDrawer(prod, true)}
+            onRequestApprove={(prod) => {
+              if (activeSubTab === 'pending' && isSuperAdmin) {
+                setPendingExternalAction({
+                  type: 'approve',
+                  product: prod,
+                  nonce: Date.now(),
+                });
+              } else {
+                handleRequestApproveProduct(prod);
+              }
+            }}
+            onConfirmReject={handleConfirmRejectProduct}
+          />
+        );
+      })()}
 
       {/* ADMIN "SET VARIANT PRICES" QUICK MODAL */}
       {priceEditorProduct && isAdminOrOwner && (

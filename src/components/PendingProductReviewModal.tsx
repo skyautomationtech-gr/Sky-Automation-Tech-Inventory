@@ -26,7 +26,11 @@ import {
 } from 'lucide-react';
 import Barcode from './Barcode';
 import ErrorBoundary from './ErrorBoundary';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { registerModalEscape, useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import {
+  evaluatePendingProductChecks,
+  getPendingAgeInfo,
+} from '../utils/pendingApprovals';
 import {
   CompanySettings,
   Product,
@@ -70,6 +74,13 @@ interface PendingProductReviewModalProps {
   onEdit: (product: Product) => void;
   onRequestApprove: (product: Product) => void;
   onConfirmReject: (product: Product, reason: string) => Promise<void> | void;
+  isDuplicate?: boolean;
+  queueIndex?: number;
+  queueTotal?: number;
+  hasPrev?: boolean;
+  hasNext?: boolean;
+  onNavigatePrev?: () => void;
+  onNavigateNext?: () => void;
 }
 
 function formatDateTime(ts?: number): string {
@@ -106,6 +117,13 @@ export default function PendingProductReviewModal({
   onEdit,
   onRequestApprove,
   onConfirmReject,
+  isDuplicate = false,
+  queueIndex,
+  queueTotal,
+  hasPrev = false,
+  hasNext = false,
+  onNavigatePrev,
+  onNavigateNext,
 }: PendingProductReviewModalProps) {
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [brokenImages, setBrokenImages] = useState<Record<number, boolean>>({});
@@ -201,6 +219,37 @@ export default function PendingProductReviewModal({
     onClose,
   ]);
 
+  // Register with shared Android Back / Escape LIFO stack
+  useEffect(() => {
+    if (!isOpen || !product) return;
+    const unregister = registerModalEscape(
+      () => {
+        if (isRejectDialogOpen) {
+          if (!submittingReject) setIsRejectDialogOpen(false);
+          return;
+        }
+        if (isLightboxOpen) {
+          setIsLightboxOpen(false);
+          setLightboxZoom(1);
+          return;
+        }
+        if (!actionLoading) {
+          onClose();
+        }
+      },
+      () => {
+        if (typeof document !== 'undefined') {
+          const higherModal = document.querySelector(
+            '[data-product-form-modal="true"], [data-confirm-dialog="true"]'
+          );
+          if (higherModal) return false;
+        }
+        return !(submittingReject || actionLoading);
+      }
+    );
+    return unregister;
+  }, [isOpen, product?.id, isRejectDialogOpen, isLightboxOpen, submittingReject, actionLoading, onClose]);
+
   useBodyScrollLock(Boolean(isOpen && product));
 
   if (!isOpen || !product || typeof document === 'undefined') return null;
@@ -221,6 +270,9 @@ export default function PendingProductReviewModal({
   const costPrice = costRange.min;
   const profit = sellingPrice - costPrice;
   const marginPct = sellingPrice > 0 ? Math.round((profit / sellingPrice) * 100) : 0;
+  const checklistItems = evaluatePendingProductChecks(product, isDuplicate);
+  const warningCount = checklistItems.filter((c) => c.severity !== 'pass').length;
+  const ageInfo = getPendingAgeInfo(product);
 
   const historyList = Array.isArray(product.editHistory)
     ? [...product.editHistory].sort((a, b) => (b.editedAt || 0) - (a.editedAt || 0))
@@ -311,6 +363,20 @@ export default function PendingProductReviewModal({
               <span className="text-xs font-mono text-[var(--color-text-muted)] truncate">
                 SKU: {product.sku}
               </span>
+              {product.status === 'pending_review' && (
+                <span
+                  className={`text-[11px] font-semibold inline-flex items-center gap-1 tabular-nums ${
+                    ageInfo.severity === 'danger'
+                      ? 'text-[var(--color-danger-text)]'
+                      : ageInfo.severity === 'amber'
+                      ? 'text-[var(--color-warning-text)]'
+                      : 'text-[var(--color-text-muted)]'
+                  }`}
+                >
+                  <Clock size={11} />
+                  {ageInfo.label}
+                </span>
+              )}
             </div>
             <h1 className="text-base sm:text-lg font-black text-[var(--color-text-primary)] truncate mt-0.5">
               {product.name}
@@ -318,16 +384,46 @@ export default function PendingProductReviewModal({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={actionLoading}
-          title="Close Review (Esc)"
-          aria-label="Close Review"
-          className="p-2 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer shrink-0 sm-btn-press"
-        >
-          <X size={20} />
-        </button>
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {typeof queueTotal === 'number' && queueTotal > 1 && typeof queueIndex === 'number' && queueIndex >= 0 && (
+            <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] p-0.5">
+              <button
+                type="button"
+                disabled={!hasPrev || actionLoading}
+                onClick={onNavigatePrev}
+                title="আগের অপেক্ষমাণ পণ্য"
+                aria-label="Previous pending product"
+                className="p-1.5 rounded-lg text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <span className="text-[11px] font-mono font-bold tabular-nums px-1.5 text-[var(--color-text-secondary)]">
+                {queueIndex + 1}/{queueTotal}
+              </span>
+              <button
+                type="button"
+                disabled={!hasNext || actionLoading}
+                onClick={onNavigateNext}
+                title="পরের অপেক্ষমাণ পণ্য"
+                aria-label="Next pending product"
+                className="p-1.5 rounded-lg text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={actionLoading}
+            title="Close Review (Esc)"
+            aria-label="Close Review"
+            className="p-2 rounded-xl bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer shrink-0 sm-btn-press"
+          >
+            <X size={20} />
+          </button>
+        </div>
       </header>
 
       {/* Main Full-Width Two-Column Body */}
@@ -497,6 +593,57 @@ export default function PendingProductReviewModal({
                     {product.rejectionReason}
                   </p>
                 </div>
+              </div>
+            )}
+
+            {/* Pre-Approval Automatic Checklist Card (informational only — never blocks approval) */}
+            {product.status === 'pending_review' && (
+              <div className="sm-glass-card rounded-2xl border border-[var(--glass-border)] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-xs font-bold text-[var(--color-text-primary)] flex items-center gap-1.5">
+                    <ShieldCheck size={15} className="text-[#d4af37]" />
+                    <span>অনুমোদনের আগে চেকলিস্ট</span>
+                  </h2>
+                  <span
+                    className={`text-[11px] font-semibold tabular-nums ${
+                      warningCount > 0
+                        ? 'text-[var(--color-warning-text)]'
+                        : 'text-[var(--color-success-text)]'
+                    }`}
+                  >
+                    {warningCount > 0
+                      ? `${warningCount}টি সতর্কতা (অনুমোদন আটকাবে না)`
+                      : 'সব চেক ঠিক আছে'}
+                  </span>
+                </div>
+
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {checklistItems.map((item) => {
+                    const iconCls =
+                      item.severity === 'danger'
+                        ? 'text-[var(--color-danger-text)] border-[var(--color-danger-border)] bg-[var(--color-danger-bg)]'
+                        : item.severity === 'warning'
+                        ? 'text-[var(--color-warning-text)] border-[var(--color-warning-border)] bg-[var(--color-warning-bg)]'
+                        : 'text-[var(--color-success-text)] border-[var(--color-success-border)] bg-[var(--color-success-bg)]';
+                    return (
+                      <li
+                        key={item.id}
+                        title={item.reason}
+                        className={`rounded-xl border px-3 py-2 flex items-start gap-2 text-xs ${iconCls}`}
+                      >
+                        <span className="font-bold shrink-0 mt-0.5" aria-hidden="true">
+                          {item.severity === 'pass' ? '✓' : '⚠'}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-bold leading-snug">{item.label}</p>
+                          <p className="text-[11px] opacity-85 mt-0.5 leading-snug">
+                            {item.reason}
+                          </p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             )}
 
