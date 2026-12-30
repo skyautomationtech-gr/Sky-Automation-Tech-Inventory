@@ -1,11 +1,28 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+function readBuildVersionInfo(): { buildId?: string; version?: string; builtAt?: string } {
+  try {
+    const versionFile = path.resolve(__dirname, 'public', 'version.json');
+    if (fs.existsSync(versionFile)) {
+      return JSON.parse(fs.readFileSync(versionFile, 'utf8'));
+    }
+  } catch {
+    // Safe fallback if version.json is missing or unreadable in local dev
+  }
+  return {};
+}
+
 export default defineConfig(() => {
+  const buildVersionInfo = readBuildVersionInfo();
   return {
+    define: {
+      __APP_VERSION_INFO__: JSON.stringify(buildVersionInfo),
+    },
     plugins: [
       react(),
       tailwindcss(),

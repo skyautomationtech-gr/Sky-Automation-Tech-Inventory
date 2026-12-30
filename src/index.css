@@ -1878,6 +1878,17 @@ textarea.cs-input {
     visibility: visible !important;
   }
 
+  .invoice-preview-spacer {
+    width: 210mm !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .invoice-preview-scaler {
+    transform: none !important;
+    width: 210mm !important;
+  }
+
   #invoice-print-area {
     position: absolute !important;
     left: 0 !important;

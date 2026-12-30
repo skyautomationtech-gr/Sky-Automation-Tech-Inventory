@@ -101,6 +101,58 @@ export default function InvoiceManagement({
   const [isDrawing, setIsDrawing] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
+  // Responsive A4 preview scaling (print & PDF stay untouched at real 210mm A4)
+  const A4_PREVIEW_WIDTH_PX = 794;
+  const A4_PREVIEW_MIN_HEIGHT_PX = 1123;
+  const invoicePreviewContainerRef = useRef<HTMLDivElement | null>(null);
+  const invoicePrintAreaRef = useRef<HTMLDivElement | null>(null);
+  const [previewScale, setPreviewScale] = useState(1);
+  const [previewNaturalHeight, setPreviewNaturalHeight] = useState(A4_PREVIEW_MIN_HEIGHT_PX);
+
+  useEffect(() => {
+    if (!selectedInvoice) {
+      setPreviewScale(1);
+      setPreviewNaturalHeight(A4_PREVIEW_MIN_HEIGHT_PX);
+      return;
+    }
+
+    const updateScale = () => {
+      const container = invoicePreviewContainerRef.current;
+      const sheet = invoicePrintAreaRef.current;
+      if (container) {
+        const availableWidth = container.clientWidth;
+        if (availableWidth > 0) {
+          setPreviewScale(Math.min(1, availableWidth / A4_PREVIEW_WIDTH_PX));
+        }
+      }
+      if (sheet) {
+        const measuredHeight = sheet.offsetHeight;
+        if (measuredHeight > 0) {
+          setPreviewNaturalHeight(measuredHeight);
+        }
+      }
+    };
+
+    updateScale();
+    const rafId = window.requestAnimationFrame(updateScale);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateScale);
+      if (invoicePreviewContainerRef.current) ro.observe(invoicePreviewContainerRef.current);
+      if (invoicePrintAreaRef.current) ro.observe(invoicePrintAreaRef.current);
+      return () => {
+        window.cancelAnimationFrame(rafId);
+        ro.disconnect();
+      };
+    }
+
+    window.addEventListener('resize', updateScale);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', updateScale);
+    };
+  }, [selectedInvoice]);
+
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery), 250);
     return () => clearTimeout(timer);
@@ -414,6 +466,16 @@ export default function InvoiceManagement({
         logging: false,
         windowWidth: 794, // Standard A4 pixel width at 96 DPI
         onclone: (clonedDoc) => {
+          const scaler = clonedDoc.querySelector('.invoice-preview-scaler') as HTMLElement | null;
+          if (scaler) {
+            scaler.style.transform = 'none';
+            scaler.style.width = '210mm';
+          }
+          const spacer = clonedDoc.querySelector('.invoice-preview-spacer') as HTMLElement | null;
+          if (spacer) {
+            spacer.style.width = '210mm';
+            spacer.style.height = 'auto';
+          }
           sanitizeClonedDomForHtml2Canvas(clonedDoc, 'invoice-print-area');
         }
       });
@@ -800,7 +862,7 @@ export default function InvoiceManagement({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-[var(--color-overlay)] backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
           onClick={() => setSelectedInvoice(null)}
         >
           <div
@@ -871,7 +933,7 @@ export default function InvoiceManagement({
             </div>
 
             {/* Modal Content - scrollable */}
-            <div className="flex-1 p-6 overflow-y-auto space-y-6">
+            <div className="flex-1 p-3 sm:p-6 overflow-y-auto overflow-x-hidden space-y-6">
               
               {/* Void Badge Indicator */}
               {selectedInvoice.voided && (
@@ -960,7 +1022,27 @@ export default function InvoiceManagement({
                 };
 
                 return (
+                  <div
+                    ref={invoicePreviewContainerRef}
+                    className="w-full overflow-x-hidden flex justify-center"
+                  >
+                    <div
+                      className="invoice-preview-spacer relative shrink-0"
+                      style={{
+                        width: previewScale < 1 ? `${Math.round(A4_PREVIEW_WIDTH_PX * previewScale)}px` : '210mm',
+                        height: previewScale < 1 ? `${Math.ceil(previewNaturalHeight * previewScale)}px` : 'auto',
+                      }}
+                    >
+                      <div
+                        className="invoice-preview-scaler"
+                        style={{
+                          width: '210mm',
+                          transform: previewScale < 1 ? `scale(${previewScale})` : 'none',
+                          transformOrigin: 'top left',
+                        }}
+                      >
                   <div 
+                    ref={invoicePrintAreaRef}
                     className="bg-[#ffffff] max-w-[210mm] mx-auto min-h-[297mm] text-[#111111] font-sans relative overflow-hidden box-border shadow-md" 
                     id="invoice-print-area" 
                     style={{ width: '210mm', minHeight: '297mm', boxSizing: 'border-box' }}
@@ -987,6 +1069,15 @@ export default function InvoiceManagement({
                           margin: 0 !important;
                           padding: 0 !important;
                           background: #ffffff !important;
+                        }
+                        .invoice-preview-spacer {
+                          width: 210mm !important;
+                          height: auto !important;
+                          overflow: visible !important;
+                        }
+                        .invoice-preview-scaler {
+                          transform: none !important;
+                          width: 210mm !important;
                         }
                         #invoice-print-area { 
                           box-shadow: none !important; 
@@ -1397,6 +1488,9 @@ export default function InvoiceManagement({
                         </div>
                       </div>
 
+                    </div>
+                  </div>
+                      </div>
                     </div>
                   </div>
                 );

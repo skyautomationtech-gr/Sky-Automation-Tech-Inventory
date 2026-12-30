@@ -20,6 +20,7 @@ import { sendOTPEmail } from '../lib/email';
 import { UserProfile, UserRole } from '../types';
 import { getSellingSubBrands } from '../utils/subBrands';
 import { APP_LOGO_URL, APP_NAME } from '../utils/brandLogos';
+import { formatAppVersionLabel, getInjectedBuildVersionInfo } from '../utils/appVersion';
 import { imgUrl } from '../utils/imgUrl';
 import {
   perfMarkLoginClicked,
@@ -925,7 +926,7 @@ export default function SplashAndAuth({
         {/* Footer info */}
         <div className="flex items-center justify-between text-[11px] font-mono text-[#94a3b8] pt-5 border-t border-white/8">
           <span>{APP_NAME} © 2026</span>
-          <span>v2.4 Desktop Edition</span>
+          <span>{formatAppVersionLabel(APP_NAME, getInjectedBuildVersionInfo())}</span>
         </div>
       </div>
 

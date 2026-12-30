@@ -1,13 +1,18 @@
 /**
  * Build Script: generate-version.mjs
- * Generates public/version.json with timestamp and build hash on every build.
+ * Generates public/version.json with timestamp, compact version string, and build hash on every build.
  */
 import fs from 'fs';
 import path from 'path';
 
+const now = new Date();
+const pad = (value) => String(value).padStart(2, '0');
+const version = `${now.getUTCFullYear()}.${pad(now.getUTCMonth() + 1)}.${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}`;
+
 const versionData = {
-  buildId: 'sat_build_' + Date.now(),
-  builtAt: new Date().toISOString(),
+  buildId: 'sat_build_' + now.getTime(),
+  version,
+  builtAt: now.toISOString(),
 };
 
 const publicDir = path.resolve('public');
@@ -21,4 +26,4 @@ fs.writeFileSync(
   'utf8'
 );
 
-console.log('[generate-version] Generated public/version.json ->', versionData.buildId);
+console.log('[generate-version] Generated public/version.json ->', versionData.buildId, `(v${versionData.version})`);
