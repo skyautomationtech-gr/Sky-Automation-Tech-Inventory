@@ -78,6 +78,7 @@ import {
 } from '../../preOrders/imageUpload';
 import { formatBytesCompact } from '../../utils/mediaUpload';
 import { getImageUrl, imgUrl } from '../../utils/imgUrl';
+import ProductImage from '../ProductImage';
 import { getModalEscapeStackSize } from '../../hooks/useBodyScrollLock';
 import { registerNativeOverlayBackHandler } from '../../utils/androidBackButton';
 import {
@@ -1956,15 +1957,12 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                           {idx + 1}
                         </span>
                         {line.imagePreview && (
-                          <img
-                            src={
-                              line.imagePreview.startsWith('blob:')
-                                ? line.imagePreview
-                                : imgUrl(line.imagePreview, 'thumb')
-                            }
+                          <ProductImage
+                            src={line.imagePreview}
                             alt={line.productName || `Item ${idx + 1}`}
-                            referrerPolicy="no-referrer"
-                            className="w-8 h-8 rounded-md object-cover border border-[var(--color-border-subtle)] shrink-0"
+                            preset="thumb"
+                            wrapperClassName="relative w-8 h-8 rounded-md overflow-hidden border border-[var(--color-border-subtle)] shrink-0 bg-[var(--color-surface-muted)]"
+                            showInitialsFallback={false}
                           />
                         )}
                         <div className="min-w-0 flex-1">
@@ -2330,15 +2328,12 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                               {line.imagePreview ? (
                                 <div className="flex items-center gap-3 p-2 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)]">
                                   <div className="relative w-14 h-14 rounded-lg overflow-hidden bg-[var(--color-surface-muted)] shrink-0">
-                                    <img
-                                      src={
-                                        line.imagePreview.startsWith('blob:')
-                                          ? line.imagePreview
-                                          : imgUrl(line.imagePreview, 'thumb')
-                                      }
+                                    <ProductImage
+                                      src={line.imagePreview}
                                       alt={line.productName || 'Item preview'}
-                                      referrerPolicy="no-referrer"
-                                      className="w-full h-full object-cover"
+                                      preset="thumb"
+                                      wrapperClassName="relative w-full h-full"
+                                      showInitialsFallback={false}
                                     />
                                     <button
                                       type="button"
@@ -2985,15 +2980,12 @@ export const CreatePreOrderView: React.FC<CreatePreOrderViewProps> = ({
                     >
                       <div className="flex items-start gap-2.5 min-w-0">
                         {line.imagePreview ? (
-                          <img
-                            src={
-                              line.imagePreview.startsWith('blob:')
-                                ? line.imagePreview
-                                : imgUrl(line.imagePreview, 'thumb')
-                            }
+                          <ProductImage
+                            src={line.imagePreview}
                             alt={line.productName || `Item ${idx + 1}`}
-                            referrerPolicy="no-referrer"
-                            className="w-9 h-9 rounded-lg object-cover border border-[var(--color-border-subtle)] shrink-0"
+                            preset="thumb"
+                            wrapperClassName="relative w-9 h-9 rounded-lg overflow-hidden border border-[var(--color-border-subtle)] shrink-0 bg-[var(--color-surface-muted)]"
+                            showInitialsFallback={false}
                           />
                         ) : (
                           <span className="w-6 h-6 rounded-md bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] font-mono font-bold text-[11px] flex items-center justify-center shrink-0 tabular-nums mt-0.5">

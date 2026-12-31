@@ -15,6 +15,7 @@ import {
   Product,
   UserProfile,
 } from '../../types';
+import ProductImage from '../ProductImage';
 import {
   computeItemCostMap,
   formatBDT,
@@ -500,12 +501,13 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
                     {(line.thumbUrl || line.imageUrl) && (
-                      <img
+                      <ProductImage
                         src={line.thumbUrl || line.imageUrl}
+                        fallbackSrc={line.imageUrl}
                         alt={line.productName}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-9 h-9 rounded-lg object-cover border border-[var(--color-border-primary)] shrink-0"
+                        preset="thumb"
+                        wrapperClassName="relative w-9 h-9 rounded-lg overflow-hidden border border-[var(--color-border-primary)] shrink-0 bg-[var(--color-surface-muted)]"
+                        showInitialsFallback={false}
                       />
                     )}
                     <div className="min-w-0">

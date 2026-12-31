@@ -33,6 +33,9 @@ import {
   Loader2,
   AlertTriangle,
   Copy,
+  Package,
+  SlidersHorizontal,
+  ChevronLeft,
 } from 'lucide-react';
 import { exportProductsToCSV, exportBrandsToCSV, exportCategoriesToCSV, exportProductsToExcel } from '../utils/excelExport';
 import { ResellerSyncModal } from './ResellerSyncModal';
@@ -68,7 +71,28 @@ import {
   buildCategoryPathLabel,
   buildProductFieldDiff,
 } from '../utils/productImageUpload';
-import { getImageUrl, imgUrl } from '../utils/imgUrl';
+import { getImageUrl } from '../utils/imgUrl';
+import ProductImage from './ProductImage';
+import { ProductOverviewGallery } from './ProductGalleryModal';
+import ProductsCatalogFeed from './ProductsCatalogFeed';
+import { FinResponsiveSheet } from './Finance/FinResponsiveSheet';
+import { Button } from '../design-system';
+import {
+  ProductImagePreset,
+  getVariantImageUrl,
+  readStoredProductsViewMode,
+  writeStoredProductsViewMode,
+} from '../utils/productImageHelpers';
+import {
+  CATALOG_SORT_OPTIONS,
+  computeCatalogSummary,
+  computeQuickStockCounts,
+  formatBDTPlain,
+  getActiveCatalogFilterChips,
+  getCatalogSortLabel,
+  type ActiveCatalogFilterChipKey,
+  type CatalogStockFilter,
+} from '../utils/productsCatalogUi';
 import {
   canViewProductCost,
   computeVariantProfitMargin,
@@ -199,65 +223,33 @@ interface ProductManagementProps {
 function ProductThumbnail({
   product,
   alt,
-  className = 'w-10 h-10 object-cover rounded-xl border border-[var(--color-border-primary)]',
-  fallbackClassName = 'w-10 h-10 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]',
-  wrapperClassName = 'relative inline-block shrink-0',
+  preset = 'thumb',
+  className = 'w-full h-full object-cover',
+  fallbackClassName = 'w-full h-full bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]',
+  wrapperClassName = 'relative w-14 h-14 rounded-xl overflow-hidden shrink-0 border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)]',
   showCountBadge = false,
+  enableHoverPreview = false,
 }: {
   product: Partial<Product>;
   alt?: string;
+  preset?: ProductImagePreset;
   className?: string;
   fallbackClassName?: string;
   wrapperClassName?: string;
   showCountBadge?: boolean;
+  enableHoverPreview?: boolean;
 }) {
-  const images = normalizeProductImages(product);
-  const fullSrc = images[0];
-  const rawThumb =
-    Array.isArray(product.imageThumbs) && product.imageThumbs[0]
-      ? product.imageThumbs[0]
-      : fullSrc;
-  const thumbSrc = rawThumb ? imgUrl(rawThumb, 'thumb') : fullSrc;
-  const [useFullFallback, setUseFullFallback] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const src = useFullFallback ? fullSrc : thumbSrc;
-
-  useEffect(() => {
-    setUseFullFallback(false);
-    setFailed(false);
-  }, [thumbSrc, fullSrc]);
-
-  if (!src || failed) {
-    return (
-      <div className={fallbackClassName} title={src ? 'Image failed to load' : 'No image'}>
-        {src ? <ImageOff size={15} /> : <Tag size={15} />}
-      </div>
-    );
-  }
-
   return (
-    <div className={wrapperClassName}>
-      <img
-        src={src}
-        alt={alt || product.name || 'Product'}
-        loading="lazy"
-        decoding="async"
-        referrerPolicy="no-referrer"
-        onError={() => {
-          if (!useFullFallback && fullSrc && src !== fullSrc) {
-            setUseFullFallback(true);
-          } else {
-            setFailed(true);
-          }
-        }}
-        className={className}
-      />
-      {showCountBadge && images.length > 1 && (
-        <span className="absolute -bottom-1 -right-1 px-1 py-0.2 rounded bg-gold-500 text-dark-bg text-[9px] font-mono font-bold border border-white shadow-2xs">
-          +{images.length - 1}
-        </span>
-      )}
-    </div>
+    <ProductImage
+      product={product}
+      alt={alt}
+      preset={preset}
+      wrapperClassName={wrapperClassName}
+      imgClassName={className}
+      fallbackClassName={fallbackClassName}
+      showCountBadge={showCountBadge}
+      enableHoverPreview={enableHoverPreview}
+    />
   );
 }
 
@@ -342,7 +334,12 @@ export default function ProductManagement({
 
   // Sub tabs
   const [activeSubTab, setActiveSubTab] = useState<ProductSubTab>(initialSubTab || 'catalog');
-  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>(() => readStoredProductsViewMode());
+
+  const handleChangeViewMode = (mode: 'table' | 'grid') => {
+    setViewMode(mode);
+    writeStoredProductsViewMode(mode);
+  };
 
   // List management states
   const [search, setSearch] = useState('');
@@ -640,19 +637,46 @@ export default function ProductManagement({
   const [csvSuccess, setCsvSuccess] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Bulk Export State & Dropdown
+  // More Actions Dropdown (Groups Export, Import, Sky Sync, Rebuild)
   const [isExportDropdownOpen, setIsExportDropdownOpen] = useState(false);
   const exportDropdownRef = useRef<HTMLDivElement>(null);
 
+  // Transactions-style UI states (purely client-side, zero Firestore reads)
+  const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
+  const [isFilterPopoverOpen, setIsFilterPopoverOpen] = useState(false);
+  const filterPopoverRef = useRef<HTMLDivElement>(null);
+  const [isSortDropdownOpen, setIsSortDropdownOpen] = useState(false);
+  const sortDropdownRef = useRef<HTMLDivElement>(null);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+
   useEffect(() => {
+    if (!isExportDropdownOpen && !isFilterPopoverOpen && !isSortDropdownOpen) return;
     const handleClickOutside = (event: MouseEvent) => {
-      if (exportDropdownRef.current && !exportDropdownRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (isExportDropdownOpen && exportDropdownRef.current && !exportDropdownRef.current.contains(target)) {
         setIsExportDropdownOpen(false);
+      }
+      if (isFilterPopoverOpen && filterPopoverRef.current && !filterPopoverRef.current.contains(target)) {
+        setIsFilterPopoverOpen(false);
+      }
+      if (isSortDropdownOpen && sortDropdownRef.current && !sortDropdownRef.current.contains(target)) {
+        setIsSortDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsExportDropdownOpen(false);
+        setIsFilterPopoverOpen(false);
+        setIsSortDropdownOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isExportDropdownOpen, isFilterPopoverOpen, isSortDropdownOpen]);
 
   const doesProductBelongInSubTab = (
     product: Product,
@@ -1838,37 +1862,141 @@ export default function ProductManagement({
     }
   };
 
+  // Pure in-memory summary & filter chip derivations (zero new Firestore reads)
+  const catalogSummary = useMemo(
+    () => computeCatalogSummary(filteredProducts),
+    [filteredProducts]
+  );
+
+  const quickStockSource = products.length > 0 ? products : pageProducts;
+  const quickStockCounts = useMemo(
+    () => computeQuickStockCounts(quickStockSource),
+    [quickStockSource]
+  );
+  const quickAllCountSuffix = products.length === 0 && hasMorePage ? '+' : '';
+
+  const activeFilterChips = useMemo(
+    () =>
+      getActiveCatalogFilterChips({
+        search,
+        filterCategory,
+        filterBrand,
+        filterSubBrand,
+        filterStockStatus,
+        subBrands,
+        companySettings,
+      }),
+    [search, filterCategory, filterBrand, filterSubBrand, filterStockStatus, subBrands, companySettings]
+  );
+  const hasActiveCatalogFilters = activeFilterChips.length > 0;
+  const advancedFilterCount =
+    (filterCategory ? 1 : 0) + (filterBrand ? 1 : 0) + (filterSubBrand ? 1 : 0);
+
+  const clearAllCatalogFilters = () => {
+    setSearch('');
+    setFilterCategory('');
+    setFilterBrand('');
+    setFilterSubBrand('');
+    setFilterStockStatus('all');
+  };
+
+  const removeSingleFilterChip = (key: ActiveCatalogFilterChipKey) => {
+    if (key === 'search') setSearch('');
+    else if (key === 'category') setFilterCategory('');
+    else if (key === 'brand') setFilterBrand('');
+    else if (key === 'subBrand') setFilterSubBrand('');
+    else if (key === 'stockStatus') setFilterStockStatus('all');
+  };
+
   const reviewProduct = reviewProductId
     ? effectiveProducts.find((p) => p.id === reviewProductId) || null
     : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
 
 
       {activeSubTab === 'catalog' && (
-        <div className="flex flex-wrap gap-2 md:justify-end items-center">
-          {/* Bulk CSV / Excel Export Dropdown */}
-          <div className="relative" ref={exportDropdownRef}>
+        <header className="sm-glass-card sm-page-enter rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 relative z-30">
+          {/* Left: Gold Icon Badge + Title */}
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl fin-badge-gold flex items-center justify-center shadow-xs shrink-0">
+              <Package size={17} />
+            </div>
+            <h1 className="text-[16px] sm:text-[18px] font-bold tracking-tight text-[var(--color-text-primary)] truncate whitespace-nowrap">
+              Products & Stock
+            </h1>
+          </div>
+
+          {/* Right: Refresh, Table/Grid Toggle, "আরও ▾" Menu, "+ Add Product" (equal 38px height, wraps cleanly on phone) */}
+          <div className="flex flex-wrap items-center gap-2">
+          {/* Primary Control 1: Table / Grid Toggle (Persisted in localStorage) */}
+          <div
+            role="group"
+            aria-label="ভিউ মোড পরিবর্তন"
+            className="inline-flex items-center bg-[var(--color-surface-muted)] p-1 rounded-xl border border-[var(--color-border-primary)] h-[38px] shrink-0"
+          >
             <button
               type="button"
-              onClick={() => setIsExportDropdownOpen(!isExportDropdownOpen)}
-              className="flex items-center gap-1.5 py-1.5 px-3 bg-[var(--color-success-bg)] hover:bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-sm font-bold text-[var(--color-success-text)] rounded-xl cursor-pointer transition-colors shadow-2xs"
-              title="Bulk Export Products to CSV or Excel"
+              onClick={() => handleChangeViewMode('table')}
+              aria-pressed={viewMode === 'table'}
+              className={`h-[28px] px-3 text-xs font-bold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                viewMode === 'table'
+                  ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-xs'
+                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+              }`}
+              title="Table View"
             >
-              <Download size={14} className="text-[var(--color-success-text)]" />
-              Bulk CSV Export
-              <ChevronDown size={13} className={`text-[var(--color-success-text)] transition-transform ${isExportDropdownOpen ? 'rotate-180' : ''}`} />
+              <FileSpreadsheet size={13} />
+              <span>Table</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleChangeViewMode('grid')}
+              aria-pressed={viewMode === 'grid'}
+              className={`h-[28px] px-3 text-xs font-bold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                viewMode === 'grid'
+                  ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-xs'
+                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+              }`}
+              title="Grid View"
+            >
+              <Grid size={13} />
+              <span>Grid</span>
+            </button>
+          </div>
+
+          {/* Secondary Actions Grouped inside "আরও ▾" Dropdown */}
+          <div className="relative shrink-0" ref={exportDropdownRef}>
+            <button
+              type="button"
+              onClick={() => setIsExportDropdownOpen((prev) => !prev)}
+              aria-haspopup="menu"
+              aria-expanded={isExportDropdownOpen}
+              className="h-[38px] px-3.5 bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] text-xs font-bold text-[var(--color-text-primary)] rounded-xl cursor-pointer transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs"
+              title="এক্সপোর্ট, ইম্পোর্ট ও সিঙ্ক অপশন"
+            >
+              <span>আরও</span>
+              <ChevronDown
+                size={14}
+                className={`text-[var(--color-text-muted)] transition-transform duration-150 motion-reduce:transition-none ${
+                  isExportDropdownOpen ? 'rotate-180' : ''
+                }`}
+              />
             </button>
 
             {isExportDropdownOpen && (
-              <div className="sm-dropdown-enter absolute right-0 mt-1.5 w-64 sm-glass-card rounded-2xl shadow-xl border border-[var(--glass-border)] py-1.5 z-30">
-                <div className="px-3.5 py-1.5 border-b border-[var(--color-border-subtle)] text-[10px] font-black uppercase tracking-wider text-[var(--color-text-muted)]">
-                  Export Catalog Options
+              <div
+                role="menu"
+                className="sm-dropdown-enter absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-2rem)] sm-glass-card rounded-2xl shadow-xl border border-[var(--glass-border)] py-1.5 z-40 overflow-hidden"
+              >
+                <div className="px-3.5 py-1.5 border-b border-[var(--color-border-subtle)] text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
+                  Bulk CSV Export
                 </div>
 
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setIsExportDropdownOpen(false);
                     exportProductsToCSV(
@@ -1877,17 +2005,25 @@ export default function ProductManagement({
                       { includeCost: canViewCost }
                     );
                   }}
-                  className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-success-bg)] hover:text-[var(--color-success-text)] flex items-center justify-between cursor-pointer transition-colors"
+                  className="w-full px-3.5 py-2.5 text-left hover:bg-[var(--color-surface-muted)] flex items-start gap-2.5 cursor-pointer transition-colors"
                 >
-                  <div className="flex items-center gap-2">
-                    <Download size={13} className="text-[var(--color-success-text)]" />
-                    <span>Export Filtered ({filteredProducts.length})</span>
+                  <Download size={14} className="text-[var(--color-success-text)] mt-0.5 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[var(--color-text-primary)] truncate">
+                        Export Filtered ({filteredProducts.length})
+                      </span>
+                      <span className="text-[10px] font-mono text-[var(--color-success-text)] font-bold shrink-0">.CSV</span>
+                    </div>
+                    <p className="text-[11px] text-[var(--color-text-muted)] leading-snug mt-0.5">
+                      বর্তমান ফিল্টার করা পণ্যগুলো CSV-তে ডাউনলোড
+                    </p>
                   </div>
-                  <span className="text-[10px] font-mono text-[var(--color-success-text)] font-bold bg-[var(--color-success-bg)] px-1.5 py-0.5 rounded">.CSV</span>
                 </button>
 
                 <button
                   type="button"
+                  role="menuitem"
                   disabled={exportingAllCatalog}
                   onClick={async () => {
                     setIsExportDropdownOpen(false);
@@ -1897,7 +2033,7 @@ export default function ProductManagement({
                         products.length > 0
                           ? products
                           : await getProducts(false);
-                      const activeProds = catalogSource.filter(p => !p.archived);
+                      const activeProds = catalogSource.filter((p) => !p.archived);
                       if (products.length === 0 && catalogSource.length > 0 && onInventorySummaryUpdated) {
                         const summary = computeInventorySummaryFromProducts(catalogSource, user?.id);
                         onInventorySummaryUpdated(summary);
@@ -1914,101 +2050,143 @@ export default function ProductManagement({
                       setExportingAllCatalog(false);
                     }
                   }}
-                  className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-success-bg)] hover:text-[var(--color-success-text)] flex items-center justify-between cursor-pointer transition-colors disabled:opacity-50"
+                  className="w-full px-3.5 py-2.5 text-left hover:bg-[var(--color-surface-muted)] flex items-start gap-2.5 cursor-pointer transition-colors disabled:opacity-50"
                 >
-                  <div className="flex items-center gap-2">
-                    <Download size={13} className="text-[var(--color-success-text)]" />
-                    <span>
-                      {exportingAllCatalog
-                        ? 'Exporting Catalog...'
-                        : products.length > 0
-                          ? `Export All Catalog (${products.filter(p => !p.archived).length})`
-                          : 'Export All Catalog (On-Demand)'}
-                    </span>
+                  <Download size={14} className="text-[var(--color-success-text)] mt-0.5 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[var(--color-text-primary)] truncate">
+                        {exportingAllCatalog
+                          ? 'Exporting Catalog...'
+                          : products.length > 0
+                            ? `Export All Catalog (${products.filter((p) => !p.archived).length})`
+                            : 'Export All Catalog'}
+                      </span>
+                      <span className="text-[10px] font-mono text-[var(--color-success-text)] font-bold shrink-0">.CSV</span>
+                    </div>
+                    <p className="text-[11px] text-[var(--color-text-muted)] leading-snug mt-0.5">
+                      সব সক্রিয় পণ্যের সম্পূর্ণ তালিকা CSV আকারে
+                    </p>
                   </div>
-                  <span className="text-[10px] font-mono text-[var(--color-success-text)] font-bold bg-[var(--color-success-bg)] px-1.5 py-0.5 rounded">.CSV</span>
                 </button>
 
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setIsExportDropdownOpen(false);
                     exportProductsToExcel(filteredProducts, { includeCost: canViewCost });
                   }}
-                  className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text-primary)] flex items-center justify-between cursor-pointer transition-colors border-t border-[var(--color-border-subtle)]"
+                  className="w-full px-3.5 py-2.5 text-left hover:bg-[var(--color-surface-muted)] flex items-start gap-2.5 cursor-pointer transition-colors"
                 >
-                  <div className="flex items-center gap-2">
-                    <FileSpreadsheet size={13} className="text-[var(--color-success-text)]" />
-                    <span>Export to Excel Workbook</span>
+                  <FileSpreadsheet size={14} className="text-[var(--color-success-text)] mt-0.5 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[var(--color-text-primary)] truncate">
+                        Export to Excel Workbook
+                      </span>
+                      <span className="text-[10px] font-mono text-[var(--color-success-text)] font-bold shrink-0">.XLSX</span>
+                    </div>
+                    <p className="text-[11px] text-[var(--color-text-muted)] leading-snug mt-0.5">
+                      ফিল্টার করা পণ্য Excel ফাইলে রপ্তানি
+                    </p>
                   </div>
-                  <span className="text-[10px] font-mono text-[var(--color-success-text)] font-bold bg-[var(--color-success-bg)] px-1.5 py-0.5 rounded">.XLSX</span>
                 </button>
+
+                <div className="my-1 border-t border-[var(--color-border-subtle)]" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsExportDropdownOpen(false);
+                    setIsCsvModalOpen(true);
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left hover:bg-[var(--color-surface-muted)] flex items-start gap-2.5 cursor-pointer transition-colors"
+                >
+                  <Upload size={14} className="text-[var(--color-text-secondary)] mt-0.5 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <span className="text-xs font-bold text-[var(--color-text-primary)] block">
+                      Bulk CSV Import
+                    </span>
+                    <p className="text-[11px] text-[var(--color-text-muted)] leading-snug mt-0.5">
+                      CSV স্প্রেডশিট থেকে একসাথে পণ্য আপলোড
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsExportDropdownOpen(false);
+                    setIsResellerSyncModalOpen(true);
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left hover:bg-[var(--color-surface-muted)] flex items-start gap-2.5 cursor-pointer transition-colors"
+                >
+                  <RefreshCw size={14} className="text-[var(--color-info-text)] mt-0.5 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <span className="text-xs font-bold text-[var(--color-text-primary)] block">
+                      Sky Inventory Sync
+                    </span>
+                    <p className="text-[11px] text-[var(--color-text-muted)] leading-snug mt-0.5">
+                      রিসেলার ক্যাটালগে শুধু পণ্যের তথ্য সিঙ্ক করুন
+                    </p>
+                  </div>
+                </button>
+
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsExportDropdownOpen(false);
+                      setIsRebuildCatalogModalOpen(true);
+                    }}
+                    className="w-full px-3.5 py-2.5 text-left hover:bg-[#d4af37]/12 flex items-start gap-2.5 cursor-pointer transition-colors border-t border-[var(--color-border-subtle)]"
+                  >
+                    <RefreshCw size={14} className="text-[#d4af37] mt-0.5 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <span className="text-xs font-bold text-[var(--color-text-primary)] block">
+                        Rebuild staff catalog
+                      </span>
+                      <p className="text-[11px] text-[var(--color-text-muted)] leading-snug mt-0.5">
+                        Viewer staff_catalog মিরর পুনরায় তৈরি (Super Admin)
+                      </p>
+                    </div>
+                  </button>
+                )}
               </div>
             )}
           </div>
 
-          <div className="flex bg-[var(--color-surface-muted)] p-1 rounded-xl border border-[var(--color-border-primary)]">
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                viewMode === 'table' ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-xs' : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-              }`}
-              title="Table View"
-            >
-              <FileSpreadsheet size={13} />
-              Table
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                viewMode === 'grid' ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-xs' : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-              }`}
-              title="Grid View"
-            >
-              <Grid size={13} />
-              Grid
-            </button>
-          </div>
+          {/* Refresh Button (respects existing refreshQueueWithState cache/guard) */}
+          <button
+            type="button"
+            onClick={() => void refreshQueueWithState()}
+            disabled={pageLoading || pendingLoading}
+            aria-label="পুনরায় লোড করুন"
+            title="পুনরায় লোড করুন"
+            className="sm-btn-press h-[38px] px-3 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] text-xs font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500"
+          >
+            <RefreshCw
+              size={14}
+              className={pageLoading || pendingLoading ? 'animate-spin fin-text-gold' : ''}
+            />
+            <span className="hidden sm:inline">রিফ্রেশ</span>
+          </button>
 
-          {isSuperAdmin && (
-            <button
-              type="button"
-              onClick={() => setIsRebuildCatalogModalOpen(true)}
-              className="flex items-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-bold border cursor-pointer transition-colors"
-              style={{
-                backgroundColor: 'rgba(212, 175, 55, 0.12)',
-                borderColor: 'rgba(212, 175, 55, 0.35)',
-                color: 'var(--color-gold-accent)',
-              }}
-              title="Rebuild Viewer staff_catalog mirror (Super Admin)"
-            >
-              <RefreshCw size={13} />
-              Rebuild staff catalog
-            </button>
-          )}
+          {/* Primary Control 2: + Add Product (Gold) */}
           <button
-            onClick={() => setIsResellerSyncModalOpen(true)}
-            className="flex items-center gap-1.5 py-1.5 px-3 bg-[var(--color-info-bg)] hover:bg-[var(--color-info-bg)] border border-[var(--color-info-border)] text-xs font-bold text-[var(--color-info-text)] rounded-xl cursor-pointer transition-colors"
-          >
-            Sky Inventory Sync
-          </button>
-          <button
-            onClick={() => setIsCsvModalOpen(true)}
-            className="flex items-center gap-1.5 py-1.5 px-3 bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] text-sm sm:text-sm font-semibold text-[var(--color-text-primary)] rounded-xl cursor-pointer"
-          >
-            <FileSpreadsheet size={14} className="text-[var(--color-success-text)]" />
-            Bulk CSV Import
-          </button>
-          <button
+            type="button"
             onClick={openAddDrawer}
-            className="flex items-center gap-1.5 py-1.5 px-4 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold text-sm sm:text-sm rounded-xl cursor-pointer"
+            className="sm-btn-press h-[38px] px-4 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold text-xs rounded-xl cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors shadow-xs"
           >
-            <Plus size={14} />
-            Add Product
+            <Plus size={15} />
+            <span>Add Product</span>
           </button>
-        </div>
+          </div>
+        </header>
       )}
 
       {/* GLOBAL ALERTS */}
@@ -2172,631 +2350,616 @@ export default function ProductManagement({
             );
           })()}
           
-          {/* Main List Column */}
-          <div className="space-y-4">
-            
-            {/* Filters Bar */}
-            <div className="sm-glass-card p-5 rounded-3xl space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-[var(--color-border-primary)]">
-                <div className="flex items-center gap-2">
-                  <div className="p-2 bg-[var(--color-success-bg)] text-[var(--color-success-text)] rounded-xl">
-                    <Filter size={16} />
-                  </div>
-                  <div>
-                    <h3 className="text-xs font-black uppercase tracking-wider text-[var(--color-text-primary)]">Advanced Product Filters</h3>
-                    <p className="text-[11px] text-[var(--color-text-muted)] font-medium">Filter catalog by category, brand, division, or stock status</p>
-                  </div>
+          {/* Summary Strip (Transactions visual language: 4 tiles, or 6 when canViewCost) */}
+          <section className="sm-glass-card sm-page-enter rounded-2xl p-3 sm:px-5 sm:py-3.5">
+            <div
+              className={`grid gap-3 sm:gap-5 ${
+                canViewCost ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6' : 'grid-cols-2 lg:grid-cols-4'
+              }`}
+            >
+              <div className="space-y-0.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                  মোট পণ্য
                 </div>
-                {(search || filterCategory || filterBrand || filterSubBrand || filterStockStatus !== 'all') && (
+                {pageLoading && filteredProducts.length === 0 ? (
+                  <div className="h-6 w-16 rounded-md sm-skeleton" />
+                ) : (
+                  <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-[var(--color-text-primary)]">
+                    {catalogSummary.totalProducts.toLocaleString('en-US')}
+                  </div>
+                )}
+                <div className="text-[11px] text-[var(--color-text-muted)]">
+                  বর্তমান ফিল্টারে
+                </div>
+              </div>
+
+              <div className="space-y-0.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                  মোট স্টক-ইউনিট
+                </div>
+                {pageLoading && filteredProducts.length === 0 ? (
+                  <div className="h-6 w-20 rounded-md sm-skeleton" />
+                ) : (
+                  <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-[var(--color-info-text)]">
+                    {catalogSummary.totalUnits.toLocaleString('en-US')}
+                  </div>
+                )}
+                <div className="text-[11px] text-[var(--color-text-muted)]">
+                  সক্রিয় ভ্যারিয়েন্টে
+                </div>
+              </div>
+
+              <div className="space-y-0.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                  কম স্টক পণ্য
+                </div>
+                {pageLoading && filteredProducts.length === 0 ? (
+                  <div className="h-6 w-14 rounded-md sm-skeleton" />
+                ) : (
+                  <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-[var(--color-warning-text)]">
+                    {catalogSummary.lowStockCount.toLocaleString('en-US')}
+                  </div>
+                )}
+                <div className="text-[11px] text-[var(--color-text-muted)]">
+                  Reorder Alert
+                </div>
+              </div>
+
+              <div className="space-y-0.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                  স্টক-শেষ পণ্য
+                </div>
+                {pageLoading && filteredProducts.length === 0 ? (
+                  <div className="h-6 w-14 rounded-md sm-skeleton" />
+                ) : (
+                  <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-[var(--color-danger-text)]">
+                    {catalogSummary.outOfStockCount.toLocaleString('en-US')}
+                  </div>
+                )}
+                <div className="text-[11px] text-[var(--color-text-muted)]">
+                  উপলব্ধ ০ টি
+                </div>
+              </div>
+
+              {canViewCost && (
+                <>
+                  <div className="space-y-0.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                      স্টক-মূল্য (ক্রয়)
+                    </div>
+                    {pageLoading && filteredProducts.length === 0 ? (
+                      <div className="h-6 w-24 rounded-md sm-skeleton" />
+                    ) : (
+                      <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums fin-text-gold">
+                        {formatBDTPlain(catalogSummary.totalCostValue)}
+                      </div>
+                    )}
+                    <div className="text-[11px] text-[var(--color-text-muted)]">
+                      ক্রয়মূল্যে হিসাব
+                    </div>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                      সম্ভাব্য বিক্রয়-মূল্য
+                    </div>
+                    {pageLoading && filteredProducts.length === 0 ? (
+                      <div className="h-6 w-24 rounded-md sm-skeleton" />
+                    ) : (
+                      <div className="text-[18px] sm:text-[20px] font-bold font-mono tabular-nums text-[var(--color-success-text)]">
+                        {formatBDTPlain(catalogSummary.totalSellingValue)}
+                      </div>
+                    )}
+                    <div className="text-[11px] text-[var(--color-text-muted)]">
+                      বিক্রয়মূল্যে হিসাব
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </section>
+
+          {/* Compact Single-Card Filter Bar (Transactions visual language) */}
+          <section className="sm-glass-card sm-stagger-item rounded-2xl p-3 space-y-2.5 relative z-20">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Left: Segmented Quick Stock Chips + Search */}
+              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+                <div
+                  role="tablist"
+                  aria-label="স্টক ফিল্টার"
+                  className="fin-tab-group inline-flex items-center gap-0.5 p-1 rounded-xl overflow-x-auto max-w-full no-scrollbar"
+                >
+                  {(
+                    [
+                      { id: 'all', label: `সব (${quickStockCounts.all}${quickAllCountSuffix})` },
+                      { id: 'instock', label: 'স্টকে' },
+                      { id: 'lowstock', label: 'কম স্টক' },
+                      { id: 'out', label: 'স্টক-শেষ' },
+                    ] as Array<{ id: CatalogStockFilter; label: string }>
+                  ).map((chip) => (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={filterStockStatus === chip.id}
+                      onClick={() => setFilterStockStatus(chip.id)}
+                      className={`sm-btn-press px-3 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap cursor-pointer tabular-nums ${
+                        filterStockStatus === chip.id ? 'fin-tab-btn-active' : 'fin-tab-btn'
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Desktop Search Input */}
+                <div className="hidden md:flex relative min-w-[210px] max-w-[340px] flex-1">
+                  <Search
+                    size={14}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]"
+                  />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="খুঁজুন (নাম, SKU, রঙ, মডেল, বারকোড...)"
+                    className="w-full h-[36px] rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] pl-8 pr-7 text-[12.5px] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
+                  />
+                  {search && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch('')}
+                      aria-label="সার্চ মুছুন"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Right: Filter Dropdown/Sheet + Sort Dropdown + Reset */}
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {/* Desktop Filter Popover */}
+                <div className="hidden md:block relative" ref={filterPopoverRef}>
                   <button
+                    type="button"
                     onClick={() => {
-                      setSearch('');
-                      setFilterCategory('');
-                      setFilterBrand('');
-                      setFilterSubBrand('');
-                      setFilterStockStatus('all');
+                      setIsFilterPopoverOpen((prev) => !prev);
+                      setIsSortDropdownOpen(false);
                     }}
-                    className="text-xs font-bold text-[var(--color-danger-text)] hover:text-[var(--color-danger-text)] hover:bg-[var(--color-danger-bg)] px-3 py-1.5 rounded-xl transition-all cursor-pointer border border-[var(--color-danger-border)] shadow-2xs"
+                    aria-haspopup="menu"
+                    aria-expanded={isFilterPopoverOpen}
+                    className={`sm-btn-press h-[36px] inline-flex items-center gap-1.5 px-3 rounded-xl text-[12px] font-semibold border whitespace-nowrap cursor-pointer ${
+                      advancedFilterCount > 0
+                        ? 'fin-badge-gold'
+                        : 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] border-[var(--color-border-primary)] hover:bg-[var(--color-surface-card-hover)]'
+                    }`}
                   >
-                    Reset Filters
+                    <Filter size={13} className={advancedFilterCount > 0 ? '' : 'fin-text-gold'} />
+                    <span>ফিল্টার</span>
+                    {advancedFilterCount > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-md text-[10px] font-mono font-bold bg-gold-500 text-dark-bg tabular-nums">
+                        {advancedFilterCount}
+                      </span>
+                    )}
+                    <ChevronDown
+                      size={13}
+                      className={`text-[var(--color-text-muted)] transition-transform duration-150 motion-reduce:transition-none ${
+                        isFilterPopoverOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {isFilterPopoverOpen && (
+                    <div
+                      role="menu"
+                      className="sm-dropdown-enter absolute right-0 mt-1.5 w-72 sm-glass-card rounded-2xl shadow-2xl border border-[var(--glass-border)] p-3.5 space-y-3 z-40"
+                    >
+                      <div className="flex items-center justify-between pb-2 border-b border-[var(--color-border-subtle)]">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
+                          ক্যাটেগরি, ব্র্যান্ড ও সাব-ব্র্যান্ড
+                        </span>
+                        {advancedFilterCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFilterCategory('');
+                              setFilterBrand('');
+                              setFilterSubBrand('');
+                            }}
+                            className="text-[11px] font-semibold text-[var(--color-danger-text)] hover:underline cursor-pointer"
+                          >
+                            মুছুন
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-semibold text-[var(--color-text-secondary)]">
+                          ক্যাটেগরি
+                        </label>
+                        <select
+                          value={filterCategory}
+                          onChange={(e) => setFilterCategory(e.target.value)}
+                          className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-2 text-[12px] text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500 cursor-pointer"
+                        >
+                          <option value="">সব ক্যাটেগরি</option>
+                          {categories.map((c) => (
+                            <option key={c.id} value={c.name}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-semibold text-[var(--color-text-secondary)]">
+                          ব্র্যান্ড
+                        </label>
+                        <select
+                          value={filterBrand}
+                          onChange={(e) => setFilterBrand(e.target.value)}
+                          className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-2 text-[12px] text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500 cursor-pointer"
+                        >
+                          <option value="">সব ব্র্যান্ড</option>
+                          {brands.map((b) => (
+                            <option key={b.id} value={b.name}>
+                              {b.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-semibold text-[var(--color-text-secondary)]">
+                          সেলিং সাব-ব্র্যান্ড
+                        </label>
+                        <select
+                          value={filterSubBrand}
+                          onChange={(e) => setFilterSubBrand(e.target.value)}
+                          className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-2.5 py-2 text-[12px] text-[var(--color-input-text)] focus:outline-hidden focus:border-gold-500 cursor-pointer"
+                        >
+                          <option value="">সব সাব-ব্র্যান্ড</option>
+                          {allSellingSubBrands.map((sb) => (
+                            <option key={sb.shortCode} value={sb.shortCode}>
+                              {sb.name} ({sb.shortCode}){!sb.active ? ' — Inactive' : ''}
+                            </option>
+                          ))}
+                          <option value="NEEDS_ASSIGNMENT">Needs Brand Assignment</option>
+                          {!isStaff && <option value="LEGACY_SAT">Legacy (SAT)</option>}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Mobile Filter Sheet Trigger */}
+                <button
+                  type="button"
+                  onClick={() => setMobileFilterOpen(true)}
+                  className="md:hidden sm-btn-press h-[36px] inline-flex items-center gap-1.5 px-3 rounded-xl text-[12px] font-semibold bg-[var(--color-surface-card)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] cursor-pointer whitespace-nowrap"
+                >
+                  <SlidersHorizontal size={13} className="fin-text-gold" />
+                  <span>ফিল্টার</span>
+                  {advancedFilterCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-md text-[10px] font-mono font-bold bg-gold-500 text-dark-bg tabular-nums">
+                      {advancedFilterCount}
+                    </span>
+                  )}
+                </button>
+
+                {/* Sort Dropdown ("সাজান ▾") */}
+                <div className="relative" ref={sortDropdownRef}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsSortDropdownOpen((prev) => !prev);
+                      setIsFilterPopoverOpen(false);
+                    }}
+                    aria-haspopup="menu"
+                    aria-expanded={isSortDropdownOpen}
+                    className="sm-btn-press h-[36px] inline-flex items-center gap-1.5 px-3 rounded-xl text-[12px] font-semibold bg-[var(--color-surface-card)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] hover:bg-[var(--color-surface-card-hover)] whitespace-nowrap cursor-pointer"
+                  >
+                    <ArrowUpDown size={13} className="fin-text-gold" />
+                    <span className="hidden sm:inline">{getCatalogSortLabel(sortBy, sortOrder)}</span>
+                    <span className="sm:hidden">সাজান</span>
+                    <ChevronDown
+                      size={13}
+                      className={`text-[var(--color-text-muted)] transition-transform duration-150 motion-reduce:transition-none ${
+                        isSortDropdownOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {isSortDropdownOpen && (
+                    <div
+                      role="menu"
+                      className="sm-dropdown-enter absolute right-0 mt-1.5 w-48 sm-glass-card rounded-2xl shadow-2xl border border-[var(--glass-border)] py-1.5 z-40"
+                    >
+                      <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] border-b border-[var(--color-border-subtle)] mb-1">
+                        সাজান
+                      </div>
+                      {CATALOG_SORT_OPTIONS.map((opt) => {
+                        const active = sortBy === opt.field && sortOrder === opt.order;
+                        return (
+                          <button
+                            key={`${opt.field}_${opt.order}`}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setSortBy(opt.field);
+                              setSortOrder(opt.order);
+                              setIsSortDropdownOpen(false);
+                            }}
+                            className={`w-full px-3 py-2 text-left text-[12px] flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-gold-500/15 text-[var(--color-text-primary)] font-bold'
+                                : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] font-medium'
+                            }`}
+                          >
+                            <span>{opt.label}</span>
+                            {active && <Check size={13} className="fin-text-gold shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Reset Button */}
+                {hasActiveCatalogFilters && (
+                  <button
+                    type="button"
+                    onClick={clearAllCatalogFilters}
+                    title="সব ফিল্টার মুছুন"
+                    className="sm-btn-press h-[36px] inline-flex items-center gap-1 px-2.5 rounded-xl text-[12px] font-semibold text-[var(--color-danger-text)] bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] hover:opacity-90 whitespace-nowrap cursor-pointer"
+                  >
+                    <X size={13} />
+                    <span>রিসেট</span>
                   </button>
                 )}
               </div>
+            </div>
 
-              <div className="relative">
-                <Search className="absolute top-3.5 left-4 text-[var(--color-text-muted)]" size={18} />
-                <input
-                  type="text"
-                  placeholder="Search products by name, SKU, variant SKU, color, model, note, barcode, or brand..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="pl-11 w-full bg-[var(--color-input-bg)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] border border-[var(--color-input-border)] rounded-2xl py-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 font-medium shadow-2xs transition-all"
-                />
+            {/* Mobile Search Input */}
+            <div className="md:hidden relative">
+              <Search
+                size={14}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]"
+              />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="নাম, SKU, রঙ, মডেল, বারকোড খুঁজুন..."
+                className="w-full h-[38px] rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] pl-8 pr-8 text-[12.5px] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] focus:outline-hidden focus:border-gold-500"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="সার্চ মুছুন"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-md text-[var(--color-text-muted)] cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            {/* Removable Active Filter Chips */}
+            {activeFilterChips.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
+                {activeFilterChips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={() => removeSingleFilterChip(chip.key)}
+                    className={`sm-btn-press inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border cursor-pointer ${
+                      chip.isGold
+                        ? 'fin-badge-gold'
+                        : 'fin-surface-subtle text-[var(--color-text-primary)]'
+                    }`}
+                  >
+                    <span>{chip.label}</span>
+                    <X size={11} />
+                  </button>
+                ))}
               </div>
+            )}
+          </section>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-                
-                {/* Category Filter */}
+          {/* Products Feed (Transactions-style Card Rows & Grid View) */}
+          <div className="sm-page-enter">
+            <ProductsCatalogFeed
+              products={paginatedProducts}
+              allFilteredCount={sortedProducts.length}
+              viewMode={viewMode}
+              loading={pageLoading}
+              canViewCost={canViewCost}
+              isAdminOrOwner={isAdminOrOwner}
+              isStaff={isStaff}
+              userRole={user?.role}
+              hasActiveFilters={hasActiveCatalogFilters}
+              onClearFilters={clearAllCatalogFilters}
+              selectedProductId={selectedProduct?.id}
+              selectedProductIds={selectedProductIds}
+              onToggleSelectProduct={(id, checked) => {
+                if (checked) {
+                  setSelectedProductIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+                } else {
+                  setSelectedProductIds((prev) => prev.filter((item) => item !== id));
+                }
+              }}
+              onToggleSelectAllFiltered={(checked) => {
+                if (checked) {
+                  setSelectedProductIds(sortedProducts.map((p) => p.id));
+                } else {
+                  setSelectedProductIds([]);
+                }
+              }}
+              expandedId={expandedProductId}
+              onToggleExpand={(id) =>
+                setExpandedProductId((prev) => (prev === id ? null : id))
+              }
+              onViewOverview={(p) => setSelectedProduct(p)}
+              onEditProduct={(p) => openEditDrawer(p)}
+              onArchiveProduct={(p) => handleArchiveProduct(p)}
+              onDeleteProduct={(p) => handleDeleteClick(p)}
+              onStartInlineEdit={handleStartInlineEdit}
+              inlineEditProductId={inlineEditProductId}
+              inlineStock={inlineStock}
+              inlinePrice={inlinePrice}
+              onChangeInlineStock={setInlineStock}
+              onChangeInlinePrice={setInlinePrice}
+              onSaveInlineEdit={handleSaveInlineEdit}
+              onCancelInlineEdit={() => setInlineEditProductId(null)}
+              renderSubBrandBadge={renderSubBrandBadge}
+            />
+          </div>
+
+          {/* Separate Pagination Card (Transactions style, max 30/page preserved) */}
+          <div className="sm-glass-card rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+            <span className="text-[var(--color-text-muted)] tabular-nums">
+              {pageLoading
+                ? 'লোড হচ্ছে...'
+                : sortedProducts.length > pageSize
+                ? `পৃষ্ঠা ${safeCatalogPage}/${totalCatalogPages} · দেখানো হচ্ছে ${(safeCatalogPage - 1) * pageSize + 1}–${Math.min(safeCatalogPage * pageSize, sortedProducts.length)} (মোট ${sortedProducts.length} টি)`
+                : `পৃষ্ঠা ${pageIndex + 1} · দেখানো হচ্ছে ${paginatedProducts.length} টি`}
+              {pageError ? ` · ${pageError}` : ''}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="secondary"
+                size="xs"
+                className="sm-btn-press whitespace-nowrap"
+                disabled={
+                  pageLoading ||
+                  (sortedProducts.length > pageSize ? safeCatalogPage <= 1 : pageIndex <= 0)
+                }
+                onClick={() => {
+                  if (sortedProducts.length > pageSize) {
+                    setCurrentPage((p) => Math.max(1, p - 1));
+                  } else if (pageIndex > 0) {
+                    void loadPagedTab(pageIndex - 1, cursorHistory[pageIndex - 1] ?? null);
+                  }
+                }}
+                leftIcon={<ChevronLeft size={13} />}
+              >
+                আগের
+              </Button>
+              <Button
+                variant="secondary"
+                size="xs"
+                className="sm-btn-press whitespace-nowrap"
+                disabled={
+                  pageLoading ||
+                  (sortedProducts.length > pageSize
+                    ? safeCatalogPage >= totalCatalogPages
+                    : !hasMorePage)
+                }
+                onClick={() => {
+                  if (sortedProducts.length > pageSize) {
+                    setCurrentPage((p) => Math.min(totalCatalogPages, p + 1));
+                  } else if (hasMorePage && nextCursor) {
+                    void loadPagedTab(pageIndex + 1, nextCursor);
+                  }
+                }}
+                rightIcon={<ChevronRight size={13} />}
+              >
+                পরের
+              </Button>
+            </div>
+          </div>
+
+          {/* Mobile Bottom Filter Sheet (uses SafeModalPortal via FinResponsiveSheet) */}
+          <FinResponsiveSheet
+            isOpen={mobileFilterOpen}
+            onClose={() => setMobileFilterOpen(false)}
+            title="পণ্য ফিল্টার"
+            subtitle="ক্যাটেগরি, ব্র্যান্ড বা সাব-ব্র্যান্ড অনুযায়ী বাছাই করুন"
+            mobileOnlyBottom
+          >
+            <div className="space-y-4 text-[13px]">
+              <div>
+                <label className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-1">
+                  ক্যাটেগরি
+                </label>
                 <select
                   value={filterCategory}
                   onChange={(e) => setFilterCategory(e.target.value)}
-                  className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl py-2.5 px-3.5 text-sm text-[var(--color-text-primary)] font-semibold focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 shadow-2xs transition-all"
+                  className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-3 py-2 text-[13px] text-[var(--color-input-text)]"
                 >
-                  <option value="">📁 All Categories</option>
-                  {categories.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
+                  <option value="">সব ক্যাটেগরি</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
                 </select>
+              </div>
 
-                {/* Brand Filter */}
+              <div>
+                <label className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-1">
+                  ব্র্যান্ড
+                </label>
                 <select
                   value={filterBrand}
                   onChange={(e) => setFilterBrand(e.target.value)}
-                  className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl py-2.5 px-3.5 text-sm text-[var(--color-text-primary)] font-semibold focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 shadow-2xs transition-all"
+                  className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-3 py-2 text-[13px] text-[var(--color-input-text)]"
                 >
-                  <option value="">🏷️ All Brands</option>
-                  {brands.map(b => <option key={b.id} value={b.name}>{b.name}</option>)}
+                  <option value="">সব ব্র্যান্ড</option>
+                  {brands.map((b) => (
+                    <option key={b.id} value={b.name}>
+                      {b.name}
+                    </option>
+                  ))}
                 </select>
+              </div>
 
-                {/* Sub-Brand Division Filter */}
+              <div>
+                <label className="block text-[11px] font-medium text-[var(--color-text-muted)] mb-1">
+                  সেলিং সাব-ব্র্যান্ড
+                </label>
                 <select
                   value={filterSubBrand}
                   onChange={(e) => setFilterSubBrand(e.target.value)}
-                  className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl py-2.5 px-3.5 text-sm text-[var(--color-text-primary)] font-semibold focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 shadow-2xs transition-all"
+                  className="w-full rounded-xl border border-[var(--color-input-border)] bg-[var(--color-input-bg)] px-3 py-2 text-[13px] text-[var(--color-input-text)]"
                 >
-                  <option value="">🏪 All Selling Sub-Brands</option>
+                  <option value="">সব সাব-ব্র্যান্ড</option>
                   {allSellingSubBrands.map((sb) => (
                     <option key={sb.shortCode} value={sb.shortCode}>
                       {sb.name} ({sb.shortCode}){!sb.active ? ' — Inactive' : ''}
                     </option>
                   ))}
-                  <option value="NEEDS_ASSIGNMENT">⚠️ Needs Brand Assignment</option>
-                  {!isStaff && <option value="LEGACY_SAT">🏛️ Legacy (SAT)</option>}
+                  <option value="NEEDS_ASSIGNMENT">Needs Brand Assignment</option>
+                  {!isStaff && <option value="LEGACY_SAT">Legacy (SAT)</option>}
                 </select>
-
-                {/* Stock Alert Filter */}
-                <select
-                  value={filterStockStatus}
-                  onChange={(e) => setFilterStockStatus(e.target.value as any)}
-                  className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl py-2.5 px-3.5 text-sm text-[var(--color-text-primary)] font-semibold focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 shadow-2xs transition-all"
-                >
-                  <option value="all">📦 All Stock States</option>
-                  <option value="instock">🟢 Adequate Stock</option>
-                  <option value="lowstock">🟡 Low Stock Alert</option>
-                  <option value="out">🔴 Out of Stock</option>
-                </select>
-
               </div>
 
-              {/* Quick stock pill filters */}
-              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--color-border-primary)] text-xs">
-                <span className="text-[var(--color-text-muted)] font-bold uppercase tracking-wider text-[11px] mr-1">Quick Stock Filter:</span>
-                <button
-                  onClick={() => setFilterStockStatus('all')}
-                  className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer shadow-2xs ${
-                    filterStockStatus === 'all' ? 'bg-gold-500 text-dark-bg shadow-xs' : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border border-[var(--color-border-primary)] hover:bg-[var(--color-surface-muted)]'
-                  }`}
+              <div className="pt-2 flex items-center justify-between gap-2 border-t border-[var(--color-border-subtle)]">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    clearAllCatalogFilters();
+                    setMobileFilterOpen(false);
+                  }}
                 >
-                  All Items ({products.length > 0 ? products.filter(p => !p.archived && p.status === 'approved').length : `${pageProducts.filter(p => !p.archived && p.status === 'approved').length}${hasMorePage ? '+' : ''}`})
-                </button>
-                <button
-                  onClick={() => setFilterStockStatus('instock')}
-                  className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer shadow-2xs ${
-                    filterStockStatus === 'instock' ? 'bg-teal-700 text-white shadow-xs' : 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)] hover:bg-[var(--color-success-bg)]'
-                  }`}
+                  রিসেট
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setMobileFilterOpen(false)}
                 >
-                  🟢 In Stock
-                </button>
-                <button
-                  onClick={() => setFilterStockStatus('lowstock')}
-                  className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer shadow-2xs ${
-                    filterStockStatus === 'lowstock' ? 'bg-amber-700 text-white shadow-xs' : 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] hover:bg-[var(--color-warning-bg)]'
-                  }`}
-                >
-                  🟡 Low Stock
-                </button>
-                <button
-                  onClick={() => setFilterStockStatus('out')}
-                  className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer shadow-2xs ${
-                    filterStockStatus === 'out' ? 'bg-rose-600 text-white shadow-xs' : 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] hover:bg-[var(--color-danger-bg)]'
-                  }`}
-                >
-                  🔴 Out of Stock
-                </button>
+                  প্রয়োগ করুন
+                </Button>
               </div>
             </div>
-
-            {/* Products Table Card / Mobile Card View */}
-            <div className="sm-glass-card rounded-2xl border border-[var(--glass-border)] overflow-hidden">
-              {/* Desktop View (Table vs Grid depending on viewMode) */}
-              {viewMode === 'table' ? (
-                <div className="hidden md:block overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="sticky top-0 z-10 bg-[var(--color-table-header-bg)]/95 backdrop-blur-md border-b border-[var(--color-border-primary)] text-[11px] font-mono tracking-wider text-[var(--color-table-header-text)] uppercase">
-                        <th className="py-4 px-4 text-center font-black w-12">
-                          <input
-                            type="checkbox"
-                            className="rounded border-[var(--color-border-primary)] text-[var(--color-success-text)] focus:ring-teal-500 cursor-pointer size-4"
-                            checked={sortedProducts.length > 0 && selectedProductIds.length === sortedProducts.length}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setSelectedProductIds(sortedProducts.map(p => p.id));
-                              } else {
-                                setSelectedProductIds([]);
-                              }
-                            }}
-                          />
-                        </th>
-                        <th className="py-4 px-4 font-black">Image</th>
-                        <th className="py-4 px-4 font-black cursor-pointer hover:text-[var(--color-text-primary)]" onClick={() => toggleSort('name')}>
-                          Product Info <ArrowUpDown size={12} className="inline ml-1 text-[var(--color-text-muted)]" />
-                        </th>
-                        <th className="py-4 px-4 font-black text-center">Division</th>
-                        <th className="py-4 px-4 font-black cursor-pointer hover:text-[var(--color-text-primary)]" onClick={() => toggleSort('stock')}>
-                          Stock Status <ArrowUpDown size={12} className="inline ml-1 text-[var(--color-text-muted)]" />
-                        </th>
-                        <th className="py-4 px-4 font-black cursor-pointer hover:text-[var(--color-text-primary)] text-right" onClick={() => toggleSort('price')}>
-                          Pricing (৳) <ArrowUpDown size={12} className="inline ml-1 text-[var(--color-text-muted)]" />
-                        </th>
-                        <th className="py-4 px-4 text-center font-black">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--color-border-subtle)] text-sm text-[var(--color-text-secondary)]">
-                      {paginatedProducts.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="py-10 text-center text-[var(--color-text-muted)] italic">
-                            No active gadget catalog records found.
-                          </td>
-                        </tr>
-                      ) : (
-                        paginatedProducts.map((product) => {
-                          const activeVars = getActiveVariants(product);
-                          const totalQty = activeVars.reduce((s, v) => s + (v.stock || 0), 0);
-                          const reservedQty = Number(product.reservedQty) || 0;
-                          const availQty = getProductAvailableStock(product);
-                          const isLow = isProductOrAnyVariantLowStock(product);
-                          const sellRange = getProductSellingPriceRange(product);
-                          const costRange = getProductCostPriceRange(product);
-
-                          return (
-                            <tr 
-                              key={product.id} 
-                              onClick={() => setSelectedProduct(product)}
-                              className={`hover:bg-[var(--color-app-gold-hover)]/5 transition-colors cursor-pointer ${
-                                selectedProduct?.id === product.id ? 'bg-gold-500/10' : ''
-                              }`}
-                            >
-                              <td className="py-3 px-4 w-10 text-center" onClick={(e) => e.stopPropagation()}>
-                                <input
-                                  type="checkbox"
-                                  className="rounded border-[var(--color-border-primary)] text-amber-500 focus:ring-amber-500 cursor-pointer size-3.5"
-                                  checked={selectedProductIds.includes(product.id)}
-                                  onChange={(e) => {
-                                    if (e.target.checked) {
-                                      setSelectedProductIds([...selectedProductIds, product.id]);
-                                    } else {
-                                      setSelectedProductIds(selectedProductIds.filter(id => id !== product.id));
-                                    }
-                                  }}
-                                />
-                              </td>
-                              <td className="py-3 px-4">
-                                <ProductThumbnail product={product} />
-                              </td>
-                              <td className="py-3 px-3 min-w-[150px]">
-                                <p className="font-bold text-[var(--color-text-primary)] leading-tight">{product.name}</p>
-                                <p className="text-sm text-[var(--color-text-muted)] font-mono mt-0.5">{product.sku}</p>
-                                <div className="flex flex-wrap gap-1.5 mt-1">
-                                  <span className="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] text-[9px] font-mono font-bold px-1 rounded">
-                                    {product.brand}
-                                  </span>
-                                  <span className="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] text-[9px] font-mono font-bold px-1 rounded">
-                                    {product.category}
-                                  </span>
-                                  <span className="bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] text-[9px] font-mono font-bold px-1.5 rounded">
-                                    {activeVars.length} {activeVars.length === 1 ? 'var' : 'vars'}
-                                  </span>
-                                  {product.deletionStatus === 'pending_approval' && (
-                                    <span className="bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] text-[9px] font-mono font-bold px-1.5 py-0.5 rounded animate-pulse">
-                                      Deletion Pending
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="py-3 px-3 text-center">
-                                {renderSubBrandBadge(product.subBrand, true)}
-                              </td>
-                              <td className="py-3 px-3">
-                                {inlineEditProductId === product.id ? (
-                                  <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                                    <input
-                                      type="number"
-                                      value={inlineStock}
-                                      onChange={(e) => setInlineStock(Number(e.target.value))}
-                                      className="w-16 bg-[var(--color-surface-card)] border border-amber-400 rounded px-1 py-0.5 text-xs font-mono font-bold"
-                                      placeholder="Stock"
-                                    />
-                                    <span className="text-xs text-[var(--color-text-muted)] font-mono">pcs</span>
-                                  </div>
-                                ) : (
-                                  <>
-                                    <span className={`inline-block font-mono font-black px-2 py-0.5 rounded-full ${
-                                      availQty <= 0 
-                                        ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]' 
-                                        : isLow 
-                                        ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)]' 
-                                        : 'bg-[var(--color-success-bg)] text-[var(--color-success-text)]'
-                                    }`}>
-                                      {reservedQty > 0 ? `${availQty} avail` : `${totalQty} pcs`}
-                                    </span>
-                                    {reservedQty > 0 && (
-                                      <p className="text-[10px] text-[var(--color-warning-text)] mt-1 font-mono font-bold" title={(product.reservedForPreOrders || []).map(r => `${r.preOrderNumber}: ${r.qty}`).join(', ')}>
-                                        Total: {totalQty} • Reserved: {reservedQty}
-                                      </p>
-                                    )}
-                                    {isLow && availQty > 0 && (
-                                      <p className="text-[9px] text-[var(--color-warning-text)] mt-1 font-sans italic font-medium">Reorder Alert</p>
-                                    )}
-                                  </>
-                                )}
-                              </td>
-                              <td className="py-3 px-3 text-right">
-                                {inlineEditProductId === product.id ? (
-                                  <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                                    <span className="text-xs font-mono text-[var(--color-text-muted)]">৳</span>
-                                    <input
-                                      type="number"
-                                      value={inlinePrice}
-                                      onChange={(e) => setInlinePrice(Number(e.target.value))}
-                                      className="w-24 bg-[var(--color-surface-card)] border border-amber-400 rounded px-1.5 py-0.5 text-xs font-mono font-bold text-right"
-                                      placeholder="Price"
-                                    />
-                                  </div>
-                                ) : (
-                                  <>
-                                    <p className="font-bold text-[var(--color-text-primary)] font-mono">{formatPriceRange(sellRange)}</p>
-                                    {canViewCost && (
-                                      <p className="text-[9px] text-[var(--color-text-muted)] font-mono">Cost: {formatPriceRange(costRange)}</p>
-                                    )}
-                                  </>
-                                )}
-                              </td>
-                              <td className="py-3 px-4 text-center">
-                                <div className="flex gap-1.5 justify-center" onClick={(e) => e.stopPropagation()}>
-                                  {inlineEditProductId === product.id ? (
-                                    <>
-                                      <button
-                                        onClick={(e) => handleSaveInlineEdit(product, e)}
-                                        className="p-1.5 bg-emerald-600 text-white rounded hover:bg-emerald-700 cursor-pointer transition-colors shadow-xs"
-                                        title="Save Quick Edit"
-                                      >
-                                        <Check size={14} />
-                                      </button>
-                                      <button
-                                        onClick={() => setInlineEditProductId(null)}
-                                        className="p-1.5 bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] rounded hover:bg-[var(--color-border-primary)] cursor-pointer transition-colors"
-                                        title="Cancel"
-                                      >
-                                        <X size={14} />
-                                      </button>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <button
-                                        onClick={(e) => handleStartInlineEdit(product, e)}
-                                        className="p-1 text-[var(--color-success-text)] hover:text-[var(--color-success-text)] hover:bg-[var(--color-success-bg)] rounded cursor-pointer transition-colors"
-                                        title={(product.variants || []).length > 1 && isAdminOrOwner ? 'Set Variant Prices' : 'Quick Price & Stock Edit (Inline)'}
-                                      >
-                                        <Coins size={14} />
-                                      </button>
-                                      <button
-                                        onClick={() => openEditDrawer(product)}
-                                        className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-muted)] rounded cursor-pointer transition-colors"
-                                        title="Edit Product"
-                                      >
-                                        <Edit3 size={14} />
-                                      </button>
-                                      <button
-                                        onClick={() => handleArchiveProduct(product)}
-                                        className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-warning-text)] hover:bg-[var(--color-warning-bg)] rounded cursor-pointer transition-colors"
-                                        title="Archive Product"
-                                      >
-                                        <Archive size={14} />
-                                      </button>
-                                      {(user?.role === 'admin' || user?.role === 'superadmin') && (
-                                        <button
-                                          onClick={() => handleDeleteClick(product)}
-                                          className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-danger-text)] hover:bg-[var(--color-danger-bg)] rounded cursor-pointer transition-colors"
-                                          title={user?.role === 'superadmin' ? "Permanently Delete Product" : "Submit Deletion Request"}
-                                        >
-                                          <Trash2 size={14} />
-                                        </button>
-                                      )}
-                                    </>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                /* Desktop Grid View */
-                <div className="hidden md:grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 p-4">
-                  {paginatedProducts.length === 0 ? (
-                    <div className="col-span-full py-10 text-center text-[var(--color-text-muted)] italic text-xs">
-                      No active gadget catalog records found.
-                    </div>
-                  ) : (
-                    paginatedProducts.map((product) => {
-                      const activeVars = getActiveVariants(product);
-                      const totalQty = activeVars.reduce((s, v) => s + (v.stock || 0), 0);
-                      const reservedQty = Number(product.reservedQty) || 0;
-                      const availQty = getProductAvailableStock(product);
-                      const isLow = isProductOrAnyVariantLowStock(product);
-                      const sellRange = getProductSellingPriceRange(product);
-                      const costRange = getProductCostPriceRange(product);
-                      const baseProfit = sellRange.min - costRange.min;
-
-                      return (
-                        <div 
-                          key={product.id} 
-                          className={`sm-glass-card rounded-2xl p-3 flex flex-col justify-between hover:-translate-y-0.5 hover:border-gold-500/45 transition-all cursor-pointer ${
-                            selectedProduct?.id === product.id ? 'border-amber-400 ring-2 ring-amber-300' : ''
-                          }`}
-                          onClick={() => setSelectedProduct(product)}
-                        >
-                          <div>
-                            <div className="aspect-square w-full rounded-xl overflow-hidden bg-[var(--color-surface-muted)] relative flex items-center justify-center mb-3">
-                              <ProductThumbnail
-                                product={product}
-                                wrapperClassName="relative w-full h-full block"
-                                className="w-full h-full object-cover"
-                                fallbackClassName="w-full h-full bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]"
-                              />
-                              <div className="absolute top-2 left-2" onClick={(e) => e.stopPropagation()}>
-                                <input
-                                  type="checkbox"
-                                  className="rounded border-[var(--color-border-primary)] text-amber-500 focus:ring-amber-500 cursor-pointer size-4 bg-[var(--color-surface-card)]/90"
-                                  checked={selectedProductIds.includes(product.id)}
-                                  onChange={(e) => {
-                                    if (e.target.checked) {
-                                      setSelectedProductIds([...selectedProductIds, product.id]);
-                                    } else {
-                                      setSelectedProductIds(selectedProductIds.filter(id => id !== product.id));
-                                    }
-                                  }}
-                                />
-                              </div>
-                              <div className="absolute top-2 right-2">
-                                {renderSubBrandBadge(product.subBrand)}
-                              </div>
-                              <div className="absolute bottom-2 left-2 flex flex-wrap gap-1">
-                                <span className={`text-xs font-bold px-2 py-0.5 rounded-md shadow-xs ${
-                                  availQty <= 0 ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] backdrop-blur-md' : isLow ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] backdrop-blur-md' : 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)] backdrop-blur-md'
-                                }`}>
-                                  {availQty <= 0 ? (reservedQty > 0 ? '0 Avail (Reserved)' : 'Out of Stock') : reservedQty > 0 ? `${availQty} avail / ${totalQty}` : `${totalQty} in stock`}
-                                </span>
-                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-[var(--color-overlay)] text-white shadow-xs">
-                                  {activeVars.length} var
-                                </span>
-                                {reservedQty > 0 && (
-                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-gold-500 text-dark-bg shadow-xs">
-                                    Res: {reservedQty}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="flex items-center justify-between text-xs text-[var(--color-text-muted)] mb-1">
-                              <span className="truncate">{product.brand || product.category || 'Gadget'}</span>
-                              <span className="font-mono text-xs text-[var(--color-text-muted)]">{product.sku}</span>
-                            </div>
-
-                            <h4 
-                              className="text-sm font-bold text-[var(--color-text-primary)] line-clamp-2 leading-tight mb-2 hover:text-[var(--color-warning-text)] transition-colors min-h-[40px]"
-                              title={product.name}
-                            >
-                              {product.name}
-                            </h4>
-
-                            <div className="flex items-baseline justify-between mb-3">
-                              <span className="text-base font-black text-[var(--color-warning-text)] font-mono">
-                                {formatPriceRange(sellRange)}
-                              </span>
-                              {canViewCost && (
-                                <span className="text-xs text-[var(--color-text-muted)] font-mono">
-                                  {sellRange.isRange || costRange.isRange
-                                    ? `Cost: ${formatPriceRange(costRange)}`
-                                    : `Profit: ৳${baseProfit.toLocaleString()}`}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--color-border-subtle)]" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              type="button"
-                              onClick={() => openEditDrawer(product)}
-                              className="py-1.5 px-2 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
-                            >
-                              <Edit3 size={13} /> Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedProduct(product)}
-                              className="py-1.5 px-2 bg-[var(--color-surface-card)] border border-gold-500/35 hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
-                            >
-                              Overview
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-
-              {/* Mobile Compact 2-Column Card Grid (8-10px gaps, 8px padding, 1:1 square cover image, 34-36px buttons) */}
-              <div className="md:hidden grid grid-cols-2 gap-2 p-2">
-                {paginatedProducts.length === 0 ? (
-                  <div className="col-span-full py-10 text-center text-[var(--color-text-muted)] italic text-xs">
-                    No active gadget catalog records found.
-                  </div>
-                ) : (
-                  paginatedProducts.map((product) => {
-                    const activeVars = getActiveVariants(product);
-                    const totalQty = activeVars.reduce((s, v) => s + (v.stock || 0), 0);
-                    const reservedQty = Number(product.reservedQty) || 0;
-                    const availQty = getProductAvailableStock(product);
-                    const isLow = isProductOrAnyVariantLowStock(product);
-                    const sellRange = getProductSellingPriceRange(product);
-
-                    return (
-                      <div 
-                        key={product.id} 
-                        className={`bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-xl p-2 flex flex-col justify-between shadow-xs hover:shadow-sm transition-all ${
-                          selectedProduct?.id === product.id ? 'border-amber-400 ring-1 ring-amber-300' : ''
-                        }`}
-                      >
-                        <div>
-                          {/* Image area: 1:1 square ratio, object-fit: cover, corner radius 10-12px */}
-                          <div 
-                            onClick={() => setSelectedProduct(product)}
-                            className="aspect-square w-full rounded-lg overflow-hidden bg-[var(--color-surface-muted)] relative flex items-center justify-center cursor-pointer mb-1.5"
-                          >
-                            <ProductThumbnail
-                              product={product}
-                              wrapperClassName="relative w-full h-full block"
-                              className="w-full h-full object-cover"
-                              fallbackClassName="w-full h-full bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]"
-                            />
-
-                            {/* Checkbox overlay */}
-                            <div className="absolute top-1.5 left-1.5" onClick={(e) => e.stopPropagation()}>
-                              <input
-                                type="checkbox"
-                                className="rounded border-[var(--color-border-primary)] text-amber-500 focus:ring-amber-500 cursor-pointer size-3.5 bg-[var(--color-surface-card)]/90"
-                                checked={selectedProductIds.includes(product.id)}
-                                onChange={(e) => {
-                                  if (e.target.checked) {
-                                    setSelectedProductIds([...selectedProductIds, product.id]);
-                                  } else {
-                                    setSelectedProductIds(selectedProductIds.filter(id => id !== product.id));
-                                  }
-                                }}
-                              />
-                            </div>
-
-                            {/* SubBrand Badge */}
-                            <div className="absolute top-1.5 right-1.5">
-                              {renderSubBrandBadge(product.subBrand)}
-                            </div>
-
-                            {/* Stock Badge */}
-                            <div className="absolute bottom-1.5 left-1.5 flex gap-1 flex-wrap">
-                              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded shadow-xs ${
-                                availQty <= 0 ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)] backdrop-blur-md' : isLow ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] backdrop-blur-md' : 'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)] backdrop-blur-md'
-                              }`}>
-                                {availQty <= 0 ? (reservedQty > 0 ? 'Out (Res)' : 'Out') : reservedQty > 0 ? `${availQty} avail` : `${totalQty} in stock`}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Secondary info (Brand, SKU) - 11-12px */}
-                          <div className="flex items-center justify-between text-[11px] text-[var(--color-text-muted)] mb-0.5">
-                            <span className="truncate">{product.brand || product.category || 'Gadget'}</span>
-                            <span className="font-mono text-[10px] text-[var(--color-text-muted)] truncate">{product.sku}</span>
-                          </div>
-
-                          {/* Product Title - 13-14px, max 2 lines, ellipsis */}
-                          <h4 
-                            onClick={() => setSelectedProduct(product)}
-                            className="text-[13px] font-semibold text-[var(--color-text-primary)] line-clamp-2 leading-tight cursor-pointer hover:text-[var(--color-warning-text)] transition-colors mb-1 min-h-[32px]"
-                            title={product.name}
-                          >
-                            {product.name}
-                          </h4>
-
-                          {/* Price - 14-15px bold */}
-                          <div className="text-[14px] font-bold text-[var(--color-warning-text)] font-mono tracking-tight mb-2">
-                            {formatPriceRange(sellRange)}
-                          </div>
-                        </div>
-
-                        {/* Action buttons: Height 34-36px, text 12-13px, icon 16px */}
-                        <div className="grid grid-cols-2 gap-1 pt-1.5 border-t border-[var(--color-border-subtle)]" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            onClick={() => openEditDrawer(product)}
-                            className="h-[34px] flex items-center justify-center gap-1 bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] rounded-lg text-xs font-bold transition cursor-pointer"
-                          >
-                            <Edit3 size={14} /> Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedProduct(product)}
-                            className="h-[34px] flex items-center justify-center gap-1 bg-[var(--color-surface-card)] border border-gold-500/35 hover:bg-[var(--color-surface-card-hover)] text-[var(--color-text-primary)] rounded-lg text-xs font-bold transition cursor-pointer"
-                          >
-                            Overview
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-
-              {(pageIndex > 0 || hasMorePage || sortedProducts.length > pageSize || pageLoading) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-muted)] text-xs text-[var(--color-text-secondary)]">
-                  <span>
-                    {pageLoading
-                      ? 'Loading products page...'
-                      : sortedProducts.length > pageSize
-                        ? `Showing ${(safeCatalogPage - 1) * pageSize + 1}–${Math.min(safeCatalogPage * pageSize, sortedProducts.length)} of ${sortedProducts.length} products`
-                        : `Page ${pageIndex + 1} • Showing ${paginatedProducts.length} product(s) (max ${pageSize}/page)`}
-                    {pageError ? ` • ${pageError}` : ''}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={pageLoading || (sortedProducts.length > pageSize ? safeCatalogPage <= 1 : pageIndex <= 0)}
-                      onClick={() => {
-                        if (sortedProducts.length > pageSize) {
-                          setCurrentPage(p => Math.max(1, p - 1));
-                        } else if (pageIndex > 0) {
-                          void loadPagedTab(pageIndex - 1, cursorHistory[pageIndex - 1] ?? null);
-                        }
-                      }}
-                      className="px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] disabled:opacity-40 cursor-pointer font-semibold"
-                    >
-                      Prev
-                    </button>
-                    <span className="font-mono font-bold">
-                      {sortedProducts.length > pageSize
-                        ? `Page ${safeCatalogPage}/${totalCatalogPages}`
-                        : `Page ${pageIndex + 1}`}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={pageLoading || (sortedProducts.length > pageSize ? safeCatalogPage >= totalCatalogPages : !hasMorePage)}
-                      onClick={() => {
-                        if (sortedProducts.length > pageSize) {
-                          setCurrentPage(p => Math.min(totalCatalogPages, p + 1));
-                        } else if (hasMorePage && nextCursor) {
-                          void loadPagedTab(pageIndex + 1, nextCursor);
-                        }
-                      }}
-                      className="px-2.5 py-1 rounded-lg border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] disabled:opacity-40 cursor-pointer font-semibold"
-                    >
-                      Next
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
+          </FinResponsiveSheet>
 
             {/* Bulk Barcode Printing, CSV Export & Brand Assignment Floating Action Bar */}
             {selectedProductIds.length > 0 && (
@@ -3009,23 +3172,41 @@ export default function ProductManagement({
                     onClose={() => setSelectedProduct(null)}
                   >
                   {/* Modal Header */}
-                  <div className="sticky top-0 z-20 bg-[var(--color-surface-card)]/95 backdrop-blur-md border-b border-[var(--color-border-primary)] px-6 py-4 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <span className="text-[10px] font-mono tracking-widest font-extrabold text-[var(--color-success-text)] bg-[var(--color-success-bg)] px-2.5 py-1 rounded-full uppercase">
-                          {formatBrandBadgeMeta(liveSelectedProduct.subBrand, subBrands, companySettings).shortLabel} Product Overview
-                        </span>
-                        <h2 className="text-xl sm:text-2xl font-black text-[var(--color-text-primary)] mt-1 truncate">{safeView.name}</h2>
-                        <p className="text-xs font-mono text-[var(--color-text-muted)]">SKU: {safeView.sku}</p>
+                  <div className="sticky top-0 z-20 bg-[var(--color-surface-card)]/95 backdrop-blur-md border-b border-[var(--color-border-primary)] px-4 sm:px-6 py-4 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                      <div className="min-w-0 flex-1 flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <span className="text-[10px] font-mono tracking-widest font-extrabold text-[var(--color-success-text)] bg-[var(--color-success-bg)] px-2.5 py-0.5 rounded-full uppercase inline-block">
+                            {formatBrandBadgeMeta(liveSelectedProduct.subBrand, subBrands, companySettings).shortLabel} Product Overview
+                          </span>
+                          <h2
+                            className="text-lg sm:text-2xl font-black text-[var(--color-text-primary)] mt-1.5 leading-snug break-words line-clamp-2"
+                            title={safeView.name}
+                          >
+                            {safeView.name}
+                          </h2>
+                          <p className="text-xs font-mono text-[var(--color-text-muted)] mt-0.5">SKU: {safeView.sku}</p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProduct(null)}
+                          className="sm:hidden p-2 bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] rounded-full transition-colors cursor-pointer flex items-center justify-center shrink-0"
+                          title="Close Full Screen View"
+                          aria-label="Close"
+                        >
+                          <X size={18} />
+                        </button>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         {isAdminOrOwner && safeView.variants.length > 0 && (
                           <button
                             type="button"
                             onClick={(e) => handleOpenVariantPriceEditor(liveSelectedProduct, e)}
-                            className="px-3.5 py-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                            className="h-[36px] px-3.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs"
                           >
-                            <Coins size={14} /> <span className="hidden sm:inline">Set Variant Prices</span>
+                            <Coins size={14} /> <span>Set Variant Prices</span>
                           </button>
                         )}
                         <button
@@ -3035,14 +3216,14 @@ export default function ProductManagement({
                             setSelectedProduct(null);
                             openEditDrawer(prod);
                           }}
-                          className="px-3.5 sm:px-4 py-2 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                          className="h-[36px] px-3.5 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs"
                         >
-                          <Edit3 size={14} /> <span className="hidden sm:inline">Edit Product</span>
+                          <Edit3 size={14} /> <span>Edit Product</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setSelectedProduct(null)}
-                          className="p-2 bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] rounded-full transition-colors cursor-pointer flex items-center justify-center"
+                          className="hidden sm:flex p-2 bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card-hover)] rounded-full transition-colors cursor-pointer items-center justify-center shrink-0"
                           title="Close Full Screen View"
                           aria-label="Close"
                         >
@@ -3089,8 +3270,17 @@ export default function ProductManagement({
                   ) : (
                   <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
                     
-                    {/* Left Column: Barcode & Label Station */}
+                    {/* Left Column: Product Gallery + Barcode & Label Station */}
                     <div className="md:col-span-1 space-y-5">
+                      <ProductOverviewGallery
+                        product={liveSelectedProduct}
+                        onAddPhoto={() => {
+                          const prod = liveSelectedProduct;
+                          setSelectedProduct(null);
+                          openEditDrawer(prod);
+                        }}
+                      />
+
                       <div className="bg-[var(--color-surface-muted)] rounded-2xl border border-[var(--color-border-primary)] p-5 space-y-4 shadow-2xs">
                         <div className="flex items-center justify-between border-b border-[var(--color-border-primary)] pb-3">
                           <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Scan & Barcode Station</span>
@@ -3285,6 +3475,7 @@ export default function ProductManagement({
                             const vCost = resolveVariantCostPrice(liveSelectedProduct, v);
                             const vThresh = resolveVariantReorderThreshold(liveSelectedProduct, v);
                             const active = isVariantActive(v);
+                            const variantImgUrl = getVariantImageUrl(v, liveSelectedProduct);
                             return (
                               <div key={sv.id} className={`p-3 rounded-xl border text-center font-mono relative shadow-3xs ${active ? 'bg-[var(--color-surface-muted)] border-[var(--color-border-primary)]' : 'bg-[var(--color-surface-muted)] border-[var(--color-border-primary)] opacity-65'}`}>
                                 {!active ? (
@@ -3296,10 +3487,21 @@ export default function ProductManagement({
                                     {res > 0 ? 'Reserved' : 'Out'}
                                   </span>
                                 ) : null}
-                                <p className="text-xs font-bold text-[var(--color-text-primary)] truncate" title={sv.displayLabel}>{sv.displayLabel}</p>
-                                <p className="text-[10px] text-[var(--color-text-muted)] truncate mt-0.5">
-                                  {sv.variantSku} • Thresh: {vThresh}
-                                </p>
+                                <div className="flex items-center gap-2.5 text-left mb-2">
+                                  <ProductImage
+                                    src={variantImgUrl}
+                                    alt={sv.displayLabel}
+                                    preset="thumb"
+                                    wrapperClassName="relative w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-[var(--color-border-primary)] bg-[var(--color-surface-card)]"
+                                    showInitialsFallback={false}
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-xs font-bold text-[var(--color-text-primary)] truncate" title={sv.displayLabel}>{sv.displayLabel}</p>
+                                    <p className="text-[10px] text-[var(--color-text-muted)] truncate mt-0.5">
+                                      {sv.variantSku} • Thresh: {vThresh}
+                                    </p>
+                                  </div>
+                                </div>
                                 <p className={`text-base font-black mt-1 ${avail <= 0 ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-primary)]'}`}>
                                   {res > 0 ? `${avail} avail` : `${sv.stock} pcs`}
                                 </p>
@@ -3367,7 +3569,6 @@ export default function ProductManagement({
               );
             })()}
 
-          </div>
         </div>
       )}
 

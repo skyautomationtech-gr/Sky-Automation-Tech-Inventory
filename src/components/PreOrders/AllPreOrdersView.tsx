@@ -46,6 +46,7 @@ import {
   normalizePreOrderItems,
 } from '../../preOrders/constants';
 import { imgUrl } from '../../utils/imgUrl';
+import ProductImage from '../ProductImage';
 import { getSuppliers } from '../../firebase/db';
 import {
   PreOrderSortField,
@@ -852,19 +853,13 @@ export const AllPreOrdersView: React.FC<AllPreOrdersViewProps> = ({
 
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5 min-w-[220px] max-w-[290px]">
-                          {thumbUrl ? (
-                            <img
-                              src={imgUrl(thumbUrl, 'thumb')}
-                              alt={primaryItem?.productName || row.productName}
-                              loading="lazy"
-                              decoding="async"
-                              className="w-8 h-8 rounded-lg object-cover border border-[var(--color-border-primary)] shrink-0"
-                            />
-                          ) : (
-                            <div className="w-8 h-8 rounded-lg bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] flex items-center justify-center shrink-0">
-                              <Package className="w-4 h-4" />
-                            </div>
-                          )}
+                          <ProductImage
+                            src={thumbUrl}
+                            alt={primaryItem?.productName || row.productName}
+                            preset="thumb"
+                            wrapperClassName="relative w-8 h-8 rounded-lg overflow-hidden border border-[var(--color-border-primary)] shrink-0 bg-[var(--color-surface-muted)]"
+                            showInitialsFallback={false}
+                          />
                           <div className="min-w-0 flex-1">
                             <div className="font-medium text-[var(--color-text-primary)] truncate">
                               {formatPreOrderProductLabel(row)}

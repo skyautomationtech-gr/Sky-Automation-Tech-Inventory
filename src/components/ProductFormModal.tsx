@@ -4105,16 +4105,30 @@ export default function ProductFormModal({
                     <div className="pfm-scroll flex gap-2.5 overflow-x-auto pb-1">
                       {photoItems.map((p, idx) => (
                         <div key={p.id} className="relative shrink-0">
-                          <img
-                            src={
-                              p.previewUrl.startsWith('blob:')
-                                ? p.previewUrl
-                                : imgUrl(p.thumbUrl || p.url || p.previewUrl, 'thumb')
-                            }
-                            alt={`Thumb ${idx + 1}`}
-                            className="size-14 object-cover rounded-xl border border-[var(--pfm-card-border)]"
-                            referrerPolicy="no-referrer"
-                          />
+                          {brokenImgIndexes[idx] ? (
+                            <div
+                              className="size-14 rounded-xl border border-[var(--pfm-card-border)] bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)]"
+                              title="ছবি লোড হয়নি"
+                            >
+                              <ImageOff size={16} />
+                            </div>
+                          ) : (
+                            <img
+                              src={
+                                p.previewUrl.startsWith('blob:')
+                                  ? p.previewUrl
+                                  : imgUrl(p.thumbUrl || p.url || p.previewUrl, 'thumb')
+                              }
+                              alt={`Thumb ${idx + 1}`}
+                              loading="lazy"
+                              decoding="async"
+                              className="size-14 object-cover rounded-xl border border-[var(--pfm-card-border)]"
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setBrokenImgIndexes((prev) => ({ ...prev, [idx]: true }))
+                              }
+                            />
+                          )}
                           {idx === 0 && (
                             <span
                               className="absolute -top-1 -left-1 px-1.5 py-0.5 rounded text-[9px] font-bold"

@@ -100,6 +100,7 @@ import {
 } from '../../preOrders/imageUpload';
 import { formatBytesCompact } from '../../utils/mediaUpload';
 import { getImageUrl, imgUrl } from '../../utils/imgUrl';
+import ProductImage from '../ProductImage';
 import { getDhakaIsoDate } from '../../utils/dhakaDate';
 import {
   buildPublicTrackingUrl,
@@ -2640,14 +2641,12 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
                                     {it.imageUrl ? (
                                       <div className="flex items-center gap-2.5 p-1.5 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)]">
                                         <div className="relative w-14 h-14 rounded-lg overflow-hidden bg-[var(--color-surface-muted)] shrink-0">
-                                          <img
-                                            src={
-                                              it.imageUrl.startsWith('blob:')
-                                                ? it.imageUrl
-                                                : imgUrl(it.imageUrl, 'thumb')
-                                            }
+                                          <ProductImage
+                                            src={it.imageUrl}
                                             alt={it.productName}
-                                            className="w-full h-full object-cover"
+                                            preset="thumb"
+                                            wrapperClassName="relative w-full h-full"
+                                            showInitialsFallback={false}
                                           />
                                           <button
                                             type="button"
@@ -2757,23 +2756,14 @@ export const PreOrderDetailDrawer: React.FC<PreOrderDetailDrawerProps> = ({
                               key={it.itemId}
                               className="p-3 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] flex flex-col sm:flex-row gap-3 text-xs"
                             >
-                              {displayThumb ? (
-                                <img
-                                  src={
-                                    displayThumb.startsWith('blob:')
-                                      ? displayThumb
-                                      : imgUrl(displayThumb, 'thumb')
-                                  }
-                                  alt={it.productName}
-                                  loading="lazy"
-                                  decoding="async"
-                                  className="w-16 h-16 rounded-lg object-cover border border-[var(--color-border-primary)] shrink-0"
-                                />
-                              ) : (
-                                <div className="w-16 h-16 rounded-lg bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] flex items-center justify-center shrink-0">
-                                  <Package className="w-5 h-5" />
-                                </div>
-                              )}
+                              <ProductImage
+                                src={displayThumb}
+                                fallbackSrc={it.imageUrl}
+                                alt={it.productName}
+                                preset="thumb"
+                                wrapperClassName="relative w-16 h-16 rounded-lg overflow-hidden border border-[var(--color-border-primary)] shrink-0 bg-[var(--color-surface-muted)]"
+                                showInitialsFallback={false}
+                              />
 
                               <div className="flex-1 min-w-0 space-y-1.5">
                                 <div className="flex flex-wrap items-start justify-between gap-2">

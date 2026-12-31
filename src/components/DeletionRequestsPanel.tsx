@@ -32,7 +32,7 @@ import {
   hasActiveDeletionFilters,
   isDeleteConfirmSkuMatch,
 } from '../utils/deletionRequests';
-import { imgUrl } from '../utils/imgUrl';
+import ProductImage from './ProductImage';
 import SafeModalPortal from './SafeModalPortal';
 import { Button, Input, useToast } from '../design-system';
 
@@ -50,15 +50,6 @@ export interface DeletionRequestsPanelProps {
   onRejectUpdate: (productId: string, payload: Pick<Product, 'deletionStatus'>) => Promise<void>;
   onLocalRemove: (product: Product) => void;
   onLocalRejectUpsert: (product: Product) => void;
-}
-
-function resolveProductThumb(product: Product): string {
-  const thumb =
-    (Array.isArray(product.imageThumbs) && product.imageThumbs[0]) ||
-    (Array.isArray(product.imageUrls) && product.imageUrls[0]) ||
-    (Array.isArray(product.images) && product.images[0]) ||
-    '';
-  return thumb ? imgUrl(thumb, 'thumb') : '';
 }
 
 function getOptionalProductReason(product: Product): string {
@@ -670,7 +661,6 @@ export const DeletionRequestsPanel: React.FC<DeletionRequestsPanelProps> = ({
         <div className="space-y-3">
           {filteredRequests.map((product) => {
             const risk = getDeletionProductRiskSummary(product);
-            const thumb = resolveProductThumb(product);
             const reason = getOptionalProductReason(product);
             const isSelected = Boolean(selectedIds[product.id]);
             const isExiting = Boolean(exitingIds[product.id]);
@@ -710,18 +700,12 @@ export const DeletionRequestsPanel: React.FC<DeletionRequestsPanelProps> = ({
                       onClick={() => setDetailProduct(product)}
                       className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer group"
                     >
-                      {thumb ? (
-                        <img
-                          src={thumb}
-                          alt={product.name}
-                          referrerPolicy="no-referrer"
-                          className="w-14 h-14 rounded-xl object-cover border border-[var(--color-border-primary)] shrink-0 bg-[var(--color-surface-muted)]"
-                        />
-                      ) : (
-                        <div className="w-14 h-14 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)] shrink-0">
-                          <ImageOff className="w-5 h-5" />
-                        </div>
-                      )}
+                      <ProductImage
+                        product={product}
+                        preset="thumb"
+                        wrapperClassName="relative w-14 h-14 rounded-xl overflow-hidden border border-[var(--color-border-primary)] shrink-0 bg-[var(--color-surface-muted)]"
+                        showCountBadge
+                      />
 
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -892,18 +876,12 @@ export const DeletionRequestsPanel: React.FC<DeletionRequestsPanelProps> = ({
 
                 {/* Product Summary */}
                 <div className="flex items-start gap-3.5">
-                  {resolveProductThumb(detailProduct) ? (
-                    <img
-                      src={resolveProductThumb(detailProduct)}
-                      alt={detailProduct.name}
-                      referrerPolicy="no-referrer"
-                      className="w-20 h-20 rounded-xl object-cover border border-[var(--color-border-primary)] shrink-0"
-                    />
-                  ) : (
-                    <div className="w-20 h-20 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] flex items-center justify-center text-[var(--color-text-muted)] shrink-0">
-                      <ImageOff className="w-6 h-6" />
-                    </div>
-                  )}
+                  <ProductImage
+                    product={detailProduct}
+                    preset="thumb"
+                    wrapperClassName="relative w-20 h-20 rounded-xl overflow-hidden border border-[var(--color-border-primary)] shrink-0 bg-[var(--color-surface-muted)]"
+                    showCountBadge
+                  />
 
                   <dl className="grid grid-cols-2 gap-x-4 gap-y-2 flex-1 min-w-0">
                     <div>

@@ -29,7 +29,8 @@ import {
   resolveVariantCostPrice,
   resolveVariantSellingPrice,
 } from '../utils/productVariants';
-import { imgUrl } from '../utils/imgUrl';
+import ProductImage from './ProductImage';
+import { getProductImageSet } from '../utils/productImageHelpers';
 
 interface CatalogItemSelectionProps {
   products: Product[];
@@ -484,19 +485,13 @@ export default function CatalogItemSelection({
                     }}
                     className="aspect-square w-full rounded-xl overflow-hidden bg-[var(--color-surface-muted)] border border-[var(--color-border-subtle)] relative flex items-center justify-center cursor-pointer mb-1.5"
                   >
-                    {product.images && product.images.length > 0 ? (
-                      <img
-                        src={imgUrl(product.images[0], 'card')}
-                        alt={product.name}
-                        loading="lazy"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center text-[var(--color-text-disabled)] gap-0.5">
-                        <ImageIcon size={22} />
-                        <span className="text-[10px] font-mono text-[var(--color-text-muted)]">No Image</span>
-                      </div>
-                    )}
+                    <ProductImage
+                      product={product}
+                      preset="card"
+                      wrapperClassName="relative w-full h-full"
+                      imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 motion-reduce:transition-none motion-reduce:transform-none"
+                      showCountBadge
+                    />
 
                     {/* Sub-brand / Brand Badge */}
                     <div className="absolute top-1.5 left-1.5 flex flex-wrap gap-1 max-w-[85%]">
@@ -906,67 +901,86 @@ export default function CatalogItemSelection({
             <div className="p-3.5 space-y-3">
 
               {/* Image Gallery */}
-              <div className="space-y-2">
-                <div className="w-full max-h-[40vh] h-60 bg-[var(--color-surface-muted)] rounded-xl overflow-hidden relative flex items-center justify-center border border-[var(--color-border-subtle)]">
-                  {detailModalProduct.images && detailModalProduct.images.length > 0 ? (
-                    <img
-                      src={imgUrl(detailModalProduct.images[modalImageIndex] || detailModalProduct.images[0], 'full')}
-                      alt={detailModalProduct.name}
-                      className="w-full h-full object-contain"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-[var(--color-text-muted)] gap-1">
-                      <ImageIcon size={32} />
-                      <span className="text-xs">No image available</span>
-                    </div>
-                  )}
+              {(() => {
+                const detailImgs = getProductImageSet(detailModalProduct).images;
+                const safeDetailIdx =
+                  detailImgs.length > 0 ? Math.min(modalImageIndex, detailImgs.length - 1) : 0;
+                return (
+                  <div className="space-y-2">
+                    <div className="w-full max-h-[40vh] h-60 bg-[var(--color-surface-muted)] rounded-xl overflow-hidden relative flex items-center justify-center border border-[var(--color-border-subtle)]">
+                      {detailImgs.length > 0 ? (
+                        <ProductImage
+                          src={detailImgs[safeDetailIdx]}
+                          alt={detailModalProduct.name}
+                          preset="preview"
+                          loading="eager"
+                          wrapperClassName="relative w-full h-full"
+                          imgClassName="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center justify-center text-[var(--color-text-muted)] gap-1">
+                          <ImageIcon size={32} />
+                          <span className="text-xs">ছবি নেই</span>
+                        </div>
+                      )}
 
-                  {detailModalProduct.images && detailModalProduct.images.length > 1 && (
-                    <div className="absolute inset-x-2 top-1/2 -translate-y-1/2 flex items-center justify-between pointer-events-none">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setModalImageIndex(prev => (prev > 0 ? prev - 1 : (detailModalProduct.images?.length || 1) - 1));
-                        }}
-                        className="w-7 h-7 rounded-full bg-[var(--color-overlay)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] flex items-center justify-center pointer-events-auto hover:border-gold-500/60 cursor-pointer shadow-md"
-                      >
-                        <ChevronLeft size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setModalImageIndex(prev => (prev < (detailModalProduct.images?.length || 1) - 1 ? prev + 1 : 0));
-                        }}
-                        className="w-7 h-7 rounded-full bg-[var(--color-overlay)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] flex items-center justify-center pointer-events-auto hover:border-gold-500/60 cursor-pointer shadow-md"
-                      >
-                        <ChevronRight size={16} />
-                      </button>
+                      {detailImgs.length > 1 && (
+                        <div className="absolute inset-x-2 top-1/2 -translate-y-1/2 flex items-center justify-between pointer-events-none">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setModalImageIndex((prev) => (prev > 0 ? prev - 1 : detailImgs.length - 1));
+                            }}
+                            aria-label="আগের ছবি"
+                            className="w-7 h-7 rounded-full bg-[var(--color-overlay)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] flex items-center justify-center pointer-events-auto hover:border-gold-500/60 cursor-pointer shadow-md"
+                          >
+                            <ChevronLeft size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setModalImageIndex((prev) => (prev < detailImgs.length - 1 ? prev + 1 : 0));
+                            }}
+                            aria-label="পরের ছবি"
+                            className="w-7 h-7 rounded-full bg-[var(--color-overlay)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] flex items-center justify-center pointer-events-auto hover:border-gold-500/60 cursor-pointer shadow-md"
+                          >
+                            <ChevronRight size={16} />
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
 
-                {/* Thumbnail Strip */}
-                {detailModalProduct.images && detailModalProduct.images.length > 1 && (
-                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                    {detailModalProduct.images.map((img, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => setModalImageIndex(i)}
-                        className={`w-12 h-12 rounded-lg overflow-hidden border shrink-0 cursor-pointer transition-all ${
-                          modalImageIndex === i
-                            ? 'border-gold-500 ring-2 ring-gold-500/40'
-                            : 'border-[var(--color-border-subtle)] opacity-70 hover:opacity-100'
-                        }`}
-                      >
-                        <img src={imgUrl(img, 'thumb')} alt="" loading="lazy" className="w-full h-full object-cover" />
-                      </button>
-                    ))}
+                    {/* Thumbnail Strip */}
+                    {detailImgs.length > 1 && (
+                      <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                        {detailImgs.map((img, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => setModalImageIndex(i)}
+                            className={`w-12 h-12 rounded-lg overflow-hidden border shrink-0 cursor-pointer transition-all ${
+                              safeDetailIdx === i
+                                ? 'border-gold-500 ring-2 ring-gold-500/40'
+                                : 'border-[var(--color-border-subtle)] opacity-70 hover:opacity-100'
+                            }`}
+                          >
+                            <ProductImage
+                              src={img}
+                              preset="thumb"
+                              alt=""
+                              wrapperClassName="relative w-full h-full"
+                              imgClassName="w-full h-full object-cover"
+                              showInitialsFallback={false}
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })()}
 
               {/* Price & Stock info */}
               {(() => {
