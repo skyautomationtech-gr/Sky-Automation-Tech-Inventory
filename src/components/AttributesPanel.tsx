@@ -370,10 +370,15 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
 
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="md"
             onClick={triggerGuardedRefresh}
             disabled={effectiveLoading || cooldownSec > 0}
+            leftIcon={
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${effectiveLoading ? 'animate-spin' : ''}`}
+              />
+            }
             className="whitespace-nowrap shrink-0"
             title={
               cooldownSec > 0
@@ -381,10 +386,7 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
                 : 'তালিকা রিফ্রেশ করুন'
             }
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${effectiveLoading ? 'animate-spin' : ''}`} />
-            <span>
-              {cooldownSec > 0 ? `Refresh (${formatAttributeCount(cooldownSec)}s)` : 'Refresh'}
-            </span>
+            {cooldownSec > 0 ? `Refresh (${formatAttributeCount(cooldownSec)}s)` : 'Refresh'}
           </Button>
         </div>
 
@@ -561,7 +563,7 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
           </div>
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={triggerGuardedRefresh}
             disabled={effectiveLoading || cooldownSec > 0}
@@ -701,7 +703,7 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
             {isFiltered && (
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 onClick={() => {
                   setSearch('');
@@ -886,7 +888,7 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
               <div className="px-5 py-3.5 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-muted)]/40 flex items-center justify-end gap-2">
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   onClick={closeDeleteModal}
                   disabled={Boolean(deletingId)}

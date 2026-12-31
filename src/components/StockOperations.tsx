@@ -12,7 +12,6 @@ import {
   Clock,
   ImageOff,
   Lock,
-  Loader2,
   Minus,
   Package,
   Plus,
@@ -845,7 +844,8 @@ export default function StockOperations({
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant="secondary"
+              leftIcon={<RotateCcw className="w-3 h-3" />}
               onClick={() => {
                 const sameProd = mergedProducts.find((p) => p.id === successCard.productId);
                 if (sameProd) {
@@ -855,23 +855,22 @@ export default function StockOperations({
                   searchInputRef.current?.focus();
                 }
               }}
-              className="bg-[var(--color-surface-card)] text-xs font-bold h-8"
+              className="bg-[var(--color-surface-card)] text-xs font-bold h-8 whitespace-nowrap"
             >
-              <RotateCcw className="w-3 h-3" />
-              <span>একই পণ্যে আবার</span>
+              একই পণ্যে আবার
             </Button>
             <Button
               type="button"
               size="sm"
               variant="ghost"
+              leftIcon={<Plus className="w-3 h-3" />}
               onClick={() => {
                 setSuccessCard(null);
                 searchInputRef.current?.focus();
               }}
-              className="text-xs font-bold h-8"
+              className="text-xs font-bold h-8 whitespace-nowrap"
             >
-              <Plus className="w-3 h-3" />
-              <span>নতুন পণ্য</span>
+              নতুন পণ্য
             </Button>
           </div>
         </div>
@@ -907,15 +906,16 @@ export default function StockOperations({
           </p>
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="sm"
+            leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
             onClick={() => {
               setRetryLoadNonce((n) => n + 1);
               void onRefreshData?.();
             }}
+            className="whitespace-nowrap"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>আবার চেষ্টা করুন</span>
+            আবার চেষ্টা করুন
           </Button>
         </div>
       ) : (
@@ -1560,17 +1560,11 @@ export default function StockOperations({
 
               <Button
                 type="submit"
+                isLoading={submitting}
                 disabled={!stickyStatus.ready || submitting}
                 className="h-10 px-4 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-black text-xs sm:text-sm shadow-[0_8px_22px_-8px_rgba(212,175,55,0.55)] whitespace-nowrap shrink-0"
               >
-                {submitting ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>সংরক্ষণ হচ্ছে...</span>
-                  </>
-                ) : (
-                  <span>পর্যালোচনা ও সংরক্ষণ</span>
-                )}
+                {submitting ? 'সংরক্ষণ হচ্ছে...' : 'পর্যালোচনা ও সংরক্ষণ'}
               </Button>
             </div>
           </div>
@@ -1640,7 +1634,7 @@ export default function StockOperations({
         onClose={() => {
           if (!submitting) setShowConfirmModal(false);
         }}
-        title="স্টক লেনদেন নিশ্চিত করুন"
+        disableClose={submitting}
       >
         {showConfirmModal && selectedProduct && selectedVariant && (
           <div
@@ -1742,7 +1736,7 @@ export default function StockOperations({
               <div className="p-4 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-muted)] flex items-center justify-end gap-2">
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   disabled={submitting}
                   onClick={() => setShowConfirmModal(false)}
@@ -1752,21 +1746,13 @@ export default function StockOperations({
                 <Button
                   type="button"
                   size="sm"
+                  isLoading={submitting}
                   disabled={submitting}
                   onClick={handleConfirmExecute}
-                  className="bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-black min-w-[125px]"
+                  leftIcon={<Check className="w-3.5 h-3.5" />}
+                  className="bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-black min-w-[125px] whitespace-nowrap"
                 >
-                  {submitting ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>সংরক্ষণ হচ্ছে...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>নিশ্চিত করুন</span>
-                    </>
-                  )}
+                  {submitting ? 'সংরক্ষণ হচ্ছে...' : 'নিশ্চিত করুন'}
                 </Button>
               </div>
             </div>

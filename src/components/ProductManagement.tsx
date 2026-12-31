@@ -46,8 +46,10 @@ import ArchiveProductsPanel from './ArchiveProductsPanel';
 import OutOfStockPanel from './OutOfStockPanel';
 import AttributesPanel from './AttributesPanel';
 import BrandsPanel from './BrandsPanel';
+import CategoriesPanel from './CategoriesPanel';
 import { getAttributePermissions } from '../utils/productAttributes';
 import { getBrandPermissions, type BrandWritePayload } from '../utils/brandsManagement';
+import { getCategoryPermissions } from '../utils/categoriesManagement';
 import { canPerformRestock } from '../utils/outOfStock';
 import {
   buildApproveProductPayload,
@@ -606,16 +608,6 @@ export default function ProductManagement({
   const [bulkTargetBrand, setBulkTargetBrand] = useState<string>(defaultSellingSubBrand);
   const [bulkAssigning, setBulkAssigning] = useState(false);
 
-  // Category editing state
-  const [newCatName, setNewCatName] = useState('');
-  const [newCatSub, setNewCatSub] = useState('');
-
-  const [deletingCatId, setDeletingCatId] = useState<string | null>(null);
-
-  // Inline edit state for categories
-  const [editingCatId, setEditingCatId] = useState<string | null>(null);
-  const [editingCatName, setEditingCatName] = useState<string>('');
-
   // Custom confirmation dialog state
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
@@ -1024,11 +1016,6 @@ export default function ProductManagement({
     }
   };
 
-  // Category CRUD states
-  const [newCatLevel, setNewCatLevel] = useState<'main' | 'sub' | 'child'>('main');
-  const [newCatParentMainId, setNewCatParentMainId] = useState('');
-  const [newCatParentSubId, setNewCatParentSubId] = useState('');
-
   // Custom confirmation trigger
   const showConfirm = (title: string, message: string, onConfirm: () => void) => {
     setConfirmDialog({
@@ -1040,23 +1027,6 @@ export default function ProductManagement({
         setConfirmDialog(null);
       }
     });
-  };
-
-  const handleUpdateCategory = async (id: string, name: string, level: 'main' | 'sub' | 'child', parentId: string | null) => {
-    if (!name.trim()) return;
-    setFormError('');
-    setFormSuccess('');
-    try {
-      const cleanName = name.trim();
-      await updateCategory(id, cleanName, level, parentId);
-      setEditingCatId(null);
-      onCategoryMutated?.({ id, name: cleanName, level, parentId }, 'upsert');
-      setFormSuccess('Category renamed successfully!');
-      setTimeout(() => setFormSuccess(''), 3500);
-    } catch (err: any) {
-      setFormError(err.message || 'Failed to update category.');
-      setTimeout(() => setFormError(''), 3500);
-    }
   };
 
   // Barcode & bulk printing states
@@ -1667,75 +1637,6 @@ export default function ProductManagement({
     }
   };
 
-  // Category CRUD Handlers
-  const handleAddCategory = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError('');
-    setFormSuccess('');
-    if (!newCatName.trim()) return;
-    
-    try {
-      let parentId: string | null = null;
-      if (newCatLevel === 'sub') {
-        if (!newCatParentMainId) {
-          setFormError('Please select a Main Category parent.');
-          return;
-        }
-        parentId = newCatParentMainId;
-      } else if (newCatLevel === 'child') {
-        if (!newCatParentSubId) {
-          setFormError('Please select a Sub Category parent.');
-          return;
-        }
-        parentId = newCatParentSubId;
-      }
-
-      const createdCat = await addCategory(newCatName.trim(), newCatLevel, parentId);
-      onCategoryMutated?.(createdCat, 'upsert');
-      setFormSuccess(`Category "${newCatName}" created under ${newCatLevel} level!`);
-      setNewCatName('');
-      setNewCatParentMainId('');
-      setNewCatParentSubId('');
-    } catch (err: any) {
-      setFormError(err.message || 'Failed to create category.');
-    }
-  };
-
-  const handleDeleteCategory = async (id: string, name: string) => {
-    if (isStaff) return;
-    
-    setFormError('');
-    setFormSuccess('');
-    
-    // Check if category is in use
-    const inUse = effectiveProducts.some(p => 
-      (p.category === name || p.mainCategory === name || p.subCategory === name || p.childCategory === name) && 
-      !p.archived
-    );
-    if (inUse) {
-      setFormError(`Cannot delete category "${name}" because it or its child nodes are currently in use by active products. Please reassign those products first.`);
-      return;
-    }
-    
-    showConfirm(
-      "Delete Category?",
-      `Are you sure you want to delete the category "${name}"? This will recursively delete all its nested sub and child categories.`,
-      async () => {
-        setDeletingCatId(id);
-        try {
-          const deletedIds = await deleteCategory(id);
-          onCategoryMutated?.({ id, name, level: 'main', parentId: null }, 'remove', deletedIds);
-          setFormSuccess(`Successfully deleted category "${name}"`);
-          setTimeout(() => setFormSuccess(''), 3500);
-        } catch (err: any) {
-          console.warn("Delete category failed:", err.message || err);
-          setFormError(`Failed to delete category: ${err.message || 'Permission denied'}`);
-        } finally {
-          setDeletingCatId(null);
-        }
-      }
-    );
-  };
 
   // Bulk Import CSV Handler
   const handleCsvImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -3470,322 +3371,62 @@ export default function ProductManagement({
         </div>
       )}
 
-      {/* SUB TAB 2: CATEGORY CRUD */}
+      {/* SUB TAB 2: CATEGORY TREE MODULE */}
       {activeSubTab === 'categories' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-          
-          {/* Add form */}
-          <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-subtle)] shadow-sm space-y-4">
-            <h3 className="text-sm font-bold text-[var(--color-text-primary)] font-sans">Add Category Record</h3>
-            <form onSubmit={handleAddCategory} className="space-y-4">
-              <div>
-                <label className="block text-sm font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Category Hierarchy Level</label>
-                <div className="grid grid-cols-3 gap-2 mt-1">
-                  {(['main', 'sub', 'child'] as const).map((level) => (
-                    <button
-                      key={level}
-                      type="button"
-                      onClick={() => { setNewCatLevel(level); setNewCatParentMainId(''); setNewCatParentSubId(''); }}
-                      className={`py-1.5 px-3 text-sm font-bold rounded-xl transition-all border cursor-pointer ${
-                        newCatLevel === level
-                          ? 'bg-gold-500 text-dark-bg border-gold-500 shadow-sm shadow-gold-500/20'
-                          : 'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)] hover:bg-[var(--color-surface-card-hover)]'
-                      }`}
-                    >
-                      {level === 'main' ? 'Main' : level === 'sub' ? 'Sub' : 'Child'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {newCatLevel === 'sub' && (
-                <div>
-                  <label className="block text-sm font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Parent Main Category</label>
-                  <select
-                    value={newCatParentMainId}
-                    onChange={(e) => setNewCatParentMainId(e.target.value)}
-                    className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-sm text-[var(--color-text-primary)]"
-                    required
-                  >
-                    <option value="">-- Select Main Category Parent --</option>
-                    {categories.filter(c => c.level === 'main' || !c.level).map(c => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {newCatLevel === 'child' && (
-                <>
-                  <div>
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Filter Parent by Main Category</label>
-                    <select
-                      value={newCatParentMainId}
-                      onChange={(e) => { setNewCatParentMainId(e.target.value); setNewCatParentSubId(''); }}
-                      className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-sm text-[var(--color-text-primary)]"
-                    >
-                      <option value="">-- All Main Categories --</option>
-                      {categories.filter(c => c.level === 'main' || !c.level).map(c => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Parent Sub Category</label>
-                    <select
-                      value={newCatParentSubId}
-                      onChange={(e) => setNewCatParentSubId(e.target.value)}
-                      className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-sm text-[var(--color-text-primary)]"
-                      required
-                    >
-                      <option value="">-- Select Sub Category Parent --</option>
-                      {categories.filter(c => {
-                        const matchesLevel = c.level === 'sub';
-                        const matchesParent = !newCatParentMainId || c.parentId === newCatParentMainId;
-                        return matchesLevel && matchesParent;
-                      }).map(c => {
-                        const mainParentName = categories.find(p => p.id === c.parentId)?.name || '';
-                        return (
-                          <option key={c.id} value={c.id}>
-                            {c.name} {mainParentName ? `(under ${mainParentName})` : ''}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-                </>
-              )}
-
-              <div>
-                <label className="block text-sm font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-                  Category Name
-                </label>
-                <input
-                  type="text"
-                  placeholder={newCatLevel === 'main' ? "e.g. Audio" : newCatLevel === 'sub' ? "e.g. Earbuds" : "e.g. TWS"}
-                  value={newCatName}
-                  onChange={(e) => setNewCatName(e.target.value)}
-                  className="mt-1 w-full bg-[var(--color-surface-muted)] border border-[var(--color-border-primary)] rounded-xl py-2 px-3 text-sm text-[var(--color-text-primary)] focus:outline-hidden"
-                  required
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold py-2.5 rounded-xl text-sm transition-all shadow-md cursor-pointer"
-              >
-                Create {newCatLevel === 'main' ? 'Main' : newCatLevel === 'sub' ? 'Sub' : 'Child'} Category
-              </button>
-            </form>
-          </div>
-
-          {/* List categories tree */}
-          <div className="bg-[var(--color-surface-card)] p-5 rounded-2xl border border-[var(--color-border-subtle)] shadow-sm space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-[var(--color-text-primary)] font-sans">Active Product Categories Tree</h3>
-                <p className="text-[11px] text-[var(--color-text-muted)] font-medium">{categories.length} Categories in hierarchical tree</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => exportCategoriesToCSV(categories, products)}
-                className="flex items-center gap-1.5 py-1.5 px-3 bg-[var(--color-success-bg)] hover:bg-[var(--color-success-bg)] border border-[var(--color-success-border)] text-xs font-bold text-[var(--color-success-text)] rounded-xl cursor-pointer transition-colors shadow-2xs"
-                title="Bulk Export all Categories to CSV"
-              >
-                <Download size={13} className="text-[var(--color-success-text)]" />
-                Bulk CSV Export
-              </button>
-            </div>
-            <div className="space-y-3 max-h-[450px] overflow-y-auto pr-1">
-              {categories.filter(c => c.level === 'main' || !c.level).length === 0 ? (
-                <p className="text-sm text-[var(--color-text-muted)] italic text-center py-8">No categories seeded or created yet.</p>
-              ) : (
-                categories.filter(c => c.level === 'main' || !c.level).map((mainCat) => {
-                  const subCats = categories.filter(c => c.level === 'sub' && c.parentId === mainCat.id);
-                  
-                  return (
-                    <div key={mainCat.id} className="border border-[var(--color-border-subtle)] rounded-xl p-3 bg-[var(--color-surface-muted)] space-y-2">
-                      <div className="flex justify-between items-center bg-[var(--color-surface-muted)] px-3 py-1.5 rounded-lg border border-[var(--color-border-primary)]">
-                        {editingCatId === mainCat.id ? (
-                          <div className="flex items-center gap-1.5 flex-grow">
-                            <input
-                              type="text"
-                              value={editingCatName}
-                              onChange={(e) => setEditingCatName(e.target.value)}
-                              className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-md px-1.5 py-0.5 text-sm font-semibold text-[var(--color-text-primary)] focus:outline-hidden"
-                            />
-                            <button
-                              onClick={() => handleUpdateCategory(mainCat.id, editingCatName, 'main', null)}
-                              className="p-1 text-[var(--color-success-text)] hover:bg-[var(--color-success-bg)] rounded-md cursor-pointer"
-                            >
-                              <Check size={12} />
-                            </button>
-                            <button
-                              onClick={() => setEditingCatId(null)}
-                              className="p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-muted)] rounded-md cursor-pointer"
-                            >
-                              <X size={12} />
-                            </button>
-                          </div>
-                        ) : (
-                          <>
-                            <span className="text-sm font-black text-[var(--color-text-primary)] uppercase tracking-tight">📁 {mainCat.name}</span>
-                            {!isStaff && (
-                              <div className="flex items-center gap-1">
-                                <button
-                                  onClick={() => {
-                                    setEditingCatId(mainCat.id);
-                                    setEditingCatName(mainCat.name);
-                                  }}
-                                  className="p-1 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)] transition-all cursor-pointer"
-                                  title="Rename Category"
-                                >
-                                  <Edit3 size={12} />
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteCategory(mainCat.id, mainCat.name)}
-                                  disabled={deletingCatId === mainCat.id}
-                                  className="p-1 rounded-md text-[var(--color-text-muted)] hover:text-red-500 hover:bg-[var(--color-danger-bg)] transition-all cursor-pointer"
-                                >
-                                  <Trash2 size={12} />
-                                </button>
-                              </div>
-                            )}
-                          </>
-                        )}
-                      </div>
- 
-                      {/* Render Sub categories */}
-                      <div className="pl-4 space-y-2">
-                        {subCats.length === 0 ? (
-                          <p className="text-sm text-[var(--color-text-muted)] italic pl-3">No nested sub-categories.</p>
-                        ) : (
-                          subCats.map((subCat) => {
-                            const childCats = categories.filter(c => c.level === 'child' && c.parentId === subCat.id);
-                            
-                            return (
-                              <div key={subCat.id} className="border-l-2 border-[var(--color-warning-border)] pl-3 py-1 space-y-1">
-                                <div className="flex justify-between items-center group">
-                                  {editingCatId === subCat.id ? (
-                                    <div className="flex items-center gap-1.5 flex-grow">
-                                      <input
-                                        type="text"
-                                        value={editingCatName}
-                                        onChange={(e) => setEditingCatName(e.target.value)}
-                                        className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-md px-1.5 py-0.5 text-sm font-semibold text-[var(--color-text-primary)] focus:outline-hidden"
-                                      />
-                                      <button
-                                        onClick={() => handleUpdateCategory(subCat.id, editingCatName, 'sub', mainCat.id)}
-                                        className="p-1 text-[var(--color-success-text)] hover:bg-[var(--color-success-bg)] rounded-md cursor-pointer"
-                                      >
-                                        <Check size={12} />
-                                      </button>
-                                      <button
-                                        onClick={() => setEditingCatId(null)}
-                                        className="p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-muted)] rounded-md cursor-pointer"
-                                      >
-                                        <X size={12} />
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <>
-                                      <span className="text-sm font-bold text-[var(--color-text-primary)]">↳ 📂 {subCat.name}</span>
-                                      {!isStaff && (
-                                        <div className="flex items-center gap-1">
-                                          <button
-                                            onClick={() => {
-                                              setEditingCatId(subCat.id);
-                                              setEditingCatName(subCat.name);
-                                            }}
-                                            className="p-1 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)] transition-all cursor-pointer opacity-0 group-hover:opacity-100"
-                                            title="Rename Subcategory"
-                                          >
-                                            <Edit3 size={11} />
-                                          </button>
-                                          <button
-                                            onClick={() => handleDeleteCategory(subCat.id, subCat.name)}
-                                            disabled={deletingCatId === subCat.id}
-                                            className="p-1 rounded-md text-[var(--color-text-muted)] hover:text-red-500 hover:bg-[var(--color-danger-bg)] transition-all cursor-pointer"
-                                          >
-                                            <Trash2 size={10} />
-                                          </button>
-                                        </div>
-                                      )}
-                                    </>
-                                  )}
-                                </div>
- 
-                                {/* Render Child categories */}
-                                <div className="pl-4 space-y-1">
-                                  {childCats.length === 0 ? (
-                                    <p className="text-[9px] text-[var(--color-text-muted)] italic pl-3">No nested child-categories.</p>
-                                  ) : (
-                                    childCats.map((childCat) => (
-                                      <div key={childCat.id} className="flex justify-between items-center bg-[var(--color-surface-card)] border border-[var(--color-border-subtle)] px-2 py-1 rounded-md group">
-                                        {editingCatId === childCat.id ? (
-                                          <div className="flex items-center gap-1.5 flex-grow">
-                                            <input
-                                              type="text"
-                                              value={editingCatName}
-                                              onChange={(e) => setEditingCatName(e.target.value)}
-                                              className="bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-md px-1.5 py-0.5 text-sm font-semibold text-[var(--color-text-primary)] focus:outline-hidden"
-                                            />
-                                            <button
-                                              onClick={() => handleUpdateCategory(childCat.id, editingCatName, 'child', subCat.id)}
-                                              className="p-1 text-[var(--color-success-text)] hover:bg-[var(--color-success-bg)] rounded-md cursor-pointer"
-                                            >
-                                              <Check size={12} />
-                                            </button>
-                                            <button
-                                              onClick={() => setEditingCatId(null)}
-                                              className="p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-muted)] rounded-md cursor-pointer"
-                                            >
-                                              <X size={12} />
-                                            </button>
-                                          </div>
-                                        ) : (
-                                          <>
-                                            <span className="text-sm font-medium text-[var(--color-text-secondary)]">▪ {childCat.name}</span>
-                                            {!isStaff && (
-                                              <div className="flex items-center gap-1">
-                                                <button
-                                                  onClick={() => {
-                                                    setEditingCatId(childCat.id);
-                                                    setEditingCatName(childCat.name);
-                                                  }}
-                                                  className="p-0.5 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card-hover)] transition-all cursor-pointer opacity-0 group-hover:opacity-100"
-                                                  title="Rename Child Category"
-                                                >
-                                                  <Edit3 size={11} />
-                                                </button>
-                                                <button
-                                                  onClick={() => handleDeleteCategory(childCat.id, childCat.name)}
-                                                  disabled={deletingCatId === childCat.id}
-                                                  className="p-0.5 text-[var(--color-text-muted)] hover:text-red-500 hover:bg-[var(--color-danger-bg)] transition-all cursor-pointer"
-                                                >
-                                                  <Trash2 size={10} />
-                                                </button>
-                                              </div>
-                                            )}
-                                          </>
-                                        )}
-                                      </div>
-                                    ))
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-        </div>
+        <CategoriesPanel
+          categories={categories}
+          loadedProducts={effectiveProducts}
+          user={user}
+          loading={pageLoading}
+          error={pageError}
+          onRefresh={async () => {
+            await onRefreshData?.(true, {
+              tab: 'products',
+              subTab: 'categories',
+              skipProductsBump: true,
+            });
+          }}
+          onCreateCategory={async ({ name, level, parentId }) => {
+            if (!getCategoryPermissions(user).canWrite) {
+              throw new Error('শুধু Admin বা Super Admin ক্যাটেগরি তৈরি করতে পারেন।');
+            }
+            const createdCat = await addCategory(name, level, parentId);
+            onCategoryMutated?.(createdCat, 'upsert');
+            return createdCat;
+          }}
+          onUpdateCategory={async ({ id, name, level, parentId }) => {
+            if (!getCategoryPermissions(user).canWrite) {
+              throw new Error('শুধু Admin বা Super Admin ক্যাটেগরি এডিট করতে পারেন।');
+            }
+            await updateCategory(id, name, level, parentId);
+            onCategoryMutated?.({ id, name, level, parentId }, 'upsert');
+          }}
+          onDeleteCategory={async (id, name) => {
+            if (!getCategoryPermissions(user).canWrite) {
+              throw new Error('শুধু Admin বা Super Admin ক্যাটেগরি মুছে ফেলতে পারেন।');
+            }
+            const inUse = effectiveProducts.some(
+              (p) =>
+                (p.category === name ||
+                  p.mainCategory === name ||
+                  p.subCategory === name ||
+                  p.childCategory === name) &&
+                !p.archived
+            );
+            if (inUse) {
+              throw new Error(
+                `Cannot delete category "${name}" because it or its child nodes are currently in use by active products. Please reassign those products first.`
+              );
+            }
+            const deletedIds = await deleteCategory(id);
+            onCategoryMutated?.({ id, name, level: 'main', parentId: null }, 'remove', deletedIds);
+          }}
+          onExportCsv={() => exportCategoriesToCSV(categories, effectiveProducts)}
+          onViewCategoryProducts={(categoryName: string) => {
+            setFilterCategory(categoryName);
+            handleSelectSubTab('catalog');
+          }}
+        />
       )}
 
       {/* SUB TAB 3: BRAND & DIVISION MODULE */}

@@ -10,7 +10,6 @@ import {
   FileSpreadsheet,
   Filter,
   ImageOff,
-  Loader2,
   Package,
   PackagePlus,
   RefreshCw,
@@ -508,10 +507,11 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
 
             <Button
               type="button"
-              variant="outline"
-              size="sm"
+              variant="secondary"
+              size="md"
               onClick={handleGuardedRefresh}
               disabled={loading || cooldownSec > 0}
+              leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
               className="whitespace-nowrap shrink-0"
               title={
                 cooldownSec > 0
@@ -519,8 +519,7 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
                   : 'সার্ভার ক্যাশ যাচাই করে রিফ্রেশ করুন'
               }
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>{cooldownSec > 0 ? `Refresh (${cooldownSec}s)` : 'Refresh'}</span>
+              {cooldownSec > 0 ? `Refresh (${cooldownSec}s)` : 'Refresh'}
             </Button>
           </div>
         </div>
@@ -584,34 +583,33 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              variant="outline"
-              size="sm"
+              variant="secondary"
+              size="md"
               onClick={handleCopyReorderList}
               disabled={filteredProducts.length === 0}
+              leftIcon={
+                copiedRecently ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )
+              }
               className="flex-1 sm:flex-initial whitespace-nowrap shrink-0"
             >
-              {copiedRecently ? (
-                <Check className="w-3.5 h-3.5 text-emerald-500" />
-              ) : (
-                <Copy className="w-3.5 h-3.5" />
-              )}
-              <span>{copiedRecently ? 'কপি হয়েছে' : 'রিঅর্ডার তালিকা কপি করুন'}</span>
+              {copiedRecently ? 'কপি হয়েছে' : 'রিঅর্ডার তালিকা কপি করুন'}
             </Button>
 
             <Button
               type="button"
-              variant="outline"
-              size="sm"
+              variant="secondary"
+              size="md"
               onClick={handleExportExcel}
+              isLoading={exportingExcel}
               disabled={filteredProducts.length === 0 || exportingExcel}
+              leftIcon={<FileSpreadsheet className="w-3.5 h-3.5" />}
               className="flex-1 sm:flex-initial whitespace-nowrap shrink-0"
             >
-              {exportingExcel ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-              )}
-              <span>Excel হিসেবে নামান</span>
+              Excel হিসেবে নামান
             </Button>
           </div>
         </div>
@@ -646,19 +644,21 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
           <div className="flex sm:hidden items-center gap-2">
             <Button
               type="button"
-              variant="outline"
-              size="sm"
+              variant="secondary"
+              size="md"
               onClick={() => setShowMobileFilters(true)}
-              className="flex-1 justify-center"
+              leftIcon={<Filter className="w-3.5 h-3.5" />}
+              rightIcon={
+                filtersActive ? (
+                  <span className="w-2 h-2 rounded-full bg-gold-500 inline-block" />
+                ) : undefined
+              }
+              className="flex-1 justify-center whitespace-nowrap"
             >
-              <Filter className="w-3.5 h-3.5" />
-              <span>ফিল্টার ও সাজানো</span>
-              {filtersActive && (
-                <span className="ml-1 w-2 h-2 rounded-full bg-gold-500 inline-block" />
-              )}
+              ফিল্টার ও সাজানো
             </Button>
             {filtersActive && (
-              <Button type="button" variant="ghost" size="sm" onClick={resetFilters}>
+              <Button type="button" variant="ghost" size="md" onClick={resetFilters}>
                 মুছুন
               </Button>
             )}
@@ -731,7 +731,7 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
           </div>
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={onRefresh}
             className="self-start sm:self-auto shrink-0"
@@ -786,7 +786,7 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
               আপনার সার্চ বা ফিল্টারের সাথে কোনো পণ্য মেলেনি।
             </p>
           </div>
-          <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
+          <Button type="button" variant="secondary" size="sm" onClick={resetFilters}>
             ফিল্টার মুছুন
           </Button>
         </div>
@@ -903,15 +903,17 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
                         variant="ghost"
                         size="sm"
                         onClick={() => toggleExpanded(product.id)}
+                        rightIcon={
+                          isExpanded ? (
+                            <ChevronUp className="w-3.5 h-3.5" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          )
+                        }
                         className="whitespace-nowrap shrink-0 text-xs"
                         aria-expanded={isExpanded}
                       >
-                        <span>ভ্যারিয়েন্ট</span>
-                        {isExpanded ? (
-                          <ChevronUp className="w-3.5 h-3.5" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5" />
-                        )}
+                        ভ্যারিয়েন্ট
                       </Button>
                     )}
 
@@ -920,10 +922,10 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
                         type="button"
                         size="sm"
                         onClick={() => openRestockModal(product)}
+                        leftIcon={<PackagePlus className="w-3.5 h-3.5" />}
                         className="bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold whitespace-nowrap shrink-0 shadow-xs"
                       >
-                        <PackagePlus className="w-3.5 h-3.5" />
-                        <span>Restock</span>
+                        Restock
                       </Button>
                     )}
                   </div>
@@ -1033,7 +1035,7 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
         <div className="flex items-center justify-between gap-3 pt-1">
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={onPrevPage}
             disabled={loading || pageIndex === 0}
@@ -1045,7 +1047,7 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
           </span>
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={onNextPage}
             disabled={loading || !hasMorePage}
@@ -1059,7 +1061,6 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
       <SafeModalPortal
         isOpen={showMobileFilters}
         onClose={() => setShowMobileFilters(false)}
-        title="ফিল্টার ও সাজানো"
       >
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-xs sm:hidden"
@@ -1141,7 +1142,7 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
             <div className="flex items-center gap-2 pt-2">
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 className="flex-1"
                 onClick={() => {
                   resetFilters();
@@ -1166,7 +1167,6 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
       <SafeModalPortal
         isOpen={Boolean(restockTarget && canRestock)}
         onClose={closeRestockModal}
-        title="দ্রুত রিস্টক (Stock In)"
       >
         {restockTarget && canRestock && (
           <div
@@ -1375,7 +1375,7 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
                 <div className="flex items-center justify-end gap-2">
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     onClick={closeRestockModal}
                     disabled={restockSubmitting}
@@ -1385,24 +1385,16 @@ export const OutOfStockPanel: React.FC<OutOfStockPanelProps> = ({
                   <Button
                     type="submit"
                     size="sm"
+                    isLoading={restockSubmitting}
                     disabled={restockSubmitting}
-                    className="bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold min-w-[120px]"
+                    leftIcon={<PackagePlus className="w-3.5 h-3.5" />}
+                    className="bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold min-w-[120px] whitespace-nowrap"
                   >
-                    {restockSubmitting ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>
-                          {restockProgress.total > 1
-                            ? `সংরক্ষণ (${restockProgress.done}/${restockProgress.total})`
-                            : 'সংরক্ষণ হচ্ছে...'}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <PackagePlus className="w-3.5 h-3.5" />
-                        <span>সংরক্ষণ</span>
-                      </>
-                    )}
+                    {restockSubmitting
+                      ? restockProgress.total > 1
+                        ? `সংরক্ষণ (${restockProgress.done}/${restockProgress.total})`
+                        : 'সংরক্ষণ হচ্ছে...'
+                      : 'সংরক্ষণ'}
                   </Button>
                 </div>
               </div>

@@ -39,7 +39,7 @@ import {
   validateBrandInput,
 } from '../utils/brandsManagement';
 import SafeModalPortal from './SafeModalPortal';
-import { Button, Input, useToast } from '../design-system';
+import { Button, FormField, Input, useToast } from '../design-system';
 
 export interface BrandsPanelProps {
   brands: Brand[];
@@ -473,9 +473,18 @@ export const BrandsPanel: React.FC<BrandsPanelProps> = ({
             <Button
               type="button"
               variant="secondary"
-              size="sm"
+              size="md"
               onClick={triggerGuardedRefresh}
               disabled={effectiveLoading}
+              leftIcon={
+                <RefreshCw
+                  size={15}
+                  className={
+                    effectiveLoading ? 'animate-spin motion-reduce:animate-none' : ''
+                  }
+                />
+              }
+              className="!h-[38px] !px-3.5 whitespace-nowrap shrink-0"
               aria-label="ব্র্যান্ড তালিকা রিফ্রেশ করুন"
               title={
                 cooldownSec > 0
@@ -483,44 +492,35 @@ export const BrandsPanel: React.FC<BrandsPanelProps> = ({
                   : 'ব্র্যান্ড তালিকা রিফ্রেশ করুন'
               }
             >
-              <RefreshCw
-                size={14}
-                className={
-                  effectiveLoading ? 'animate-spin motion-reduce:animate-none' : ''
-                }
-              />
-              <span>
-                {cooldownSec > 0
-                  ? `রিফ্রেশ (${formatBrandNumber(cooldownSec)}s)`
-                  : 'রিফ্রেশ'}
-              </span>
+              {cooldownSec > 0
+                ? `রিফ্রেশ (${formatBrandNumber(cooldownSec)}s)`
+                : 'রিফ্রেশ'}
             </Button>
 
             <Button
               type="button"
               variant="secondary"
-              size="sm"
+              size="md"
               onClick={handleExport}
+              isLoading={exportingCsv}
               disabled={exportingCsv || brands.length === 0}
+              leftIcon={<Download size={15} />}
+              className="!h-[38px] !px-3.5 whitespace-nowrap shrink-0"
               title="CSV ফাইলে ব্র্যান্ড ও স্টক তালিকা ডাউনলোড করুন"
             >
-              {exportingCsv ? (
-                <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-              ) : (
-                <Download size={14} />
-              )}
-              <span>CSV Export</span>
+              CSV Export
             </Button>
 
             {permissions.canWrite && (
               <Button
                 type="button"
                 variant="primary"
-                size="sm"
+                size="md"
                 onClick={openCreateModal}
+                leftIcon={<Plus size={15} />}
+                className="!h-[38px] !px-4 whitespace-nowrap shrink-0"
               >
-                <Plus size={15} />
-                <span>নতুন ব্র্যান্ড</span>
+                নতুন ব্র্যান্ড
               </Button>
             )}
           </div>
@@ -790,9 +790,15 @@ export const BrandsPanel: React.FC<BrandsPanelProps> = ({
               </p>
               {permissions.canWrite && (
                 <div className="pt-1">
-                  <Button type="button" variant="primary" size="sm" onClick={openCreateModal}>
-                    <Plus size={14} />
-                    <span>নতুন ব্র্যান্ড যোগ করুন</span>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="md"
+                    onClick={openCreateModal}
+                    leftIcon={<Plus size={15} />}
+                    className="whitespace-nowrap"
+                  >
+                    নতুন ব্র্যান্ড যোগ করুন
                   </Button>
                 </div>
               )}
@@ -879,7 +885,7 @@ export const BrandsPanel: React.FC<BrandsPanelProps> = ({
                       {visibleCats.map((cat) => (
                         <span
                           key={cat}
-                          className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] truncate max-w-[160px]"
+                          className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] max-w-full break-words leading-snug"
                           title={cat}
                         >
                           {cat}
@@ -887,7 +893,7 @@ export const BrandsPanel: React.FC<BrandsPanelProps> = ({
                       ))}
                       {extraCatCount > 0 && (
                         <span
-                          className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]"
+                          className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] shrink-0"
                           title={extraCatTitle}
                         >
                           +{formatBrandNumber(extraCatCount)}
@@ -1000,254 +1006,282 @@ export const BrandsPanel: React.FC<BrandsPanelProps> = ({
         isOpen={isFormModalOpen}
         onClose={closeFormModal}
         disableClose={savingForm}
-        backdropClassName="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
-        contentClassName="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl shadow-2xl p-5 sm:p-6 space-y-4"
-        ariaLabelledBy="brand-form-modal-title"
+        fallbackTitle="ব্র্যান্ড ফর্ম দেখানো যায়নি"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--color-border-subtle)] pb-3">
-          <div>
-            <h3
-              id="brand-form-modal-title"
-              className="text-base font-extrabold text-[var(--color-text-primary)]"
-            >
-              {editingBrand ? 'ব্র্যান্ড এডিট করুন' : 'নতুন ব্র্যান্ড তৈরি করুন'}
-            </h3>
-            <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
-              {editingBrand
-                ? 'ব্র্যান্ডের নাম, লোগো, ডিভিশন বা সংশ্লিষ্ট ক্যাটাগরি পরিবর্তন করুন।'
-                : 'নতুন ব্র্যান্ডের তথ্য লিখে সংরক্ষণ করুন।'}
-            </p>
-          </div>
-          <button
-            type="button"
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 animate-fadeIn"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="brand-form-modal-title"
+        >
+          {/* Blurred Dark Backdrop */}
+          <div
+            className="fixed inset-0 bg-[#070b16]/68 backdrop-blur-xs transition-opacity"
             onClick={closeFormModal}
-            disabled={savingForm}
-            aria-label="বন্ধ করুন"
-            className="p-1.5 rounded-lg text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-muted)] cursor-pointer disabled:opacity-50"
+          />
+
+          {/* Centered Glass Card */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="sm-modal-enter relative z-10 w-full max-w-[560px] max-h-[88vh] bg-[var(--color-surface-card)] backdrop-blur-xl border border-[var(--color-border-primary)] rounded-2xl shadow-[var(--shadow-dropdown)] overflow-hidden flex flex-col"
           >
-            <X size={16} />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmitForm} className="space-y-4">
-          {/* Brand Name */}
-          <div>
-            <Input
-              ref={formNameInputRef}
-              label="ব্র্যান্ডের নাম *"
-              placeholder="যেমন: Anker, Baseus, Ugreen"
-              value={formName}
-              maxLength={MAX_BRAND_NAME_LENGTH + 20}
-              onChange={(e) => {
-                setFormName(e.target.value);
-                if (formSubmitError) setFormSubmitError('');
-              }}
-              disabled={savingForm}
-              error={inlineNameWarning || undefined}
-            />
-            {editingBrand &&
-              formName.trim() &&
-              formName.trim() !== editingBrand.name && (
-                <p className="text-[11px] text-[var(--color-warning-text)] mt-1">
-                  নাম বদলালে শুধু ব্র্যান্ড তালিকা আপডেট হবে; পুরোনো পণ্যের গায়ে লেখা আগের ব্র্যান্ড নাম স্বয়ংক্রিয়ভাবে বদলাবে না।
+            {/* Sticky Modal Header */}
+            <div className="px-5 py-4 border-b border-[var(--color-border-subtle)] flex items-start justify-between gap-3 shrink-0 bg-[var(--glass-bg)]">
+              <div className="min-w-0">
+                <h3
+                  id="brand-form-modal-title"
+                  className="text-base font-extrabold text-[var(--color-text-primary)] font-display"
+                >
+                  {editingBrand ? 'ব্র্যান্ড এডিট করুন' : 'নতুন ব্র্যান্ড তৈরি করুন'}
+                </h3>
+                <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
+                  {editingBrand
+                    ? 'ব্র্যান্ডের নাম, লোগো, ডিভিশন বা সংশ্লিষ্ট ক্যাটাগরি পরিবর্তন করুন।'
+                    : 'নতুন ব্র্যান্ডের তথ্য লিখে সংরক্ষণ করুন।'}
                 </p>
-              )}
-          </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeFormModal}
+                disabled={savingForm}
+                aria-label="বন্ধ করুন"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-muted)] cursor-pointer disabled:opacity-50 shrink-0 transition-colors"
+              >
+                <X size={16} />
+              </button>
+            </div>
 
-          {/* Logo URL + Live Preview */}
-          <div>
-            <label className="block text-xs font-bold text-[var(--color-text-secondary)] mb-1.5">
-              লোগো ইমেজ URL (ঐচ্ছিক)
-            </label>
-            <div className="flex items-center gap-3">
-              <BrandLogoAvatar
-                name={formName || editingBrand?.name || 'BR'}
-                logoUrl={formLogoUrl}
-                sizeClass="w-11 h-11"
-              />
-              <div className="flex-1 min-w-0">
-                <div className="relative">
-                  <ImageIcon
-                    size={14}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] pointer-events-none"
-                  />
-                  <input
-                    type="url"
-                    value={formLogoUrl}
+            <form onSubmit={handleSubmitForm} className="flex flex-col flex-1 min-h-0">
+              {/* Scrollable Middle Body */}
+              <div className="p-5 overflow-y-auto flex-1 space-y-4 scrollbar-thin">
+                {/* Brand Name */}
+                <FormField
+                  label="ব্র্যান্ডের নাম"
+                  required
+                  error={inlineNameWarning || undefined}
+                >
+                  <Input
+                    ref={formNameInputRef}
+                    placeholder="যেমন: Anker, Baseus, Ugreen"
+                    value={formName}
+                    maxLength={MAX_BRAND_NAME_LENGTH + 20}
                     onChange={(e) => {
-                      setFormLogoUrl(e.target.value);
+                      setFormName(e.target.value);
                       if (formSubmitError) setFormSubmitError('');
                     }}
                     disabled={savingForm}
-                    placeholder="https://example.com/logo.png"
-                    className="w-full pl-8 pr-8 py-2 text-xs font-mono bg-[var(--color-input-bg)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] border border-[var(--color-input-border)] rounded-xl focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                    error={Boolean(inlineNameWarning)}
                   />
-                  {formLogoUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setFormLogoUrl('')}
-                      aria-label="লোগো URL মুছুন"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
-                    >
-                      <X size={13} />
-                    </button>
+                  {editingBrand &&
+                    formName.trim() &&
+                    formName.trim() !== editingBrand.name && (
+                      <p className="text-[11px] text-[var(--color-warning-text)] mt-1">
+                        নাম বদলালে শুধু ব্র্যান্ড তালিকা আপডেট হবে; পুরোনো পণ্যের গায়ে লেখা আগের ব্র্যান্ড নাম স্বয়ংক্রিয়ভাবে বদলাবে না।
+                      </p>
+                    )}
+                </FormField>
+
+                {/* Logo URL + Live Preview */}
+                <div>
+                  <label className="block text-xs font-bold text-[var(--color-text-secondary)] mb-1.5">
+                    লোগো ইমেজ URL (ঐচ্ছিক)
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <BrandLogoAvatar
+                      name={formName || editingBrand?.name || 'BR'}
+                      logoUrl={formLogoUrl}
+                      sizeClass="w-11 h-11"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="relative">
+                        <ImageIcon
+                          size={14}
+                          className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] pointer-events-none"
+                        />
+                        <input
+                          type="url"
+                          value={formLogoUrl}
+                          onChange={(e) => {
+                            setFormLogoUrl(e.target.value);
+                            if (formSubmitError) setFormSubmitError('');
+                          }}
+                          disabled={savingForm}
+                          placeholder="https://example.com/logo.png"
+                          className="w-full pl-8 pr-8 py-2 text-xs font-mono bg-[var(--color-input-bg)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] border border-[var(--color-input-border)] rounded-xl focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                        />
+                        {formLogoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setFormLogoUrl('')}
+                            aria-label="লোগো URL মুছুন"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </div>
+                      {liveFormValidation.logoError && (
+                        <p className="text-xs text-rose-600 dark:text-rose-400 mt-1">
+                          {liveFormValidation.logoError}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Associated Selling Sub-Brands */}
+                <div>
+                  <label className="block text-xs font-bold text-[var(--color-text-secondary)] mb-1.5">
+                    সংশ্লিষ্ট সেলিং ডিভিশন
+                  </label>
+                  {activeSellingSubBrands.length === 0 ? (
+                    <p className="text-xs text-[var(--color-text-muted)]">
+                      কোনো সক্রিয় সেলিং ডিভিশন পাওয়া যায়নি।
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {activeSellingSubBrands.map((brandMeta) => {
+                        const code = brandMeta.shortCode;
+                        const selected = formSubBrands.includes(code);
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            disabled={savingForm}
+                            onClick={() => toggleSubBrandChip(code)}
+                            aria-pressed={selected}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                              selected
+                                ? 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)]'
+                                : 'bg-[var(--color-surface-muted)] border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)]'
+                            }`}
+                          >
+                            {selected && <Check size={12} className="shrink-0" />}
+                            <span>
+                              {brandMeta.name} ({code})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
-                {liveFormValidation.logoError && (
-                  <p className="text-xs text-rose-600 dark:text-rose-400 mt-1">
-                    {liveFormValidation.logoError}
-                  </p>
+
+                {/* Searchable Multi-Select Category Chip Picker */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-[var(--color-text-secondary)]">
+                      সংশ্লিষ্ট ক্যাটাগরি ({formatBrandNumber(formCategories.length)}টি নির্বাচিত)
+                    </label>
+                    {formCategories.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setFormCategories([])}
+                        disabled={savingForm}
+                        className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                      >
+                        সব মুছুন
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="relative">
+                    <Search
+                      size={14}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] pointer-events-none"
+                    />
+                    <input
+                      type="text"
+                      value={categorySearch}
+                      onChange={(e) => setCategorySearch(e.target.value)}
+                      disabled={savingForm}
+                      placeholder="ক্যাটাগরি খুঁজুন..."
+                      className="w-full pl-8 pr-8 py-2 text-xs bg-[var(--color-input-bg)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] border border-[var(--color-input-border)] rounded-xl focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                    />
+                    {categorySearch && (
+                      <button
+                        type="button"
+                        onClick={() => setCategorySearch('')}
+                        aria-label="ক্যাটাগরি সার্চ মুছুন"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
+
+                  {allCategoryOptions.length === 0 ? (
+                    <p className="text-xs text-[var(--color-text-muted)]">
+                      কোনো মূল ক্যাটাগরি পাওয়া যায়নি।
+                    </p>
+                  ) : filteredCategoryOptions.length === 0 ? (
+                    <p className="text-xs text-[var(--color-text-muted)] py-1">
+                      "{categorySearch}" নামে কোনো ক্যাটাগরি মেলেনি।
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {filteredCategoryOptions.map((catName) => {
+                        const selected = formCategories.includes(catName);
+                        return (
+                          <button
+                            key={catName}
+                            type="button"
+                            disabled={savingForm}
+                            onClick={() => toggleCategoryChip(catName)}
+                            aria-pressed={selected}
+                            title={catName}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer max-w-full text-left leading-snug break-words ${
+                              selected
+                                ? 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)]'
+                                : 'bg-[var(--color-surface-muted)] border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)]'
+                            }`}
+                          >
+                            {selected && <Check size={12} className="shrink-0" />}
+                            <span className="line-clamp-2 break-words">{catName}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {formSubmitError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3 text-xs font-semibold text-[var(--color-danger-text)] flex items-start gap-2"
+                  >
+                    <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+                    <span>{formSubmitError}</span>
+                  </div>
                 )}
               </div>
-            </div>
-          </div>
 
-          {/* Associated Selling Sub-Brands */}
-          <div>
-            <label className="block text-xs font-bold text-[var(--color-text-secondary)] mb-1.5">
-              সংশ্লিষ্ট সেলিং ডিভিশন
-            </label>
-            {activeSellingSubBrands.length === 0 ? (
-              <p className="text-xs text-[var(--color-text-muted)]">
-                কোনো সক্রিয় সেলিং ডিভিশন পাওয়া যায়নি।
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {activeSellingSubBrands.map((brandMeta) => {
-                  const code = brandMeta.shortCode;
-                  const selected = formSubBrands.includes(code);
-                  return (
-                    <button
-                      key={code}
-                      type="button"
-                      disabled={savingForm}
-                      onClick={() => toggleSubBrandChip(code)}
-                      aria-pressed={selected}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                        selected
-                          ? 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)]'
-                          : 'bg-[var(--color-surface-muted)] border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)]'
-                      }`}
-                    >
-                      {selected && <Check size={12} />}
-                      <span>
-                        {brandMeta.name} ({code})
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Searchable Multi-Select Category Chip Picker */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-bold text-[var(--color-text-secondary)]">
-                সংশ্লিষ্ট ক্যাটাগরি ({formatBrandNumber(formCategories.length)}টি নির্বাচিত)
-              </label>
-              {formCategories.length > 0 && (
-                <button
+              {/* Sticky Footer */}
+              <div className="px-5 py-3.5 border-t border-[var(--color-border-subtle)] bg-[var(--color-bg-secondary)]/55 flex items-center justify-end gap-2.5 shrink-0">
+                <Button
                   type="button"
-                  onClick={() => setFormCategories([])}
+                  variant="secondary"
+                  size="md"
+                  onClick={closeFormModal}
                   disabled={savingForm}
-                  className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                  className="whitespace-nowrap shrink-0"
                 >
-                  সব মুছুন
-                </button>
-              )}
-            </div>
-
-            <div className="relative">
-              <Search
-                size={14}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] pointer-events-none"
-              />
-              <input
-                type="text"
-                value={categorySearch}
-                onChange={(e) => setCategorySearch(e.target.value)}
-                disabled={savingForm}
-                placeholder="ক্যাটাগরি খুঁজুন..."
-                className="w-full pl-8 pr-8 py-1.5 text-xs bg-[var(--color-input-bg)] text-[var(--color-input-text)] placeholder:text-[var(--color-placeholder)] border border-[var(--color-input-border)] rounded-xl focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-              />
-              {categorySearch && (
-                <button
-                  type="button"
-                  onClick={() => setCategorySearch('')}
-                  aria-label="ক্যাটাগরি সার্চ মুছুন"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
+                  বাতিল
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="md"
+                  isLoading={savingForm}
+                  disabled={savingForm || !liveFormValidation.valid}
+                  className="whitespace-nowrap shrink-0"
                 >
-                  <X size={13} />
-                </button>
-              )}
-            </div>
-
-            {allCategoryOptions.length === 0 ? (
-              <p className="text-xs text-[var(--color-text-muted)]">
-                কোনো মূল ক্যাটাগরি পাওয়া যায়নি।
-              </p>
-            ) : filteredCategoryOptions.length === 0 ? (
-              <p className="text-xs text-[var(--color-text-muted)] py-1">
-                "{categorySearch}" নামে কোনো ক্যাটাগরি মেলেনি।
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                {filteredCategoryOptions.map((catName) => {
-                  const selected = formCategories.includes(catName);
-                  return (
-                    <button
-                      key={catName}
-                      type="button"
-                      disabled={savingForm}
-                      onClick={() => toggleCategoryChip(catName)}
-                      aria-pressed={selected}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                        selected
-                          ? 'bg-[var(--color-warning-bg)] border-[var(--color-warning-border)] text-[var(--color-warning-text)]'
-                          : 'bg-[var(--color-surface-muted)] border-[var(--color-border-primary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)]'
-                      }`}
-                    >
-                      {selected && <Check size={11} />}
-                      <span>{catName}</span>
-                    </button>
-                  );
-                })}
+                  {editingBrand ? 'পরিবর্তন সংরক্ষণ করুন' : 'ব্র্যান্ড তৈরি করুন'}
+                </Button>
               </div>
-            )}
+            </form>
           </div>
-
-          {formSubmitError && (
-            <div
-              role="alert"
-              className="rounded-xl border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3 text-xs font-semibold text-[var(--color-danger-text)] flex items-start gap-2"
-            >
-              <AlertTriangle size={15} className="shrink-0 mt-0.5" />
-              <span>{formSubmitError}</span>
-            </div>
-          )}
-
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--color-border-subtle)]">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={closeFormModal}
-              disabled={savingForm}
-            >
-              বাতিল
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              loading={savingForm}
-              disabled={savingForm || !liveFormValidation.valid}
-            >
-              {editingBrand ? 'পরিবর্তন সংরক্ষণ করুন' : 'ব্র্যান্ড তৈরি করুন'}
-            </Button>
-          </div>
-        </form>
+        </div>
       </SafeModalPortal>
 
       {/* Centered Delete Confirmation Modal */}
@@ -1255,107 +1289,130 @@ export const BrandsPanel: React.FC<BrandsPanelProps> = ({
         isOpen={Boolean(deleteTarget)}
         onClose={closeDeleteModal}
         disableClose={Boolean(deletingId)}
-        backdropClassName="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
-        contentClassName="w-full max-w-md bg-[var(--color-surface-card)] border border-[var(--color-border-primary)] rounded-2xl shadow-2xl p-5 sm:p-6 space-y-4"
-        ariaLabelledBy="brand-delete-modal-title"
+        fallbackTitle="ব্র্যান্ড মোছার ডায়ালগ দেখানো যায়নি"
       >
         {deleteTarget && (
-          <>
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] flex items-center justify-center shrink-0">
-                  <Trash2 size={18} />
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 animate-fadeIn"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="brand-delete-modal-title"
+          >
+            {/* Blurred Dark Backdrop */}
+            <div
+              className="fixed inset-0 bg-[#070b16]/68 backdrop-blur-xs transition-opacity"
+              onClick={closeDeleteModal}
+            />
+
+            {/* Centered Glass Card */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="sm-modal-enter relative z-10 w-full max-w-md max-h-[88vh] bg-[var(--color-surface-card)] backdrop-blur-xl border border-[var(--color-border-primary)] rounded-2xl shadow-[var(--shadow-dropdown)] overflow-hidden flex flex-col"
+            >
+              {/* Sticky Header */}
+              <div className="px-5 py-4 border-b border-[var(--color-border-subtle)] flex items-start justify-between gap-3 shrink-0 bg-[var(--glass-bg)]">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-[var(--color-danger-text)] flex items-center justify-center shrink-0">
+                    <Trash2 size={17} />
+                  </div>
+                  <div className="min-w-0">
+                    <h3
+                      id="brand-delete-modal-title"
+                      className="text-base font-extrabold text-[var(--color-text-primary)] font-display"
+                    >
+                      ব্র্যান্ড মুছে ফেলবেন?
+                    </h3>
+                    <p className="text-xs text-[var(--color-text-muted)] mt-0.5 break-words">
+                      "{deleteTarget.brand.name}" ব্র্যান্ড তালিকা থেকে মুছে যাবে।
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3
-                    id="brand-delete-modal-title"
-                    className="text-base font-extrabold text-[var(--color-text-primary)]"
+                <button
+                  type="button"
+                  onClick={closeDeleteModal}
+                  disabled={Boolean(deletingId)}
+                  aria-label="বন্ধ করুন"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-muted)] cursor-pointer disabled:opacity-50 shrink-0 transition-colors"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              {/* Scrollable Middle Body */}
+              <div className="p-5 overflow-y-auto flex-1 space-y-4 scrollbar-thin">
+                {requiresAckOnDelete ? (
+                  <div className="space-y-3">
+                    <div className="rounded-xl border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3.5 text-xs text-[var(--color-danger-text)] space-y-1.5">
+                      <p className="font-bold flex items-center gap-1.5">
+                        <AlertTriangle size={14} className="shrink-0" />
+                        <span>
+                          এই ব্র্যান্ডটি এখন{' '}
+                          {formatBrandCountLabel(deleteTarget.metrics.totalProducts, 'টি পণ্যে')}{' '}
+                          ব্যবহৃত আছে
+                        </span>
+                      </p>
+                      <p className="leading-relaxed">
+                        ব্র্যান্ডটি মুছে ফেললে পুরোনো পণ্যের গায়ে লেখা "{deleteTarget.brand.name}" নামটি আগের মতোই থেকে যাবে; তবে নতুন পণ্য যোগ বা ফিল্টার করার তালিকায় এই ব্র্যান্ড আর দেখাবে না।
+                      </p>
+                    </div>
+
+                    <label className="flex items-start gap-2.5 text-xs font-semibold text-[var(--color-text-primary)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={deleteAckChecked}
+                        onChange={(e) => setDeleteAckChecked(e.target.checked)}
+                        disabled={Boolean(deletingId)}
+                        className="mt-0.5 rounded border-[var(--color-border-primary)] text-rose-600 focus:ring-rose-500"
+                      />
+                      <span>আমি বুঝেছি এবং এই ব্র্যান্ডটি মুছে ফেলতে চাই।</span>
+                    </label>
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
+                    এই ব্র্যান্ডের অধীনে লোড করা কোনো সক্রিয় পণ্য নেই। মুছে ফেললে এটি আর নির্বাচন করা যাবে না।
+                  </p>
+                )}
+
+                {deleteError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3 text-xs font-semibold text-[var(--color-danger-text)]"
                   >
-                    ব্র্যান্ড মুছে ফেলবেন?
-                  </h3>
-                  <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
-                    "{deleteTarget.brand.name}" ব্র্যান্ড তালিকা থেকে মুছে যাবে।
-                  </p>
-                </div>
+                    {deleteError}
+                  </div>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={closeDeleteModal}
-                disabled={Boolean(deletingId)}
-                aria-label="বন্ধ করুন"
-                className="p-1.5 rounded-lg text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-muted)] cursor-pointer disabled:opacity-50"
-              >
-                <X size={16} />
-              </button>
+
+              {/* Sticky Footer */}
+              <div className="px-5 py-3.5 border-t border-[var(--color-border-subtle)] bg-[var(--color-bg-secondary)]/55 flex items-center justify-end gap-2.5 shrink-0">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  onClick={closeDeleteModal}
+                  disabled={Boolean(deletingId)}
+                  className="whitespace-nowrap shrink-0"
+                >
+                  বাতিল
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="md"
+                  isLoading={deletingId === deleteTarget.brand.id}
+                  disabled={
+                    Boolean(deletingId) ||
+                    (requiresAckOnDelete && !deleteAckChecked)
+                  }
+                  onClick={handleConfirmDelete}
+                  leftIcon={<Trash2 size={14} />}
+                  className="whitespace-nowrap shrink-0"
+                >
+                  হ্যাঁ, মুছে ফেলুন
+                </Button>
+              </div>
             </div>
-
-            {requiresAckOnDelete ? (
-              <div className="space-y-3">
-                <div className="rounded-xl border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3.5 text-xs text-[var(--color-danger-text)] space-y-1.5">
-                  <p className="font-bold flex items-center gap-1.5">
-                    <AlertTriangle size={14} />
-                    <span>
-                      এই ব্র্যান্ডটি এখন{' '}
-                      {formatBrandCountLabel(deleteTarget.metrics.totalProducts, 'টি পণ্যে')}{' '}
-                      ব্যবহৃত আছে
-                    </span>
-                  </p>
-                  <p className="leading-relaxed">
-                    ব্র্যান্ডটি মুছে ফেললে পুরোনো পণ্যের গায়ে লেখা "{deleteTarget.brand.name}" নামটি আগের মতোই থেকে যাবে; তবে নতুন পণ্য যোগ বা ফিল্টার করার তালিকায় এই ব্র্যান্ড আর দেখাবে না।
-                  </p>
-                </div>
-
-                <label className="flex items-start gap-2.5 text-xs font-semibold text-[var(--color-text-primary)] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={deleteAckChecked}
-                    onChange={(e) => setDeleteAckChecked(e.target.checked)}
-                    disabled={Boolean(deletingId)}
-                    className="mt-0.5 rounded border-[var(--color-border-primary)] text-rose-600 focus:ring-rose-500"
-                  />
-                  <span>আমি বুঝেছি এবং এই ব্র্যান্ডটি মুছে ফেলতে চাই।</span>
-                </label>
-              </div>
-            ) : (
-              <p className="text-xs text-[var(--color-text-secondary)]">
-                এই ব্র্যান্ডের অধীনে লোড করা কোনো সক্রিয় পণ্য নেই। মুছে ফেললে এটি আর নির্বাচন করা যাবে না।
-              </p>
-            )}
-
-            {deleteError && (
-              <div
-                role="alert"
-                className="rounded-xl border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3 text-xs font-semibold text-[var(--color-danger-text)]"
-              >
-                {deleteError}
-              </div>
-            )}
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--color-border-subtle)]">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={closeDeleteModal}
-                disabled={Boolean(deletingId)}
-              >
-                বাতিল
-              </Button>
-              <Button
-                type="button"
-                variant="danger"
-                size="sm"
-                loading={deletingId === deleteTarget.brand.id}
-                disabled={
-                  Boolean(deletingId) ||
-                  (requiresAckOnDelete && !deleteAckChecked)
-                }
-                onClick={handleConfirmDelete}
-              >
-                হ্যাঁ, মুছে ফেলুন
-              </Button>
-            </div>
-          </>
+          </div>
         )}
       </SafeModalPortal>
     </div>
