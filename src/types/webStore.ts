@@ -5,6 +5,7 @@ export type WebStoreSubBrand = 'GZ' | 'RTX';
 export const WEB_STORE_SUPPORTED_SUB_BRANDS: readonly WebStoreSubBrand[] = ['GZ', 'RTX'] as const;
 
 export const WEB_STORE_BOT_EMAIL = 'gadgetzu-web-bot@skyautomationtech.com';
+export const WEB_BOT_UID_PLACEHOLDER = 'BOT_UID_PLACEHOLDER';
 
 export interface PublicCatalogVariant {
   id: string;

@@ -7,10 +7,26 @@ import {
   buildPublicCatalogDocs,
   filterPublicImageUrls,
   getUtf8ByteLength,
+  isCurrentSessionAllowedToRebuildPublicCatalog,
+  maybeSchedulePublicCatalogRebuildOnProductChange,
+  rebuildPublicCatalog,
+  resetPublicCatalogRuntimeForTests,
   resolvePublicVariantStockState,
+  schedulePublicCatalogStartupSelfHeal,
+  setPublicCatalogSessionRole,
   shouldRebuildPublicCatalogForChange,
 } from '../src/utils/publicCatalog';
-import { WEB_STORE_SUPPORTED_SUB_BRANDS } from '../src/types/webStore';
+import {
+  DEFAULT_WEB_STORE_SETTINGS,
+  WEB_STORE_SUPPORTED_SUB_BRANDS,
+} from '../src/types/webStore';
+import {
+  analyzePublicCatalogIssues,
+  canEnableWebStore,
+  isValidBdPhone,
+  reorderPaymentMethods,
+  validatePaymentMethod,
+} from '../src/utils/webStoreValidation';
 
 let passed = 0;
 let failed = 0;
@@ -443,5 +459,198 @@ for (const count of [33, 100, 300]) {
 }
 
 console.log(`\nSingle sample product JSON bytes: ${getUtf8ByteLength(JSON.stringify(sampleBuilt.products[0]))} bytes`);
-console.log(`\nSummary: ${passed} passed, ${failed} failed`);
-if (failed > 0) process.exit(1);
+
+// === Web-2 Tests ===
+check('Web-2 Gap 2: Catalog hooks silently skip for non-Admin/unapproved/inactive roles', () => {
+  const base = makeRichProduct({ id: 'rg_1', sellingPrice: 1000 });
+  const priceChanged = makeRichProduct({ id: 'rg_1', sellingPrice: 1200 });
+
+  for (const denied of [
+    null,
+    { id: 'u1', role: 'staff' as const, status: 'approved' as const, active: true },
+    { id: 'u2', role: 'manager' as const, status: 'approved' as const, active: true },
+    { id: 'u3', role: 'admin' as const, status: 'pending_approval' as const, active: true },
+    { id: 'u4', role: 'admin' as const, status: 'approved' as const, active: false },
+  ]) {
+    resetPublicCatalogRuntimeForTests();
+    setPublicCatalogSessionRole(denied);
+    assert.equal(isCurrentSessionAllowedToRebuildPublicCatalog(), false);
+    assert.equal(maybeSchedulePublicCatalogRebuildOnProductChange(base, priceChanged, 'test'), false);
+  }
+
+  for (const allowed of [
+    { id: 'a1', role: 'admin' as const, status: 'approved' as const, active: true },
+    { id: 's1', role: 'superadmin' as const, status: 'approved' as const, active: true },
+  ]) {
+    resetPublicCatalogRuntimeForTests();
+    setPublicCatalogSessionRole(allowed);
+    assert.equal(isCurrentSessionAllowedToRebuildPublicCatalog(), true);
+    assert.equal(maybeSchedulePublicCatalogRebuildOnProductChange(base, priceChanged, 'test'), true);
+  }
+  resetPublicCatalogRuntimeForTests();
+});
+
+check('Web-2 Enable gate: blocks without payment method or valid delivery charge', () => {
+  const noPayment = {
+    ...DEFAULT_WEB_STORE_SETTINGS,
+    enabled: false,
+    cod: { enabled: false },
+    methods: [],
+    banglaQr: { enabled: false, imageUrl: '', caption: '' },
+    delivery: { insideDhaka: 70, outsideDhaka: 120, freeAbove: null },
+  };
+  assert.equal(canEnableWebStore(noPayment).allowed, false);
+
+  const badDelivery = {
+    ...noPayment,
+    cod: { enabled: true },
+    delivery: { insideDhaka: 6000, outsideDhaka: 120, freeAbove: null },
+  };
+  assert.equal(canEnableWebStore(badDelivery).allowed, false);
+
+  const qrNoImage = {
+    ...noPayment,
+    banglaQr: { enabled: true, imageUrl: '', caption: 'QR' },
+  };
+  assert.equal(canEnableWebStore(qrNoImage).allowed, false);
+
+  const validWithCod = { ...noPayment, cod: { enabled: true } };
+  assert.equal(canEnableWebStore(validWithCod).allowed, true);
+
+  const validWithMfs = {
+    ...noPayment,
+    methods: [
+      {
+        id: 'm1',
+        type: 'bkash' as const,
+        label: 'bKash',
+        accountNumber: '01712345678',
+        accountType: 'personal' as const,
+        instructions: '',
+        enabled: true,
+      },
+    ],
+  };
+  assert.equal(canEnableWebStore(validWithMfs).allowed, true);
+
+  const validWithQr = {
+    ...noPayment,
+    banglaQr: { enabled: true, imageUrl: 'https://ik.imagekit.io/gz/qr.png', caption: '' },
+  };
+  assert.equal(canEnableWebStore(validWithQr).allowed, true);
+});
+
+check('Web-2 BD phone validation & MFS add/reorder/validation', () => {
+  assert.equal(isValidBdPhone('01712345678'), true);
+  assert.equal(isValidBdPhone('+8801712345678'), true);
+  assert.equal(isValidBdPhone('01912-345678'), true);
+  assert.equal(isValidBdPhone('01212345678'), false);
+  assert.equal(isValidBdPhone('02712345678'), false);
+  assert.equal(isValidBdPhone('0171234567'), false);
+
+  assert.equal(
+    validatePaymentMethod({ type: 'bkash', label: 'bKash', accountNumber: '01712345678', instructions: '' }).length,
+    0
+  );
+  assert.ok(
+    validatePaymentMethod({ type: 'nagad', label: 'Nagad', accountNumber: '12345', instructions: '' }).length > 0
+  );
+  assert.equal(
+    validatePaymentMethod({ type: 'bank', label: 'City Bank', accountNumber: 'AC: 1234567890, Gulshan', instructions: '' }).length,
+    0
+  );
+
+  const m1 = { id: '1', type: 'bkash' as const, label: 'bKash', accountNumber: '01712345678', accountType: 'personal' as const, instructions: '', enabled: true };
+  const m2 = { id: '2', type: 'nagad' as const, label: 'Nagad', accountNumber: '01812345678', accountType: 'agent' as const, instructions: '', enabled: true };
+  const m3 = { id: '3', type: 'rocket' as const, label: 'Rocket', accountNumber: '019123456789', accountType: 'merchant' as const, instructions: '', enabled: false };
+
+  const movedUp = reorderPaymentMethods([m1, m2, m3], 1, 'up');
+  assert.deepEqual(movedUp.map((m) => m.id), ['2', '1', '3']);
+  const movedDown = reorderPaymentMethods(movedUp, 0, 'down');
+  assert.deepEqual(movedDown.map((m) => m.id), ['1', '2', '3']);
+  const boundaryNoop = reorderPaymentMethods([m1, m2], 0, 'up');
+  assert.deepEqual(boundaryNoop.map((m) => m.id), ['1', '2']);
+});
+
+check('Web-2 Visibility -> hiddenProductIds bundle reflection & hide-all empty bundle', () => {
+  const prods = [makeRichProduct({ id: 'p_a' }), makeRichProduct({ id: 'p_b' }), makeRichProduct({ id: 'p_c' })];
+  const oneHidden = buildPublicCatalogDocs(prods, { subBrand: 'GZ', hiddenProductIds: ['p_b'] });
+  assert.deepEqual(oneHidden.products.map((p) => p.id), ['p_a', 'p_c']);
+
+  const allHidden = buildPublicCatalogDocs(prods, { subBrand: 'GZ', hiddenProductIds: ['p_a', 'p_b', 'p_c'] });
+  assert.equal(allHidden.productCount, 0);
+  assert.equal(allHidden.chunkCount, 0);
+  assert.deepEqual(allHidden.products, []);
+  assert.deepEqual((allHidden.docs[0].data as any).products, []);
+});
+
+check('Web-2 Catalog issue analyzer detects missing_image, zero_price, no_variants', () => {
+  const issues = analyzePublicCatalogIssues([
+    makeRichProduct({ id: 'ok_prod' }),
+    makeRichProduct({ id: 'no_img', imageUrls: [], images: [] }),
+    makeRichProduct({ id: 'zero_pr', sellingPrice: 0, variants: [{ id: 'v1', stock: 5, sellingPrice: 0 }] }),
+    makeRichProduct({ id: 'no_var', variants: [] }),
+    makeRichProduct({ id: 'hidden_no_img', imageUrls: [], images: [] }),
+  ] as any, ['hidden_no_img'], 'GZ');
+
+  assert.equal(issues.length, 3);
+  assert.deepEqual(issues.find((i) => i.productId === 'no_img')?.issues, ['missing_image']);
+  assert.deepEqual(issues.find((i) => i.productId === 'zero_pr')?.issues, ['zero_price']);
+  assert.deepEqual(issues.find((i) => i.productId === 'no_var')?.issues, ['no_variants']);
+});
+
+async function runAsyncChecks(): Promise<void> {
+  try {
+    resetPublicCatalogRuntimeForTests();
+    setPublicCatalogSessionRole({ id: 'staff_x', role: 'staff', status: 'approved', active: true });
+    const staffRes = await rebuildPublicCatalog('GZ', { products: [makeRichProduct()] as any });
+    assert.equal(staffRes.written, false);
+    assert.equal(staffRes.reason, 'unauthorized_role');
+    assert.equal(staffRes.readsUsed, 0);
+    assert.equal(staffRes.writesUsed, 0);
+
+    // Gap 3 startup self-heal: skipped for staff, runs once per session for admin
+    assert.equal(
+      schedulePublicCatalogStartupSelfHeal({ subBrand: 'GZ', delayMs: 5, products: [makeRichProduct()] as any }),
+      false
+    );
+
+    resetPublicCatalogRuntimeForTests();
+    setPublicCatalogSessionRole({ id: 'admin_x', role: 'admin', status: 'approved', active: true });
+    assert.equal(
+      schedulePublicCatalogStartupSelfHeal({ subBrand: 'GZ', delayMs: 5, products: [] }),
+      false,
+      'skipped when no products cached'
+    );
+
+    let healCalls = 0;
+    const first = schedulePublicCatalogStartupSelfHeal({
+      subBrand: 'GZ',
+      delayMs: 10,
+      products: [makeRichProduct()] as any,
+      onExecute: () => { healCalls += 1; },
+    });
+    const second = schedulePublicCatalogStartupSelfHeal({
+      subBrand: 'GZ',
+      delayMs: 10,
+      products: [makeRichProduct()] as any,
+      onExecute: () => { healCalls += 1; },
+    });
+    assert.equal(first, true);
+    assert.equal(second, false, 'must run at most once per session');
+    await new Promise((r) => setTimeout(r, 35));
+    assert.equal(healCalls, 1);
+
+    resetPublicCatalogRuntimeForTests();
+    passed += 1;
+    console.log('PASS: Web-2 Async: Staff rebuild returns unauthorized_role (0 R/W) & Admin self-heal runs once per session');
+  } catch (err: any) {
+    failed += 1;
+    console.error(`FAIL: Web-2 Async checks -> ${err?.message || err}`);
+  }
+
+  console.log(`\nSummary: ${passed} passed, ${failed} failed`);
+  if (failed > 0) process.exit(1);
+}
+
+void runAsyncChecks();

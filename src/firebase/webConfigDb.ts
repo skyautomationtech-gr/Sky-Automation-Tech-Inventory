@@ -2,6 +2,7 @@ import { doc, getDoc, setDoc } from './meteredFirestore';
 import { db } from './config';
 import { sanitizeData } from './sessionProfile';
 import { perfTrackRead, perfTrackWrite } from '../utils/perfLogger';
+import { roundMoney2 } from '../finance/format';
 import {
   DEFAULT_WEB_STORE_SETTINGS,
   DEFAULT_WEB_STORE_VISIBILITY,
@@ -88,7 +89,7 @@ export function normalizeWebStoreSettings(
       : Number(freeAboveRaw);
   const freeAbove =
     freeAboveParsed !== null && Number.isFinite(freeAboveParsed) && freeAboveParsed >= 0
-      ? freeAboveParsed
+      ? roundMoney2(freeAboveParsed)
       : null;
 
   return {
@@ -103,13 +104,17 @@ export function normalizeWebStoreSettings(
       caption: safeString(raw.banglaQr?.caption),
     },
     delivery: {
-      insideDhaka: safeNonNegativeNumber(
-        raw.delivery?.insideDhaka,
-        DEFAULT_WEB_STORE_SETTINGS.delivery.insideDhaka
+      insideDhaka: roundMoney2(
+        safeNonNegativeNumber(
+          raw.delivery?.insideDhaka,
+          DEFAULT_WEB_STORE_SETTINGS.delivery.insideDhaka
+        )
       ),
-      outsideDhaka: safeNonNegativeNumber(
-        raw.delivery?.outsideDhaka,
-        DEFAULT_WEB_STORE_SETTINGS.delivery.outsideDhaka
+      outsideDhaka: roundMoney2(
+        safeNonNegativeNumber(
+          raw.delivery?.outsideDhaka,
+          DEFAULT_WEB_STORE_SETTINGS.delivery.outsideDhaka
+        )
       ),
       freeAbove,
     },

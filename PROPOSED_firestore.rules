@@ -1976,12 +1976,56 @@ service cloud.firestore {
     // GADGETZU PUBLIC STOREFRONT (CATALOG, CONFIG & WEB ORDERS)
     // Zero extra get()/exists() calls — reuses existing role helpers.
     // ==========================================
+    function webBotUid() {
+      return 'BOT_UID_PLACEHOLDER';
+    }
+
     function isWebBot() {
       return request.auth != null &&
-        'email' in request.auth.token &&
-        request.auth.token.email == 'gadgetzu-web-bot@skyautomationtech.com' &&
+        request.auth.uid == webBotUid() &&
         'firebase' in request.auth.token &&
         request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
+    function isValidWebStoreSettings(data) {
+      return data.keys().hasAll(['enabled', 'cod', 'methods', 'banglaQr', 'delivery', 'contact', 'notice', 'updatedAt']) &&
+        data.keys().hasOnly(['enabled', 'cod', 'methods', 'banglaQr', 'delivery', 'contact', 'notice', 'updatedAt']) &&
+        data.enabled is bool &&
+        data.cod is map &&
+        data.cod.keys().hasAll(['enabled']) &&
+        data.cod.keys().hasOnly(['enabled']) &&
+        data.cod.enabled is bool &&
+        data.methods is list &&
+        data.methods.size() <= 20 &&
+        data.banglaQr is map &&
+        data.banglaQr.keys().hasAll(['enabled', 'imageUrl', 'caption']) &&
+        data.banglaQr.keys().hasOnly(['enabled', 'imageUrl', 'caption']) &&
+        data.banglaQr.enabled is bool &&
+        data.banglaQr.imageUrl is string &&
+        data.banglaQr.imageUrl.size() <= 500 &&
+        (data.banglaQr.imageUrl == '' || data.banglaQr.imageUrl.matches('^https://.*')) &&
+        data.banglaQr.caption is string &&
+        data.banglaQr.caption.size() <= 100 &&
+        data.delivery is map &&
+        data.delivery.keys().hasAll(['insideDhaka', 'outsideDhaka', 'freeAbove']) &&
+        data.delivery.keys().hasOnly(['insideDhaka', 'outsideDhaka', 'freeAbove']) &&
+        data.delivery.insideDhaka is number && data.delivery.insideDhaka >= 0 && data.delivery.insideDhaka <= 5000 &&
+        data.delivery.outsideDhaka is number && data.delivery.outsideDhaka >= 0 && data.delivery.outsideDhaka <= 5000 &&
+        (data.delivery.freeAbove == null || (data.delivery.freeAbove is number && data.delivery.freeAbove >= 0 && data.delivery.freeAbove <= 1000000)) &&
+        data.contact is map &&
+        data.contact.keys().hasAll(['whatsapp', 'phone']) &&
+        data.contact.keys().hasOnly(['whatsapp', 'phone']) &&
+        data.contact.whatsapp is string && data.contact.whatsapp.size() <= 20 &&
+        data.contact.phone is string && data.contact.phone.size() <= 20 &&
+        data.notice is string && data.notice.size() <= 150 &&
+        data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    function isValidWebStoreVisibility(data) {
+      return data.keys().hasAll(['hiddenProductIds']) &&
+        data.keys().hasOnly(['hiddenProductIds']) &&
+        data.hiddenProductIds is list &&
+        data.hiddenProductIds.size() <= 2000;
     }
 
     function isValidWebOrderCustomer(customer) {
@@ -2056,11 +2100,14 @@ service cloud.firestore {
     match /web_config/settings {
       allow get: if true;
       allow list: if false;
-      allow write: if isAdmin();
+      allow create, update: if isAdmin() && isValidWebStoreSettings(request.resource.data);
+      allow delete: if false;
     }
 
     match /web_config/visibility {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidWebStoreVisibility(request.resource.data);
+      allow delete: if false;
     }
 
     match /web_orders/{orderId} {

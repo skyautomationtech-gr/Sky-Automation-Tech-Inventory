@@ -87,6 +87,10 @@ import {
   perfTimeAsync,
 } from './utils/perfLogger';
 import {
+  schedulePublicCatalogStartupSelfHeal,
+  setPublicCatalogSessionRole,
+} from './utils/publicCatalog';
+import {
   AlertTriangle,
   RefreshCw,
   ShieldAlert,
@@ -178,6 +182,11 @@ const ViewerOrdersInbox = lazyWithRetry(
   () => import('./components/ViewerOrdersInbox'),
   'src/components/ViewerOrdersInbox.tsx',
   { label: 'Viewer Orders' }
+);
+const WebsiteSettingsView = lazyWithRetry(
+  () => import('./components/WebsiteSettingsView'),
+  'src/components/WebsiteSettingsView.tsx',
+  { label: 'Website' }
 );
 const FeatureRequestsInbox = lazyWithRetry(
   () => import('./components/FeatureRequestsInbox'),
@@ -1047,6 +1056,31 @@ function AppContent() {
     });
   }, []);
 
+  // Keep public catalog role-guard synced with active signed-in user (0 reads)
+  useEffect(() => {
+    if (!profileLoaded || !user) {
+      setPublicCatalogSessionRole(null);
+      return;
+    }
+    setPublicCatalogSessionRole(user);
+  }, [profileLoaded, user?.id, user?.role, user?.status, user?.active]);
+
+  // Admin / Super Admin startup self-heal for GadgetZu public catalog (once per session, 20s delayed, max 1 read)
+  useEffect(() => {
+    if (publicTrackingRoute.isTrackingRoute || !firebaseAuthed || !profileLoaded || !user) {
+      return;
+    }
+    const role = String(user.role || '').toLowerCase();
+    const isPriv = role === 'admin' || role === 'superadmin' || role === 'super_admin';
+    if (!isPriv || (user.status && user.status !== 'approved') || user.active === false) {
+      return;
+    }
+    schedulePublicCatalogStartupSelfHeal({
+      subBrand: 'GZ',
+      products: products.length > 0 ? products : undefined,
+    });
+  }, [publicTrackingRoute.isTrackingRoute, firebaseAuthed, profileLoaded, user?.id, user?.role, user?.status, user?.active, products.length]);
+
   // Immediately clear in-memory business state when client caches are invalidated in this tab
   useEffect(() => {
     const onCachesCleared = () => {
@@ -1781,6 +1815,11 @@ function AppContent() {
       clearSettingsBrowserUrlIfActive('dashboard');
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
+    } else if (currentTab === 'website_settings' && !isUserSuperAdmin && user.role !== 'admin') {
+      clearFinanceBrowserUrlIfActive('dashboard');
+      clearSettingsBrowserUrlIfActive('dashboard');
+      setCurrentTab('dashboard');
+      setCurrentSubAction(undefined);
     }
   }, [user, isUserSuperAdmin, currentTab]);
 
@@ -1829,6 +1868,13 @@ function AppContent() {
     }
 
     if (resolvedTab === 'hr' && !hasPermission(user, rolePermissions, 'hrView')) {
+      clearFinanceBrowserUrlIfActive('dashboard');
+      setCurrentTab('dashboard');
+      setCurrentSubAction(undefined);
+      return;
+    }
+
+    if (resolvedTab === 'website_settings' && !isUserSuperAdmin && user?.role !== 'admin') {
       clearFinanceBrowserUrlIfActive('dashboard');
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
@@ -2651,6 +2697,18 @@ function AppContent() {
         {currentTab === 'viewer_orders' && (
           <ErrorBoundary fallbackTitle="Viewer Orders encountered an issue">
             <ViewerOrdersInbox user={user} />
+          </ErrorBoundary>
+        )}
+
+        {/* Tab Website Settings: Admin/Super Admin storefront settings & catalog status */}
+        {currentTab === 'website_settings' && (isUserSuperAdmin || user?.role === 'admin') && (
+          <ErrorBoundary fallbackTitle="Website Settings encountered an issue">
+            <WebsiteSettingsView
+              user={user}
+              companySettings={companySettings}
+              subBrands={subBrands}
+              products={products}
+            />
           </ErrorBoundary>
         )}
 

@@ -3,13 +3,14 @@ import {
   getDoc,
   writeBatch,
 } from '../firebase/meteredFirestore';
+import { auth } from '../firebase/config';
 import { db } from '../firebase/config';
 import { dbCache, localStore, sanitizeData } from '../firebase/sessionProfile';
 import { getCachedWebStoreVisibility } from '../firebase/webConfigDb';
 import { perfTrackRead, perfTrackWrite } from './perfLogger';
 import { resolveVariantSellingPrice } from './productVariants';
 import { normalizeSubBrandCode } from './subBrands';
-import type { Product, Variant } from '../types';
+import type { Product, UserProfile, Variant } from '../types';
 import type {
   PublicCatalogChunkDoc,
   PublicCatalogDoc,
@@ -24,6 +25,7 @@ export const PUBLIC_CATALOG_MAX_BYTES = 700 * 1024; // 700 KB guard per Firestor
 export const PUBLIC_CATALOG_MAX_PRODUCTS_PER_DOC = 120;
 export const PUBLIC_CATALOG_DEFAULT_LOW_STOCK_THRESHOLD = 3;
 export const PUBLIC_CATALOG_DEBOUNCE_MS = 20_000; // 20 seconds
+export const PUBLIC_CATALOG_SELF_HEAL_DELAY_MS = 20_000; // 20 seconds after startup load
 
 /**
  * Keys that MUST NEVER appear anywhere inside a `public_catalog` document.
@@ -101,7 +103,7 @@ export interface BuildPublicCatalogResult {
 export interface RebuildPublicCatalogResult {
   subBrand: string;
   written: boolean;
-  reason: 'updated' | 'unchanged' | 'no_cache' | 'skipped_error' | 'invalid_subbrand';
+  reason: 'updated' | 'unchanged' | 'no_cache' | 'skipped_error' | 'invalid_subbrand' | 'unauthorized_role';
   hash: string;
   productCount: number;
   chunkCount: number;
@@ -110,11 +112,70 @@ export interface RebuildPublicCatalogResult {
   error?: string;
 }
 
+export interface PublicCatalogMetaSummary {
+  exists: boolean;
+  subBrand: string;
+  updatedAt: number;
+  hash: string;
+  productCount: number;
+  chunkCount: number;
+  docBytes: number;
+}
+
 const sessionHashBySubBrand = new Map<string, string>();
 const sessionChunksBySubBrand = new Map<string, number>();
 const inFlightBySubBrand = new Set<string>();
 const pendingRerunBySubBrand = new Set<string>();
 const debounceTimersBySubBrand = new Map<string, ReturnType<typeof setTimeout>>();
+
+let activeSessionRoleProfile: Pick<UserProfile, 'id' | 'role' | 'status' | 'active'> | null | undefined = undefined;
+const selfHealDoneSessionKeys = new Set<string>();
+const selfHealTimersByKey = new Map<string, ReturnType<typeof setTimeout>>();
+
+function isPrivilegedApprovedProfile(
+  profile: Pick<UserProfile, 'role' | 'status' | 'active'> | null | undefined
+): boolean {
+  if (!profile) return false;
+  const role = String(profile.role || '').trim().toLowerCase();
+  const isPrivileged = role === 'admin' || role === 'superadmin' || role === 'super_admin';
+  if (!isPrivileged) return false;
+  const status = String(profile.status || 'approved').trim().toLowerCase();
+  if (status !== 'approved') return false;
+  if (profile.active === false) return false;
+  return true;
+}
+
+/**
+ * Registers the signed-in user's role/status so background catalog hooks
+ * silently skip for Staff / Manager / unapproved sessions without Firestore calls.
+ */
+export function setPublicCatalogSessionRole(
+  profile: Pick<UserProfile, 'id' | 'role' | 'status' | 'active'> | null | undefined
+): void {
+  activeSessionRoleProfile = profile
+    ? {
+        id: profile.id,
+        role: profile.role,
+        status: profile.status,
+        active: profile.active,
+      }
+    : null;
+}
+
+export function isCurrentSessionAllowedToRebuildPublicCatalog(): boolean {
+  if (activeSessionRoleProfile !== undefined) {
+    return isPrivilegedApprovedProfile(activeSessionRoleProfile);
+  }
+  // Fallback when hooks fire before App.tsx explicitly called setPublicCatalogSessionRole
+  try {
+    const uid = auth?.currentUser?.uid;
+    if (!uid) return false;
+    const cached = localStore.get<UserProfile>('user_' + uid);
+    return isPrivilegedApprovedProfile(cached);
+  } catch {
+    return false;
+  }
+}
 
 export function resetPublicCatalogRuntimeForTests(): void {
   sessionHashBySubBrand.clear();
@@ -123,6 +184,10 @@ export function resetPublicCatalogRuntimeForTests(): void {
   pendingRerunBySubBrand.clear();
   debounceTimersBySubBrand.forEach((timer) => clearTimeout(timer));
   debounceTimersBySubBrand.clear();
+  selfHealTimersByKey.forEach((timer) => clearTimeout(timer));
+  selfHealTimersByKey.clear();
+  selfHealDoneSessionKeys.clear();
+  activeSessionRoleProfile = undefined;
 }
 
 export function getUtf8ByteLength(input: string): number {
@@ -601,6 +666,40 @@ function readProductsFromExistingCaches(): Product[] | null {
  * (only when the previous hash isn't already in session memory).
  * Skips all writes when the computed content hash matches the previous hash.
  */
+export async function getPublicCatalogMeta(subBrand: string = 'GZ'): Promise<PublicCatalogMetaSummary> {
+  const targetSubBrand = normalizeSubBrandCode(subBrand) || 'GZ';
+  const metaSnap = await getDoc(doc(db, PUBLIC_CATALOG_COLLECTION, targetSubBrand));
+  perfTrackRead('publicCatalog/readMeta', 1);
+  if (!metaSnap.exists()) {
+    return {
+      exists: false,
+      subBrand: targetSubBrand,
+      updatedAt: 0,
+      hash: '',
+      productCount: 0,
+      chunkCount: 0,
+      docBytes: 0,
+    };
+  }
+  const data = metaSnap.data() as Record<string, any>;
+  const hash = typeof data.hash === 'string' ? data.hash : '';
+  const chunkCount =
+    typeof data.chunks === 'number' && Number.isFinite(data.chunks) && data.chunks > 0
+      ? Math.floor(data.chunks)
+      : 0;
+  sessionHashBySubBrand.set(targetSubBrand, hash);
+  sessionChunksBySubBrand.set(targetSubBrand, chunkCount);
+  return {
+    exists: true,
+    subBrand: targetSubBrand,
+    updatedAt: Number(data.updatedAt) || 0,
+    hash,
+    productCount: Number(data.productCount) || 0,
+    chunkCount,
+    docBytes: getUtf8ByteLength(JSON.stringify(data)),
+  };
+}
+
 export async function rebuildPublicCatalog(
   subBrand: string,
   options?: {
@@ -608,8 +707,22 @@ export async function rebuildPublicCatalog(
     hiddenProductIds?: string[];
     forceReadMeta?: boolean;
     updatedAt?: number;
+    skipRoleGuardForTest?: boolean;
   }
 ): Promise<RebuildPublicCatalogResult> {
+  if (!options?.skipRoleGuardForTest && !isCurrentSessionAllowedToRebuildPublicCatalog()) {
+    return {
+      subBrand: normalizeSubBrandCode(subBrand) || '',
+      written: false,
+      reason: 'unauthorized_role',
+      hash: '',
+      productCount: 0,
+      chunkCount: 0,
+      readsUsed: 0,
+      writesUsed: 0,
+    };
+  }
+
   const targetSubBrand = normalizeSubBrandCode(subBrand);
   if (!targetSubBrand || targetSubBrand === 'SAT') {
     return {
@@ -760,6 +873,7 @@ export async function rebuildPublicCatalog(
  * Failures are swallowed and logged so primary product/stock saves are never affected.
  */
 export function schedulePublicCatalogRebuild(subBrand: string, _reason?: string): void {
+  if (!isCurrentSessionAllowedToRebuildPublicCatalog()) return;
   const targetSubBrand = normalizeSubBrandCode(subBrand);
   if (!targetSubBrand || targetSubBrand === 'SAT') return;
 
@@ -770,6 +884,7 @@ export function schedulePublicCatalogRebuild(subBrand: string, _reason?: string)
 
   const timer = setTimeout(() => {
     debounceTimersBySubBrand.delete(targetSubBrand);
+    if (!isCurrentSessionAllowedToRebuildPublicCatalog()) return;
     void rebuildPublicCatalog(targetSubBrand).catch(() => {});
   }, PUBLIC_CATALOG_DEBOUNCE_MS);
 
@@ -779,7 +894,8 @@ export function schedulePublicCatalogRebuild(subBrand: string, _reason?: string)
 /**
  * Checks whether a product mutation affects publicly visible catalog fields (including
  * stockState transitions, NOT raw stock quantity changes) and schedules a debounced
- * rebuild for the affected sub-brand(s). Never throws.
+ * rebuild for the affected sub-brand(s). Silently skipped for non-Admin/Super Admin sessions.
+ * Never throws.
  */
 export function maybeSchedulePublicCatalogRebuildOnProductChange(
   oldProduct: (Partial<Product> & Record<string, any>) | null | undefined,
@@ -787,6 +903,9 @@ export function maybeSchedulePublicCatalogRebuildOnProductChange(
   reason?: string
 ): boolean {
   try {
+    if (!isCurrentSessionAllowedToRebuildPublicCatalog()) {
+      return false;
+    }
     if (!shouldRebuildPublicCatalogForChange(oldProduct, newProduct)) {
       return false;
     }
@@ -801,4 +920,68 @@ export function maybeSchedulePublicCatalogRebuildOnProductChange(
   } catch {
     return false;
   }
+}
+
+/**
+ * Admin / Super Admin startup self-heal:
+ * Runs at most ONCE per session per user after products are loaded, delayed by 20s.
+ * Builds from existing cached products and compares hash against `public_catalog/{subBrand}`
+ * (max 1 Firestore read). Writes ONLY if hash differs; writes nothing if unchanged.
+ */
+export function schedulePublicCatalogStartupSelfHeal(options?: {
+  subBrand?: string;
+  delayMs?: number;
+  products?: Array<Partial<Product> & Record<string, any>>;
+  onExecute?: (subBrand: string) => Promise<void> | void;
+}): boolean {
+  if (!isCurrentSessionAllowedToRebuildPublicCatalog()) {
+    return false;
+  }
+  const targetSubBrand = normalizeSubBrandCode(options?.subBrand || 'GZ') || 'GZ';
+  const uid = activeSessionRoleProfile?.id || auth?.currentUser?.uid || 'admin';
+  const sessionKey = `${uid}:${targetSubBrand}`;
+  const storageKey = `sat_public_catalog_heal_${sessionKey}`;
+
+  if (selfHealDoneSessionKeys.has(sessionKey)) {
+    return false;
+  }
+  try {
+    if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(storageKey) === '1') {
+      selfHealDoneSessionKeys.add(sessionKey);
+      return false;
+    }
+  } catch {}
+
+  const productsSource = options?.products ?? readProductsFromExistingCaches();
+  if (!productsSource || productsSource.length === 0) {
+    return false;
+  }
+
+  selfHealDoneSessionKeys.add(sessionKey);
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(storageKey, '1');
+    }
+  } catch {}
+
+  const delayMs =
+    typeof options?.delayMs === 'number' && options.delayMs >= 0
+      ? options.delayMs
+      : PUBLIC_CATALOG_SELF_HEAL_DELAY_MS;
+
+  const timer = setTimeout(() => {
+    selfHealTimersByKey.delete(sessionKey);
+    if (!isCurrentSessionAllowedToRebuildPublicCatalog()) return;
+    if (options?.onExecute) {
+      void Promise.resolve(options.onExecute(targetSubBrand)).catch(() => {});
+      return;
+    }
+    void rebuildPublicCatalog(targetSubBrand, {
+      products: options?.products,
+      forceReadMeta: false,
+    }).catch(() => {});
+  }, delayMs);
+
+  selfHealTimersByKey.set(sessionKey, timer);
+  return true;
 }

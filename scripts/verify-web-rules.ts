@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { normalizeWebStoreSettings, normalizeWebStoreVisibility } from '../src/firebase/webConfigDb';
+import { WEB_BOT_UID_PLACEHOLDER } from '../src/types/webStore';
 
 let passed = 0;
 let failed = 0;
@@ -21,11 +23,20 @@ const livePath = path.resolve('firestore.rules');
 const proposedRules = fs.readFileSync(proposedPath, 'utf8');
 const liveRules = fs.existsSync(livePath) ? fs.readFileSync(livePath, 'utf8') : '';
 
-const WEB_BOT_EMAIL = 'gadgetzu-web-bot@skyautomationtech.com';
+const WEB_BOT_UID = WEB_BOT_UID_PLACEHOLDER;
 const BD_PHONE_RE = /^01[3-9][0-9]{8}$/;
+const HTTPS_URL_RE = /^https:\/\/.*/;
 const SERVER_TIME = Symbol('request.time');
 
-type MockRole = 'anon' | 'customer' | 'staff' | 'bot_ok' | 'bot_google' | 'bot_wrong_email' | 'admin' | 'super_admin';
+type MockRole =
+  | 'anon'
+  | 'customer'
+  | 'staff'
+  | 'bot_ok'
+  | 'bot_google'
+  | 'bot_email_only_wrong_uid'
+  | 'admin'
+  | 'super_admin';
 
 interface MockAuth {
   uid: string;
@@ -45,11 +56,15 @@ function makeAuth(role: MockRole): MockAuth | null {
     case 'staff':
       return { uid: 'staff_1', token: { email: 'staff@skyautomationtech.com', firebase: { sign_in_provider: 'password' } }, role };
     case 'bot_ok':
-      return { uid: 'bot_1', token: { email: WEB_BOT_EMAIL, firebase: { sign_in_provider: 'password' } }, role };
+      return { uid: WEB_BOT_UID, token: { email: 'bot@example.com', firebase: { sign_in_provider: 'password' } }, role };
     case 'bot_google':
-      return { uid: 'bot_g', token: { email: WEB_BOT_EMAIL, firebase: { sign_in_provider: 'google.com' } }, role };
-    case 'bot_wrong_email':
-      return { uid: 'bot_x', token: { email: 'fake-bot@skyautomationtech.com', firebase: { sign_in_provider: 'password' } }, role };
+      return { uid: WEB_BOT_UID, token: { email: 'bot@example.com', firebase: { sign_in_provider: 'google.com' } }, role };
+    case 'bot_email_only_wrong_uid':
+      return {
+        uid: 'attacker_re_registered_uid',
+        token: { email: 'gadgetzu-web-bot@skyautomationtech.com', firebase: { sign_in_provider: 'password' } },
+        role,
+      };
     case 'admin':
       return { uid: 'admin_1', token: { email: 'admin@skyautomationtech.com', firebase: { sign_in_provider: 'password' } }, role };
     case 'super_admin':
@@ -60,8 +75,7 @@ function makeAuth(role: MockRole): MockAuth | null {
 function isWebBot(auth: MockAuth | null): boolean {
   return (
     auth !== null &&
-    typeof auth.token.email === 'string' &&
-    auth.token.email === WEB_BOT_EMAIL &&
+    auth.uid === WEB_BOT_UID &&
     auth.token.firebase?.sign_in_provider === 'password'
   );
 }
@@ -81,6 +95,45 @@ function isActiveInternalUser(auth: MockAuth | null): boolean {
 function hasExactKeys(obj: Record<string, any>, required: string[], allowed: string[]): boolean {
   const keys = Object.keys(obj);
   return required.every((k) => keys.includes(k)) && keys.every((k) => allowed.includes(k));
+}
+
+function isValidWebStoreSettings(data: any): boolean {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+  const topKeys = ['enabled', 'cod', 'methods', 'banglaQr', 'delivery', 'contact', 'notice', 'updatedAt'];
+  if (!hasExactKeys(data, topKeys, topKeys)) return false;
+  if (typeof data.enabled !== 'boolean') return false;
+  if (!data.cod || typeof data.cod !== 'object' || Array.isArray(data.cod)) return false;
+  if (!hasExactKeys(data.cod, ['enabled'], ['enabled']) || typeof data.cod.enabled !== 'boolean') return false;
+  if (!Array.isArray(data.methods) || data.methods.length > 20) return false;
+  if (!data.banglaQr || typeof data.banglaQr !== 'object' || Array.isArray(data.banglaQr)) return false;
+  if (!hasExactKeys(data.banglaQr, ['enabled', 'imageUrl', 'caption'], ['enabled', 'imageUrl', 'caption'])) return false;
+  if (typeof data.banglaQr.enabled !== 'boolean') return false;
+  if (typeof data.banglaQr.imageUrl !== 'string' || data.banglaQr.imageUrl.length > 500) return false;
+  if (data.banglaQr.imageUrl !== '' && !HTTPS_URL_RE.test(data.banglaQr.imageUrl)) return false;
+  if (typeof data.banglaQr.caption !== 'string' || data.banglaQr.caption.length > 100) return false;
+  if (!data.delivery || typeof data.delivery !== 'object' || Array.isArray(data.delivery)) return false;
+  if (!hasExactKeys(data.delivery, ['insideDhaka', 'outsideDhaka', 'freeAbove'], ['insideDhaka', 'outsideDhaka', 'freeAbove'])) return false;
+  if (typeof data.delivery.insideDhaka !== 'number' || data.delivery.insideDhaka < 0 || data.delivery.insideDhaka > 5000) return false;
+  if (typeof data.delivery.outsideDhaka !== 'number' || data.delivery.outsideDhaka < 0 || data.delivery.outsideDhaka > 5000) return false;
+  if (
+    data.delivery.freeAbove !== null &&
+    (typeof data.delivery.freeAbove !== 'number' || data.delivery.freeAbove < 0 || data.delivery.freeAbove > 1000000)
+  ) {
+    return false;
+  }
+  if (!data.contact || typeof data.contact !== 'object' || Array.isArray(data.contact)) return false;
+  if (!hasExactKeys(data.contact, ['whatsapp', 'phone'], ['whatsapp', 'phone'])) return false;
+  if (typeof data.contact.whatsapp !== 'string' || data.contact.whatsapp.length > 20) return false;
+  if (typeof data.contact.phone !== 'string' || data.contact.phone.length > 20) return false;
+  if (typeof data.notice !== 'string' || data.notice.length > 150) return false;
+  if (typeof data.updatedAt !== 'number' || data.updatedAt < 0) return false;
+  return true;
+}
+
+function isValidWebStoreVisibility(data: any): boolean {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+  if (!hasExactKeys(data, ['hiddenProductIds'], ['hiddenProductIds'])) return false;
+  return Array.isArray(data.hiddenProductIds) && data.hiddenProductIds.length <= 2000;
 }
 
 function isValidCustomer(c: any): boolean {
@@ -201,15 +254,24 @@ function canPublicCatalog(auth: MockAuth | null, op: 'get' | 'list' | 'create' |
   return isAdmin(auth);
 }
 
-function canWebConfigSettings(auth: MockAuth | null, op: 'get' | 'list' | 'write'): boolean {
+function canWebConfigSettings(
+  auth: MockAuth | null,
+  op: 'get' | 'list' | 'create' | 'update' | 'delete',
+  data?: any
+): boolean {
   if (op === 'get') return true;
-  if (op === 'list') return false;
-  return isAdmin(auth);
+  if (op === 'list' || op === 'delete') return false;
+  return isAdmin(auth) && isValidWebStoreSettings(data);
 }
 
-function canWebConfigVisibility(auth: MockAuth | null, op: 'read' | 'write'): boolean {
-  void op;
-  return isAdmin(auth);
+function canWebConfigVisibility(
+  auth: MockAuth | null,
+  op: 'read' | 'create' | 'update' | 'delete',
+  data?: any
+): boolean {
+  if (op === 'read') return isAdmin(auth);
+  if (op === 'delete') return false;
+  return isAdmin(auth) && isValidWebStoreVisibility(data);
 }
 
 function canWebOrder(
@@ -242,10 +304,20 @@ function canWebOrder(
 
 console.log('=== GadgetZu Proposed Firestore Rules Verification ===\n');
 
-check('Static: PROPOSED_firestore.rules contains all GadgetZu storefront helpers and collections', () => {
+check('Static: PROPOSED_firestore.rules uses UID-based isWebBot() (NO email matching) and web_config validators', () => {
+  assert.ok(proposedRules.includes('function webBotUid()'));
+  assert.ok(proposedRules.includes("return 'BOT_UID_PLACEHOLDER';"));
   assert.ok(proposedRules.includes('function isWebBot()'));
-  assert.ok(proposedRules.includes("request.auth.token.email == 'gadgetzu-web-bot@skyautomationtech.com'"));
+  assert.ok(proposedRules.includes('request.auth.uid == webBotUid()'));
   assert.ok(proposedRules.includes("request.auth.token.firebase.sign_in_provider == 'password'"));
+
+  const botBlockMatch = proposedRules.match(/function isWebBot\(\)[\s\S]*?\n    \}/);
+  assert.ok(botBlockMatch, 'isWebBot block missing');
+  assert.equal(botBlockMatch[0].includes('gadgetzu-web-bot@skyautomationtech.com'), false, 'email check must be removed from isWebBot');
+  assert.equal(botBlockMatch[0].includes('token.email'), false, 'token.email check must not exist in isWebBot');
+
+  assert.ok(proposedRules.includes('function isValidWebStoreSettings(data)'));
+  assert.ok(proposedRules.includes('function isValidWebStoreVisibility(data)'));
   assert.ok(proposedRules.includes('function isValidWebOrderCreate(data, orderId)'));
   assert.ok(proposedRules.includes("'^01[3-9][0-9]{8}$'"));
   assert.ok(proposedRules.includes('data.discount is number && data.discount == 0'));
@@ -278,6 +350,9 @@ check('Static: live firestore.rules was NOT modified with storefront collections
 
 check('Unauthenticated access matrix', () => {
   const anon = makeAuth('anon');
+  const settingsPayload = normalizeWebStoreSettings({ updatedAt: Date.now() });
+  const visibilityPayload = normalizeWebStoreVisibility({ hiddenProductIds: [] });
+
   assert.equal(canPublicCatalog(anon, 'get'), true);
   assert.equal(canPublicCatalog(anon, 'list'), true);
   assert.equal(canPublicCatalog(anon, 'create'), false);
@@ -286,10 +361,14 @@ check('Unauthenticated access matrix', () => {
 
   assert.equal(canWebConfigSettings(anon, 'get'), true);
   assert.equal(canWebConfigSettings(anon, 'list'), false);
-  assert.equal(canWebConfigSettings(anon, 'write'), false);
+  assert.equal(canWebConfigSettings(anon, 'create', settingsPayload), false);
+  assert.equal(canWebConfigSettings(anon, 'update', settingsPayload), false);
+  assert.equal(canWebConfigSettings(anon, 'delete'), false);
 
   assert.equal(canWebConfigVisibility(anon, 'read'), false);
-  assert.equal(canWebConfigVisibility(anon, 'write'), false);
+  assert.equal(canWebConfigVisibility(anon, 'create', visibilityPayload), false);
+  assert.equal(canWebConfigVisibility(anon, 'update', visibilityPayload), false);
+  assert.equal(canWebConfigVisibility(anon, 'delete'), false);
 
   assert.equal(canWebOrder(anon, 'create', 'ord_1', makeValidOrder({}, 'ord_1')), false);
   assert.equal(canWebOrder(anon, 'get'), false);
@@ -298,11 +377,14 @@ check('Unauthenticated access matrix', () => {
 });
 
 check('Customer and normal staff cannot create/list/update/delete web_orders or write catalog/config', () => {
+  const settingsPayload = normalizeWebStoreSettings({ updatedAt: Date.now() });
+  const visibilityPayload = normalizeWebStoreVisibility({ hiddenProductIds: ['p1'] });
   for (const role of ['customer', 'staff'] as MockRole[]) {
     const auth = makeAuth(role);
     assert.equal(canPublicCatalog(auth, 'update'), false);
-    assert.equal(canWebConfigSettings(auth, 'write'), false);
+    assert.equal(canWebConfigSettings(auth, 'update', settingsPayload), false);
     assert.equal(canWebConfigVisibility(auth, 'read'), false);
+    assert.equal(canWebConfigVisibility(auth, 'update', visibilityPayload), false);
     assert.equal(canWebOrder(auth, 'create', 'ord_1', makeValidOrder({}, 'ord_1')), false);
     assert.equal(canWebOrder(auth, 'get'), false);
     assert.equal(canWebOrder(auth, 'list'), false);
@@ -310,26 +392,36 @@ check('Customer and normal staff cannot create/list/update/delete web_orders or 
   }
 });
 
-check('Bot can create valid web_order and get it; denied list/update/delete/writes/visibility/internal collections', () => {
-  const bot = makeAuth('bot_ok');
-  assert.equal(canWebOrder(bot, 'create', 'web_order_001', makeValidOrder()), true);
-  assert.equal(canWebOrder(bot, 'get'), true);
-  assert.equal(canWebOrder(bot, 'list'), false);
-  assert.equal(canWebOrder(bot, 'update', 'web_order_001', makeValidOrder({ status: 'confirmed' }), makeValidOrder()), false);
-  assert.equal(canWebOrder(bot, 'delete'), false);
-  assert.equal(canPublicCatalog(bot, 'create'), false);
-  assert.equal(canPublicCatalog(bot, 'update'), false);
-  assert.equal(canWebConfigSettings(bot, 'write'), false);
-  assert.equal(canWebConfigVisibility(bot, 'read'), false);
-  assert.equal(isActiveInternalUser(bot), false, 'Bot must never satisfy active internal user check');
-});
-
-check('Bot validation rejects malformed/tampered orders and wrong auth provider/email', () => {
+check('Bot UID + password provider can create/get web_order; email-only attacker and wrong provider DENIED', () => {
   const bot = makeAuth('bot_ok');
   const base = makeValidOrder();
 
-  assert.equal(canWebOrder(makeAuth('bot_google'), 'create', 'web_order_001', base), false, 'google provider denied');
-  assert.equal(canWebOrder(makeAuth('bot_wrong_email'), 'create', 'web_order_001', base), false, 'wrong email denied');
+  assert.equal(canWebOrder(bot, 'create', 'web_order_001', base), true);
+  assert.equal(canWebOrder(bot, 'get'), true);
+  assert.equal(canWebOrder(bot, 'list'), false);
+  assert.equal(canWebOrder(bot, 'update', 'web_order_001', makeValidOrder({ status: 'confirmed' }), base), false);
+  assert.equal(canWebOrder(bot, 'delete'), false);
+  assert.equal(canPublicCatalog(bot, 'create'), false);
+  assert.equal(canWebConfigSettings(bot, 'update', normalizeWebStoreSettings({ updatedAt: 1 })), false);
+  assert.equal(canWebConfigVisibility(bot, 'read'), false);
+  assert.equal(isActiveInternalUser(bot), false, 'Bot must never satisfy active internal user check');
+
+  assert.equal(
+    canWebOrder(makeAuth('bot_google'), 'create', 'web_order_001', base),
+    false,
+    'matching UID with google.com provider denied'
+  );
+  assert.equal(
+    canWebOrder(makeAuth('bot_email_only_wrong_uid'), 'create', 'web_order_001', base),
+    false,
+    'matching old bot email with different UID denied (prevents email re-registration takeover)'
+  );
+});
+
+check('Bot validation rejects malformed/tampered orders', () => {
+  const bot = makeAuth('bot_ok');
+  const base = makeValidOrder();
+
   assert.equal(canWebOrder(bot, 'create', 'web_order_001', { ...base, extraField: 1 }), false, 'extra key denied');
   const missingSource = { ...base };
   delete missingSource.source;
@@ -376,16 +468,110 @@ check('Bot validation rejects malformed/tampered orders and wrong auth provider/
   }
 });
 
-check('Admin and Super Admin permissions on web_orders, public_catalog, and web_config', () => {
+check('web_config/settings payload from normalizeWebStoreSettings matches rules validator; invalid payloads rejected', () => {
+  const admin = makeAuth('admin');
+  const validPayload = normalizeWebStoreSettings({
+    enabled: true,
+    cod: { enabled: true },
+    methods: [
+      {
+        id: 'm1',
+        type: 'bkash',
+        label: 'bKash Personal',
+        accountNumber: '01712345678',
+        accountType: 'personal',
+        instructions: 'Send money and paste TrxID',
+        enabled: true,
+      },
+    ],
+    banglaQr: {
+      enabled: true,
+      imageUrl: 'https://ik.imagekit.io/gadgetzu/misc/qr.png',
+      caption: 'Scan with any banking app',
+    },
+    delivery: {
+      insideDhaka: 70.556,
+      outsideDhaka: 120,
+      freeAbove: 3000,
+    },
+    contact: {
+      whatsapp: '01712345678',
+      phone: '01712345678',
+    },
+    notice: 'Eid delivery notice',
+    updatedAt: Date.now(),
+  });
+
+  assert.equal(validPayload.delivery.insideDhaka, 70.56, 'delivery must be rounded to 2 decimals');
+  assert.equal(canWebConfigSettings(admin, 'create', validPayload), true);
+  assert.equal(canWebConfigSettings(admin, 'update', validPayload), true);
+  assert.equal(canWebConfigSettings(admin, 'delete'), false, 'settings delete denied');
+
+  const validNullFree = normalizeWebStoreSettings({ ...validPayload, delivery: { insideDhaka: 0, outsideDhaka: 5000, freeAbove: null } });
+  assert.equal(canWebConfigSettings(admin, 'update', validNullFree), true);
+
+  assert.equal(canWebConfigSettings(admin, 'update', { ...validPayload, extra: 1 }), false, 'extra key rejected');
+  assert.equal(canWebConfigSettings(admin, 'update', { ...validPayload, notice: 'A'.repeat(151) }), false, 'notice > 150 rejected');
+  assert.equal(
+    canWebConfigSettings(admin, 'update', { ...validPayload, banglaQr: { ...validPayload.banglaQr, caption: 'B'.repeat(101) } }),
+    false,
+    'caption > 100 rejected'
+  );
+  assert.equal(
+    canWebConfigSettings(admin, 'update', { ...validPayload, banglaQr: { ...validPayload.banglaQr, imageUrl: 'http://insecure.example.com/qr.png' } }),
+    false,
+    'http:// QR url rejected'
+  );
+  assert.equal(
+    canWebConfigSettings(admin, 'update', { ...validPayload, banglaQr: { ...validPayload.banglaQr, imageUrl: 'javascript:alert(1)' } }),
+    false,
+    'javascript: QR url rejected'
+  );
+  assert.equal(
+    canWebConfigSettings(admin, 'update', { ...validPayload, delivery: { ...validPayload.delivery, insideDhaka: -1 } }),
+    false,
+    'negative insideDhaka rejected'
+  );
+  assert.equal(
+    canWebConfigSettings(admin, 'update', { ...validPayload, delivery: { ...validPayload.delivery, insideDhaka: 5001 } }),
+    false,
+    'insideDhaka > 5000 rejected'
+  );
+  assert.equal(
+    canWebConfigSettings(admin, 'update', { ...validPayload, delivery: { ...validPayload.delivery, outsideDhaka: 5001 } }),
+    false,
+    'outsideDhaka > 5000 rejected'
+  );
+  assert.equal(
+    canWebConfigSettings(admin, 'update', { ...validPayload, methods: Array.from({ length: 21 }, (_, i) => ({ ...validPayload.methods[0], id: `m${i}` })) }),
+    false,
+    'methods > 20 rejected'
+  );
+});
+
+check('web_config/visibility payload from normalizeWebStoreVisibility matches rules validator; invalid payloads rejected', () => {
+  const admin = makeAuth('admin');
+  const superAdmin = makeAuth('super_admin');
+  const validVis = normalizeWebStoreVisibility({ hiddenProductIds: ['p1', 'p2', 'p1'] });
+
+  assert.deepEqual(validVis, { hiddenProductIds: ['p1', 'p2'] });
+  assert.equal(canWebConfigVisibility(admin, 'create', validVis), true);
+  assert.equal(canWebConfigVisibility(superAdmin, 'update', validVis), true);
+  assert.equal(canWebConfigVisibility(admin, 'delete'), false, 'visibility delete denied');
+  assert.equal(canWebConfigVisibility(admin, 'update', { ...validVis, extra: true }), false, 'extra key rejected');
+  assert.equal(
+    canWebConfigVisibility(admin, 'update', { hiddenProductIds: Array.from({ length: 2001 }, (_, i) => `p_${i}`) }),
+    false,
+    '>2000 hiddenProductIds rejected'
+  );
+});
+
+check('Admin and Super Admin permissions on web_orders and public_catalog', () => {
   const admin = makeAuth('admin');
   const superAdmin = makeAuth('super_admin');
   const existing = makeValidOrder();
 
   assert.equal(canPublicCatalog(admin, 'create'), true);
-  assert.equal(canWebConfigSettings(admin, 'write'), true);
-  assert.equal(canWebConfigVisibility(admin, 'read'), true);
-  assert.equal(canWebConfigVisibility(admin, 'write'), true);
-
   assert.equal(canWebOrder(admin, 'get'), true);
   assert.equal(canWebOrder(admin, 'list'), true);
   assert.equal(
@@ -398,21 +584,9 @@ check('Admin and Super Admin permissions on web_orders, public_catalog, and web_
     ),
     true
   );
-  assert.equal(
-    canWebOrder(admin, 'update', 'web_order_001', { ...existing, total: 1 }, existing),
-    false,
-    'admin cannot tamper total via update'
-  );
-  assert.equal(
-    canWebOrder(admin, 'update', 'web_order_001', { ...existing, discount: 500 }, existing),
-    false,
-    'admin cannot tamper discount via update'
-  );
-  assert.equal(
-    canWebOrder(admin, 'update', 'web_order_001', { ...existing, status: 'bogus' }, existing),
-    false,
-    'invalid status denied'
-  );
+  assert.equal(canWebOrder(admin, 'update', 'web_order_001', { ...existing, total: 1 }, existing), false, 'admin cannot tamper total');
+  assert.equal(canWebOrder(admin, 'update', 'web_order_001', { ...existing, discount: 500 }, existing), false, 'admin cannot tamper discount');
+  assert.equal(canWebOrder(admin, 'update', 'web_order_001', { ...existing, status: 'bogus' }, existing), false, 'invalid status denied');
   assert.equal(canWebOrder(admin, 'delete'), false, 'admin cannot delete web_order');
   assert.equal(canWebOrder(superAdmin, 'delete'), true, 'superAdmin can delete web_order');
 });

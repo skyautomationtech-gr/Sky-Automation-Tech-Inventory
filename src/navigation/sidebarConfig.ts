@@ -282,6 +282,13 @@ export function buildSidebarGroups({
                 tab: 'viewer_orders',
                 keywords: 'viewer mobile sales staff orders inbox confirm reject',
               },
+              {
+                id: 'sales_website_settings',
+                label: 'Website',
+                tab: 'website_settings',
+                icon: Globe,
+                keywords: 'website gadgetzu storefront settings payment delivery catalog visibility',
+              },
             ]
           : []),
       ],
