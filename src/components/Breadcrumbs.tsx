@@ -27,6 +27,7 @@ import {
   Settings2,
   MessageSquarePlus,
   Globe,
+  Inbox,
 } from 'lucide-react';
 import { getSettingsNavItemBySlug } from '../utils/companySettingsHelpers';
 
@@ -56,6 +57,7 @@ export const TAB_DIRECTORY: Record<string, TabMeta> = {
   stock: { group: 'Inventory', label: 'Stock Operations', icon: ArrowUpDown },
   orders: { group: 'Sales', label: 'Orders', icon: ShoppingBag },
   viewer_orders: { group: 'Sales', label: 'Viewer Orders', icon: ClipboardList },
+  website_orders: { group: 'Sales', label: 'Website Orders', icon: Inbox },
   website_settings: { group: 'Sales', label: 'Website', icon: Globe },
   invoices: { group: 'Sales', label: 'Invoices', icon: Receipt },
   receivables: { group: 'Sales', label: 'Due Payments', icon: Coins },

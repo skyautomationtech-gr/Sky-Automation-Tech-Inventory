@@ -542,11 +542,12 @@ export interface Order {
   createdAt: number;
   invoiceId?: string;
   paymentHistory?: OrderPaymentHistory[];
-  source?: 'regular' | 'pre_order' | 'viewer' | string;
+  source?: 'regular' | 'pre_order' | 'viewer' | 'website' | string;
   preOrderId?: string;
   preOrderNumber?: string;
   stockDeductedOnConvert?: boolean;
   viewerOrderId?: string;
+  webOrderId?: string;
   soldBy?: { uid: string; name: string };
   advanceClaim?: StaffOrderAdvanceClaim;
 }
@@ -576,7 +577,7 @@ export interface Invoice {
   voidedReason?: string;
   voidedBy?: string;
   voidedAt?: number;
-  source?: 'regular' | 'pre_order' | string;
+  source?: 'regular' | 'pre_order' | 'viewer' | 'website' | string;
   preOrderId?: string;
   preOrderNumber?: string;
 }

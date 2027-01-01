@@ -91,6 +91,10 @@ import {
   setPublicCatalogSessionRole,
 } from './utils/publicCatalog';
 import {
+  getCachedNewWebOrdersCount,
+  subscribeWebOrdersBadge,
+} from './utils/webOrders';
+import {
   AlertTriangle,
   RefreshCw,
   ShieldAlert,
@@ -182,6 +186,11 @@ const ViewerOrdersInbox = lazyWithRetry(
   () => import('./components/ViewerOrdersInbox'),
   'src/components/ViewerOrdersInbox.tsx',
   { label: 'Viewer Orders' }
+);
+const WebsiteOrdersInbox = lazyWithRetry(
+  () => import('./components/WebsiteOrdersInbox'),
+  'src/components/WebsiteOrdersInbox.tsx',
+  { label: 'Website Orders' }
 );
 const WebsiteSettingsView = lazyWithRetry(
   () => import('./components/WebsiteSettingsView'),
@@ -525,6 +534,7 @@ function AppContent() {
   const [pendingUsersCount, setPendingUsersCount] = useState<number>(0);
   const [pendingUsersLoaded, setPendingUsersLoaded] = useState<boolean>(false);
   const [pendingPreOrderVerificationsCount, setPendingPreOrderVerificationsCount] = useState<number>(0);
+  const [newWebOrdersCount, setNewWebOrdersCount] = useState<number>(() => getCachedNewWebOrdersCount());
 
   const subBrandsSeededUidRef = useRef<string | null>(null);
 
@@ -548,9 +558,11 @@ function AppContent() {
     };
     window.addEventListener('firestore-quota-exceeded', handleQuotaEvent);
     window.addEventListener('sat-firestore-circuit-breaker', handleBreakerEvent);
+    const unsubWebOrdersBadge = subscribeWebOrdersBadge(setNewWebOrdersCount);
     return () => {
       window.removeEventListener('firestore-quota-exceeded', handleQuotaEvent);
       window.removeEventListener('sat-firestore-circuit-breaker', handleBreakerEvent);
+      unsubWebOrdersBadge();
     };
   }, []);
 
@@ -1712,6 +1724,7 @@ function AppContent() {
       deletionRequestsCount,
       pendingPreOrderVerificationsCount,
       pendingUsersCount,
+      newWebOrdersCount,
     };
   }, [
     products,
@@ -1721,6 +1734,7 @@ function AppContent() {
     inventorySummary,
     pendingPreOrderVerificationsCount,
     pendingUsersCount,
+    newWebOrdersCount,
   ]);
 
   useEffect(() => {
@@ -1815,7 +1829,11 @@ function AppContent() {
       clearSettingsBrowserUrlIfActive('dashboard');
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
-    } else if (currentTab === 'website_settings' && !isUserSuperAdmin && user.role !== 'admin') {
+    } else if (
+      (currentTab === 'website_settings' || currentTab === 'website_orders') &&
+      !isUserSuperAdmin &&
+      user.role !== 'admin'
+    ) {
       clearFinanceBrowserUrlIfActive('dashboard');
       clearSettingsBrowserUrlIfActive('dashboard');
       setCurrentTab('dashboard');
@@ -1874,7 +1892,11 @@ function AppContent() {
       return;
     }
 
-    if (resolvedTab === 'website_settings' && !isUserSuperAdmin && user?.role !== 'admin') {
+    if (
+      (resolvedTab === 'website_settings' || resolvedTab === 'website_orders') &&
+      !isUserSuperAdmin &&
+      user?.role !== 'admin'
+    ) {
       clearFinanceBrowserUrlIfActive('dashboard');
       setCurrentTab('dashboard');
       setCurrentSubAction(undefined);
@@ -2697,6 +2719,16 @@ function AppContent() {
         {currentTab === 'viewer_orders' && (
           <ErrorBoundary fallbackTitle="Viewer Orders encountered an issue">
             <ViewerOrdersInbox user={user} />
+          </ErrorBoundary>
+        )}
+
+        {/* Tab Website Orders: Admin/Super Admin inbox for GadgetZu web orders */}
+        {currentTab === 'website_orders' && (isUserSuperAdmin || user?.role === 'admin') && (
+          <ErrorBoundary fallbackTitle="Website Orders encountered an issue">
+            <WebsiteOrdersInbox
+              user={user}
+              onNavigateToOrder={(orderId) => performNavigate('orders', 'list', orderId)}
+            />
           </ErrorBoundary>
         )}
 

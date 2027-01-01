@@ -17,6 +17,7 @@ import {
   Globe,
   SlidersHorizontal,
   MessageSquarePlus,
+  Inbox,
 } from 'lucide-react';
 import { RolePermissionsMap, UserProfile } from '../types';
 import { PRE_ORDER_NAV_ITEMS, hasPermission } from '../preOrders/constants';
@@ -29,6 +30,7 @@ export interface SidebarBadgeCounts {
   deletionRequestsCount?: number;
   pendingPreOrderVerificationsCount?: number;
   pendingUsersCount?: number;
+  newWebOrdersCount?: number;
 }
 
 export interface SidebarSubItem {
@@ -281,6 +283,15 @@ export function buildSidebarGroups({
                 label: 'Viewer Orders',
                 tab: 'viewer_orders',
                 keywords: 'viewer mobile sales staff orders inbox confirm reject',
+              },
+              {
+                id: 'sales_website_orders',
+                label: 'Website Orders',
+                tab: 'website_orders',
+                icon: Inbox,
+                badgeCount: badges.newWebOrdersCount,
+                badgeTone: 'amber' as const,
+                keywords: 'website orders gadgetzu web inbox confirm payment verify',
               },
               {
                 id: 'sales_website_settings',
