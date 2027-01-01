@@ -324,6 +324,10 @@ export default function ProductManagement({
             src={getImageUrl(getBrandLogo(code || undefined, undefined, subBrands), { width: 120 })}
             alt={badge.shortLabel}
             loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+            }}
             className="w-3.5 h-3.5 object-contain rounded-xs"
           />
         )}

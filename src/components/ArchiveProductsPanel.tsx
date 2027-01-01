@@ -55,6 +55,7 @@ import {
   resolveVariantSkuFallback,
 } from '../utils/productVariants';
 import SafeModalPortal from './SafeModalPortal';
+import ProductImage from './ProductImage';
 import { Button, Input, useToast } from '../design-system';
 
 export interface ArchiveProductsPanelProps {
@@ -1121,16 +1122,14 @@ export const ArchiveProductsPanel: React.FC<ArchiveProductsPanelProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
                     <div className="sm:col-span-5 space-y-2">
                       <div className="aspect-square w-full rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-muted)] overflow-hidden flex items-center justify-center">
-                        {curImg ? (
-                          <img
-                            src={imgUrl(curImg, 'full')}
-                            alt={detailProduct.name}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-contain"
-                          />
-                        ) : (
-                          <Package className="w-10 h-10 text-[var(--color-text-muted)] opacity-60" />
-                        )}
+                        <ProductImage
+                          src={curImg}
+                          alt={detailProduct.name}
+                          preset="preview"
+                          loading="eager"
+                          wrapperClassName="relative w-full h-full"
+                          imgClassName="w-full h-full object-contain"
+                        />
                       </div>
                       {images.length > 1 && (
                         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -1145,11 +1144,13 @@ export const ArchiveProductsPanel: React.FC<ArchiveProductsPanelProps> = ({
                                   : 'border-transparent opacity-65 hover:opacity-100'
                               }`}
                             >
-                              <img
-                                src={imgUrl(im, 'thumb')}
+                              <ProductImage
+                                src={im}
                                 alt={`Thumb ${i + 1}`}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
+                                preset="thumb"
+                                wrapperClassName="relative w-full h-full"
+                                imgClassName="w-full h-full object-cover"
+                                showInitialsFallback={false}
                               />
                             </button>
                           ))}

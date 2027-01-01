@@ -1299,7 +1299,11 @@ export default function PendingProductReviewModal({
                       src={toSizedImgUrl(imgUrl, 'thumb')}
                       alt={`Thumb ${idx + 1}`}
                       loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
+                      onError={() =>
+                        setBrokenImages((prev) => ({ ...prev, [idx]: true }))
+                      }
                       className="w-full h-full object-cover"
                     />
                   )}
