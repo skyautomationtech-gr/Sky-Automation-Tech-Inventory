@@ -116,14 +116,15 @@
 
   /* ProductFormModal Tokens (Light Mode — WCAG AA verified) */
   --pfm-backdrop: rgba(15, 23, 43, 0.55);
-  --pfm-shell-bg: rgba(255, 255, 255, 0.96);
+  --pfm-shell-bg: #ffffff;
   --pfm-shell-border: rgba(15, 23, 43, 0.12);
   --pfm-shell-shadow: 0 24px 64px -16px rgba(15, 23, 43, 0.28), 0 4px 16px -4px rgba(15, 23, 43, 0.10);
-  --pfm-header-bg: rgba(255, 255, 255, 0.92);
-  --pfm-footer-bg: rgba(248, 250, 252, 0.95);
-  --pfm-card-bg: rgba(248, 250, 252, 0.78);
+  --pfm-header-bg: rgba(255, 255, 255, 0.96);
+  --pfm-footer-bg: rgba(248, 250, 252, 0.98);
+  --pfm-card-bg: #f8fafc;
   --pfm-card-elevated-bg: #ffffff;
-  --pfm-card-border: rgba(15, 23, 43, 0.10);
+  --pfm-viewer-card-bg: #fffdf7;
+  --pfm-card-border: rgba(15, 23, 43, 0.12);
   --pfm-input-bg: #ffffff;
   --pfm-input-locked-bg: rgba(241, 245, 249, 0.85);
   --pfm-input-border: rgba(15, 23, 43, 0.16);
@@ -260,14 +261,15 @@
 
   /* ProductFormModal Tokens (Dark Mode — navy #0f172b + translucent glass) */
   --pfm-backdrop: rgba(15, 23, 43, 0.62);
-  --pfm-shell-bg: rgba(15, 23, 43, 0.96);
+  --pfm-shell-bg: #0f172b;
   --pfm-shell-border: rgba(255, 255, 255, 0.10);
   --pfm-shell-shadow: 0 28px 72px -16px rgba(2, 6, 23, 0.78), 0 0 0 1px rgba(212, 175, 55, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --pfm-header-bg: rgba(15, 23, 43, 0.92);
-  --pfm-footer-bg: rgba(15, 23, 43, 0.95);
-  --pfm-card-bg: rgba(255, 255, 255, 0.05);
-  --pfm-card-elevated-bg: rgba(255, 255, 255, 0.05);
-  --pfm-card-border: rgba(255, 255, 255, 0.08);
+  --pfm-header-bg: rgba(15, 23, 43, 0.96);
+  --pfm-footer-bg: rgba(15, 23, 43, 0.98);
+  --pfm-card-bg: #151f36;
+  --pfm-card-elevated-bg: #1a2540;
+  --pfm-viewer-card-bg: #1f2a44;
+  --pfm-card-border: rgba(255, 255, 255, 0.10);
   --pfm-input-bg: rgba(15, 23, 43, 0.68);
   --pfm-input-locked-bg: rgba(255, 255, 255, 0.04);
   --pfm-input-border: rgba(255, 255, 255, 0.14);

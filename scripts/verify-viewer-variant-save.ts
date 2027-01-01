@@ -20,36 +20,33 @@ import {
   validateViewerPrices,
 } from '../src/utils/staffCatalog';
 import { validateViewerOrderItemsAgainstProducts } from '../src/utils/viewerOrders';
+import { computeProductDerivedPrices } from '../src/utils/productFormHelpers';
 import type { Product, Variant } from '../src/types';
 
 /** Mirrors ProductFormModal.tsx submit variant builder faithfully */
 function buildSubmittedVariants(
   formVariants: Variant[],
   opts: {
-    sellingPrice: number;
-    costPrice: number;
+    fallbackSellingPrice: number;
+    fallbackCostPrice: number;
     canManageViewerPrices: boolean;
     existingVariants?: Variant[];
   }
-): Variant[] {
-  return formVariants.map((v, idx) => {
+): { variants: Variant[]; derivedSellingPrice: number; derivedCostPrice: number } {
+  const variants = formVariants.map((v, idx) => {
     const existingV = opts.existingVariants?.find((ev) => ev.id === v.id);
-    const inherits = v.sameAsProductPrice !== false;
-    const resolvedSell = inherits
-      ? opts.sellingPrice
-      : Math.max(0, Number(v.sellingPrice ?? opts.sellingPrice) || 0);
-    const resolvedCost = inherits
-      ? opts.costPrice
-      : Math.max(0, Number(v.costPrice ?? opts.costPrice) || 0);
+    const resolvedSell = Math.max(0, Number(v.sellingPrice ?? opts.fallbackSellingPrice) || 0);
+    const resolvedCost = Math.max(0, Number(v.costPrice ?? opts.fallbackCostPrice) || 0);
 
-    const viewerCheck = opts.canManageViewerPrices
-      ? validateViewerPrices(v.firstPrice, v.lastPrice)
-      : null;
-    const keptFirstPrice = opts.canManageViewerPrices
-      ? viewerCheck!.firstPrice
-      : typeof existingV?.firstPrice === 'number' && Number.isFinite(existingV.firstPrice) && existingV.firstPrice >= 0
+    const keptLegacyFirstPrice =
+      typeof existingV?.firstPrice === 'number' &&
+      Number.isFinite(existingV.firstPrice) &&
+      existingV.firstPrice >= 0
         ? existingV.firstPrice
         : null;
+    const viewerCheck = opts.canManageViewerPrices
+      ? validateViewerPrices(resolvedSell, v.lastPrice)
+      : null;
     const keptLastPrice = opts.canManageViewerPrices
       ? viewerCheck!.lastPrice
       : typeof existingV?.lastPrice === 'number' && Number.isFinite(existingV.lastPrice) && existingV.lastPrice >= 0
@@ -61,23 +58,32 @@ function buildSubmittedVariants(
       color: v.color || 'Default',
       model: v.model || 'Standard',
       variantSku: v.variantSku || `TEST-V${idx + 1}`,
-      sameAsProductPrice: inherits,
+      sameAsProductPrice: false,
       sellingPrice: resolvedSell,
       costPrice: resolvedCost,
       stock: v.inactive ? 0 : Math.max(0, Number(v.stock) || 0),
     };
     delete builtVariant.firstPrice;
     delete builtVariant.lastPrice;
-    if (keptFirstPrice !== null) builtVariant.firstPrice = keptFirstPrice;
+    if (keptLegacyFirstPrice !== null) builtVariant.firstPrice = keptLegacyFirstPrice;
     if (keptLastPrice !== null) builtVariant.lastPrice = keptLastPrice;
     return builtVariant;
   });
+
+  const derived = computeProductDerivedPrices(variants, {
+    sellingPrice: opts.fallbackSellingPrice,
+    costPrice: opts.fallbackCostPrice,
+  });
+  return {
+    variants,
+    derivedSellingPrice: derived.sellingPrice,
+    derivedCostPrice: derived.costPrice,
+  };
 }
 
-function runPipelineCase(label: string, sameAsProductPrice: boolean) {
-  console.log(`\nCase: ${label} (sameAsProductPrice=${sameAsProductPrice})`);
+function runPipelineCase(label: string, hasLegacyFirstPrice: boolean) {
+  console.log(`\nCase: ${label} (hasLegacyFirstPrice=${hasLegacyFirstPrice})`);
 
-  // Mock Firestore store
   const productsCol = new Map<string, Record<string, any>>();
   const staffCatalogCol = new Map<string, Record<string, any>>();
 
@@ -93,8 +99,17 @@ function runPipelineCase(label: string, sameAsProductPrice: boolean) {
     reorderThreshold: 5,
     images: [],
     variants: [
-      { id: 'v1', color: 'Black', model: '1-Gang', stock: 10, sameAsProductPrice, sellingPrice: 1200, costPrice: 500 },
-      { id: 'v2', color: 'White', model: '2-Gang', stock: 8, sameAsProductPrice, sellingPrice: 1200, costPrice: 500 },
+      {
+        id: 'v1',
+        color: 'Black',
+        model: '1-Gang',
+        stock: 10,
+        sameAsProductPrice: false,
+        sellingPrice: 1200,
+        costPrice: 500,
+        ...(hasLegacyFirstPrice ? { firstPrice: 1500 } : {}),
+      },
+      { id: 'v2', color: 'White', model: '2-Gang', stock: 8, sameAsProductPrice: false, sellingPrice: 1350, costPrice: 580 },
     ],
     totalStock: 18,
     archived: false,
@@ -103,79 +118,85 @@ function runPipelineCase(label: string, sameAsProductPrice: boolean) {
   };
   productsCol.set(initialProduct.id, structuredClone(initialProduct));
 
-  // 1) Form state: v1 has Viewer prices (1500/1200), v2 is blank (no keys)
   const formVariants: Variant[] = [
     {
       id: 'v1',
       color: 'Black',
       model: '1-Gang',
       stock: 10,
-      sameAsProductPrice,
+      sameAsProductPrice: false,
       sellingPrice: 1200,
       costPrice: 500,
-      firstPrice: 1500,
-      lastPrice: 1200,
+      lastPrice: 1100,
     },
     {
       id: 'v2',
       color: 'White',
       model: '2-Gang',
       stock: 8,
-      sameAsProductPrice,
-      sellingPrice: 1200,
-      costPrice: 500,
+      sameAsProductPrice: false,
+      sellingPrice: 1350,
+      costPrice: 580,
     },
   ];
 
-  // 2) Submit payload (exact ProductFormModal builder)
-  const submittedVariants = buildSubmittedVariants(formVariants, {
-    sellingPrice: 1200,
-    costPrice: 500,
+  const { variants: submittedVariants, derivedSellingPrice, derivedCostPrice } = buildSubmittedVariants(formVariants, {
+    fallbackSellingPrice: 1200,
+    fallbackCostPrice: 500,
     canManageViewerPrices: true,
     existingVariants: initialProduct.variants,
   });
-  assert.equal(submittedVariants[0].firstPrice, 1500, 'Form submit must include v1.firstPrice');
-  assert.equal(submittedVariants[0].lastPrice, 1200, 'Form submit must include v1.lastPrice');
-  assert.equal('firstPrice' in submittedVariants[1], false, 'Blank v2 must omit firstPrice key');
-  assert.equal('lastPrice' in submittedVariants[1], false, 'Blank v2 must omit lastPrice key');
+  assert.equal(derivedSellingPrice, 1200);
+  assert.equal(derivedCostPrice, 500);
+  if (hasLegacyFirstPrice) {
+    assert.equal(submittedVariants[0].firstPrice, 1500);
+  } else {
+    assert.equal('firstPrice' in submittedVariants[0], false);
+  }
+  assert.equal(submittedVariants[0].lastPrice, 1100);
+  assert.equal('firstPrice' in submittedVariants[1], false);
+  assert.equal('lastPrice' in submittedVariants[1], false);
 
-  // 3) Real updateProduct write path: prepareVariantsForWrite -> sanitizeData -> txn.update
-  const preparedVariants = prepareVariantsForWrite(submittedVariants, 1200, 500);
+  const preparedVariants = prepareVariantsForWrite(submittedVariants, derivedSellingPrice, derivedCostPrice);
   const sanitizedUpdate = sanitizeData({
-    sellingPrice: 1200,
-    costPrice: 500,
+    sellingPrice: derivedSellingPrice,
+    costPrice: derivedCostPrice,
     variants: preparedVariants,
   });
   const existingDoc = productsCol.get(initialProduct.id)!;
   const mergedDoc = { ...existingDoc, ...sanitizedUpdate };
   productsCol.set(initialProduct.id, mergedDoc);
 
-  // 4) Verify WRITTEN Firestore document has v1 numeric prices and omits v2 keys
   const writtenV1 = mergedDoc.variants.find((v: Variant) => v.id === 'v1');
   const writtenV2 = mergedDoc.variants.find((v: Variant) => v.id === 'v2');
-  assert.strictEqual(writtenV1.firstPrice, 1500, 'Firestore written v1.firstPrice must be 1500');
-  assert.strictEqual(writtenV1.lastPrice, 1200, 'Firestore written v1.lastPrice must be 1200');
-  assert.equal('firstPrice' in writtenV2, false, 'Firestore written v2 must omit firstPrice');
-  assert.equal('lastPrice' in writtenV2, false, 'Firestore written v2 must omit lastPrice');
+  if (hasLegacyFirstPrice) {
+    assert.strictEqual(writtenV1.firstPrice, 1500);
+  } else {
+    assert.equal('firstPrice' in writtenV1, false);
+  }
+  assert.strictEqual(writtenV1.lastPrice, 1100);
+  assert.equal('firstPrice' in writtenV2, false);
+  assert.equal('lastPrice' in writtenV2, false);
 
-  // 5) Re-read / reopen Edit Form via real normalizeProduct
   const reloadedProduct = normalizeProduct(initialProduct.id, productsCol.get(initialProduct.id)!);
-  assert.strictEqual(reloadedProduct.variants[0].firstPrice, 1500, 'Reopened edit form v1.firstPrice must be 1500');
-  assert.strictEqual(reloadedProduct.variants[0].lastPrice, 1200, 'Reopened edit form v1.lastPrice must be 1200');
-  assert.equal('firstPrice' in reloadedProduct.variants[1], false, 'Reopened v2 must omit firstPrice');
-  assert.equal('lastPrice' in reloadedProduct.variants[1], false, 'Reopened v2 must omit lastPrice');
+  if (hasLegacyFirstPrice) {
+    assert.strictEqual(reloadedProduct.variants[0].firstPrice, 1500);
+  } else {
+    assert.equal('firstPrice' in reloadedProduct.variants[0], false);
+  }
+  assert.strictEqual(reloadedProduct.variants[0].lastPrice, 1100);
+  assert.equal('firstPrice' in reloadedProduct.variants[1], false);
+  assert.equal('lastPrice' in reloadedProduct.variants[1], false);
 
-  // 6) Admin mirror write / Rebuild via real buildStaffCatalogDoc
   const mirror = buildStaffCatalogDoc(initialProduct.id, mergedDoc, 1700000001000);
   staffCatalogCol.set(initialProduct.id, mirror);
-  assert.strictEqual(mirror.firstPrice, 1500, 'Mirror top-level firstPrice must be min (1500)');
-  assert.strictEqual(mirror.lastPrice, 1200, 'Mirror top-level lastPrice must be min (1200)');
-  assert.strictEqual(mirror.variants[0].firstPrice, 1500, 'Mirror v1.firstPrice must be 1500');
-  assert.strictEqual(mirror.variants[0].lastPrice, 1200, 'Mirror v1.lastPrice must be 1200');
-  assert.equal('firstPrice' in mirror.variants[1], false, 'Mirror v2 must omit firstPrice');
-  assert.equal('lastPrice' in mirror.variants[1], false, 'Mirror v2 must omit lastPrice');
+  assert.strictEqual(mirror.firstPrice, 1200);
+  assert.strictEqual(mirror.lastPrice, 1100);
+  assert.strictEqual(mirror.variants[0].firstPrice, 1200);
+  assert.strictEqual(mirror.variants[0].lastPrice, 1100);
+  assert.strictEqual(mirror.variants[1].firstPrice, 1350);
+  assert.equal('lastPrice' in mirror.variants[1], false);
 
-  // 7) Non-admin stock update preserves variant prices
   const stockDecremented = {
     ...mergedDoc,
     variants: mergedDoc.variants.map((v: Variant) =>
@@ -183,31 +204,30 @@ function runPipelineCase(label: string, sameAsProductPrice: boolean) {
     ),
   };
   const stockPatch = buildStaffCatalogStockPatch(stockDecremented, 1700000002000);
-  assert.strictEqual(stockPatch.variants[0].firstPrice, 1500, 'Stock patch must preserve v1.firstPrice');
-  assert.strictEqual(stockPatch.variants[0].lastPrice, 1200, 'Stock patch must preserve v1.lastPrice');
-  assert.equal('firstPrice' in stockPatch.variants[1], false, 'Stock patch v2 must omit firstPrice');
+  assert.strictEqual(stockPatch.variants[0].firstPrice, 1200);
+  assert.strictEqual(stockPatch.variants[0].lastPrice, 1100);
+  assert.strictEqual(stockPatch.variants[1].firstPrice, 1350);
+  assert.equal('lastPrice' in stockPatch.variants[1], false);
 
-  // 8) Viewer order validation uses real saved variant prices
   const map = new Map<string, Product | null>([[reloadedProduct.id, reloadedProduct]]);
   const okCheck = validateViewerOrderItemsAgainstProducts(
-    [{ productId: reloadedProduct.id, variantId: 'v1', name: reloadedProduct.name, sku: 'S1', qty: 1, unitPrice: 1200 }],
+    [{ productId: reloadedProduct.id, variantId: 'v1', name: reloadedProduct.name, sku: 'S1', qty: 1, unitPrice: 1100 }],
     map
   );
-  assert.equal(okCheck.valid, true, 'v1 order at 1200 must pass');
+  assert.equal(okCheck.valid, true);
   const failBlankV2 = validateViewerOrderItemsAgainstProducts(
-    [{ productId: reloadedProduct.id, variantId: 'v2', name: reloadedProduct.name, sku: 'S2', qty: 1, unitPrice: 1200 }],
+    [{ productId: reloadedProduct.id, variantId: 'v2', name: reloadedProduct.name, sku: 'S2', qty: 1, unitPrice: 1350 }],
     map
   );
-  assert.equal(failBlankV2.valid, false, 'v2 without lastPrice must fail');
+  assert.equal(failBlankV2.valid, false);
   assert.equal(failBlankV2.issues[0].code, 'last_price_missing');
 
-  // Check effective helper directly
   assert.deepEqual(getEffectiveVariantPrices(reloadedProduct, reloadedProduct.variants[0]), {
-    firstPrice: 1500,
-    lastPrice: 1200,
+    firstPrice: 1200,
+    lastPrice: 1100,
   });
   assert.deepEqual(getEffectiveVariantPrices(reloadedProduct, reloadedProduct.variants[1]), {
-    firstPrice: null,
+    firstPrice: 1350,
     lastPrice: null,
   });
 
@@ -215,8 +235,8 @@ function runPipelineCase(label: string, sameAsProductPrice: boolean) {
 }
 
 function run() {
-  runPipelineCase('Checked "Same price as product"', true);
-  runPipelineCase('Unchecked "Same price as product"', false);
+  runPipelineCase('Existing product with legacy variant.firstPrice', true);
+  runPipelineCase('New/clean product without legacy variant.firstPrice', false);
 
   // Edge case: numeric string inputs & clearing existing values
   console.log('\nCase: Edge cases (numeric strings, zero, clearing to blank, NaN/negative omitted)');

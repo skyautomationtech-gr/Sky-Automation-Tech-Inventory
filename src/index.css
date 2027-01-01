@@ -1665,19 +1665,25 @@ textarea.cs-input {
 }
 
 .pfm-section {
+  position: relative;
   background: var(--pfm-card-bg);
   border: 1px solid var(--pfm-card-border);
 }
 
 .pfm-card {
+  position: relative;
+  isolation: isolate;
   background: var(--pfm-card-elevated-bg);
   border: 1px solid var(--pfm-card-border);
 }
 
 .pfm-viewer-card {
-  background: var(--pfm-card-elevated-bg);
+  position: relative;
+  isolation: isolate;
+  background: var(--pfm-viewer-card-bg, var(--pfm-card-elevated-bg));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--pfm-gold-border);
-  border-left: 3.5px solid var(--pfm-gold);
 }
 
 .pfm-label {

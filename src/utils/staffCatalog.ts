@@ -11,6 +11,7 @@ import { db } from '../firebase/config';
 import { sanitizeData } from '../firebase/sessionProfile';
 import { imgUrl } from './imgUrl';
 import { perfTrackRead, perfTrackWrite } from './perfLogger';
+import { resolveVariantSellingPrice } from './productVariants';
 import type { Product, Variant } from '../types';
 
 export const STAFF_CATALOG_COLLECTION = 'staff_catalog';
@@ -117,28 +118,36 @@ function parseValidNonNegativePrice(value: unknown): number | null {
 
 /**
  * Shared single-source-of-truth resolver for effective Viewer (Mobile Sales) prices:
- *   effective = variant value ?? legacy product value ?? null
- * Never mutates inputs; returns null when unset or invalid.
+ *   - firstPrice always derives from effective Selling Price (variant -> product fallback)
+ *   - lastPrice keeps existing fallback (variant.lastPrice ?? legacy product.lastPrice ?? null)
+ * Legacy `variant.firstPrice` / `product.firstPrice` are ignored here without deleting them from Firestore.
  */
 export function getEffectiveVariantPrices(
-  product?: Partial<Pick<Product, 'firstPrice' | 'lastPrice'>> | null,
-  variant?: Partial<Pick<Variant, 'firstPrice' | 'lastPrice'>> | null
+  product?: Partial<Pick<Product, 'sellingPrice' | 'firstPrice' | 'lastPrice'>> | null,
+  variant?: Partial<Pick<Variant, 'sellingPrice' | 'sameAsProductPrice' | 'firstPrice' | 'lastPrice'>> | null
 ): { firstPrice: number | null; lastPrice: number | null } {
-  const vFirst = parseValidNonNegativePrice(variant?.firstPrice);
+  const hasVariantSell = parseValidNonNegativePrice(variant?.sellingPrice) !== null;
+  const parsedProductSell = parseValidNonNegativePrice(product?.sellingPrice);
+  const resolvedFirst =
+    hasVariantSell || parsedProductSell !== null
+      ? parseValidNonNegativePrice(
+          resolveVariantSellingPrice(parsedProductSell ?? 0, variant)
+        )
+      : null;
   const vLast = parseValidNonNegativePrice(variant?.lastPrice);
-  const pFirst = parseValidNonNegativePrice(product?.firstPrice);
   const pLast = parseValidNonNegativePrice(product?.lastPrice);
   return {
-    firstPrice: vFirst ?? pFirst ?? null,
+    firstPrice: resolvedFirst,
     lastPrice: vLast ?? pLast ?? null,
   };
 }
 
 /**
- * Validates optional `firstPrice` and `lastPrice` fields:
- * - Both may be blank (Viewer shows "দাম সেট হয়নি")
+ * Validates optional Viewer pricing fields:
+ * - `firstPriceRaw` represents Selling Price (starting price in Viewer)
+ * - `lastPriceRaw` may be blank
  * - Both must be >= 0 when provided
- * - When both are provided, `lastPrice <= firstPrice`
+ * - When both are provided, `lastPrice <= sellingPrice`
  */
 export function validateViewerPrices(
   firstPriceRaw: unknown,
@@ -152,9 +161,9 @@ export function validateViewerPrices(
 
   if (firstParsed !== null) {
     if (Number.isNaN(firstParsed)) {
-      firstPriceError = 'First Price অবশ্যই সঠিক সংখ্যা হতে হবে।';
+      firstPriceError = 'Selling Price অবশ্যই সঠিক সংখ্যা হতে হবে।';
     } else if (firstParsed < 0) {
-      firstPriceError = 'First Price ০ বা তার বেশি হতে হবে।';
+      firstPriceError = 'Selling Price ০ বা তার বেশি হতে হবে।';
     }
   }
 
@@ -168,7 +177,7 @@ export function validateViewerPrices(
 
   if (!firstPriceError && !lastPriceError && firstParsed !== null && lastParsed !== null) {
     if (lastParsed > firstParsed) {
-      lastPriceError = 'Last Price অবশ্যই First Price-এর সমান বা কম হতে হবে।';
+      lastPriceError = 'Last Price, Selling Price-এর বেশি হতে পারবে না';
     }
   }
 
@@ -269,7 +278,7 @@ export function buildStaffCatalogDoc(
     variantFirstPrices.length > 0
       ? Math.min(...variantFirstPrices)
       : variants.length === 0
-        ? parseValidNonNegativePrice(productData.firstPrice)
+        ? parseValidNonNegativePrice(productData.sellingPrice)
         : null;
   const lastPrice =
     variantLastPrices.length > 0

@@ -104,8 +104,8 @@ function run() {
     archived: false,
     variants: [
       { id: 'v1', color: 'Black', model: '3-Gang', stock: 7, costPrice: 500, sellingPrice: 1200, firstPrice: 1400, lastPrice: 1100 },
-      { id: 'v2', color: 'White', model: '3-Gang', stock: 3, costPrice: 500, sellingPrice: 1200, firstPrice: 1250, lastPrice: 980 },
-      { id: 'v3', color: 'Gold', model: 'Old', stock: 99, inactive: true, firstPrice: 100, lastPrice: 50 },
+      { id: 'v2', color: 'White', model: '3-Gang', stock: 3, costPrice: 500, sellingPrice: 1350, firstPrice: 1250, lastPrice: 980 },
+      { id: 'v3', color: 'Gold', model: 'Old', stock: 99, inactive: true, sellingPrice: 50, firstPrice: 100, lastPrice: 50 },
     ],
   };
 
@@ -124,12 +124,11 @@ function run() {
   assert.equal(mirror.totalStock, 10, 'totalStock must sum active variants only');
   assert.equal(mirror.active, true);
   assert.equal(mirror.imageUrl, 'https://cdn.example.com/thumb.webp');
-  // Top-level prices must be the minimum across active variants (inactive v3 excluded!)
-  assert.equal(mirror.firstPrice, 1250, 'Top-level firstPrice must be min across active variants');
+  assert.equal(mirror.firstPrice, 1200, 'Top-level firstPrice must be min sellingPrice across active variants');
   assert.equal(mirror.lastPrice, 980, 'Top-level lastPrice must be min across active variants');
-  assert.equal(mirror.variants[0].firstPrice, 1400);
+  assert.equal(mirror.variants[0].firstPrice, 1200);
   assert.equal(mirror.variants[0].lastPrice, 1100);
-  assert.equal(mirror.variants[1].firstPrice, 1250);
+  assert.equal(mirror.variants[1].firstPrice, 1350);
   assert.equal(mirror.variants[1].lastPrice, 980);
   for (const v of mirror.variants) {
     assert.deepEqual(Object.keys(v).sort(), ['color', 'firstPrice', 'id', 'lastPrice', 'model', 'name', 'stock']);
@@ -137,12 +136,17 @@ function run() {
       assert.equal(bad in (v as any), false, `Forbidden field leaked into variant mirror: ${bad}`);
     }
   }
-  // Effective price helper test (fallback & override)
-  const fallbackEff = getEffectiveVariantPrices({ firstPrice: 1200, lastPrice: 950 }, {});
+  const fallbackEff = getEffectiveVariantPrices({ sellingPrice: 1200, firstPrice: 1500, lastPrice: 950 }, {});
   assert.deepEqual(fallbackEff, { firstPrice: 1200, lastPrice: 950 });
-  const overrideEff = getEffectiveVariantPrices({ firstPrice: 1200, lastPrice: 950 }, { firstPrice: 1500, lastPrice: 1100 });
-  assert.deepEqual(overrideEff, { firstPrice: 1500, lastPrice: 1100 });
-  const partialEff = getEffectiveVariantPrices({ firstPrice: 1200, lastPrice: 950 }, { lastPrice: 1050 });
+  const overrideEff = getEffectiveVariantPrices(
+    { sellingPrice: 1200, firstPrice: 1500, lastPrice: 950 },
+    { sellingPrice: 1350, firstPrice: 1900, lastPrice: 1100 }
+  );
+  assert.deepEqual(overrideEff, { firstPrice: 1350, lastPrice: 1100 });
+  const partialEff = getEffectiveVariantPrices(
+    { sellingPrice: 1200, firstPrice: 1500, lastPrice: 950 },
+    { lastPrice: 1050 }
+  );
   assert.deepEqual(partialEff, { firstPrice: 1200, lastPrice: 1050 });
 
   // Status & archive gating
@@ -230,8 +234,8 @@ function run() {
     'ProductFormModal must gate firstPrice/lastPrice to Admin/Super Admin'
   );
   assert.ok(
-    formModalSrc.includes('দাম সেট হয়নি'),
-    'ProductFormModal must note blank price shows দাম সেট হয়নি'
+    formModalSrc.includes('শুধু Selling Price-এ বিক্রি (Viewer অর্ডার কনফার্ম করতে Last Price লাগবে)'),
+    'ProductFormModal must show neutral empty Last Price message'
   );
   console.log('   PASS: ProductFormModal helper text and role gate verified.');
 
@@ -260,8 +264,8 @@ function run() {
       lastPrice: 1,
       active: false,
       variants: [
-        { id: 'v1', color: 'Black', model: '3-Gang', stock: 4, firstPrice: 1200, lastPrice: 950 },
-        { id: 'v2', color: 'White', model: '3-Gang', stock: 2, firstPrice: 1300, lastPrice: 1050 },
+        { id: 'v1', color: 'Black', model: '3-Gang', stock: 4, sellingPrice: 1200, firstPrice: 1400, lastPrice: 950 },
+        { id: 'v2', color: 'White', model: '3-Gang', stock: 2, sellingPrice: 1300, firstPrice: 1500, lastPrice: 1050 },
         { id: 'v3', color: 'Old', model: 'Old', stock: 99, inactive: true },
       ],
     },
@@ -270,9 +274,9 @@ function run() {
   assert.deepEqual(Object.keys(stockPatch).sort(), ['totalStock', 'updatedAt', 'variants']);
   assert.equal(stockPatch.totalStock, 6);
   assert.equal(stockPatch.variants.length, 2);
-  assert.equal(stockPatch.variants[0].firstPrice, 1200, 'Stock patch must preserve v1 firstPrice');
+  assert.equal(stockPatch.variants[0].firstPrice, 1200, 'Stock patch must derive v1 firstPrice from sellingPrice');
   assert.equal(stockPatch.variants[0].lastPrice, 950, 'Stock patch must preserve v1 lastPrice');
-  assert.equal(stockPatch.variants[1].firstPrice, 1300, 'Stock patch must preserve v2 firstPrice');
+  assert.equal(stockPatch.variants[1].firstPrice, 1300, 'Stock patch must derive v2 firstPrice from sellingPrice');
   assert.equal(stockPatch.variants[1].lastPrice, 1050, 'Stock patch must preserve v2 lastPrice');
 
   // Mirror policy evaluator matching PROPOSED_firestore.rules staff_catalog semantics
