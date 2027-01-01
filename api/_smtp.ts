@@ -24,6 +24,7 @@ const AUTH_VERIFY_TIMEOUT_MS = 10_000;
 export const MIN_AUTH_PROOF_SECRET_LENGTH = 32;
 export const LOGIN_OTP_CHALLENGE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 export const LOGIN_OTP_PROOF_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+export const LOGIN_OTP_TRUSTED_PROOF_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days (trusted device)
 const BASE64URL_REGEX = /^[A-Za-z0-9_-]+$/;
 
 const rateBuckets = new Map<string, number[]>();

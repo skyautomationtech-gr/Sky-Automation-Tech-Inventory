@@ -140,6 +140,7 @@ export default function SplashAndAuth({
   const [loginOtpExpiresAt, setLoginOtpExpiresAt] = useState<number | null>(null);
   const [loginOtpAttempts, setLoginOtpAttempts] = useState(0);
   const [userEnteredOtp, setUserEnteredOtp] = useState('');
+  const [rememberDevice, setRememberDevice] = useState(true);
   const [tempUserId, setTempUserId] = useState('');
   const loginChallengeRef = useRef('');
   const loginSubmittingRef = useRef(false);
@@ -753,7 +754,7 @@ export default function SplashAndAuth({
       verifySubmittingRef.current = true;
       setLoading(true);
       try {
-        const verifyRes = await verifyLoginOtpOnServer(activeChallenge, normalizedOtp);
+        const verifyRes = await verifyLoginOtpOnServer(activeChallenge, normalizedOtp, rememberDevice);
         if (verifyRes.success && verifyRes.proof) {
           isOtpValid = true;
           verifiedProofToken = verifyRes.proof;
@@ -863,7 +864,7 @@ export default function SplashAndAuth({
               setLoading(false);
               return;
             }
-            saveOtpProof(verifiedProofToken);
+            saveOtpProof(verifiedProofToken, rememberDevice);
             sessionStorage.removeItem('sat_otp_verified');
             localStorage.removeItem('sat_otp_verified');
           }
@@ -1237,6 +1238,25 @@ export default function SplashAndAuth({
                     />
                   </div>
                 </div>
+
+                {loginChallenge && (
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#0f172b]/60 border border-white/10 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={rememberDevice}
+                      onChange={(e) => setRememberDevice(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-500 text-[#d4af37] accent-[#d4af37] cursor-pointer"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs font-semibold text-slate-200 leading-snug">
+                        এই ডিভাইসে ৩০ দিন মনে রাখুন
+                      </span>
+                      <span className="block text-[11px] text-slate-400 leading-snug mt-0.5">
+                        শুধু নিজের বিশ্বস্ত ফোন/কম্পিউটারে টিক দিন
+                      </span>
+                    </span>
+                  </label>
+                )}
 
                 <button
                   type="submit"

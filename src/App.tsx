@@ -4,8 +4,12 @@ import { auth, isFirebaseConfigured } from './firebase/config';
 import {
   checkOtpProofOnServer,
   clearOtpProof,
+  evaluateOtpProofCheckOutcome,
   getStoredOtpProof,
   isOfflineOtpProofUnexpired,
+  markOtpProofRetryAttempt,
+  shouldRetryOtpProofNow,
+  shouldVerifyOtpProofNow,
 } from './lib/authProof';
 import {
   getUserProfile,
@@ -620,11 +624,33 @@ function AppContent() {
 
     let otpProofVerified = false;
     if (storedProof) {
+      // Local expiry / UID guard runs first; never allow an expired or foreign-UID proof.
+      if (!isOfflineOtpProofUnexpired(storedProof, firebaseUser.uid)) {
+        clearOtpProof();
+        try {
+          sessionStorage.removeItem('sat_otp_verified');
+          localStorage.removeItem('sat_otp_verified');
+        } catch {}
+        if (!isMountedRef.current) return;
+        setUser(null);
+        setProfileLoaded(false);
+        setProfileLoadError(null);
+        setAuthChecking(false);
+        return;
+      }
+
       const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
-      if (isOnlineNow) {
+      const shouldCheckServer =
+        isOnlineNow && shouldVerifyOtpProofNow() && shouldRetryOtpProofNow();
+
+      if (shouldCheckServer) {
         const proofCheck = await checkOtpProofOnServer(storedProof);
-        otpProofVerified = proofCheck.valid === true;
-        if (!otpProofVerified) {
+        const decision = evaluateOtpProofCheckOutcome(
+          proofCheck,
+          storedProof,
+          firebaseUser.uid
+        );
+        if (decision === 'reject_to_otp') {
           clearOtpProof();
           try {
             sessionStorage.removeItem('sat_otp_verified');
@@ -637,23 +663,12 @@ function AppContent() {
           setAuthChecking(false);
           return;
         }
-      } else {
-        // Offline APK fallback: allow only while proof payload exp has not passed
-        otpProofVerified = isOfflineOtpProofUnexpired(storedProof, firebaseUser.uid);
-        if (!otpProofVerified) {
-          clearOtpProof();
-          try {
-            sessionStorage.removeItem('sat_otp_verified');
-            localStorage.removeItem('sat_otp_verified');
-          } catch {}
-          if (!isMountedRef.current) return;
-          setUser(null);
-          setProfileLoaded(false);
-          setProfileLoadError(null);
-          setAuthChecking(false);
-          return;
+        if (decision === 'allow_degraded') {
+          markOtpProofRetryAttempt();
         }
       }
+
+      otpProofVerified = true;
     }
 
     let profile: UserProfile | null = null;
@@ -949,6 +964,56 @@ function AppContent() {
       unsubscribeCompanySettingsForEpoch();
     };
   }, [publicTrackingRoute.isTrackingRoute]);
+
+  // Silent background proof verification on app resume (max 1 per 6h on success, max 1 retry per 15m on failure; 0 Firestore reads)
+  const bgProofCheckInFlightRef = useRef(false);
+  useEffect(() => {
+    if (publicTrackingRoute.isTrackingRoute || !firebaseAuthed || !profileLoaded || !user?.id || user.role === 'staff') {
+      return;
+    }
+    const handleVisibilityChange = async () => {
+      if (document.visibilityState !== 'visible' || bgProofCheckInFlightRef.current) return;
+      const currentUid = auth?.currentUser?.uid || user.id;
+      const storedProof = getStoredOtpProof();
+      if (!storedProof || !isOfflineOtpProofUnexpired(storedProof, currentUid)) {
+        clearOtpProof();
+        try {
+          sessionStorage.removeItem('sat_otp_verified');
+          localStorage.removeItem('sat_otp_verified');
+        } catch {}
+        setUser(null);
+        setProfileLoaded(false);
+        setSessionExpiredMessage('Session expired, please log in again');
+        return;
+      }
+      if (navigator.onLine === false || !shouldVerifyOtpProofNow() || !shouldRetryOtpProofNow()) {
+        return;
+      }
+      bgProofCheckInFlightRef.current = true;
+      try {
+        const proofCheck = await checkOtpProofOnServer(storedProof);
+        const decision = evaluateOtpProofCheckOutcome(proofCheck, storedProof, currentUid);
+        if (decision === 'reject_to_otp') {
+          clearOtpProof();
+          try {
+            sessionStorage.removeItem('sat_otp_verified');
+            localStorage.removeItem('sat_otp_verified');
+          } catch {}
+          setUser(null);
+          setProfileLoaded(false);
+          setSessionExpiredMessage('Session expired, please log in again');
+        } else if (decision === 'allow_degraded') {
+          markOtpProofRetryAttempt();
+        }
+      } finally {
+        bgProofCheckInFlightRef.current = false;
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [publicTrackingRoute.isTrackingRoute, firebaseAuthed, profileLoaded, user?.id, user?.role]);
 
   // Single live listener on settings/company for reactive settings + Data Epoch cache invalidation
   // (1 read on attach, 1 read per server change, 0 when idle; unsubscribed on logout)

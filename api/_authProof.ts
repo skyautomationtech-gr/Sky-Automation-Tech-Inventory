@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import {
   LOGIN_OTP_CHALLENGE_TTL_MS,
   LOGIN_OTP_PROOF_TTL_MS,
+  LOGIN_OTP_TRUSTED_PROOF_TTL_MS,
   decodeBase64UrlJson,
   decodeStrictHmacSig,
   encodeBase64UrlJson,
@@ -72,9 +73,12 @@ function timingSafeEqualBuffers(a: Buffer, b: Buffer): boolean {
 export function createOtpProof(
   uid: string,
   secret: string,
-  nowMs: number = nowMillis()
+  nowMs: number = nowMillis(),
+  options?: { remember?: boolean }
 ): { proof: string; expiresAt: number } {
-  const expiresAt = nowMs + LOGIN_OTP_PROOF_TTL_MS;
+  // Strictly server-controlled TTL: 30 days for trusted device, 12 hours otherwise.
+  const ttlMs = options?.remember === true ? LOGIN_OTP_TRUSTED_PROOF_TTL_MS : LOGIN_OTP_PROOF_TTL_MS;
+  const expiresAt = nowMs + ttlMs;
   const payload = {
     uid,
     exp: expiresAt,
@@ -347,7 +351,9 @@ export async function handleVerifyOtpRequest(
   markChallengeNonceUsed(check.nonce, nowMs);
   verifyFailureBuckets.delete(uidBucketKey);
 
-  const { proof, expiresAt } = createOtpProof(verifiedUser.uid, secret, nowMs);
+  // Only accept strict boolean `remember === true`; ignore any client-supplied exp/ttl/duration.
+  const remember = body.remember === true;
+  const { proof, expiresAt } = createOtpProof(verifiedUser.uid, secret, nowMs, { remember });
   return {
     status: 200,
     body: {
