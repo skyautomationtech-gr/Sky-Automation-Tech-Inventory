@@ -11,7 +11,7 @@ import {
   where,
   type QueryDocumentSnapshot,
 } from './meteredFirestore';
-import { db } from './config';
+import { auth, db } from './config';
 import { sanitizeData } from './sessionProfile';
 import {
   allocateInvoiceNumberInTxn,
@@ -20,6 +20,7 @@ import {
   invalidateOrderFlowCaches,
   invalidateProductStockHistoryCache,
   normalizeProduct,
+  recalculateCustomerStats,
   updateOrderAndHandleStock,
   upsertProductInCaches,
 } from './db';
@@ -31,7 +32,28 @@ import {
   type ProductChangePair,
 } from './dashboardSummary';
 import { fetchRealProductsForViewerOrder } from './viewerOrdersDb';
+import { assertBalancedLines, extractAccountIdsFromLines } from '../finance/chartOfAccounts';
+import { FIN_COLLECTIONS, invalidateFinCache } from '../finance/finDb';
+import {
+  readFinSummaryRefsInTransaction,
+  writeFinSummaryStateInTransaction,
+} from '../finance/finSummary';
 import { roundMoney2 } from '../finance/format';
+import {
+  buildOrderPaymentLines,
+  buildOrderSaleRecognitionLines,
+  computeOrderCogsTotal,
+  computeOrderCourierFeeActual,
+  computeOrderDeliveryBilled,
+  getOrderPaymentLedgerId,
+  getOrderSaleLedgerId,
+  isStatusAtOrPastRecognition,
+  normalizeFinSettingsDoc,
+  resolveFinAccountIdForPaymentMethod,
+  resolveFinCourierFromOrder,
+  writeLedgerEntryInTransaction,
+} from '../finance/salesPosting';
+import { buildPaymentTxnLockId, normalizePaymentTxnRef } from '../preOrders/constants';
 import { getDhakaIsoDate } from '../utils/dhakaDate';
 import {
   runWithNonBlockingStaffCatalogMirror,
@@ -51,8 +73,8 @@ import {
   formatWebOrderAddress,
   getEffectiveWebPaymentStatus,
   isCodPaymentMethod,
-  mapWebPaymentMethodToOrderPaymentMethod,
   normalizeWebOrderDoc,
+  resolveWebOrderInitialPayment,
   setCachedNewWebOrdersCount,
   validatePaymentVerificationAllowed,
   validateWebOrderItemsStock,
@@ -60,7 +82,17 @@ import {
   validateWebOrderSubBrand,
   type WebOrderPaymentVerificationStatus,
 } from '../utils/webOrders';
-import type { Invoice, Order, Product, StockLog, Variant } from '../types';
+import type {
+  FinAccount,
+  FinLedgerEntry,
+  FinSettings,
+  Invoice,
+  Order,
+  OrderStatus,
+  Product,
+  StockLog,
+  Variant,
+} from '../types';
 import type { WebOrder, WebOrderStatus } from '../types/webStore';
 
 export interface WebOrderActor {
@@ -247,6 +279,7 @@ export async function confirmWebOrder(params: {
 
     let result: ConfirmWebOrderResult | null = null;
     let createdOrderForCache: Order | null = null;
+    let postedFinance = false;
     const updatedProductsForCache: Product[] = [];
     const publicCatalogChanges: ProductChangePair[] = [];
 
@@ -254,6 +287,7 @@ export async function confirmWebOrder(params: {
       runTransaction(db, async (txn) => {
         // Reset captures on retry
         createdOrderForCache = null;
+        postedFinance = false;
         updatedProductsForCache.length = 0;
         publicCatalogChanges.length = 0;
         result = null;
@@ -297,6 +331,34 @@ export async function confirmWebOrder(params: {
           new Set(webOrder.items.map((it) => String(it.productId || '').trim()).filter(Boolean))
         );
 
+        const orderRef = doc(collection(db, 'orders'));
+        const orderId = orderRef.id;
+        const isInsideDhaka =
+          String(webOrder.customer.district || '').trim().toLowerCase() === 'dhaka';
+        const courier =
+          params.courier ||
+          (isInsideDhaka ? 'CarryBee (Inside Dhaka)' : 'Steadfast (Outside Dhaka)');
+        const resolvedCourierPrelim = resolveFinCourierFromOrder({ courier });
+        const prelimPayment = resolveWebOrderInitialPayment({
+          webOrder,
+          totalAmount: Number(webOrder.total) || 0,
+          actorName: params.actor.name,
+          now,
+        });
+        const lockId = prelimPayment.isVerifiedMfsPrepaid
+          ? buildPaymentTxnLockId(prelimPayment.paymentMethod, prelimPayment.verifiedTrxId)
+          : null;
+        const payLedgerId = getOrderPaymentLedgerId(orderId, 'web_verified');
+        const saleLedgerId = getOrderSaleLedgerId(orderId);
+        const candidateAccIds = prelimPayment.isVerifiedMfsPrepaid
+          ? Array.from(
+              new Set([
+                resolveFinAccountIdForPaymentMethod(prelimPayment.paymentMethod, 'city_bank'),
+                'city_bank',
+              ])
+            )
+          : [];
+
         // --- ALL READS FIRST ---
         const companySettingsRef = doc(db, 'settings', 'company');
         const subBrandRef = doc(db, 'subBrands', subBrand);
@@ -304,6 +366,11 @@ export async function confirmWebOrder(params: {
         const existingCustomerRef = matchedCustomerId
           ? doc(db, 'customers', matchedCustomerId)
           : null;
+        const finSettingsRef = doc(db, FIN_COLLECTIONS.SETTINGS, 'config');
+        const finCourierRef = doc(db, FIN_COLLECTIONS.COURIERS, resolvedCourierPrelim.courierId);
+        const saleLedgerRef = doc(db, FIN_COLLECTIONS.LEDGER, saleLedgerId);
+        const payLedgerRef = doc(db, FIN_COLLECTIONS.LEDGER, payLedgerId);
+        const lockRef = lockId ? doc(db, 'payments_txn_locks', lockId) : null;
 
         const [
           productSnaps,
@@ -313,6 +380,13 @@ export async function confirmWebOrder(params: {
           dashInvSummary,
           dashSalesPeriod,
           existingCustomerSnap,
+          finSettingsSnap,
+          finCourierSnap,
+          saleLedgerSnap,
+          payLedgerSnap,
+          lockSnap,
+          finSummaryState,
+          finAccountSnaps,
         ] = await Promise.all([
           Promise.all(uniqueProductIds.map((pid) => txn.get(doc(db, 'products', pid)))),
           txn.get(companySettingsRef),
@@ -321,15 +395,46 @@ export async function confirmWebOrder(params: {
           readDashboardInventoryInTxn(txn),
           readDashboardSalesPeriodInTxn(txn, orderDate),
           existingCustomerRef ? txn.get(existingCustomerRef) : Promise.resolve(null),
+          txn.get(finSettingsRef),
+          txn.get(finCourierRef),
+          txn.get(saleLedgerRef),
+          prelimPayment.isVerifiedMfsPrepaid ? txn.get(payLedgerRef) : Promise.resolve(null),
+          lockRef ? txn.get(lockRef) : Promise.resolve(null),
+          readFinSummaryRefsInTransaction(txn, [orderDate], now),
+          Promise.all(
+            candidateAccIds.map((accId) => txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, accId)))
+          ),
         ]);
 
+        if (lockRef && lockSnap?.exists()) {
+          const existingLock = lockSnap.data() as {
+            preOrderNumber?: string;
+            orderId?: string;
+            invoiceNumber?: string;
+          };
+          const targetLabel = existingLock.preOrderNumber
+            ? `Pre-Order ${existingLock.preOrderNumber}`
+            : existingLock.invoiceNumber
+              ? `Invoice ${existingLock.invoiceNumber}`
+              : existingLock.orderId
+                ? `Order ${existingLock.orderId}`
+                : 'অন্য একটি পেমেন্ট';
+          throw new Error(
+            `ডুপ্লিকেট TrxID "${prelimPayment.verifiedTrxId}" (${prelimPayment.paymentMethod}) ইতিমধ্যে ${targetLabel}-এ ব্যবহৃত হয়েছে।`
+          );
+        }
+
+        const rawProductDataById = new Map<string, Record<string, any>>();
         const productsById = new Map<string, Product | null>();
         uniqueProductIds.forEach((pid, idx) => {
           const snap = productSnaps[idx];
-          productsById.set(
-            pid,
-            snap && snap.exists() ? normalizeProduct(snap.id, snap.data()) : null
-          );
+          if (snap && snap.exists()) {
+            const raw = (snap.data() || {}) as Record<string, any>;
+            rawProductDataById.set(pid, raw);
+            productsById.set(pid, normalizeProduct(snap.id, raw));
+          } else {
+            productsById.set(pid, null);
+          }
         });
 
         const validation = validateWebOrderItemsStock(webOrder.items, productsById);
@@ -348,13 +453,60 @@ export async function confirmWebOrder(params: {
           )
         );
 
+        const resolvedPayment = resolveWebOrderInitialPayment({
+          webOrder,
+          totalAmount,
+          actorName: params.actor.name,
+          now,
+        });
+
+        const finSettings = normalizeFinSettingsDoc(
+          finSettingsSnap.exists() ? (finSettingsSnap.data() as FinSettings) : null
+        );
+        const openingDate = finSettings.openingDate || '2026-12-01';
+        const liveCashAccId = finSettings.defaultCashAccountId || 'city_bank';
+        const shouldAutoPostFin =
+          Boolean(finSettings.autoPosting.salesPayments) && orderDate >= openingDate;
+
+        const effectiveCourier = finCourierSnap.exists()
+          ? {
+              courierId: finCourierSnap.id,
+              courierName: String(finCourierSnap.data()?.name || resolvedCourierPrelim.courierName),
+              deliveryType:
+                finCourierSnap.data()?.deliveryType === 'own_delivery'
+                  ? ('own_delivery' as const)
+                  : ('external_courier' as const),
+            }
+          : resolvedCourierPrelim;
+
+        const accountMap = new Map<string, FinAccount>();
+        candidateAccIds.forEach((accId, idx) => {
+          const snap = finAccountSnaps[idx];
+          if (snap && snap.exists()) {
+            accountMap.set(accId, { ...(snap.data() as FinAccount), id: snap.id });
+          }
+        });
+        if (shouldAutoPostFin && resolvedPayment.isVerifiedMfsPrepaid) {
+          const targetAccId = resolveFinAccountIdForPaymentMethod(
+            resolvedPayment.paymentMethod,
+            liveCashAccId
+          );
+          if (!accountMap.has(targetAccId)) {
+            const extraAccSnap = await txn.get(doc(db, FIN_COLLECTIONS.ACCOUNTS, targetAccId));
+            if (extraAccSnap.exists()) {
+              accountMap.set(targetAccId, {
+                ...(extraAccSnap.data() as FinAccount),
+                id: extraAccSnap.id,
+              });
+            }
+          }
+        }
+
         const hasValidExistingCustomer =
           Boolean(existingCustomerSnap && existingCustomerSnap.exists()) &&
           String(existingCustomerSnap?.data()?.phone || '').trim() ===
             webOrder.customer.phone.trim();
 
-        const orderRef = doc(collection(db, 'orders'));
-        const orderId = orderRef.id;
         let finalCustomerId = '';
         let customerCodeForInvoice = '';
         let newCustomerPayload: Record<string, any> | null = null;
@@ -408,7 +560,12 @@ export async function confirmWebOrder(params: {
         for (const res of validation.resolvedItems) {
           const pid = res.product.id;
           const baseProd = workingProducts.get(pid) || res.product;
-          const updatedVariants = (baseProd.variants || []).map((v: Variant) => {
+          const sourceVariants =
+            Array.isArray(baseProd.variants) && baseProd.variants.length > 0
+              ? baseProd.variants
+              : [res.variant];
+
+          const updatedVariants = sourceVariants.map((v: Variant) => {
             if (v.id !== res.variant.id) return v;
             const beforeQty = Number(v.stock) || 0;
             const afterQty = Math.max(0, beforeQty - res.orderItem.qty);
@@ -432,8 +589,10 @@ export async function confirmWebOrder(params: {
             return { ...v, stock: afterQty };
           });
 
-          const totalStock = updatedVariants.reduce((sum, v) => sum + (Number(v.stock) || 0), 0);
-          const reservedQty = updatedVariants.reduce(
+          const activeOrAll = updatedVariants.filter((v) => !v.inactive);
+          const sumSource = activeOrAll.length > 0 ? activeOrAll : updatedVariants;
+          const totalStock = sumSource.reduce((sum, v) => sum + (Number(v.stock) || 0), 0);
+          const reservedQty = sumSource.reduce(
             (sum, v) => sum + (Number(v.reservedQty) || 0),
             0
           );
@@ -449,12 +608,18 @@ export async function confirmWebOrder(params: {
 
         const dashInvChanges: ProductChangePair[] = [];
         workingProducts.forEach((nextProd, pid) => {
-          txn.update(doc(db, 'products', pid), {
+          const rawOrig = rawProductDataById.get(pid) || {};
+          const hadNoRawVariants = !Array.isArray(rawOrig.variants) || rawOrig.variants.length === 0;
+          const prodUpdatePatch: Record<string, any> = {
             variants: nextProd.variants,
             totalStock: nextProd.totalStock,
             reservedQty: nextProd.reservedQty,
             stockStatus: nextProd.stockStatus,
-          });
+          };
+          if ('stock' in rawOrig || hadNoRawVariants) {
+            prodUpdatePatch.stock = nextProd.totalStock;
+          }
+          txn.update(doc(db, 'products', pid), prodUpdatePatch);
           if (includeMirror) {
             updateStaffCatalogStockInTxn(txn, pid, nextProd, now);
           }
@@ -474,12 +639,17 @@ export async function confirmWebOrder(params: {
           writeDashboardInventoryDeltaInTxn(txn, dashInvSummary, dashInvChanges, params.actor.uid, now);
         }
 
-        // 4. Create Order (source: 'website', webOrderId link; zero unverified fin_* posting)
+        // 4. Create Order (source: 'website', webOrderId, courier billing fields, resolved payment)
         const invoiceId = `INV-${now}-${Math.random().toString(36).slice(2, 11)}`;
-        const isInsideDhaka = String(webOrder.customer.district || '').trim().toLowerCase() === 'dhaka';
-        const courier =
-          params.courier ||
-          (isInsideDhaka ? 'CarryBee (Inside Dhaka)' : 'Steadfast (Outside Dhaka)');
+        const deliveryBilled = computeOrderDeliveryBilled({
+          shippingCharge: webOrder.deliveryCharge,
+        });
+        const courierFeeActual = computeOrderCourierFeeActual({
+          shippingCharge: webOrder.deliveryCharge,
+          courier,
+          courierId: effectiveCourier.courierId,
+          deliveryType: effectiveCourier.deliveryType,
+        });
 
         const orderPayload: Omit<Order, 'id'> = {
           customerId: finalCustomerId,
@@ -494,11 +664,15 @@ export async function confirmWebOrder(params: {
           totalAmount,
           courier,
           courierTrackingNumber: '',
-          paymentMethod: mapWebPaymentMethodToOrderPaymentMethod(webOrder.payment.method),
-          paymentStatus: 'Due',
-          amountPaid: 0,
-          amountDue: totalAmount,
-          paymentHistory: [],
+          deliveryType: effectiveCourier.deliveryType,
+          courierId: effectiveCourier.courierId,
+          deliveryChargeBilled: deliveryBilled,
+          courierFeeActual,
+          paymentMethod: resolvedPayment.paymentMethod,
+          paymentStatus: resolvedPayment.paymentStatus,
+          amountPaid: resolvedPayment.amountPaid,
+          amountDue: resolvedPayment.amountDue,
+          paymentHistory: resolvedPayment.paymentHistory,
           status: 'Confirmed',
           statusHistory: [
             {
@@ -516,6 +690,148 @@ export async function confirmWebOrder(params: {
           webOrderId: webOrder.id,
         };
         const sanitizedOrder = sanitizeData(orderPayload);
+
+        // 4b. Duplicate TrxID lock + Finance auto-posting (when autoPosting.salesPayments is enabled)
+        if (lockRef && lockId && resolvedPayment.isVerifiedMfsPrepaid) {
+          txn.set(
+            lockRef,
+            sanitizeData({
+              id: lockId,
+              method: resolvedPayment.paymentMethod,
+              normalizedMethod: lockId.split('_')[0] || resolvedPayment.paymentMethod.toUpperCase(),
+              normalizedReferenceNo: normalizePaymentTxnRef(resolvedPayment.verifiedTrxId),
+              referenceNo: resolvedPayment.verifiedTrxId,
+              source: 'order',
+              orderId,
+              invoiceNumber: invoiceNum,
+              paymentId: 'web_verified',
+              amount: resolvedPayment.amountPaid,
+              status: 'verified',
+              createdBy: params.actor.uid,
+              createdByName: params.actor.name,
+              createdAt: now,
+              verifiedBy: params.actor.uid,
+              verifiedByName: params.actor.name,
+              verifiedAt: now,
+            })
+          );
+        }
+
+        if (shouldAutoPostFin) {
+          const actorEmail = auth?.currentUser?.email || '';
+          const deltas = new Map<string, number>();
+
+          if (resolvedPayment.isVerifiedMfsPrepaid && !payLedgerSnap?.exists()) {
+            const targetAccId = resolveFinAccountIdForPaymentMethod(
+              resolvedPayment.paymentMethod,
+              liveCashAccId
+            );
+            const acc = accountMap.get(targetAccId);
+            if (!acc) {
+              throw new Error(
+                `Cannot record verified MFS payment: Finance account "${targetAccId}" was not found. Configure Finance accounts first.`
+              );
+            }
+            if (!acc.active) {
+              throw new Error(`Finance account "${acc.name}" is inactive.`);
+            }
+            const payLines = buildOrderPaymentLines({
+              amount: resolvedPayment.amountPaid,
+              account: acc,
+              isAfterSaleRecognition: false,
+              isOwnDelivery: effectiveCourier.deliveryType === 'own_delivery',
+              memo: `Website Order ${orderId} verified MFS (${resolvedPayment.paymentMethod}${resolvedPayment.verifiedTrxId ? ` · ${resolvedPayment.verifiedTrxId}` : ''})`,
+            });
+            const payTotals = assertBalancedLines(payLines);
+            const payEntry: FinLedgerEntry = {
+              id: payLedgerId,
+              date: orderDate,
+              type: 'advance',
+              amount: payTotals.totalDebit,
+              category: 'Order Prepaid',
+              description: `Prepaid ৳${resolvedPayment.amountPaid.toFixed(2)} via ${acc.name} for Website Order ${orderId} (${orderPayload.customerName})`,
+              lines: payLines,
+              totalDebit: payTotals.totalDebit,
+              totalCredit: payTotals.totalCredit,
+              accountIds: extractAccountIdsFromLines(payLines),
+              isPreOpening: false,
+              isOpening: false,
+              sellingBrand: subBrand,
+              source: {
+                type: 'order',
+                id: orderId,
+                customerName: orderPayload.customerName,
+                note: 'payment:web_verified',
+              },
+              createdAt: now,
+              createdBy: params.actor.uid,
+              createdByName: params.actor.name,
+            };
+            writeLedgerEntryInTransaction({
+              txn,
+              entry: payEntry,
+              accountSnapsById: accountMap,
+              accountRunningDeltas: deltas,
+              actor: { id: params.actor.uid, name: params.actor.name, email: actorEmail },
+              now,
+              summaryState: finSummaryState,
+            });
+            postedFinance = true;
+          }
+
+          const recognitionPoint = finSettings.saleRecognitionPoint || 'confirmation';
+          if (isStatusAtOrPastRecognition('Confirmed', recognitionPoint) && !saleLedgerSnap.exists()) {
+            const built = buildOrderSaleRecognitionLines({
+              invoiceTotal: totalAmount,
+              deliveryChargeBilled: deliveryBilled,
+              courierFeeActual,
+              prepaidApplied: resolvedPayment.amountPaid,
+              cogsTotal: computeOrderCogsTotal({ items: orderItems }),
+              isOwnDelivery: effectiveCourier.deliveryType === 'own_delivery',
+              memo: `Website Order ${orderId} (${orderPayload.customerName}) via ${effectiveCourier.courierName}`,
+            });
+            const saleTotals = assertBalancedLines(built.lines);
+            const saleEntry: FinLedgerEntry = {
+              id: saleLedgerId,
+              date: orderDate,
+              type: 'sale',
+              amount: saleTotals.totalDebit,
+              category: 'Product Sale',
+              description: `Sale recognized for Website Order ${orderId} (${orderPayload.customerName}) · Total ৳${totalAmount.toFixed(2)}`,
+              lines: built.lines,
+              totalDebit: saleTotals.totalDebit,
+              totalCredit: saleTotals.totalCredit,
+              accountIds: extractAccountIdsFromLines(built.lines),
+              isPreOpening: false,
+              isOpening: false,
+              sellingBrand: subBrand,
+              source: {
+                type: 'order',
+                id: orderId,
+                customerName: orderPayload.customerName,
+                note: `sale:${effectiveCourier.courierId}`,
+              },
+              createdAt: now,
+              createdBy: params.actor.uid,
+              createdByName: params.actor.name,
+            };
+            writeLedgerEntryInTransaction({
+              txn,
+              entry: saleEntry,
+              accountSnapsById: accountMap,
+              accountRunningDeltas: deltas,
+              actor: { id: params.actor.uid, name: params.actor.name, email: actorEmail },
+              now,
+              summaryState: finSummaryState,
+            });
+            postedFinance = true;
+          }
+
+          if (postedFinance) {
+            writeFinSummaryStateInTransaction(txn, finSummaryState);
+          }
+        }
+
         txn.set(orderRef, sanitizedOrder);
         writeDashboardSalesPeriodDeltaInTxn(
           txn,
@@ -526,7 +842,7 @@ export async function confirmWebOrder(params: {
           now
         );
 
-        // 5. Create Invoice (existing numbering & prefix convention)
+        // 5. Create Invoice (existing numbering & prefix convention, synced payment state)
         const invoiceData: Invoice = {
           id: invoiceId,
           orderId,
@@ -541,9 +857,9 @@ export async function confirmWebOrder(params: {
           discountAmount: webOrder.discount,
           shippingCharge: webOrder.deliveryCharge,
           totalAmount,
-          amountPaid: 0,
-          amountDue: totalAmount,
-          paymentStatus: 'Due',
+          amountPaid: resolvedPayment.amountPaid,
+          amountDue: resolvedPayment.amountDue,
+          paymentStatus: resolvedPayment.paymentStatus,
           courier,
           courierTrackingNumber: '',
           generatedAt: now,
@@ -579,6 +895,9 @@ export async function confirmWebOrder(params: {
     const finalResult = result!;
     if (finalResult.status === 'confirmed') {
       perfTrackWrite('web_orders/confirm', 1);
+      if (postedFinance) {
+        invalidateFinCache(['accounts', 'aggregations', 'summaryGlobal', 'summaryDaily']);
+      }
       updateCachedOrderPatch(finalResult.webOrder);
       invalidateOrderFlowCaches(createdOrderForCache);
       updatedProductsForCache.forEach((p) => {
@@ -634,7 +953,9 @@ export async function updateWebOrderStatus(params: {
     });
 
     // If cancelling a confirmed order that already has a linked internal order,
-    // reuse existing `updateOrderAndHandleStock` FIRST so stock restoration & order cancellation succeed atomically.
+    // reuse existing `updateOrderAndHandleStock` FIRST so stock restoration, staff_catalog mirror,
+    // public catalog rebuild hook, finance reversal & linked order cancellation succeed atomically,
+    // then recalculate customer lifetimeValue/totalOrders.
     if (current.status === 'confirmed' && params.nextStatus === 'cancelled' && current.linkedOrderId) {
       const orderRef = doc(db, 'orders', current.linkedOrderId);
       const orderSnap = await getDoc(orderRef);
@@ -663,6 +984,59 @@ export async function updateWebOrderStatus(params: {
             current.linkedOrderId,
             cancelledOrder,
             oldOrderStatus,
+            params.actor.uid,
+            params.actor.name
+          );
+          if (linkedOrder.customerId) {
+            await recalculateCustomerStats(linkedOrder.customerId);
+          }
+        }
+      }
+    } else if (
+      current.linkedOrderId &&
+      (params.nextStatus === 'processing' ||
+        params.nextStatus === 'shipped' ||
+        params.nextStatus === 'delivered')
+    ) {
+      const targetInternalStatus: OrderStatus =
+        params.nextStatus === 'processing'
+          ? 'Packed'
+          : params.nextStatus === 'shipped'
+            ? 'Shipped'
+            : 'Delivered';
+      const STATUS_RANK: Record<OrderStatus, number> = {
+        Pending: 0,
+        Confirmed: 1,
+        Packed: 2,
+        Shipped: 3,
+        Delivered: 4,
+        'Returned/Cancelled': 99,
+      };
+      const orderRef = doc(db, 'orders', current.linkedOrderId);
+      const orderSnap = await getDoc(orderRef);
+      perfTrackRead('orders/webFulfillmentSync', 1);
+      if (orderSnap.exists()) {
+        const linkedOrder = { id: orderSnap.id, ...(orderSnap.data() as Omit<Order, 'id'>) } as Order;
+        if (
+          linkedOrder.status !== 'Returned/Cancelled' &&
+          STATUS_RANK[targetInternalStatus] > (STATUS_RANK[linkedOrder.status] ?? 0)
+        ) {
+          const syncedOrder: Order = {
+            ...linkedOrder,
+            status: targetInternalStatus,
+            statusHistory: [
+              ...(Array.isArray(linkedOrder.statusHistory) ? linkedOrder.statusHistory : []),
+              {
+                status: targetInternalStatus,
+                timestamp: Date.now(),
+                changedBy: params.actor.name,
+              },
+            ],
+          };
+          await updateOrderAndHandleStock(
+            current.linkedOrderId,
+            syncedOrder,
+            linkedOrder.status,
             params.actor.uid,
             params.actor.name
           );

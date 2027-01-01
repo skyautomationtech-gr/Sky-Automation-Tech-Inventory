@@ -32,6 +32,7 @@ import {
   isCodPaymentMethod,
   normalizeTrxId,
   parseWebOrderTimestamp,
+  resolveWebOrderTargetVariant,
   validateWebOrderItemsStock,
   type WebOrderItemStockIssue,
   type WebOrderPaymentVerificationStatus,
@@ -496,27 +497,33 @@ export const WebsiteOrderDetailModal: React.FC<WebsiteOrderDetailModalProps> = (
                     </div>
                   )}
 
-                  {/* Payment verification buttons */}
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      disabled={Boolean(busyAction) || payStatus === 'verified'}
-                      onClick={() => handleSetPaymentStatus('verified')}
-                      className="sm-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--color-success-border)] bg-[var(--color-success-bg)] text-[var(--color-success-text)] disabled:opacity-45 cursor-pointer"
-                    >
-                      <ShieldCheck size={13} />
-                      {busyAction === 'pay_verified' ? 'আপডেট হচ্ছে...' : 'পেমেন্ট যাচাই হয়েছে'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={Boolean(busyAction) || payStatus === 'rejected'}
-                      onClick={() => handleSetPaymentStatus('rejected')}
-                      className="sm-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] disabled:opacity-45 cursor-pointer"
-                    >
-                      <XCircle size={13} />
-                      {busyAction === 'pay_rejected' ? 'আপডেট হচ্ছে...' : 'পেমেন্ট ভুয়া/অমিল'}
-                    </button>
-                  </div>
+                  {/* Payment verification buttons (only while order is 'new') */}
+                  {order.status === 'new' ? (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={Boolean(busyAction) || payStatus === 'verified'}
+                        onClick={() => handleSetPaymentStatus('verified')}
+                        className="sm-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--color-success-border)] bg-[var(--color-success-bg)] text-[var(--color-success-text)] disabled:opacity-45 cursor-pointer"
+                      >
+                        <ShieldCheck size={13} />
+                        {busyAction === 'pay_verified' ? 'আপডেট হচ্ছে...' : 'পেমেন্ট যাচাই হয়েছে'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(busyAction) || payStatus === 'rejected'}
+                        onClick={() => handleSetPaymentStatus('rejected')}
+                        className="sm-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] disabled:opacity-45 cursor-pointer"
+                      >
+                        <XCircle size={13} />
+                        {busyAction === 'pay_rejected' ? 'আপডেট হচ্ছে...' : 'পেমেন্ট ভুয়া/অমিল'}
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[var(--color-text-muted)] pt-1">
+                      অর্ডার নিশ্চিত/বন্ধ হওয়ার পর মূল অর্ডার বা Due Payments থেকে পেমেন্ট সমন্বয় করুন।
+                    </p>
+                  )}
                 </div>
               )}
             </section>
@@ -535,7 +542,7 @@ export const WebsiteOrderDetailModal: React.FC<WebsiteOrderDetailModalProps> = (
               <div className="divide-y divide-[var(--color-border-subtle)] rounded-xl border border-[var(--color-border-primary)] overflow-hidden">
                 {order.items.map((item, idx) => {
                   const prod = productsMap[item.productId] || null;
-                  const variant = prod?.variants?.find((v) => v.id === item.variantId);
+                  const variant = prod ? resolveWebOrderTargetVariant(prod, item.variantId)?.variant : undefined;
                   const liveStock = variant
                     ? Math.max(0, (Number(variant.stock) || 0) - (Number(variant.reservedQty) || 0))
                     : null;

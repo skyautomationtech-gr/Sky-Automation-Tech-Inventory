@@ -2,7 +2,14 @@ import { roundMoney2 } from '../finance/format';
 import { getDhakaIsoDate, getDhakaParts } from './dhakaDate';
 import { resolveVariantSellingPrice } from './productVariants';
 import { isLegacySatCode, normalizeSubBrandCode } from './subBrands';
-import type { OrderItem, PaymentMethod, Product, Variant } from '../types';
+import type {
+  OrderItem,
+  OrderPaymentHistory,
+  PaymentMethod,
+  PaymentStatus,
+  Product,
+  Variant,
+} from '../types';
 import type { WebOrder, WebOrderItem, WebOrderStatus } from '../types/webStore';
 
 export const WEB_ORDERS_COLLECTION = 'web_orders';
@@ -86,6 +93,7 @@ export interface WebOrderResolvedItem {
   orderItem: OrderItem;
   product: Product;
   variant: Variant;
+  isVariantlessDirectStock?: boolean;
   availableBefore: number;
   liveUnitPrice: number;
   priceDiffers: boolean;
@@ -274,10 +282,99 @@ export function isAmountClaimedMismatch(order: Pick<WebOrder, 'payment' | 'total
   return Math.abs(claimed - total) > 0.01;
 }
 
+export interface ResolvedWebOrderPayment {
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  amountPaid: number;
+  amountDue: number;
+  paymentHistory: OrderPaymentHistory[];
+  isVerifiedMfsPrepaid: boolean;
+  verifiedTrxId: string;
+}
+
+/**
+ * Resolves initial payment fields (`paymentMethod`, `paymentStatus`, `amountPaid`, `amountDue`, `paymentHistory`)
+ * for an internal `Order` & `Invoice` created when confirming a website order:
+ * - COD: always `Cash`, `Due`, `amountPaid: 0`, `amountDue: totalAmount`, `paymentHistory: []`
+ * - Non-COD with `paymentStatus === 'verified'`: credits `min(totalAmount, amountClaimed)` into
+ *   `amountPaid`, computes remaining `amountDue`, sets `Paid`/`Partial`, and records 1 verified entry.
+ * - Non-COD with `pending` / `rejected`: `Due`, `amountPaid: 0`, `paymentHistory: []`.
+ */
+export function resolveWebOrderInitialPayment(params: {
+  webOrder: Pick<WebOrder, 'payment' | 'paymentStatus'>;
+  totalAmount: number;
+  actorName: string;
+  now?: number;
+}): ResolvedWebOrderPayment {
+  const safeTotal = roundMoney2(Math.max(0, Number(params.totalAmount) || 0));
+  const methodRaw = params.webOrder?.payment?.method || 'cod';
+  const paymentMethod = mapWebPaymentMethodToOrderPaymentMethod(methodRaw);
+  const now = Number.isFinite(params.now) ? Number(params.now) : Date.now();
+
+  if (isCodPaymentMethod(methodRaw)) {
+    return {
+      paymentMethod: 'Cash',
+      paymentStatus: 'Due',
+      amountPaid: 0,
+      amountDue: safeTotal,
+      paymentHistory: [],
+      isVerifiedMfsPrepaid: false,
+      verifiedTrxId: '',
+    };
+  }
+
+  const effectiveStatus = getEffectiveWebPaymentStatus(params.webOrder);
+  if (effectiveStatus === 'verified') {
+    const claimed = roundMoney2(Math.max(0, Number(params.webOrder?.payment?.amountClaimed) || 0));
+    const amountPaid = roundMoney2(Math.min(safeTotal, claimed));
+    const amountDue = roundMoney2(Math.max(0, roundMoney2(safeTotal - amountPaid)));
+    const verifiedTrxId = String(params.webOrder?.payment?.trxId || '').trim();
+    const paymentStatus: PaymentStatus =
+      amountPaid <= 0 ? 'Due' : amountDue <= 0 ? 'Paid' : 'Partial';
+    const paymentHistory: OrderPaymentHistory[] =
+      amountPaid > 0
+        ? [
+            {
+              id: 'web_verified',
+              amount: amountPaid,
+              method: paymentMethod,
+              ...(verifiedTrxId ? { referenceNo: verifiedTrxId } : {}),
+              date: now,
+              recordedBy: params.actorName || 'Admin',
+            },
+          ]
+        : [];
+    return {
+      paymentMethod,
+      paymentStatus,
+      amountPaid,
+      amountDue,
+      paymentHistory,
+      isVerifiedMfsPrepaid: amountPaid > 0,
+      verifiedTrxId,
+    };
+  }
+
+  return {
+    paymentMethod,
+    paymentStatus: 'Due',
+    amountPaid: 0,
+    amountDue: safeTotal,
+    paymentHistory: [],
+    isVerifiedMfsPrepaid: false,
+    verifiedTrxId: '',
+  };
+}
+
 export function validatePaymentVerificationAllowed(
-  order: Pick<WebOrder, 'payment'>,
+  order: Pick<WebOrder, 'payment'> & Partial<Pick<WebOrder, 'status'>>,
   nextStatus: string
 ): WebOrderPaymentVerificationStatus {
+  if (order.status && order.status !== 'new') {
+    throw new WebOrderTransitionError(
+      `অর্ডার "${WEB_ORDER_STATUS_LABELS_BN[order.status]}" অবস্থায় থাকায় এখান থেকে পেমেন্ট যাচাই পরিবর্তন করা যাবে না। মূল অর্ডার বা Due Payments থেকে পেমেন্ট রেকর্ড করুন।`
+    );
+  }
   if (isCodPaymentMethod(order.payment?.method)) {
     throw new WebOrderTransitionError('COD অর্ডারে পেমেন্ট যাচাই প্রযোজ্য নয়।');
   }
@@ -325,6 +422,78 @@ export function validateWebOrderStatusTransition(params: {
   }
 }
 
+export interface ResolvedWebOrderVariant {
+  variant: Variant;
+  isVariantlessDirectStock: boolean;
+}
+
+/**
+ * Resolves a product variant for a website order item, including variantless products
+ * where stock is stored directly on the product document (`variants: []` / undefined,
+ * or normalized to a single default `v-1` variant).
+ */
+export function resolveWebOrderTargetVariant(
+  product: Product,
+  rawVariantId?: string | null
+): ResolvedWebOrderVariant | null {
+  const reqVarId = String(rawVariantId || '').trim();
+  const list = Array.isArray(product.variants) ? product.variants.filter(Boolean) : [];
+
+  if (list.length > 0) {
+    const exact = reqVarId ? list.find((v) => v.id === reqVarId) : undefined;
+    if (exact) {
+      return { variant: exact, isVariantlessDirectStock: false };
+    }
+    if (list.length === 1) {
+      const sole = list[0];
+      const lowerReq = reqVarId.toLowerCase();
+      const isDefaultSynthetic =
+        sole.id === 'v-1' &&
+        String(sole.color || '').toLowerCase() === 'default' &&
+        String(sole.model || '').toLowerCase() === 'standard';
+      if (
+        isDefaultSynthetic &&
+        (!reqVarId ||
+          lowerReq === 'default' ||
+          lowerReq === 'standard' ||
+          reqVarId === product.id)
+      ) {
+        return { variant: sole, isVariantlessDirectStock: false };
+      }
+    }
+    return null;
+  }
+
+  // Variantless product: fallback to direct product-level `stock` / `totalStock`
+  const lowerReq = reqVarId.toLowerCase();
+  if (
+    reqVarId &&
+    reqVarId !== 'v-1' &&
+    lowerReq !== 'default' &&
+    lowerReq !== 'standard' &&
+    reqVarId !== product.id
+  ) {
+    return null;
+  }
+
+  const rawStock = Number((product as any).stock ?? product.totalStock ?? 0);
+  const rawReserved = Math.max(0, Number(product.reservedQty) || 0);
+  const syntheticVariant: Variant = {
+    id: reqVarId || 'v-1',
+    color: 'Default',
+    model: 'Standard',
+    stock: Number.isFinite(rawStock) ? Math.max(0, rawStock) : 0,
+    reservedQty: Number.isFinite(rawReserved) ? rawReserved : 0,
+    ...(typeof product.sellingPrice === 'number' && Number.isFinite(product.sellingPrice)
+      ? { sellingPrice: product.sellingPrice }
+      : {}),
+    ...(typeof product.costPrice === 'number' && Number.isFinite(product.costPrice)
+      ? { costPrice: product.costPrice }
+      : {}),
+  };
+  return { variant: syntheticVariant, isVariantlessDirectStock: true };
+}
+
 export function validateWebOrderItemsStock(
   items: ReadonlyArray<WebOrderItem>,
   productsById: Map<string, Product | null>
@@ -336,7 +505,7 @@ export function validateWebOrderItemsStock(
 
   items.forEach((item, index) => {
     const qty = Number(item.qty) || 0;
-    if (!item.productId || !item.variantId || !Number.isInteger(qty) || qty <= 0) {
+    if (!item.productId || !Number.isInteger(qty) || qty <= 0) {
       issues.push({
         index,
         productId: item.productId,
@@ -346,7 +515,7 @@ export function validateWebOrderItemsStock(
         requestedQty: qty,
         availableStock: 0,
         shortage: Math.max(0, qty),
-        reason: `${item.name || 'পণ্য'}: অবৈধ পরিমাণ বা ভ্যারিয়েন্ট।`,
+        reason: `${item.name || 'পণ্য'}: অবৈধ পরিমাণ বা পণ্য আইডি।`,
       });
       return;
     }
@@ -382,9 +551,8 @@ export function validateWebOrderItemsStock(
       return;
     }
 
-    const variant = Array.isArray(product.variants)
-      ? product.variants.find((v) => v && v.id === item.variantId)
-      : undefined;
+    const resolvedTarget = resolveWebOrderTargetVariant(product, item.variantId);
+    const variant = resolvedTarget?.variant;
 
     if (!variant || variant.inactive) {
       issues.push({
@@ -396,7 +564,7 @@ export function validateWebOrderItemsStock(
         requestedQty: qty,
         availableStock: 0,
         shortage: qty,
-        reason: `${product.name || item.name} (${item.variantName || item.variantId}): ভ্যারিয়েন্টটি পাওয়া যায়নি বা নিষ্ক্রিয়।`,
+        reason: `${product.name || item.name} (${item.variantName || item.variantId || 'Default'}): ভ্যারিয়েন্টটি পাওয়া যায়নি বা নিষ্ক্রিয়।`,
       });
       return;
     }
@@ -405,7 +573,7 @@ export function validateWebOrderItemsStock(
     const reservedQty = Number(variant.reservedQty) || 0;
     const rawAvailable = Math.max(0, liveStock - reservedQty);
 
-    const key = `${item.productId}::${item.variantId}`;
+    const key = `${item.productId}::${variant.id}`;
     const alreadyRequested = cumulativeByKey.get(key) || 0;
     const availableForThisLine = Math.max(0, rawAvailable - alreadyRequested);
     cumulativeByKey.set(key, alreadyRequested + qty);
@@ -416,7 +584,7 @@ export function validateWebOrderItemsStock(
       issues.push({
         index,
         productId: item.productId,
-        variantId: item.variantId,
+        variantId: variant.id,
         name: product.name || item.name,
         variantName: vLabel,
         requestedQty: qty,
@@ -457,6 +625,7 @@ export function validateWebOrderItemsStock(
       orderItem,
       product,
       variant,
+      isVariantlessDirectStock: Boolean(resolvedTarget?.isVariantlessDirectStock),
       availableBefore: availableForThisLine,
       liveUnitPrice,
       priceDiffers: Math.abs(liveUnitPrice - orderUnitPrice) > 0.01,

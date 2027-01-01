@@ -16,6 +16,8 @@ import {
   isAmountClaimedMismatch,
   isPermissionDeniedError,
   normalizeWebOrderDoc,
+  resolveWebOrderInitialPayment,
+  resolveWebOrderTargetVariant,
   setCachedNewWebOrdersCount,
   subscribeWebOrdersBadge,
   validatePaymentVerificationAllowed,
@@ -476,6 +478,185 @@ async function run() {
     for (const k of requiredUpdateKeys) {
       assert.ok(rules.includes(`'${k}'`), `PROPOSED_firestore.rules web_orders update must allow ${k}`);
     }
+  });
+
+  await check('Web-3k: Variantless products (variants: [] / direct stock / default variantId) validate cleanly without guessing multi-variant items', () => {
+    const directStockProd = makeProduct({
+      id: 'prod_direct',
+      name: 'Baseus USB-C Cable',
+      sellingPrice: 450,
+      costPrice: 280,
+      variants: [],
+      totalStock: 12,
+      reservedQty: 2,
+    });
+    const normalizedDefaultProd = makeProduct({
+      id: 'prod_norm_default',
+      name: 'Earphone Case',
+      sellingPrice: 300,
+      costPrice: 150,
+      variants: [
+        { id: 'v-1', color: 'Default', model: 'Standard', stock: 6, reservedQty: 1 },
+      ],
+      totalStock: 6,
+      reservedQty: 1,
+    });
+    const multiVarProd = makeProduct({
+      id: 'prod_multi',
+      variants: [
+        { id: 'v_blk', color: 'Black', model: 'Standard', stock: 5, reservedQty: 0 },
+        { id: 'v_wht', color: 'White', model: 'Standard', stock: 5, reservedQty: 0 },
+      ],
+    });
+
+    const map = new Map<string, Product | null>([
+      ['prod_direct', directStockProd],
+      ['prod_norm_default', normalizedDefaultProd],
+      ['prod_multi', multiVarProd],
+    ]);
+
+    // Variantless with empty variantId and stock=12, reserved=2 -> available=10
+    const okDirect = validateWebOrderItemsStock(
+      [
+        {
+          productId: 'prod_direct',
+          variantId: '',
+          name: 'Baseus USB-C Cable',
+          variantName: 'Default',
+          qty: 4,
+          unitPrice: 450,
+        },
+        {
+          productId: 'prod_norm_default',
+          variantId: 'default',
+          name: 'Earphone Case',
+          variantName: 'Default',
+          qty: 5,
+          unitPrice: 300,
+        },
+      ],
+      map
+    );
+    assert.equal(okDirect.valid, true);
+    assert.equal(okDirect.resolvedItems[0].orderItem.variantId, 'v-1');
+    assert.equal(okDirect.resolvedItems[0].isVariantlessDirectStock, true);
+    assert.equal(okDirect.resolvedItems[1].orderItem.variantId, 'v-1');
+
+    // Requesting above direct available stock fails with accurate shortage
+    const overDirect = validateWebOrderItemsStock(
+      [
+        {
+          productId: 'prod_direct',
+          variantId: 'v-1',
+          name: 'Baseus USB-C Cable',
+          variantName: 'Default',
+          qty: 11,
+          unitPrice: 450,
+        },
+      ],
+      map
+    );
+    assert.equal(overDirect.valid, false);
+    assert.equal(overDirect.issues[0].availableStock, 10);
+    assert.equal(overDirect.issues[0].shortage, 1);
+
+    // Multi-variant product with empty/default variantId must NOT guess
+    assert.equal(resolveWebOrderTargetVariant(multiVarProd, ''), null);
+    assert.equal(resolveWebOrderTargetVariant(multiVarProd, 'default'), null);
+  });
+
+  await check('Web-3k: resolveWebOrderInitialPayment handles COD, MFS verified (Paid & Partial), and unverified MFS', () => {
+    const now = 1735400000000;
+
+    // 1. COD -> Cash, Due, 0 paid
+    const codPay = resolveWebOrderInitialPayment({
+      webOrder: makeWebOrder({
+        payment: { method: 'cod', status: 'pending', amountClaimed: 0 },
+      }),
+      totalAmount: 2500,
+      actorName: 'Admin',
+      now,
+    });
+    assert.equal(codPay.paymentMethod, 'Cash');
+    assert.equal(codPay.paymentStatus, 'Due');
+    assert.equal(codPay.amountPaid, 0);
+    assert.equal(codPay.amountDue, 2500);
+    assert.deepEqual(codPay.paymentHistory, []);
+    assert.equal(codPay.isVerifiedMfsPrepaid, false);
+
+    // 2. MFS verified full amount -> Paid, amountPaid=total, amountDue=0, 1 history entry
+    const mfsFull = resolveWebOrderInitialPayment({
+      webOrder: makeWebOrder({
+        paymentStatus: 'verified',
+        payment: { method: 'bkash', status: 'pending', trxId: 'BK12345', amountClaimed: 6470 },
+      }),
+      totalAmount: 6470,
+      actorName: 'Admin',
+      now,
+    });
+    assert.equal(mfsFull.paymentMethod, 'bKash');
+    assert.equal(mfsFull.paymentStatus, 'Paid');
+    assert.equal(mfsFull.amountPaid, 6470);
+    assert.equal(mfsFull.amountDue, 0);
+    assert.equal(mfsFull.isVerifiedMfsPrepaid, true);
+    assert.equal(mfsFull.paymentHistory.length, 1);
+    assert.equal(mfsFull.paymentHistory[0].id, 'web_verified');
+    assert.equal(mfsFull.paymentHistory[0].referenceNo, 'BK12345');
+
+    // 3. MFS verified partial advance -> Partial
+    const mfsPartial = resolveWebOrderInitialPayment({
+      webOrder: makeWebOrder({
+        paymentStatus: 'verified',
+        payment: { method: 'nagad', status: 'pending', trxId: 'NG9988', amountClaimed: 1000 },
+      }),
+      totalAmount: 2500,
+      actorName: 'Admin',
+      now,
+    });
+    assert.equal(mfsPartial.paymentMethod, 'Nagad');
+    assert.equal(mfsPartial.paymentStatus, 'Partial');
+    assert.equal(mfsPartial.amountPaid, 1000);
+    assert.equal(mfsPartial.amountDue, 1500);
+    assert.equal(mfsPartial.isVerifiedMfsPrepaid, true);
+
+    // 4. MFS pending / rejected -> Due, 0 paid
+    const mfsUnverified = resolveWebOrderInitialPayment({
+      webOrder: makeWebOrder({
+        paymentStatus: 'pending',
+        payment: { method: 'bkash', status: 'pending', trxId: 'UNV1', amountClaimed: 2500 },
+      }),
+      totalAmount: 2500,
+      actorName: 'Admin',
+      now,
+    });
+    assert.equal(mfsUnverified.paymentStatus, 'Due');
+    assert.equal(mfsUnverified.amountPaid, 0);
+    assert.equal(mfsUnverified.amountDue, 2500);
+    assert.deepEqual(mfsUnverified.paymentHistory, []);
+    assert.equal(mfsUnverified.isVerifiedMfsPrepaid, false);
+
+    // 5. Post-confirmation payment verification toggle must be blocked to prevent Order/Invoice desync
+    const confirmedMfs = makeWebOrder({ status: 'confirmed', linkedOrderId: 'ord_1' });
+    assert.throws(
+      () => validatePaymentVerificationAllowed(confirmedMfs, 'verified'),
+      WebOrderTransitionError
+    );
+  });
+
+  await check('Web-3k: Structural check confirms staff_catalog, publicCatalog hook, customer recalc on cancel, finance auto-posting & variantless db fallback', () => {
+    const webOrdersDbSrc = fs.readFileSync(path.resolve('src/firebase/webOrdersDb.ts'), 'utf8');
+    const dbSrc = fs.readFileSync(path.resolve('src/firebase/db.ts'), 'utf8');
+
+    assert.ok(webOrdersDbSrc.includes('updateStaffCatalogStockInTxn'));
+    assert.ok(webOrdersDbSrc.includes('maybeSchedulePublicCatalogRebuildOnProductChange'));
+    assert.ok(webOrdersDbSrc.includes('writeDashboardInventoryDeltaInTxn'));
+    assert.ok(webOrdersDbSrc.includes('writeDashboardSalesPeriodDeltaInTxn'));
+    assert.ok(webOrdersDbSrc.includes('recalculateCustomerStats'));
+    assert.ok(webOrdersDbSrc.includes('resolveWebOrderInitialPayment'));
+    assert.ok(webOrdersDbSrc.includes('buildOrderSaleRecognitionLines'));
+    assert.ok(webOrdersDbSrc.includes('buildOrderPaymentLines'));
+    assert.ok(webOrdersDbSrc.includes('payments_txn_locks'));
+    assert.ok(dbSrc.includes('hasRawVariants'));
   });
 
   console.log(`\nSummary: ${passed} passed, ${failed} failed`);

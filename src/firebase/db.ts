@@ -4423,10 +4423,31 @@ export async function updateOrderAndHandleStock(
         for (const item of updatedOrder.items) {
           const productSnap = productSnaps.get(item.productId);
           if (productSnap && productSnap.exists()) {
-            const productData = (updatedProductDocs.get(item.productId) || productSnap.data()) as Product;
-            const updatedVariants = productData.variants.map((v: Variant) => {
-              if (v.id === item.variantId) {
-                const beforeQty = v.stock;
+            const rawSnapData = productSnap.data() || {};
+            const productData = (updatedProductDocs.get(item.productId) || rawSnapData) as Product;
+            const hasRawVariants = Array.isArray(productData.variants) && productData.variants.length > 0;
+            const sourceVariants: Variant[] = hasRawVariants
+              ? productData.variants
+              : [
+                  {
+                    id: item.variantId || 'v-1',
+                    color: 'Default',
+                    model: 'Standard',
+                    stock: Number((productData as any).stock ?? productData.totalStock ?? 0),
+                    reservedQty: Math.max(0, Number(productData.reservedQty) || 0),
+                  },
+                ];
+            const reqVarLower = String(item.variantId || '').trim().toLowerCase();
+            const matchSingleDefault =
+              !hasRawVariants ||
+              (sourceVariants.length === 1 &&
+                sourceVariants[0].id === 'v-1' &&
+                (!reqVarLower || reqVarLower === 'default' || reqVarLower === 'standard'));
+            const targetVarId = matchSingleDefault ? sourceVariants[0].id : item.variantId;
+
+            const updatedVariants = sourceVariants.map((v: Variant) => {
+              if (v.id === targetVarId) {
+                const beforeQty = Number(v.stock) || 0;
                 const avail = updatedOrder.source === 'pre_order' ? beforeQty : getVariantAvailableStock(v);
                 if (updatedOrder.source !== 'pre_order' && item.qty > avail) {
                   throw new Error(
@@ -4470,12 +4491,16 @@ export async function updateOrderAndHandleStock(
               stockStatus: deductStockStatus,
             };
             updatedProductDocs.set(item.productId, nextProdState);
-            transaction.update(productRef, {
+            const deductUpdatePayload: Record<string, any> = {
               variants: updatedVariants,
               totalStock: deductTotalStock,
               reservedQty: reservedTotal,
               stockStatus: deductStockStatus,
-            });
+            };
+            if ('stock' in rawSnapData || !Array.isArray(rawSnapData.variants) || rawSnapData.variants.length === 0) {
+              deductUpdatePayload.stock = deductTotalStock;
+            }
+            transaction.update(productRef, deductUpdatePayload);
           }
         }
         updatedProductDocs.forEach((nextProd, pid) => {
@@ -4493,10 +4518,31 @@ export async function updateOrderAndHandleStock(
         for (const item of updatedOrder.items) {
           const productSnap = productSnaps.get(item.productId);
           if (productSnap && productSnap.exists()) {
-            const productData = (updatedProductDocs.get(item.productId) || productSnap.data()) as Product;
-            const updatedVariants = productData.variants.map((v: Variant) => {
-              if (v.id === item.variantId) {
-                const beforeQty = v.stock;
+            const rawSnapData = productSnap.data() || {};
+            const productData = (updatedProductDocs.get(item.productId) || rawSnapData) as Product;
+            const hasRawVariants = Array.isArray(productData.variants) && productData.variants.length > 0;
+            const sourceVariants: Variant[] = hasRawVariants
+              ? productData.variants
+              : [
+                  {
+                    id: item.variantId || 'v-1',
+                    color: 'Default',
+                    model: 'Standard',
+                    stock: Number((productData as any).stock ?? productData.totalStock ?? 0),
+                    reservedQty: Math.max(0, Number(productData.reservedQty) || 0),
+                  },
+                ];
+            const reqVarLower = String(item.variantId || '').trim().toLowerCase();
+            const matchSingleDefault =
+              !hasRawVariants ||
+              (sourceVariants.length === 1 &&
+                sourceVariants[0].id === 'v-1' &&
+                (!reqVarLower || reqVarLower === 'default' || reqVarLower === 'standard'));
+            const targetVarId = matchSingleDefault ? sourceVariants[0].id : item.variantId;
+
+            const updatedVariants = sourceVariants.map((v: Variant) => {
+              if (v.id === targetVarId) {
+                const beforeQty = Number(v.stock) || 0;
                 const afterQty = beforeQty + item.qty;
                 
                 const typeStr: StockLogType = newStatus === 'Returned/Cancelled' ? 'return_restock' : 'cancellation_restock';
@@ -4537,12 +4583,16 @@ export async function updateOrderAndHandleStock(
               stockStatus: restoreStockStatus,
             };
             updatedProductDocs.set(item.productId, nextProdState);
-            transaction.update(productRef, {
+            const restoreUpdatePayload: Record<string, any> = {
               variants: updatedVariants,
               totalStock: restoreTotalStock,
               reservedQty: reservedTotal,
               stockStatus: restoreStockStatus,
-            });
+            };
+            if ('stock' in rawSnapData || !Array.isArray(rawSnapData.variants) || rawSnapData.variants.length === 0) {
+              restoreUpdatePayload.stock = restoreTotalStock;
+            }
+            transaction.update(productRef, restoreUpdatePayload);
           }
         }
         updatedProductDocs.forEach((nextProd, pid) => {
