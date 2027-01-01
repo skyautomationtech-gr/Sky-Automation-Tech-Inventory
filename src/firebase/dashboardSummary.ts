@@ -20,9 +20,12 @@ import type { Order, Product, Variant } from '../types';
 import {
   DHAKA_TIMEZONE,
   getDhakaDateNDaysAgoIso,
+  getDhakaDayEndMs,
   getDhakaDayStartMs,
   getDhakaIsoDate,
+  getDhakaMonthCalendarRange,
   getDhakaMonthPrefix,
+  shiftDhakaYearMonth,
 } from '../utils/dhakaDate';
 import {
   isLegacySatCode,
@@ -46,6 +49,10 @@ export const DASHBOARD_SALES_WINDOW_DAYS = 7;
 export const DASHBOARD_REBUILD_PRODUCTS_LIMIT = 500;
 export const DASHBOARD_REBUILD_ORDERS_LIMIT = 500;
 export const DASHBOARD_SUMMARY_CACHE_TTL_MS = 3 * 60 * 1000;
+export const DASHBOARD_SELF_HEAL_LOOKBACK_DAYS = 35;
+export const DASHBOARD_SELF_HEAL_LOOKBACK_MONTHS = 12;
+export const DASHBOARD_SELF_HEAL_READ_CAP = 300;
+export const DASHBOARD_SELF_HEAL_QUERY_CHUNK = 7;
 
 const SALES_CONFIRMED_STATUSES = new Set(['Confirmed', 'Packed', 'Shipped', 'Delivered']);
 
@@ -1908,4 +1915,291 @@ export async function rebuildDashboardSummariesManual(
     productsRead: products.length,
     ordersRead: orders.length,
   };
+}
+
+// ==========================================
+// BOUNDED BACKGROUND SELF-HEAL (ADMIN / SUPER ADMIN ONLY)
+// ==========================================
+const SELF_HEAL_SESSION_KEY = 'sat_dash_self_heal_attempted_v1';
+const attemptedSelfHealPeriodsMem = new Set<string>();
+let selfHealInFlight: Promise<SelfHealResult> | null = null;
+
+function readAttemptedSelfHealPeriods(): Set<string> {
+  const out = new Set<string>(attemptedSelfHealPeriodsMem);
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const raw = sessionStorage.getItem(SELF_HEAL_SESSION_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          for (const k of parsed) {
+            if (typeof k === 'string') out.add(k);
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return out;
+}
+
+function markSelfHealPeriodsAttempted(keys: string[]): void {
+  if (!keys.length) return;
+  for (const k of keys) attemptedSelfHealPeriodsMem.add(k);
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const merged = readAttemptedSelfHealPeriods();
+      sessionStorage.setItem(SELF_HEAL_SESSION_KEY, JSON.stringify(Array.from(merged)));
+    }
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+export function resetSelfHealSessionCache(): void {
+  attemptedSelfHealPeriodsMem.clear();
+  selfHealInFlight = null;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(SELF_HEAL_SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export interface SelfHealResult {
+  skipped: boolean;
+  reason?: 'not_admin' | 'not_signed_in' | 'in_flight' | 'nothing_missing' | 'read_cap_exceeded' | 'no_activity' | 'error';
+  readsUsed: number;
+  healedDaily: string[];
+  healedMonthly: string[];
+}
+
+/**
+ * Silent, bounded background self-heal for missing PAST sales_daily / sales_monthly docs.
+ * - Strictly Admin / Super Admin only (0 reads for all other roles).
+ * - Checks only past 35 Dhaka days (< today) and past 12 Dhaka months (< current month).
+ * - Queries dashboard_summary in chunks of <= 7 to honor Firestore list-limit rules.
+ * - Each missing period is attempted AT MOST ONCE per session (no loops/retries).
+ * - Hard total read cap (default 300 docs): aborts safely with console.log if exceeded.
+ * - Writes ONLY missing past periods that actually have order activity.
+ * - Never throws or prompts the user in UI.
+ */
+export async function autoHealMissingPastSalesSummaries(params: {
+  isAdminOrSuperAdmin: boolean;
+  nowMs?: number;
+  readCap?: number;
+  lookbackDays?: number;
+  lookbackMonths?: number;
+}): Promise<SelfHealResult> {
+  if (!params.isAdminOrSuperAdmin) {
+    return { skipped: true, reason: 'not_admin', readsUsed: 0, healedDaily: [], healedMonthly: [] };
+  }
+  if (!activeAdapter.getCurrentUid()) {
+    return { skipped: true, reason: 'not_signed_in', readsUsed: 0, healedDaily: [], healedMonthly: [] };
+  }
+  if (selfHealInFlight) {
+    return { skipped: true, reason: 'in_flight', readsUsed: 0, healedDaily: [], healedMonthly: [] };
+  }
+
+  const nowMs = params.nowMs ?? Date.now();
+  const readCap = Math.max(10, Math.min(DASHBOARD_SELF_HEAL_READ_CAP, params.readCap ?? DASHBOARD_SELF_HEAL_READ_CAP));
+  const lookbackDays = Math.max(1, Math.min(DASHBOARD_SELF_HEAL_LOOKBACK_DAYS, params.lookbackDays ?? DASHBOARD_SELF_HEAL_LOOKBACK_DAYS));
+  const lookbackMonths = Math.max(1, Math.min(DASHBOARD_SELF_HEAL_LOOKBACK_MONTHS, params.lookbackMonths ?? DASHBOARD_SELF_HEAL_LOOKBACK_MONTHS));
+
+  const run = (async (): Promise<SelfHealResult> => {
+    let readsUsed = 0;
+    try {
+      const firestore = activeAdapter.getDb();
+      const attempted = readAttemptedSelfHealPeriods();
+      const currentMonthPrefix = getDhakaMonthPrefix(nowMs);
+
+      const pastDayIsos: string[] = [];
+      for (let i = lookbackDays; i >= 1; i -= 1) {
+        const iso = getDhakaDateNDaysAgoIso(i, nowMs);
+        if (!attempted.has(`daily:${iso}`)) {
+          pastDayIsos.push(iso);
+        }
+      }
+
+      const pastMonths: string[] = [];
+      for (let i = lookbackMonths; i >= 1; i -= 1) {
+        const ym = shiftDhakaYearMonth(currentMonthPrefix, -i);
+        if (!attempted.has(`monthly:${ym}`)) {
+          pastMonths.push(ym);
+        }
+      }
+
+      if (pastDayIsos.length === 0 && pastMonths.length === 0) {
+        return { skipped: true, reason: 'nothing_missing', readsUsed: 0, healedDaily: [], healedMonthly: [] };
+      }
+
+      const existingDocIds = new Set<string>();
+      const candidateIds = [
+        ...pastDayIsos.map((iso) => getDashboardSalesDailyDocId(iso)),
+        ...pastMonths.map((ym) => getDashboardSalesMonthlyDocId(ym)),
+      ];
+
+      for (let i = 0; i < candidateIds.length; i += DASHBOARD_SELF_HEAL_QUERY_CHUNK) {
+        if (readsUsed >= readCap) {
+          console.log('[DashboardSelfHeal] Skipped: read cap reached while checking existing summary docs.', { readsUsed, readCap });
+          return { skipped: true, reason: 'read_cap_exceeded', readsUsed, healedDaily: [], healedMonthly: [] };
+        }
+        const chunk = candidateIds.slice(i, i + DASHBOARD_SELF_HEAL_QUERY_CHUNK);
+        const q = activeAdapter.query(
+          activeAdapter.collection(firestore, DASHBOARD_SUMMARY_COLLECTION),
+          activeAdapter.where(activeAdapter.documentId(), 'in', chunk),
+          activeAdapter.limit(chunk.length)
+        );
+        const snap = await activeAdapter.getDocs(q);
+        let chunkCount = 0;
+        const collect = (d: any) => {
+          chunkCount += 1;
+          const id = String(d?.id || '');
+          if (id) existingDocIds.add(id);
+        };
+        if (snap?.docs && Array.isArray(snap.docs)) {
+          for (const d of snap.docs) collect(d);
+        } else if (typeof snap?.forEach === 'function') {
+          snap.forEach(collect);
+        }
+        readsUsed += Math.max(1, chunkCount);
+        perfTrackRead('dashboard_summary/self_heal_check', Math.max(1, chunkCount));
+      }
+
+      const missingDays = pastDayIsos.filter((iso) => !existingDocIds.has(getDashboardSalesDailyDocId(iso)));
+      const missingMonths = pastMonths.filter((ym) => !existingDocIds.has(getDashboardSalesMonthlyDocId(ym)));
+
+      // Mark already-existing periods as checked so we never re-check them this session.
+      const existingAttemptKeys = [
+        ...pastDayIsos.filter((iso) => existingDocIds.has(getDashboardSalesDailyDocId(iso))).map((iso) => `daily:${iso}`),
+        ...pastMonths.filter((ym) => existingDocIds.has(getDashboardSalesMonthlyDocId(ym))).map((ym) => `monthly:${ym}`),
+      ];
+      markSelfHealPeriodsAttempted(existingAttemptKeys);
+
+      if (missingDays.length === 0 && missingMonths.length === 0) {
+        return { skipped: true, reason: 'nothing_missing', readsUsed, healedDaily: [], healedMonthly: [] };
+      }
+
+      // Compute exact time window covering only missing past periods
+      let earliestStartMs = Infinity;
+      let latestEndMs = -Infinity;
+      for (const iso of missingDays) {
+        const s = getDhakaDayStartMs(iso);
+        const e = getDhakaDayEndMs(iso);
+        if (s < earliestStartMs) earliestStartMs = s;
+        if (e > latestEndMs) latestEndMs = e;
+      }
+      for (const ym of missingMonths) {
+        const cal = getDhakaMonthCalendarRange(ym);
+        if (cal.startMs < earliestStartMs) earliestStartMs = cal.startMs;
+        if (cal.endMs > latestEndMs) latestEndMs = cal.endMs;
+      }
+
+      const remainingBudget = readCap - readsUsed;
+      if (remainingBudget <= 0) {
+        console.log('[DashboardSelfHeal] Skipped: read cap reached before querying orders.', { readsUsed, readCap });
+        return { skipped: true, reason: 'read_cap_exceeded', readsUsed, healedDaily: [], healedMonthly: [] };
+      }
+
+      // Fetch at most remainingBudget orders so total reads strictly never exceed readCap.
+      const ordQ = activeAdapter.query(
+        activeAdapter.collection(firestore, 'orders'),
+        activeAdapter.where('createdAt', '>=', earliestStartMs),
+        activeAdapter.where('createdAt', '<=', latestEndMs),
+        activeAdapter.orderBy('createdAt', 'desc'),
+        activeAdapter.limit(remainingBudget)
+      );
+      const ordSnap = await activeAdapter.getDocs(ordQ);
+      const orders: Order[] = [];
+      const collectOrder = (d: any) => {
+        const data = typeof d?.data === 'function' ? d.data() : d?.data || {};
+        orders.push({ id: String(d?.id || ''), ...data } as Order);
+      };
+      if (ordSnap?.docs && Array.isArray(ordSnap.docs)) {
+        for (const d of ordSnap.docs) collectOrder(d);
+      } else if (typeof ordSnap?.forEach === 'function') {
+        ordSnap.forEach(collectOrder);
+      }
+      readsUsed += Math.max(1, orders.length);
+      perfTrackRead('dashboard_summary/self_heal_orders', Math.max(1, orders.length));
+
+      if (orders.length >= remainingBudget) {
+        // Mark attempted for this session so we never repeatedly hit the cap on reload.
+        markSelfHealPeriodsAttempted([
+          ...missingDays.map((iso) => `daily:${iso}`),
+          ...missingMonths.map((ym) => `monthly:${ym}`),
+        ]);
+        console.log('[DashboardSelfHeal] Aborted: order count reached read cap; no partial summaries written.', {
+          readsUsed,
+          readCap,
+        });
+        return { skipped: true, reason: 'read_cap_exceeded', readsUsed, healedDaily: [], healedMonthly: [] };
+      }
+
+      // Filter strictly to missing days/months that actually have order activity
+      const activeDaySet = new Set<string>();
+      const activeMonthSet = new Set<string>();
+      for (const ord of orders) {
+        if (!ord?.createdAt) continue;
+        const iso = getDhakaIsoDate(ord.createdAt);
+        const ym = getDhakaMonthPrefix(ord.createdAt);
+        if (missingDays.includes(iso)) activeDaySet.add(iso);
+        if (missingMonths.includes(ym)) activeMonthSet.add(ym);
+      }
+
+      const daysToHeal = missingDays.filter((iso) => activeDaySet.has(iso));
+      const monthsToHeal = missingMonths.filter((ym) => activeMonthSet.has(ym));
+
+      // Mark ALL checked missing periods as attempted (even 0-activity ones) so they won't be re-queried this session.
+      markSelfHealPeriodsAttempted([
+        ...missingDays.map((iso) => `daily:${iso}`),
+        ...missingMonths.map((ym) => `monthly:${ym}`),
+      ]);
+
+      if (daysToHeal.length === 0 && monthsToHeal.length === 0) {
+        return { skipped: true, reason: 'no_activity', readsUsed, healedDaily: [], healedMonthly: [] };
+      }
+
+      const dailyDocsToWrite =
+        daysToHeal.length > 0 ? computeDashboardSalesDailyDocsFromOrders(orders, daysToHeal, nowMs) : [];
+      const monthlyDocsToWrite = monthsToHeal.map((ym) =>
+        computeDashboardSalesMonthlyDocFromOrders(orders, ym, nowMs)
+      );
+
+      const batch = activeAdapter.writeBatch(firestore);
+      for (const dailyDoc of dailyDocsToWrite) {
+        batch.set(getDashboardSalesDailyDocRef(dailyDoc.date), dailyDoc);
+      }
+      for (const monthlyDoc of monthlyDocsToWrite) {
+        batch.set(getDashboardSalesMonthlyDocRef(monthlyDoc.month), monthlyDoc);
+      }
+      await batch.commit();
+      perfTrackWrite('dashboard_summary/self_heal', dailyDocsToWrite.length + monthlyDocsToWrite.length);
+
+      for (const dailyDoc of dailyDocsToWrite) {
+        cachedSalesDaily.set(dailyDoc.date, { data: dailyDoc, exists: true, ts: nowMs });
+      }
+      for (const monthlyDoc of monthlyDocsToWrite) {
+        cachedSalesMonthly.set(monthlyDoc.month, { data: monthlyDoc, exists: true, ts: nowMs });
+      }
+
+      return {
+        skipped: false,
+        readsUsed,
+        healedDaily: daysToHeal,
+        healedMonthly: monthsToHeal,
+      };
+    } catch (err) {
+      console.log('[DashboardSelfHeal] Silent failure during background self-heal:', err);
+      return { skipped: true, reason: 'error', readsUsed, healedDaily: [], healedMonthly: [] };
+    }
+  })().finally(() => {
+    selfHealInFlight = null;
+  });
+
+  selfHealInFlight = run;
+  return run;
 }

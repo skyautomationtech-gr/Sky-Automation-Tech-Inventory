@@ -475,7 +475,9 @@ export function formatDhakaDateTimeInputValue(dateInput: Date | number = new Dat
 
 export function formatDhakaTimeHHmm(dateInput: Date | number | string = new Date()): string {
   const p = getDhakaParts(dateInput);
-  return `${pad2(p.hour)}:${pad2(p.minute)}`;
+  const safeHour = Number.isFinite(p.hour) ? Math.min(23, Math.max(0, Math.trunc(p.hour))) : 0;
+  const safeMinute = Number.isFinite(p.minute) ? Math.min(59, Math.max(0, Math.trunc(p.minute))) : 0;
+  return `${pad2(safeHour)}:${pad2(safeMinute)}`;
 }
 
 /**

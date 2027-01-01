@@ -794,12 +794,16 @@ async function runTests() {
     nowMs: fixedNowMs,
   });
 
-  assert.equal(emptyMetrics.hasMissingSummaryDocs, true);
-  assert.equal(emptyMetrics.todaySales, null);
+  assert.equal(emptyMetrics.hasMissingSummaryDocs, true, 'Missing inventory doc still tracked internally');
+  assert.deepEqual(emptyMetrics.missingSummaryDocs, ['inventory'], 'Missing today/month docs must NOT be flagged as missing');
+  assert.equal(emptyMetrics.todaySales, 0, 'Missing today doc must display 0 activity');
+  assert.equal(emptyMetrics.todayOrdersCount, 0, 'Missing today doc must display 0 orders');
+  assert.equal(emptyMetrics.monthSales, 0, 'Missing current month doc must display 0 activity');
+  assert.equal(emptyMetrics.customerTotalDue, 0, 'Missing current month doc must display 0 due');
   assert.equal(emptyMetrics.invCostValuation, null);
   assert.equal(emptyMetrics.preOrderActiveCount, null);
   assert.equal(emptyMetrics.finTotalBalance, null);
-  assert.equal(formatMetricDisplayValue(emptyMetrics.todaySales, 'currency', 'bn'), '—');
+  assert.equal(formatMetricDisplayValue(emptyMetrics.todaySales, 'currency', 'bn'), '৳০.০০');
   assert.equal(formatMetricDisplayValue(emptyMetrics.invSkuCount, 'integer', 'en'), '—');
 
   // ------------------------------------------------------------------

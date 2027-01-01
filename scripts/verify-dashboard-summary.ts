@@ -29,24 +29,31 @@ import {
   DASHBOARD_LOW_STOCK_LIST_MAX,
   DASHBOARD_REBUILD_ORDERS_LIMIT,
   DASHBOARD_REBUILD_PRODUCTS_LIMIT,
+  DASHBOARD_SELF_HEAL_READ_CAP,
   aggregateSalesFromDailyDocs,
   applyOrderSalesDelta,
   applyProductInventoryDeltas,
+  autoHealMissingPastSalesSummaries,
   computeDashboardInventorySummaryFromProducts,
   computeDashboardSalesDailyDocsFromOrders,
   estimateRebuildSummaryReads,
   getDashboardSalesDailyDocId,
+  getDashboardSalesMonthlyDocId,
   getLast7DhakaDateIsos,
   loadDashboardInventorySummaryOnce,
   loadDashboardSalesLast7Days,
+  readDashboardSalesPeriodInTxn,
   rebuildDashboardSummariesManual,
   resetDashboardSummaryCache,
+  resetSelfHealSessionCache,
   setDashboardSummaryAdapter,
   subscribeDashboardInventorySummary,
+  writeDashboardSalesPeriodDeltaInTxn,
   type DashboardInventorySummaryDoc,
   type DashboardSalesDailyDoc,
 } from '../src/firebase/dashboardSummary';
-import { getDhakaDayStartMs } from '../src/utils/dhakaDate';
+import { formatDhakaTimeHHmm, getDhakaDateNDaysAgoIso, getDhakaDayStartMs, shiftDhakaYearMonth } from '../src/utils/dhakaDate';
+import { formatDigits } from '../src/finance/format';
 
 function makeProduct(overrides: Partial<Product> & { id: string }): Product & { id: string } {
   const stock = overrides.variants?.[0]?.stock ?? 10;
@@ -532,11 +539,18 @@ async function runTests() {
   assert.equal(dashSrc.includes('getInvoices('), false, 'DashboardView must not fetch invoices on mount');
   assert.equal(dashSrc.includes('getPendingApprovalUsers('), false, 'DashboardView must not fetch pending users on mount');
   assert.equal(dashSrc.includes('getWorkingPresenceOnce('), false, 'DashboardView must not fetch presence on mount');
-  assert.equal(dashSrc.includes('window.confirm'), false, 'Rebuild confirmation must use in-app modal');
+  assert.equal(dashSrc.includes('Rebuild summary'), false, 'DashboardView must permanently remove Rebuild summary button & banner');
+  assert.equal(dashSrc.includes('showRebuildModal'), false, 'DashboardView must remove rebuild modal UI');
+  assert.equal(dashSrc.includes('কিছু সামারি ডকুমেন্ট অনুপস্থিত'), false, 'DashboardView must remove missing-summary yellow banner');
+  assert.ok(dashSrc.includes('autoHealMissingPastSalesSummaries'), 'DashboardView must trigger bounded background self-heal');
   assert.ok(dashSrc.includes('subscribeDashboardInventorySummary'), 'DashboardView must use single-doc listener helper');
   assert.ok(dashSrc.includes('loadDashboardOverviewData'), 'DashboardView must use budgeted overview loader');
   assert.ok(dashSrc.includes('Updated {updatedTimeLabel}'), 'DashboardView must show Updated hh:mm');
-  assert.ok(dashSrc.includes('will read about'), 'DashboardView rebuild confirmation must show estimated read count');
+  assert.ok(dashSrc.includes("formatDigits(formatDhakaTimeHHmm(lastUpdatedMs), 'en')"), 'Updated hh:mm must use unambiguous English digits');
+  assert.ok(dashSrc.includes('OTP Codes'), 'DashboardView must preserve OTP Codes button');
+
+  const pmSrc = fs.readFileSync(path.join(root, 'src/components/ProductManagement.tsx'), 'utf8');
+  assert.ok(pmSrc.includes('Rebuild staff catalog'), 'Products page Rebuild staff catalog must remain untouched');
 
   const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
   const loginEffectMatch = appSrc.match(/if \(isWorkspaceReady && user\)[\s\S]{0,1200}?\}\);/);
@@ -557,11 +571,208 @@ async function runTests() {
     'preOrderDb.ts must update daily & monthly sales summaries on convert-to-sale'
   );
 
+  // ------------------------------------------------------------------
+  // Test 7: First-write creates daily & monthly docs, second adds, cancel decreases
+  // ------------------------------------------------------------------
+  const newDayIso = '2027-01-05';
+  const newMonth = '2027-01';
+  const txnStore = new Map<string, any>();
+  const makeMockTxn = () => ({
+    get: async (ref: any) => ({
+      exists: () => txnStore.has(ref.path),
+      data: () => txnStore.get(ref.path),
+    }),
+    set: (ref: any, data: any) => {
+      txnStore.set(ref.path, data);
+    },
+  });
+
+  const ord1 = makeOrder({
+    id: 'o-day-1',
+    subBrand: 'GZ',
+    totalAmount: 1500,
+    amountPaid: 1000,
+    amountDue: 500,
+    paymentStatus: 'Partial',
+    createdAt: getDhakaDayStartMs(newDayIso) + 8 * 60 * 60 * 1000,
+  });
+  const ord2 = makeOrder({
+    id: 'o-day-2',
+    subBrand: 'RTX',
+    totalAmount: 2500,
+    amountPaid: 2500,
+    amountDue: 0,
+    paymentStatus: 'Paid',
+    createdAt: getDhakaDayStartMs(newDayIso) + 12 * 60 * 60 * 1000,
+  });
+
+  const txn1 = makeMockTxn();
+  const state1 = await readDashboardSalesPeriodInTxn(txn1 as any, newDayIso);
+  writeDashboardSalesPeriodDeltaInTxn(txn1 as any, state1, newDayIso, null, ord1, ord1.createdAt);
+  assert.ok(txnStore.has(`dashboard_summary/${getDashboardSalesDailyDocId(newDayIso)}`), 'First order must create sales_daily doc');
+  assert.ok(txnStore.has(`dashboard_summary/${getDashboardSalesMonthlyDocId(newMonth)}`), 'First order must create sales_monthly doc');
+  assert.equal(txnStore.get(`dashboard_summary/${getDashboardSalesDailyDocId(newDayIso)}`).brands.gz.salesTotal, 1500);
+  assert.equal(txnStore.get(`dashboard_summary/${getDashboardSalesMonthlyDocId(newMonth)}`).brands.sat.salesTotal, 1500);
+
+  const txn2 = makeMockTxn();
+  const state2 = await readDashboardSalesPeriodInTxn(txn2 as any, newDayIso);
+  writeDashboardSalesPeriodDeltaInTxn(txn2 as any, state2, newDayIso, null, ord2, ord2.createdAt);
+  assert.equal(txnStore.get(`dashboard_summary/${getDashboardSalesDailyDocId(newDayIso)}`).brands.sat.salesTotal, 4000, 'Second order adds without double counting');
+  assert.equal(txnStore.get(`dashboard_summary/${getDashboardSalesDailyDocId(newDayIso)}`).brands.sat.orderCount, 2);
+  assert.equal(txnStore.get(`dashboard_summary/${getDashboardSalesMonthlyDocId(newMonth)}`).brands.rtx.salesTotal, 2500);
+
+  const txn3 = makeMockTxn();
+  const state3 = await readDashboardSalesPeriodInTxn(txn3 as any, newDayIso);
+  const cancelledOrd1 = { ...ord1, status: 'Returned/Cancelled' as const, amountDue: 0 };
+  writeDashboardSalesPeriodDeltaInTxn(txn3 as any, state3, newDayIso, ord1, cancelledOrd1, ord2.createdAt + 1000);
+  assert.equal(txnStore.get(`dashboard_summary/${getDashboardSalesDailyDocId(newDayIso)}`).brands.sat.salesTotal, 2500, 'Cancel decreases daily sales');
+  assert.equal(txnStore.get(`dashboard_summary/${getDashboardSalesDailyDocId(newDayIso)}`).brands.gz.returnedCount, 1);
+  assert.equal(txnStore.get(`dashboard_summary/${getDashboardSalesMonthlyDocId(newMonth)}`).brands.sat.salesTotal, 2500, 'Cancel decreases monthly sales');
+
+  // ------------------------------------------------------------------
+  // Test 8: Bounded background self-heal (roles, dedup, selective write, read cap)
+  // ------------------------------------------------------------------
+  const healNowMs = getDhakaDayStartMs('2027-01-10') + 10 * 60 * 60 * 1000;
+  const missingPastIso = getDhakaDateNDaysAgoIso(3, healNowMs); // 2027-01-07
+  const emptyPastIso = getDhakaDateNDaysAgoIso(2, healNowMs); // 2027-01-08
+  const missingPastMonth = shiftDhakaYearMonth('2027-01', -1); // 2026-12
+  const healStore = new Map<string, any>();
+  let healOrders: Order[] = [
+    makeOrder({
+      id: 'past-1',
+      subBrand: 'GZ',
+      totalAmount: 900,
+      amountPaid: 900,
+      amountDue: 0,
+      createdAt: getDhakaDayStartMs(missingPastIso) + 5 * 60 * 60 * 1000,
+    }),
+    makeOrder({
+      id: 'past-m-1',
+      subBrand: 'RTX',
+      totalAmount: 2200,
+      amountPaid: 2200,
+      amountDue: 0,
+      createdAt: getDhakaDayStartMs(`${missingPastMonth}-15`) + 5 * 60 * 60 * 1000,
+    }),
+  ];
+  let healQueryReads = 0;
+
+  setDashboardSummaryAdapter({
+    getCurrentUid: () => 'uid-admin',
+    getDb: () => ({ __mock: true }),
+    doc: (_db: any, col: string, id: string) => ({ path: `${col}/${id}`, col, id }),
+    collection: (_db: any, col: string) => ({ col }),
+    where: (field: any, op: string, val: any) => ({ type: 'where', field, op, val }),
+    documentId: () => '__name__',
+    orderBy: (field: string, dir?: string) => ({ type: 'orderBy', field, dir }),
+    limit: (n: number) => ({ type: 'limit', n }),
+    query: (colRef: any, ...constraints: any[]) => ({ col: colRef.col, constraints }),
+    getDocs: async (q: any) => {
+      healQueryReads += 1;
+      if (q.col === 'dashboard_summary') {
+        const inConstraint = (q.constraints || []).find((c: any) => c.type === 'where' && c.field === '__name__' && c.op === 'in');
+        const ids: string[] = inConstraint ? inConstraint.val : [];
+        assert.ok(ids.length <= 7, 'Self-heal dashboard_summary chunk must be <= 7');
+        const docs = ids
+          .map((id) => ({ id, val: healStore.get(`dashboard_summary/${id}`) }))
+          .filter((entry) => entry.val !== undefined)
+          .map((entry) => ({ id: entry.id, data: () => entry.val }));
+        return { docs, forEach: (fn: any) => docs.forEach(fn) };
+      }
+      if (q.col === 'orders') {
+        const limitC = (q.constraints || []).find((c: any) => c.type === 'limit');
+        const maxN = limitC ? limitC.n : healOrders.length;
+        const docs = healOrders.slice(0, maxN).map((o) => ({ id: o.id, data: () => o }));
+        return { docs, forEach: (fn: any) => docs.forEach(fn) };
+      }
+      return { docs: [], forEach: () => {} };
+    },
+    writeBatch: () => {
+      const pending: Array<{ path: string; data: any }> = [];
+      return {
+        set: (ref: any, data: any) => pending.push({ path: ref.path, data }),
+        commit: async () => {
+          for (const item of pending) healStore.set(item.path, item.data);
+        },
+      };
+    },
+  });
+
+  resetSelfHealSessionCache();
+  // Non-admin must be skipped with 0 reads
+  const staffRes = await autoHealMissingPastSalesSummaries({ isAdminOrSuperAdmin: false, nowMs: healNowMs });
+  assert.equal(staffRes.skipped, true);
+  assert.equal(staffRes.reason, 'not_admin');
+  assert.equal(healQueryReads, 0, 'Non-admin must trigger 0 self-heal reads');
+
+  // Admin heals missing past day & past month with activity, does NOT write empty day
+  const healRes1 = await autoHealMissingPastSalesSummaries({
+    isAdminOrSuperAdmin: true,
+    nowMs: healNowMs,
+    lookbackDays: 5,
+    lookbackMonths: 2,
+  });
+  assert.equal(healRes1.skipped, false);
+  assert.deepEqual(healRes1.healedDaily, [missingPastIso]);
+  assert.deepEqual(healRes1.healedMonthly, [missingPastMonth]);
+  assert.equal(healStore.has(`dashboard_summary/${getDashboardSalesDailyDocId(emptyPastIso)}`), false, 'Empty past day must not be written');
+  assert.equal(healStore.get(`dashboard_summary/${getDashboardSalesDailyDocId(missingPastIso)}`).brands.gz.salesTotal, 900);
+  assert.equal(healStore.get(`dashboard_summary/${getDashboardSalesMonthlyDocId(missingPastMonth)}`).brands.rtx.salesTotal, 2200);
+
+  // Second call in same session makes 0 reads (dedup)
+  const readsAfterFirst = healQueryReads;
+  const healRes2 = await autoHealMissingPastSalesSummaries({
+    isAdminOrSuperAdmin: true,
+    nowMs: healNowMs,
+    lookbackDays: 5,
+    lookbackMonths: 2,
+  });
+  assert.equal(healRes2.skipped, true);
+  assert.equal(healQueryReads, readsAfterFirst, 'Second self-heal call in same session must perform 0 queries');
+
+  // Read cap exceeded aborts safely without writing partial docs
+  resetSelfHealSessionCache();
+  healStore.clear();
+  healOrders = Array.from({ length: DASHBOARD_SELF_HEAL_READ_CAP + 20 }, (_, i) =>
+    makeOrder({
+      id: `bulk-${i}`,
+      createdAt: getDhakaDayStartMs(missingPastIso) + i * 1000,
+    })
+  );
+  const capRes = await autoHealMissingPastSalesSummaries({
+    isAdminOrSuperAdmin: true,
+    nowMs: healNowMs,
+    lookbackDays: 5,
+    lookbackMonths: 1,
+    readCap: DASHBOARD_SELF_HEAL_READ_CAP,
+  });
+  assert.equal(capRes.skipped, true);
+  assert.equal(capRes.reason, 'read_cap_exceeded');
+  assert.equal(healStore.size, 0, 'Cap overflow must write 0 partial summary docs');
+
+  // ------------------------------------------------------------------
+  // Test 9: Time formatter validation (never "14:88", valid "14:08" / "14:44")
+  // ------------------------------------------------------------------
+  for (let h = 0; h < 24; h++) {
+    for (let m = 0; m < 60; m++) {
+      const ts = Date.UTC(2026, 11, 31, h, m, 0);
+      const formatted = formatDhakaTimeHHmm(ts);
+      const match = /^(\d{2}):(\d{2})$/.exec(formatted);
+      assert.ok(match, `Invalid time format: ${formatted}`);
+      assert.ok(Number(match![1]) >= 0 && Number(match![1]) <= 23, `Invalid hour in ${formatted}`);
+      assert.ok(Number(match![2]) >= 0 && Number(match![2]) <= 59, `Invalid minute in ${formatted}`);
+    }
+  }
+  assert.equal(formatDigits(formatDhakaTimeHHmm(Date.UTC(2026, 11, 31, 8, 8, 0)), 'en'), '14:08');
+  assert.equal(formatDigits(formatDhakaTimeHHmm(Date.UTC(2026, 11, 31, 8, 44, 0)), 'en'), '14:44');
+
   console.log('ALL DASHBOARD SUMMARY TESTS PASSED:');
   console.log(`- Mount reads: ${initialTotalReads} (1 listener + 7 daily getDoc, 0 collection scans, <= 10 budget)`);
   console.log(`- Super Admin ALL: inventory=৳${mountedInv!.totalValuation} / ${mountedInv!.totalUnits} units / ${mountedInv!.lowStockCount} low-stock | today sales=৳${saAll.todaySales} (GZ ৳${saAll.todayBrandSplit.GZ} + RTX ৳${saAll.todayBrandSplit.RTX})`);
   console.log(`- GadgetZu Admin: inventory=৳${mountedInv!.totalValuation} (parent read-only) | today sales=৳${gzAdmin.todaySales} (gz only, 7d=৳${gzAdmin.windowSalesTotal})`);
   console.log(`- Rebuild limits: products=${DASHBOARD_REBUILD_PRODUCTS_LIMIT}, orders=${DASHBOARD_REBUILD_ORDERS_LIMIT}`);
+  console.log(`- Self-heal: cap=${DASHBOARD_SELF_HEAL_READ_CAP}, dedup=ok, non-admin skipped, cap-overflow safe`);
+  console.log('- Time formatter: all 1440 minutes valid, 14:08 & 14:44 rendered unambiguously in EN digits');
 }
 
 runTests()

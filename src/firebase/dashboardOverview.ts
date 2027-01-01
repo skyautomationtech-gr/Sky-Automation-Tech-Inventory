@@ -37,6 +37,7 @@ import { roundMoney2 } from '../finance/format';
 import { auth } from './config';
 import { isBreakerOrQuotaStopError } from './meteredFirestore';
 import {
+  createEmptyBrandSales,
   normalizeBrandKeyForSummary,
   normalizeDashboardSalesDailyDoc,
   normalizeDashboardSalesMonthlyDoc,
@@ -590,14 +591,14 @@ export function computeDashboardOverviewMetrics(params: {
     allowedBrandKeys,
   };
 
+  const hasSalesSnapshot = Boolean(params.salesOverview);
   const todayDoc: DashboardSalesDailyDoc | null = params.salesOverview?.todayDoc || null;
   const yesterdayDoc: DashboardSalesDailyDoc | null = params.salesOverview?.yesterdayDoc || null;
   const monthDoc: DashboardSalesMonthlyDoc | null = params.salesOverview?.monthDoc || null;
 
+  // Missing today's daily doc or current month's monthly doc is normal (0 activity yet) — never flag as missing/error.
   const missingSummaryDocs: string[] = [];
   if (!params.invSummary) missingSummaryDocs.push('inventory');
-  if (!todayDoc) missingSummaryDocs.push(`sales_daily_${params.salesOverview?.todayIso || 'today'}`);
-  if (!monthDoc) missingSummaryDocs.push(`sales_monthly_${params.salesOverview?.monthPrefix || 'month'}`);
 
   const updatedTimestamps: number[] = [];
   if (params.invSummary?.updatedAt) updatedTimestamps.push(params.invSummary.updatedAt);
@@ -615,16 +616,22 @@ export function computeDashboardOverviewMetrics(params: {
 
   const todayBucket: DashboardDailyBrandSales | null = todayDoc
     ? pickScopedBucketFromSalesDoc(todayDoc, pickOpts)
+    : hasSalesSnapshot
+    ? createEmptyBrandSales()
     : null;
   const yesterdayBucket: DashboardDailyBrandSales | null = yesterdayDoc
     ? pickScopedBucketFromSalesDoc(yesterdayDoc, pickOpts)
+    : hasSalesSnapshot
+    ? createEmptyBrandSales()
     : null;
   const monthBucket: DashboardDailyBrandSales | null = monthDoc
     ? pickScopedBucketFromSalesDoc(monthDoc, pickOpts)
+    : hasSalesSnapshot
+    ? createEmptyBrandSales()
     : null;
 
   let vsYesterdayPercent: number | null = null;
-  if (todayBucket && yesterdayBucket) {
+  if (todayDoc && yesterdayDoc && todayBucket && yesterdayBucket) {
     if (yesterdayBucket.salesTotal > 0) {
       vsYesterdayPercent = Math.round(
         ((todayBucket.salesTotal - yesterdayBucket.salesTotal) / yesterdayBucket.salesTotal) * 100
@@ -634,6 +641,8 @@ export function computeDashboardOverviewMetrics(params: {
     } else {
       vsYesterdayPercent = 0;
     }
+  } else if (todayBucket && yesterdayDoc && yesterdayBucket) {
+    vsYesterdayPercent = yesterdayBucket.salesTotal > 0 ? -100 : 0;
   }
 
   const normalizedTodayDoc = todayDoc
@@ -646,15 +655,15 @@ export function computeDashboardOverviewMetrics(params: {
   const showGzCard = params.isSuperAdmin || allowedBrandKeys.includes('gz');
   const showRtxCard = params.isSuperAdmin || allowedBrandKeys.includes('rtx');
 
-  const gzBucket = normalizedTodayDoc?.brands?.gz || null;
-  const rtxBucket = normalizedTodayDoc?.brands?.rtx || null;
+  const gzBucket = normalizedTodayDoc?.brands?.gz || (hasSalesSnapshot ? createEmptyBrandSales() : null);
+  const rtxBucket = normalizedTodayDoc?.brands?.rtx || (hasSalesSnapshot ? createEmptyBrandSales() : null);
 
   const avgOrderValue =
     todayBucket && todayBucket.orderCount > 0
       ? Math.round((todayBucket.salesTotal / todayBucket.orderCount) * 100) / 100
       : null;
 
-  // Due metrics strictly from scoped sales_monthly_{YYYY-MM}
+  // Due metrics strictly from scoped sales_monthly_{YYYY-MM} (missing current month doc => 0)
   const customerTotalDue = monthBucket ? monthBucket.dueAmount : null;
   const dueOrdersCount = monthBucket ? (monthBucket.dueOrdersCount ?? 0) : null;
   const courierReceivable =

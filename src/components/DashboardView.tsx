@@ -12,8 +12,6 @@ import {
   Clock,
   Coins,
   CreditCard,
-  Database,
-  FileWarning,
   Landmark,
   Layers,
   Package,
@@ -54,16 +52,13 @@ import type {
 } from '../types';
 import { type InventoryDashboardSummary } from '../firebase/db';
 import {
-  estimateRebuildSummaryReads,
+  autoHealMissingPastSalesSummaries,
   getCachedDashboardInventorySummary,
   isDashboardInventoryCacheFresh,
-  loadDashboardInventorySummaryOnce,
   onDashboardInventorySummaryChange,
-  rebuildDashboardSummariesManual,
   subscribeDashboardInventorySummary,
   type DashboardInventorySummaryDoc,
   type DashboardOverviewSalesSnapshot,
-  type RebuildSummaryEstimate,
 } from '../firebase/dashboardSummary';
 import {
   canUserViewDashboardFinance,
@@ -75,7 +70,7 @@ import {
 } from '../firebase/dashboardOverview';
 import { hasPermission } from '../preOrders/constants';
 import { auth, db } from '../firebase/config';
-import { formatDhakaTimeHHmm, getDhakaIsoDate, getDhakaMonthPrefix } from '../utils/dhakaDate';
+import { formatDhakaTimeHHmm } from '../utils/dhakaDate';
 import {
   formatBrandBadgeMeta,
   getSellingSubBrands,
@@ -186,11 +181,6 @@ export default function DashboardView({
   const [liveLoginCodes, setLiveLoginCodes] = useState<any[]>([]);
   const [loadingCodes, setLoadingCodes] = useState(false);
 
-  const [showRebuildModal, setShowRebuildModal] = useState(false);
-  const [rebuildEstimate, setRebuildEstimate] = useState<RebuildSummaryEstimate | null>(null);
-  const [estimatingRebuild, setEstimatingRebuild] = useState(false);
-  const [rebuilding, setRebuilding] = useState(false);
-
   useEffect(() => {
     if (!isSuperAdmin || !auth?.currentUser) {
       setLiveLoginCodes([]);
@@ -272,6 +262,9 @@ export default function DashboardView({
         if (latestTs > 0) {
           setLastUpdatedMs((prev) => Math.max(prev, latestTs));
         }
+        if (isAdminOrSuperAdmin) {
+          void autoHealMissingPastSalesSummaries({ isAdminOrSuperAdmin: true });
+        }
       })
       .catch((err: any) => {
         if (cancelled) return;
@@ -289,7 +282,7 @@ export default function DashboardView({
       cancelled = true;
       unsubscribeInventory();
     };
-  }, [user?.id, user?.role, canViewFinance, canViewPreOrders, showToast]);
+  }, [user?.id, user?.role, isAdminOrSuperAdmin, canViewFinance, canViewPreOrders, showToast]);
 
   // Manual Refresh button: re-reads ONLY summary docs
   const handleRefreshSummaryDocs = useCallback(async () => {
@@ -396,48 +389,6 @@ export default function DashboardView({
     }
   }, [isSuperAdmin, loadingCodes, showToast]);
 
-  const handleOpenRebuildModal = useCallback(async () => {
-    if (!isSuperAdmin || !auth?.currentUser) return;
-    setShowRebuildModal(true);
-    setEstimatingRebuild(true);
-    try {
-      const estimate = await estimateRebuildSummaryReads();
-      setRebuildEstimate(estimate);
-    } catch {
-      const nowMs = Date.now();
-      setRebuildEstimate({
-        estimatedProducts: 500,
-        estimatedOrders: 500,
-        estimatedTotalReads: 1000,
-        productsLimit: 500,
-        ordersLimit: 500,
-        dateIsos: [getDhakaIsoDate(nowMs)],
-        monthPrefix: getDhakaMonthPrefix(nowMs),
-      });
-    } finally {
-      setEstimatingRebuild(false);
-    }
-  }, [isSuperAdmin]);
-
-  const handleConfirmRebuild = useCallback(async () => {
-    if (!isSuperAdmin || !user?.id || rebuilding) return;
-    setRebuilding(true);
-    try {
-      const res = await rebuildDashboardSummariesManual(user.id);
-      setInvSummary(res.inventory);
-      await handleRefreshSummaryDocs();
-      showToast(
-        `Summary rebuilt (${res.productsRead} products, ${res.ordersRead} orders read).`,
-        'success'
-      );
-      setShowRebuildModal(false);
-    } catch (err: any) {
-      showToast(err?.message || 'Failed to rebuild dashboard summaries.', 'error');
-    } finally {
-      setRebuilding(false);
-    }
-  }, [isSuperAdmin, user?.id, rebuilding, handleRefreshSummaryDocs, showToast]);
-
   const sellingBrandsList = useMemo(
     () => getSellingSubBrands(subBrands, { includeInactive: false }),
     [subBrands]
@@ -540,10 +491,12 @@ export default function DashboardView({
     ]
   );
 
+  // Always render HH:mm in English digits next to English "Updated" in font-mono
+  // (Bengali '৪' in 11px JetBrains Mono fallback visually resembles ASCII '8', making 14:44 look like 14:88).
   const updatedTimeLabel = useMemo(() => {
     if (lastUpdatedMs <= 0) return '--:--';
-    return formatDigits(formatDhakaTimeHHmm(lastUpdatedMs), numberFormat);
-  }, [lastUpdatedMs, numberFormat]);
+    return formatDigits(formatDhakaTimeHHmm(lastUpdatedMs), 'en');
+  }, [lastUpdatedMs]);
 
   const orderCountLabel = (count: number | null): string | null => {
     if (count === null || !Number.isFinite(count)) return null;
@@ -668,29 +621,18 @@ export default function DashboardView({
               </button>
 
               {isSuperAdmin && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenRebuildModal()}
-                    className="sm-btn-press h-8 inline-flex items-center gap-1.5 px-2.5 text-[11.5px] font-semibold text-[var(--color-warning-text)] bg-[var(--color-warning-bg)] hover:border-gold-500/50 rounded-xl border border-[var(--color-warning-border)] cursor-pointer whitespace-nowrap"
-                    title="সামারি ডকুমেন্ট পুনরায় তৈরি করো"
-                  >
-                    <Database size={12} />
-                    Rebuild summary
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowOtpModal(true);
-                      void handleFetchLiveLoginCodes();
-                    }}
-                    className="sm-btn-press h-8 inline-flex items-center gap-1.5 px-2.5 text-[11.5px] font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] bg-[var(--color-surface-muted)]/60 hover:bg-[var(--color-surface-card-hover)] rounded-xl border border-[var(--color-border-subtle)] cursor-pointer whitespace-nowrap"
-                    title="স্টাফ লগইন OTP কোড দেখো"
-                  >
-                    <ShieldCheck size={12} className="text-gold-500" />
-                    OTP Codes
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowOtpModal(true);
+                    void handleFetchLiveLoginCodes();
+                  }}
+                  className="sm-btn-press h-8 inline-flex items-center gap-1.5 px-2.5 text-[11.5px] font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] bg-[var(--color-surface-muted)]/60 hover:bg-[var(--color-surface-card-hover)] rounded-xl border border-[var(--color-border-subtle)] cursor-pointer whitespace-nowrap"
+                  title="স্টাফ লগইন OTP কোড দেখো"
+                >
+                  <ShieldCheck size={12} className="text-gold-500" />
+                  OTP Codes
+                </button>
               )}
             </div>
           </div>
@@ -776,27 +718,8 @@ export default function DashboardView({
         </div>
       )}
 
-      {/* Missing Summary Docs Notice (Super Admin actionable) */}
-      {isSuperAdmin && metrics.hasMissingSummaryDocs && (
-        <div className="bg-[var(--color-warning-bg)] backdrop-blur-md border border-[var(--color-warning-border)] rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--color-warning-text)]">
-          <div className="flex items-center gap-2 font-medium">
-            <FileWarning size={15} className="shrink-0" />
-            <span>
-              কিছু সামারি ডকুমেন্ট অনুপস্থিত ({metrics.missingSummaryDocs.join(', ')}) — Rebuild summary চালাও
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => void handleOpenRebuildModal()}
-            className="sm-btn-press px-3 py-1.5 rounded-lg bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold cursor-pointer shrink-0"
-          >
-            Rebuild summary
-          </button>
-        </div>
-      )}
-
       {/* Staleness >24h Warning */}
-      {metrics.isStaleOver24h && !metrics.hasMissingSummaryDocs && (
+      {metrics.isStaleOver24h && (
         <div className="bg-[var(--color-warning-bg)] backdrop-blur-md border border-[var(--color-warning-border)] rounded-2xl px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--color-warning-text)]">
           <div className="flex items-center gap-2 font-medium">
             <AlertTriangle size={14} className="shrink-0" />
@@ -1383,80 +1306,6 @@ export default function DashboardView({
                 className="sm-btn-press px-3.5 py-2 text-xs font-bold rounded-xl bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg cursor-pointer"
               >
                 Close
-              </button>
-            </div>
-          </div>
-        </div>
-        </SafeModalPortal>
-      )}
-
-      {/* Super Admin: Bounded Rebuild Summary Confirmation Modal */}
-      {isSuperAdmin && showRebuildModal && (
-        <SafeModalPortal
-          isOpen={Boolean(isSuperAdmin && showRebuildModal)}
-          onClose={() => { if (!rebuilding) setShowRebuildModal(false); }}
-          disableClose={rebuilding}
-        >
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-overlay)] backdrop-blur-xs p-4"
-          onClick={() => { if (!rebuilding) setShowRebuildModal(false); }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="sm-modal-enter sm-glass-card rounded-2xl max-w-md w-full p-5 shadow-2xl"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-[var(--color-text-primary)] flex items-center gap-2">
-                  <Database size={17} className="text-gold-500" />
-                  Rebuild Dashboard Summaries
-                </h3>
-                <p className="text-xs text-[var(--color-text-muted)] mt-1">
-                  ইনভেন্টরি, ৭ দিনের দৈনিক বিক্রি এবং চলতি মাসের সামারি পুনর্গঠন করো।
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => !rebuilding && setShowRebuildModal(false)}
-                className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer p-1 rounded-lg hover:bg-[var(--color-surface-muted)]/50 transition-colors"
-                aria-label="Close"
-              >
-                <X size={17} />
-              </button>
-            </div>
-
-            <div className="mt-4 rounded-xl bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] p-3.5 text-xs text-[var(--color-warning-text)]">
-              {estimatingRebuild ? (
-                <span>হিসাব করা হচ্ছে...</span>
-              ) : rebuildEstimate ? (
-                <span>
-                  This rebuild <strong>will read about {rebuildEstimate.estimatedTotalReads} documents</strong>{' '}
-                  (~{rebuildEstimate.estimatedProducts} products + ~{rebuildEstimate.estimatedOrders}{' '}
-                  orders for {rebuildEstimate.monthPrefix}).
-                </span>
-              ) : (
-                <span>This rebuild will read up to 1,000 summary source documents.</span>
-              )}
-            </div>
-
-            <div className="mt-5 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={rebuilding}
-                onClick={() => setShowRebuildModal(false)}
-                className="sm-btn-press px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--color-surface-muted)]/70 hover:bg-[var(--color-surface-card-hover)] border border-[var(--color-border-subtle)] text-[var(--color-text-primary)] cursor-pointer disabled:opacity-60"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={rebuilding || estimatingRebuild}
-                onClick={() => void handleConfirmRebuild()}
-                className="sm-btn-press px-4 py-2 text-xs font-bold rounded-xl bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg cursor-pointer disabled:opacity-60"
-              >
-                {rebuilding ? 'Rebuilding…' : 'Confirm Rebuild'}
               </button>
             </div>
           </div>
