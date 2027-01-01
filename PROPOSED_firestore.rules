@@ -1971,5 +1971,113 @@ service cloud.firestore {
         (!('repliedAt' in request.resource.data) || request.resource.data.repliedAt is number);
       allow delete: if isSuperAdmin();
     }
+
+    // ==========================================
+    // GADGETZU PUBLIC STOREFRONT (CATALOG, CONFIG & WEB ORDERS)
+    // Zero extra get()/exists() calls — reuses existing role helpers.
+    // ==========================================
+    function isWebBot() {
+      return request.auth != null &&
+        'email' in request.auth.token &&
+        request.auth.token.email == 'gadgetzu-web-bot@skyautomationtech.com' &&
+        'firebase' in request.auth.token &&
+        request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
+    function isValidWebOrderCustomer(customer) {
+      return customer is map &&
+        customer.keys().hasAll(['name', 'phone', 'address', 'district']) &&
+        customer.keys().hasOnly(['name', 'phone', 'address', 'district', 'area', 'note']) &&
+        customer.name is string && customer.name.size() >= 2 && customer.name.size() <= 80 &&
+        customer.phone is string && customer.phone.matches('^01[3-9][0-9]{8}$') &&
+        customer.address is string && customer.address.size() >= 5 && customer.address.size() <= 300 &&
+        customer.district is string && customer.district.size() >= 1 && customer.district.size() <= 40 &&
+        (!('area' in customer) || (customer.area is string && customer.area.size() <= 40)) &&
+        (!('note' in customer) || (customer.note is string && customer.note.size() <= 300));
+    }
+
+    function isValidWebOrderItem(item) {
+      return item is map &&
+        item.keys().hasAll(['productId', 'variantId', 'name', 'variantName', 'qty', 'unitPrice']) &&
+        item.keys().hasOnly(['productId', 'variantId', 'name', 'variantName', 'qty', 'unitPrice']) &&
+        item.productId is string && item.productId.size() >= 1 && item.productId.size() <= 128 &&
+        item.variantId is string && item.variantId.size() >= 1 && item.variantId.size() <= 128 &&
+        item.name is string && item.name.size() >= 1 && item.name.size() <= 140 &&
+        item.variantName is string && item.variantName.size() >= 1 && item.variantName.size() <= 80 &&
+        item.qty is int && item.qty >= 1 && item.qty <= 99 &&
+        item.unitPrice is number && item.unitPrice >= 0;
+    }
+
+    function isValidWebOrderPayment(payment) {
+      return payment is map &&
+        payment.keys().hasAll(['method', 'status', 'amountClaimed']) &&
+        payment.keys().hasOnly(['method', 'status', 'senderNumber', 'trxId', 'amountClaimed']) &&
+        payment.method is string && payment.method.size() >= 1 && payment.method.size() <= 20 &&
+        payment.status == 'pending' &&
+        (!('senderNumber' in payment) || (payment.senderNumber is string && payment.senderNumber.size() <= 15)) &&
+        (!('trxId' in payment) || (payment.trxId is string && payment.trxId.size() <= 32)) &&
+        payment.amountClaimed is number && payment.amountClaimed >= 0;
+    }
+
+    function isValidWebOrderCreate(data, orderId) {
+      return data.keys().hasAll([
+          'id', 'orderNo', 'status', 'createdAt', 'subBrand', 'customer',
+          'items', 'subtotal', 'deliveryCharge', 'discount', 'total',
+          'payment', 'source', 'clientHash'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'orderNo', 'status', 'createdAt', 'subBrand', 'customer',
+          'items', 'subtotal', 'deliveryCharge', 'discount', 'total',
+          'payment', 'source', 'clientHash'
+        ]) &&
+        data.id == orderId &&
+        data.orderNo is string && data.orderNo.size() >= 1 && data.orderNo.size() <= 40 &&
+        data.status == 'new' &&
+        data.createdAt == request.time &&
+        data.subBrand in ['GZ', 'RTX'] &&
+        isValidWebOrderCustomer(data.customer) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 30 &&
+        isValidWebOrderItem(data.items[0]) &&
+        isValidWebOrderItem(data.items[data.items.size() - 1]) &&
+        data.subtotal is number && data.subtotal >= 0 &&
+        data.deliveryCharge is number && data.deliveryCharge >= 0 &&
+        data.discount is number && data.discount == 0 &&
+        data.total is number && data.total >= 0 &&
+        isValidWebOrderPayment(data.payment) &&
+        data.source == 'web' &&
+        data.clientHash is string && data.clientHash.size() >= 1 && data.clientHash.size() <= 128;
+    }
+
+    match /public_catalog/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /web_config/settings {
+      allow get: if true;
+      allow list: if false;
+      allow write: if isAdmin();
+    }
+
+    match /web_config/visibility {
+      allow read, write: if isAdmin();
+    }
+
+    match /web_orders/{orderId} {
+      allow create: if isWebBot() &&
+        isValidId(orderId) &&
+        isValidWebOrderCreate(request.resource.data, orderId);
+      allow get: if isWebBot() || isAdmin();
+      allow list: if isAdmin();
+      allow update: if isAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'paymentStatus', 'adminNote', 'confirmedAt',
+          'confirmedBy', 'linkedOrderId', 'updatedAt', 'updatedBy'
+        ]) &&
+        request.resource.data.status in [
+          'new', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled', 'rejected'
+        ];
+      allow delete: if isSuperAdmin();
+    }
   }
 }

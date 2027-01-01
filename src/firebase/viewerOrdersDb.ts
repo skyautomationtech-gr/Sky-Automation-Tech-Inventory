@@ -35,6 +35,7 @@ import {
   runWithNonBlockingStaffCatalogMirror,
   updateStaffCatalogStockInTxn,
 } from '../utils/staffCatalog';
+import { maybeSchedulePublicCatalogRebuildOnProductChange } from '../utils/publicCatalog';
 import {
   STAFF_ORDERS_COLLECTION,
   STAFF_ORDERS_QUERY_LIMIT,
@@ -237,12 +238,14 @@ export async function confirmViewerOrder(params: {
   };
   let createdOrderForCache: Order | null = null;
   const updatedProductsForCache: Product[] = [];
+  const publicCatalogChanges: ProductChangePair[] = [];
 
   await runWithNonBlockingStaffCatalogMirror('confirmViewerOrder', (includeMirror) =>
     runTransaction(db, async (txn) => {
       // Reset captured variables on retry
       createdOrderForCache = null;
       updatedProductsForCache.length = 0;
+      publicCatalogChanges.length = 0;
 
       const now = Date.now();
       const orderDate = getDhakaIsoDate(new Date(now));
@@ -459,11 +462,13 @@ export async function confirmViewerOrder(params: {
         }
         const origProd = productsById.get(pid);
         if (origProd) {
-          dashInvChanges.push({
+          const changePair: ProductChangePair = {
             productId: pid,
             oldProduct: origProd,
             newProduct: nextProd,
-          });
+          };
+          dashInvChanges.push(changePair);
+          publicCatalogChanges.push(changePair);
         }
         updatedProductsForCache.push(nextProd);
       });
@@ -590,6 +595,13 @@ export async function confirmViewerOrder(params: {
     updatedProductsForCache.forEach((p) => {
       upsertProductInCaches(p);
       invalidateProductStockHistoryCache(p.id);
+    });
+    publicCatalogChanges.forEach((chg) => {
+      maybeSchedulePublicCatalogRebuildOnProductChange(
+        chg.oldProduct,
+        chg.newProduct,
+        'confirmViewerOrder'
+      );
     });
   }
   return result;

@@ -80,6 +80,7 @@ import {
   updateStaffCatalogStockInTxn,
   writeStaffCatalogMirrorInTxn,
 } from '../utils/staffCatalog';
+import { maybeSchedulePublicCatalogRebuildOnProductChange } from '../utils/publicCatalog';
 import {
   AccountingPosting,
   CancelCustomerResolution,
@@ -7319,13 +7320,16 @@ export async function receivePreOrderStock(
   let result!: ReceivePreOrderStockResult;
   const maxSkuRetries = 3;
   let committedAutoSkus: string[] = [];
+  let receivePublicCatalogChanges: ProductChangePair[] = [];
 
   for (let skuRetryAttempt = 0; skuRetryAttempt <= maxSkuRetries; skuRetryAttempt += 1) {
     const attemptAutoSkus = new Set<string>();
+    receivePublicCatalogChanges = [];
 
     try {
       await runWithNonBlockingStaffCatalogMirror('receivePreOrderStock', (includeMirror) =>
         runTransaction(db, async (txn) => {
+          receivePublicCatalogChanges = [];
           const preSnap = await txn.get(preOrderRef);
           if (!preSnap.exists()) throw new Error('Pre-order not found.');
           const prelimOrder = withNormalizedPreOrderItems({ ...(preSnap.data() as PreOrder), id: preSnap.id });
@@ -7825,11 +7829,13 @@ export async function receivePreOrderStock(
             now
           );
         }
-        dashInvChanges.push({
+        const newReceivePair: ProductChangePair = {
           productId: resolvedProductId,
           oldProduct: null,
           newProduct: { id: resolvedProductId, ...newProductPayload },
-        });
+        };
+        dashInvChanges.push(newReceivePair);
+        receivePublicCatalogChanges.push(newReceivePair);
 
         if (lineGoodQty > 0) {
           const stockLogRef = doc(collection(db, 'stockLogs'));
@@ -7942,11 +7948,13 @@ export async function receivePreOrderStock(
       if (includeMirror) {
         updateStaffCatalogStockInTxn(txn, pid, nextMergedProd, now);
       }
-      dashInvChanges.push({
+      const updatedReceivePair: ProductChangePair = {
         productId: pid,
         oldProduct: { ...state.prodData, id: pid },
         newProduct: nextMergedProd,
-      });
+      };
+      dashInvChanges.push(updatedReceivePair);
+      receivePublicCatalogChanges.push(updatedReceivePair);
     }
     if (dashInvChanges.length > 0) {
       writeDashboardInventoryDeltaInTxn(txn, dashInvSummary, dashInvChanges, actor.id, now);
@@ -8139,6 +8147,9 @@ export async function receivePreOrderStock(
   invalidatePreOrderDetailCache(preOrderId, ['order', 'receipts', 'statusHistory', 'auditLogs', 'accountingPostings']);
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
+  receivePublicCatalogChanges.forEach((chg) => {
+    maybeSchedulePublicCatalogRebuildOnProductChange(chg.oldProduct, chg.newProduct, 'receivePreOrderStock');
+  });
   return result;
 }
 
@@ -8175,9 +8186,11 @@ export async function convertPreOrderToSale(
   const historyRef = doc(db, 'preOrders', preOrderId, 'statusHistory', generateId('HIST'));
 
   let result!: ConvertPreOrderToSaleResult;
+  const convertPublicCatalogChanges: ProductChangePair[] = [];
 
   await runWithNonBlockingStaffCatalogMirror('convertPreOrderToSale', (includeMirror) =>
     runTransaction(db, async (txn) => {
+      convertPublicCatalogChanges.length = 0;
       const preSnap = await txn.get(preOrderRef);
     if (!preSnap.exists()) throw new Error('Pre-order not found.');
     const po = withNormalizedPreOrderItems({ ...(preSnap.data() as PreOrder), id: preSnap.id });
@@ -8624,11 +8637,13 @@ export async function convertPreOrderToSale(
       if (includeMirror) {
         updateStaffCatalogStockInTxn(txn, pid, nextConvProd, now);
       }
-      convDashInvChanges.push({
+      const convPair: ProductChangePair = {
         productId: pid,
         oldProduct: { ...prodState.prodData, id: pid },
         newProduct: nextConvProd,
-      });
+      };
+      convDashInvChanges.push(convPair);
+      convertPublicCatalogChanges.push(convPair);
     }
     if (convDashInvChanges.length > 0) {
       writeDashboardInventoryDeltaInTxn(txn, dashInvSummary, convDashInvChanges, actor.id, now);
@@ -8862,6 +8877,9 @@ export async function convertPreOrderToSale(
   invalidatePreOrderDetailCache(preOrderId, ['order', 'statusHistory', 'auditLogs', 'accountingPostings']);
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
+  convertPublicCatalogChanges.forEach((chg) => {
+    maybeSchedulePublicCatalogRebuildOnProductChange(chg.oldProduct, chg.newProduct, 'convertPreOrderToSale');
+  });
   return result;
 }
 
@@ -8925,10 +8943,12 @@ export async function cancelAndReconcilePreOrder(
   const finCancelRefundPaymentId = `PAY_${safeKey}_refund`;
   const finCancelRefundLedgerId = getPreOrderRefundLedgerId(preOrderId, finCancelRefundPaymentId);
   let postedFinanceOnCancel = false;
+  const cancelPublicCatalogChanges: ProductChangePair[] = [];
 
   await runWithNonBlockingStaffCatalogMirror('cancelAndReconcilePreOrder', (includeMirror) =>
     runTransaction(db, async (txn) => {
       postedFinanceOnCancel = false;
+      cancelPublicCatalogChanges.length = 0;
       const preSnap = await txn.get(preOrderRef);
     if (!preSnap.exists()) throw new Error('Pre-order not found.');
     const po = withNormalizedPreOrderItems({ ...(preSnap.data() as PreOrder), id: preSnap.id });
@@ -9384,11 +9404,13 @@ export async function cancelAndReconcilePreOrder(
         if (includeMirror) {
           updateStaffCatalogStockInTxn(txn, pid, nextCancelProd, now);
         }
-        cancelDashInvChanges.push({
+        const cancelPair: ProductChangePair = {
           productId: pid,
           oldProduct: { ...state.prodData, id: pid },
           newProduct: nextCancelProd,
-        });
+        };
+        cancelDashInvChanges.push(cancelPair);
+        cancelPublicCatalogChanges.push(cancelPair);
       }
       if (cancelDashInvSummary && cancelDashInvChanges.length > 0) {
         writeDashboardInventoryDeltaInTxn(txn, cancelDashInvSummary, cancelDashInvChanges, actor.id, now);
@@ -9561,6 +9583,9 @@ export async function cancelAndReconcilePreOrder(
   invalidatePreOrderDetailCache(preOrderId, ['order', 'payments', 'statusHistory', 'auditLogs', 'accountingPostings', 'supplierPayments']);
   invalidatePreOrderStatsSummaryCache();
   queueBackgroundTrackingSync(preOrderId);
+  cancelPublicCatalogChanges.forEach((chg) => {
+    maybeSchedulePublicCatalogRebuildOnProductChange(chg.oldProduct, chg.newProduct, 'cancelAndReconcilePreOrder');
+  });
   return result;
 }
 

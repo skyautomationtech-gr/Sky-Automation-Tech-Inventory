@@ -85,6 +85,7 @@ import {
   updateStaffCatalogStockInTxn,
   writeStaffCatalogMirrorInTxn,
 } from '../utils/staffCatalog';
+import { maybeSchedulePublicCatalogRebuildOnProductChange } from '../utils/publicCatalog';
 import {
   PRODUCT_BARCODE_INDEX_COLLECTION,
   PRODUCT_SKU_INDEX_COLLECTION,
@@ -2206,6 +2207,7 @@ export async function addProduct(
 
     // Auto Push Product-Only to Sky Reseller App if Enabled
     pushProductToReseller(newProductObj, 'add').catch(e => console.warn('Auto reseller sync failed:', e));
+    maybeSchedulePublicCatalogRebuildOnProductChange(null, newProductObj, 'addProduct');
 
     return newProdRef.id;
   } catch (error) {
@@ -2381,8 +2383,9 @@ export async function updateProduct(id: string, updatedFields: Partial<Product>)
     perfTrackWrite('products/updateProduct', 1);
 
     const basePrev = capturedOldProd || findProductInLocalCaches(id);
-    if (basePrev) {
-      upsertProductInCaches(normalizeProduct(id, { ...basePrev, ...sanitizedData }));
+    const mergedAfterUpdate = basePrev ? normalizeProduct(id, { ...basePrev, ...sanitizedData }) : null;
+    if (mergedAfterUpdate) {
+      upsertProductInCaches(mergedAfterUpdate);
     }
     if (payload.variants !== undefined || payload.totalStock !== undefined) {
       invalidateProductStockHistoryCache(id);
@@ -2391,6 +2394,11 @@ export async function updateProduct(id: string, updatedFields: Partial<Product>)
     // Auto Push Product-Only update to Sky Reseller App if Enabled
     const updatedObj = { id, ...payload } as Product;
     pushProductToReseller(updatedObj, 'update').catch(e => console.warn('Auto reseller sync failed:', e));
+    if (basePrev && mergedAfterUpdate) {
+      maybeSchedulePublicCatalogRebuildOnProductChange(basePrev, mergedAfterUpdate, 'updateProduct');
+    } else if (mergedAfterUpdate) {
+      maybeSchedulePublicCatalogRebuildOnProductChange(null, mergedAfterUpdate, 'updateProduct');
+    }
   } catch (error) {
     if (isDuplicateProductKeyError(error)) {
       throw error;
@@ -2465,6 +2473,7 @@ export async function executeStockOperationTransaction(
   }
 
   const prodRef = doc(db, 'products', productId);
+  let capturedOldStockProduct: Product | null = null;
   let capturedUpdatedProduct: Product | null = null;
   let capturedStockLog: StockLog | null = null;
   let capturedBeforeQty = 0;
@@ -2474,6 +2483,7 @@ export async function executeStockOperationTransaction(
   try {
     await runWithNonBlockingStaffCatalogMirror('stockOperation', (includeMirror) =>
       runTransaction(db, async (txn) => {
+        capturedOldStockProduct = null;
         capturedUpdatedProduct = null;
         capturedStockLog = null;
         capturedBeforeQty = 0;
@@ -2623,6 +2633,7 @@ export async function executeStockOperationTransaction(
           nowTs
         );
 
+        capturedOldStockProduct = liveProd;
         capturedUpdatedProduct = mergedNewProd;
         capturedStockLog = { id: logRef.id, ...(sanitizedLog as any) } as StockLog;
         capturedBeforeQty = currentStock;
@@ -2642,6 +2653,11 @@ export async function executeStockOperationTransaction(
 
     pushProductToReseller(normalizedProd, 'update').catch((e) =>
       console.warn('Auto reseller sync failed:', e)
+    );
+    maybeSchedulePublicCatalogRebuildOnProductChange(
+      capturedOldStockProduct,
+      normalizedProd,
+      'stockOperation'
     );
 
     return {
@@ -2692,7 +2708,9 @@ export async function archiveProduct(id: string): Promise<void> {
 
     const basePrev = capturedOldProd || findProductInLocalCaches(id);
     if (basePrev) {
-      upsertProductInCaches(normalizeProduct(id, { ...basePrev, archived: true }));
+      const archivedProd = normalizeProduct(id, { ...basePrev, archived: true });
+      upsertProductInCaches(archivedProd);
+      maybeSchedulePublicCatalogRebuildOnProductChange(basePrev, archivedProd, 'archiveProduct');
     }
   } catch (error) {
     console.error(`[db.ts] archiveProduct failed for id: ${id}:`, error);
@@ -2703,12 +2721,15 @@ export async function archiveProduct(id: string): Promise<void> {
 export async function deleteProduct(id: string): Promise<void> {
   const docRef = doc(db, 'products', id);
   try {
+    let capturedDeletedProd: Product | null = null;
     await runTransaction(db, async (txn) => {
+      capturedDeletedProd = null;
       const [oldSnap, prevInvSummary] = await Promise.all([
         txn.get(docRef),
         readDashboardInventoryInTxn(txn),
       ]);
       const oldProd = oldSnap.exists() ? ({ id, ...(oldSnap.data() as Product) } as Product) : null;
+      capturedDeletedProd = oldProd;
       const ownedEntries = oldProd
         ? (() => {
             const c = collectProductUniqueKeys(oldProd);
@@ -2742,6 +2763,9 @@ export async function deleteProduct(id: string): Promise<void> {
       }
     });
     removeProductFromCaches(id);
+    if (capturedDeletedProd) {
+      maybeSchedulePublicCatalogRebuildOnProductChange(capturedDeletedProd, null, 'deleteProduct');
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, 'products/' + id);
   }
@@ -4300,10 +4324,12 @@ export async function updateOrderAndHandleStock(
   try {
     const orderDocRef = doc(db, 'orders', orderId);
     const updatedOrderProductsForCache: Product[] = [];
+    const updatedOrderPublicChanges: ProductChangePair[] = [];
     
     await runWithNonBlockingStaffCatalogMirror('updateOrderAndHandleStock', (includeMirror) =>
       runTransaction(db, async (transaction) => {
         updatedOrderProductsForCache.length = 0;
+        updatedOrderPublicChanges.length = 0;
         const newStatus = updatedOrder.status;
       const isStockDeducted = (status: OrderStatus) => ['Confirmed', 'Packed', 'Shipped', 'Delivered'].includes(status);
       
@@ -4539,6 +4565,7 @@ export async function updateOrderAndHandleStock(
             updateStaffCatalogStockInTxn(transaction, chg.productId, chg.newProduct, nowFin);
           }
           updatedOrderProductsForCache.push(normalizeProduct(chg.productId, chg.newProduct));
+          updatedOrderPublicChanges.push(chg);
         }
       });
       
@@ -4746,6 +4773,13 @@ export async function updateOrderAndHandleStock(
       upsertProductInCaches(p);
       invalidateProductStockHistoryCache(p.id);
     });
+    updatedOrderPublicChanges.forEach((chg) => {
+      maybeSchedulePublicCatalogRebuildOnProductChange(
+        chg.oldProduct,
+        chg.newProduct,
+        'updateOrderAndHandleStock'
+      );
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, 'orders/' + orderId);
   }
@@ -4762,10 +4796,12 @@ export async function updateOrderFullDetails(
     const orderDocRef = doc(db, 'orders', orderId);
     let resultOrder: Order | null = null;
     const editedOrderProductsForCache: Product[] = [];
+    const editedOrderPublicChanges: ProductChangePair[] = [];
 
     await runWithNonBlockingStaffCatalogMirror('updateOrderFullDetails', (includeMirror) =>
       runTransaction(db, async (transaction) => {
         editedOrderProductsForCache.length = 0;
+        editedOrderPublicChanges.length = 0;
         resultOrder = null;
         const orderSnap = await transaction.get(orderDocRef);
       if (!orderSnap.exists()) {
@@ -4896,11 +4932,13 @@ export async function updateOrderFullDetails(
           editedOrderProductsForCache.push(normalizeProduct(pid, nextProd));
           const origSnap = productSnaps.get(pid);
           if (origSnap && origSnap.exists()) {
-            dashInvChanges.push({
+            const changePair: ProductChangePair = {
               productId: pid,
               oldProduct: { id: pid, ...(origSnap.data() as Product) },
               newProduct: nextProd,
-            });
+            };
+            dashInvChanges.push(changePair);
+            editedOrderPublicChanges.push(changePair);
           }
         });
         if (dashInvSummary && dashInvChanges.length > 0) {
@@ -4963,6 +5001,13 @@ export async function updateOrderFullDetails(
     editedOrderProductsForCache.forEach((p) => {
       upsertProductInCaches(p);
       invalidateProductStockHistoryCache(p.id);
+    });
+    editedOrderPublicChanges.forEach((chg) => {
+      maybeSchedulePublicCatalogRebuildOnProductChange(
+        chg.oldProduct,
+        chg.newProduct,
+        'updateOrderFullDetails'
+      );
     });
 
     return resultOrder!;

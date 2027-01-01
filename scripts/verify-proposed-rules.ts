@@ -90,9 +90,17 @@ function run() {
   console.log('4) Checking no overly permissive allow: if true in PROPOSED_firestore.rules...');
   const allowTrueLines = fsRules
     .split('\n')
-    .filter((line) => /allow\s+[\w,\s]+:\s*if\s+true\b/.test(line));
-  assert.equal(allowTrueLines.length, 0, `Unexpected allow: if true in PROPOSED_firestore.rules: ${allowTrueLines.join('; ')}`);
-  console.log('   PASS: Zero unconditional allow: if true in PROPOSED_firestore.rules.');
+    .map((line, idx) => ({ line: line.trim(), num: idx + 1 }))
+    .filter(({ line }) => /allow\s+[\w,\s]+:\s*if\s+true\b/.test(line));
+  const allowedPublicLines = new Set([
+    'allow get, list: if true;',
+    'allow get: if true;',
+  ]);
+  assert.equal(allowTrueLines.length, 2, `Expected exactly 2 public-read allow: if true lines (public_catalog + web_config/settings), got ${allowTrueLines.length}: ${allowTrueLines.map((x) => `${x.num}:${x.line}`).join('; ')}`);
+  for (const entry of allowTrueLines) {
+    assert.ok(allowedPublicLines.has(entry.line), `Unexpected allow: if true at line ${entry.num}: ${entry.line}`);
+  }
+  console.log('   PASS: Only public_catalog (get, list) and web_config/settings (get) allow unauthenticated read.');
 
   console.log('5) Checking PROPOSED_storage.rules role gates & owner fallback...');
   assert.ok(stRules.includes('request.auth.token.email_verified == true'), 'Storage owner check must require email_verified == true');
@@ -479,7 +487,7 @@ function run() {
   assert.deepEqual(strayBlocks, [], `match/function blocks found outside /databases/{database}/documents: ${strayBlocks.join('; ')}`);
   assert.deepEqual(col0Banners, [], `Column-0 section banner comments found (must be indented inside documents): ${col0Banners.join('; ')}`);
 
-  for (const requiredCol of ['users', 'products', 'staff_catalog', 'staff_config', 'staff_orders', 'staff_stats', 'feature_requests']) {
+  for (const requiredCol of ['users', 'products', 'staff_catalog', 'staff_config', 'staff_orders', 'staff_stats', 'feature_requests', 'public_catalog', 'web_config', 'web_orders']) {
     const colLine = topLevelMatches.get(requiredCol);
     assert.ok(
       colLine !== undefined && colLine > docsOpenLine && colLine < docsCloseLine,
