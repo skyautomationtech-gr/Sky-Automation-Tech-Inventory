@@ -1932,22 +1932,36 @@ export default function ProductManagement({
             </h1>
           </div>
 
-          {/* Right: Refresh, Table/Grid Toggle, "আরও ▾" Menu, "+ Add Product" (equal 38px height, wraps cleanly on phone) */}
+          {/* Right: Refresh, Table/Grid Toggle (fin-tab-group), "+ Add Product", "আরও ▾" Menu (equal 38px height, wraps cleanly on phone) */}
           <div className="flex flex-wrap items-center gap-2">
-          {/* Primary Control 1: Table / Grid Toggle (Persisted in localStorage) */}
+          {/* Refresh Button (respects existing refreshQueueWithState cache/guard) */}
+          <button
+            type="button"
+            onClick={() => void refreshQueueWithState()}
+            disabled={pageLoading || pendingLoading}
+            aria-label="পুনরায় লোড করুন"
+            title="পুনরায় লোড করুন"
+            className="sm-btn-press h-[38px] px-3 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] text-xs font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500"
+          >
+            <RefreshCw
+              size={14}
+              className={pageLoading || pendingLoading ? 'animate-spin fin-text-gold' : ''}
+            />
+            <span>রিফ্রেশ</span>
+          </button>
+
+          {/* Primary Control 1: Table / Grid Toggle (Persisted in localStorage, reuses fin-tab-group) */}
           <div
             role="group"
             aria-label="ভিউ মোড পরিবর্তন"
-            className="inline-flex items-center bg-[var(--color-surface-muted)] p-1 rounded-xl border border-[var(--color-border-primary)] h-[38px] shrink-0"
+            className="fin-tab-group inline-flex items-center gap-0.5 p-1 rounded-xl h-[38px] shrink-0"
           >
             <button
               type="button"
               onClick={() => handleChangeViewMode('table')}
               aria-pressed={viewMode === 'table'}
-              className={`h-[28px] px-3 text-xs font-bold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                viewMode === 'table'
-                  ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-xs'
-                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+              className={`sm-btn-press h-[28px] px-3 text-xs font-semibold rounded-lg cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                viewMode === 'table' ? 'fin-tab-btn-active' : 'fin-tab-btn'
               }`}
               title="Table View"
             >
@@ -1958,10 +1972,8 @@ export default function ProductManagement({
               type="button"
               onClick={() => handleChangeViewMode('grid')}
               aria-pressed={viewMode === 'grid'}
-              className={`h-[28px] px-3 text-xs font-bold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                viewMode === 'grid'
-                  ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-xs'
-                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+              className={`sm-btn-press h-[28px] px-3 text-xs font-semibold rounded-lg cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                viewMode === 'grid' ? 'fin-tab-btn-active' : 'fin-tab-btn'
               }`}
               title="Grid View"
             >
@@ -1969,6 +1981,16 @@ export default function ProductManagement({
               <span>Grid</span>
             </button>
           </div>
+
+          {/* Primary Control 2: + Add Product (Gold) */}
+          <button
+            type="button"
+            onClick={openAddDrawer}
+            className="sm-btn-press h-[38px] px-4 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold text-xs rounded-xl cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors shadow-xs"
+          >
+            <Plus size={15} />
+            <span>Add Product</span>
+          </button>
 
           {/* Secondary Actions Grouped inside "আরও ▾" Dropdown */}
           <div className="relative shrink-0" ref={exportDropdownRef}>
@@ -2164,31 +2186,6 @@ export default function ProductManagement({
             )}
           </div>
 
-          {/* Refresh Button (respects existing refreshQueueWithState cache/guard) */}
-          <button
-            type="button"
-            onClick={() => void refreshQueueWithState()}
-            disabled={pageLoading || pendingLoading}
-            aria-label="পুনরায় লোড করুন"
-            title="পুনরায় লোড করুন"
-            className="sm-btn-press h-[38px] px-3 rounded-xl border border-[var(--color-border-primary)] bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card-hover)] text-xs font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500"
-          >
-            <RefreshCw
-              size={14}
-              className={pageLoading || pendingLoading ? 'animate-spin fin-text-gold' : ''}
-            />
-            <span className="hidden sm:inline">রিফ্রেশ</span>
-          </button>
-
-          {/* Primary Control 2: + Add Product (Gold) */}
-          <button
-            type="button"
-            onClick={openAddDrawer}
-            className="sm-btn-press h-[38px] px-4 bg-gold-500 hover:bg-[var(--color-app-gold-hover)] text-dark-bg font-bold text-xs rounded-xl cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors shadow-xs"
-          >
-            <Plus size={15} />
-            <span>Add Product</span>
-          </button>
           </div>
         </header>
       )}

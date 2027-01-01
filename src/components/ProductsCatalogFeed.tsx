@@ -212,15 +212,12 @@ export const ProductsCatalogFeed: React.FC<ProductsCatalogFeedProps> = ({
                 key={product.id}
                 style={{ '--sm-delay': `${Math.min(idx * 18, 160)}ms` } as React.CSSProperties}
                 onClick={() => onViewOverview(product)}
-                className={`sm-glass-card fin-card-hover sm-stagger-item rounded-2xl overflow-hidden flex flex-col justify-between cursor-pointer ${
+                className={`sm-glass-card fin-card-hover sm-stagger-item rounded-2xl overflow-hidden flex flex-col justify-between cursor-pointer border-l-[3px] ${stockVis.leftBorderClass} ${
                   selectedProductId === product.id
                     ? 'border-gold-500 ring-1 ring-gold-500/50'
                     : ''
                 }`}
               >
-                {/* Thin Top Colored Rail matching stock tone */}
-                <div aria-hidden="true" className={`h-1 w-full ${stockVis.railClass}`} />
-
                 <div className="p-2.5 sm:p-3 flex flex-col flex-1 justify-between gap-2.5">
                   <div>
                     {/* 4:3 Image Container */}

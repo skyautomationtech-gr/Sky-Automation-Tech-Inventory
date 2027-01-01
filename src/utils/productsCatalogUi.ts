@@ -22,6 +22,7 @@ export type ProductStockTone = 'instock' | 'lowstock' | 'out' | 'pending';
 export interface ProductStockVisual {
   tone: ProductStockTone;
   railClass: string;
+  leftBorderClass: string;
   chipClass: string;
   chipLabel: string;
   availQty: number;
@@ -52,6 +53,7 @@ export function getProductStockVisual(product: Partial<Product>): ProductStockVi
     return {
       tone: 'pending',
       railClass: 'bg-slate-400',
+      leftBorderClass: 'border-l-slate-400',
       chipClass:
         'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border-[var(--color-border-primary)]',
       chipLabel: product.deletionStatus === 'pending_approval' ? 'Deletion Pending' : chipLabel,
@@ -66,6 +68,7 @@ export function getProductStockVisual(product: Partial<Product>): ProductStockVi
     return {
       tone: 'out',
       railClass: 'bg-rose-400',
+      leftBorderClass: 'border-l-rose-400',
       chipClass:
         'bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]',
       chipLabel,
@@ -80,6 +83,7 @@ export function getProductStockVisual(product: Partial<Product>): ProductStockVi
     return {
       tone: 'lowstock',
       railClass: 'bg-amber-400',
+      leftBorderClass: 'border-l-amber-400',
       chipClass:
         'bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border-[var(--color-warning-border)]',
       chipLabel,
@@ -93,6 +97,7 @@ export function getProductStockVisual(product: Partial<Product>): ProductStockVi
   return {
     tone: 'instock',
     railClass: 'bg-emerald-400',
+    leftBorderClass: 'border-l-emerald-400',
     chipClass:
       'bg-[var(--color-success-bg)] text-[var(--color-success-text)] border-[var(--color-success-border)]',
     chipLabel,
