@@ -73,7 +73,7 @@ import {
 import { hasPermission } from '../preOrders/constants';
 import { auth, db } from '../firebase/config';
 import { DATA_REFRESHED_EVENT } from '../firebase/dataEpoch';
-import { formatDhakaTimeHHmm } from '../utils/dhakaDate';
+import { formatDhakaTimeHHmm, getDhakaIsoDate } from '../utils/dhakaDate';
 import {
   formatBrandBadgeMeta,
   getSellingSubBrands,
@@ -99,6 +99,17 @@ interface DashboardViewProps {
   pendingProductsBadgeCount?: number;
   pendingUsersCount?: number | null;
 }
+
+const staleAutoRefreshAttemptedKeys = new Set<string>();
+const STALE_AUTO_REFRESH_DELAY_MS = 4000;
+const DASHBOARD_BREAKER_COLLECTIONS = new Set([
+  'dashboard_summary',
+  'preOrderStats',
+  'fin_summary',
+  'fin_accounts',
+  'suppliers',
+  'fin_settings',
+]);
 
 interface SectionHeadingProps {
   title: string;
@@ -534,6 +545,77 @@ export default function DashboardView({
     ]
   );
 
+  // Silently auto-refresh stale (>24h) summary docs once per session per Dhaka day
+  // (replaces the manual "Refresh এখনই" banner without creating read loops or tripping the breaker).
+  useEffect(() => {
+    if (!metrics.isStaleOver24h || loadingData || refreshingDashboard) return;
+    const currentUser = userRef.current;
+    if (!auth?.currentUser || !currentUser?.id) return;
+
+    const todayKey = getDhakaIsoDate();
+    const guardKey = `sat_dashboard_stale_auto_refresh_${currentUser.id}_${todayKey}`;
+    if (staleAutoRefreshAttemptedKeys.has(guardKey)) return;
+    try {
+      if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(guardKey) === '1') {
+        staleAutoRefreshAttemptedKeys.add(guardKey);
+        return;
+      }
+    } catch {}
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (cancelled || refreshInFlightRef.current) return;
+      const latestUser = userRef.current;
+      if (!auth?.currentUser || !latestUser?.id) return;
+      const hasOpenDashboardBreaker = getCircuitBreakerTrips().some((t) =>
+        DASHBOARD_BREAKER_COLLECTIONS.has(t.collection)
+      );
+      if (hasOpenDashboardBreaker) return;
+
+      staleAutoRefreshAttemptedKeys.add(guardKey);
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem(guardKey, '1');
+        }
+      } catch {}
+
+      refreshInFlightRef.current = true;
+      void loadDashboardOverviewData({
+        user: latestUser,
+        rolePermissions: rolePermissionsRef.current,
+        forceRefresh: true,
+      })
+        .then((bundle) => {
+          if (cancelled) return;
+          setInvSummary(bundle.invSummary);
+          setSalesOverview(bundle.salesOverview);
+          setPreOrderStats(bundle.preOrderStats);
+          setFinGlobal(bundle.finGlobal);
+          setFinGlobalError(bundle.finGlobalError);
+          setFinDailyToday(bundle.finDailyToday);
+          setFinDailyLoaded(bundle.finDailyLoaded);
+          setFinDailyError(bundle.finDailyError);
+          setFinAccounts(bundle.finAccounts);
+          setFinAccountsLoaded(bundle.finAccountsLoaded);
+          setFinAccountsError(bundle.finAccountsError);
+          setSuppliersSummary(bundle.suppliersSummary);
+          setSuppliersSummaryLoaded(bundle.suppliersSummaryLoaded);
+          setSuppliersSummaryError(bundle.suppliersSummaryError);
+          setNumberFormat(bundle.numberFormat);
+          setLastUpdatedMs(Date.now());
+        })
+        .catch(() => null)
+        .finally(() => {
+          refreshInFlightRef.current = false;
+        });
+    }, STALE_AUTO_REFRESH_DELAY_MS);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [metrics.isStaleOver24h, loadingData, refreshingDashboard, user?.id]);
+
   // Always render HH:mm in English digits next to English "Updated" in font-mono
   // (Bengali '৪' in 11px JetBrains Mono fallback visually resembles ASCII '8', making 14:44 look like 14:88).
   const updatedTimeLabel = useMemo(() => {
@@ -757,23 +839,6 @@ export default function DashboardView({
             className="sm-btn-press px-3 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-dark-bg font-bold cursor-pointer shrink-0"
           >
             Retry
-          </button>
-        </div>
-      )}
-
-      {/* Staleness >24h Warning */}
-      {metrics.isStaleOver24h && (
-        <div className="bg-[var(--color-warning-bg)] backdrop-blur-md border border-[var(--color-warning-border)] rounded-2xl px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--color-warning-text)]">
-          <div className="flex items-center gap-2 font-medium">
-            <AlertTriangle size={14} className="shrink-0" />
-            <span>সামারি তথ্য ২৪ ঘণ্টার বেশি পুরোনো — হালনাগাদ করতে Refresh ক্লিক করো।</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => void handleRefreshSummaryDocs()}
-            className="text-xs font-bold underline cursor-pointer shrink-0"
-          >
-            Refresh এখনই
           </button>
         </div>
       )}
