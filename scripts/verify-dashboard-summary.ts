@@ -29,7 +29,12 @@ import {
   DASHBOARD_LOW_STOCK_LIST_MAX,
   DASHBOARD_REBUILD_ORDERS_LIMIT,
   DASHBOARD_REBUILD_PRODUCTS_LIMIT,
+  DASHBOARD_SELF_HEAL_CALL_GAP_MS,
+  DASHBOARD_SELF_HEAL_LOOKBACK_DAYS,
+  DASHBOARD_SELF_HEAL_LOOKBACK_MONTHS,
+  DASHBOARD_SELF_HEAL_QUERY_CHUNK,
   DASHBOARD_SELF_HEAL_READ_CAP,
+  DASHBOARD_SELF_HEAL_START_DELAY_MS,
   aggregateSalesFromDailyDocs,
   applyOrderSalesDelta,
   applyProductInventoryDeltas,
@@ -543,6 +548,8 @@ async function runTests() {
   assert.equal(dashSrc.includes('showRebuildModal'), false, 'DashboardView must remove rebuild modal UI');
   assert.equal(dashSrc.includes('কিছু সামারি ডকুমেন্ট অনুপস্থিত'), false, 'DashboardView must remove missing-summary yellow banner');
   assert.ok(dashSrc.includes('autoHealMissingPastSalesSummaries'), 'DashboardView must trigger bounded background self-heal');
+  assert.ok(dashSrc.includes('DASHBOARD_SELF_HEAL_START_DELAY_MS'), 'DashboardView must delay self-heal until after primary load');
+  assert.ok(dashSrc.includes('clearTimeout(selfHealTimer)'), 'DashboardView must cancel pending self-heal timer on unmount');
   assert.ok(dashSrc.includes('subscribeDashboardInventorySummary'), 'DashboardView must use single-doc listener helper');
   assert.ok(dashSrc.includes('loadDashboardOverviewData'), 'DashboardView must use budgeted overview loader');
   assert.ok(dashSrc.includes('Updated {updatedTimeLabel}'), 'DashboardView must show Updated hh:mm');
@@ -630,11 +637,18 @@ async function runTests() {
   assert.equal(txnStore.get(`dashboard_summary/${getDashboardSalesMonthlyDocId(newMonth)}`).brands.sat.salesTotal, 2500, 'Cancel decreases monthly sales');
 
   // ------------------------------------------------------------------
-  // Test 8: Bounded background self-heal (roles, dedup, selective write, read cap)
+  // Test 8: Bounded background self-heal (max 9 IDs / 2 chunks, gap, dedup on error, breaker-open skip)
   // ------------------------------------------------------------------
+  assert.equal(DASHBOARD_SELF_HEAL_LOOKBACK_DAYS, 7, 'Self-heal lookback days must be 7');
+  assert.equal(DASHBOARD_SELF_HEAL_LOOKBACK_MONTHS, 2, 'Self-heal lookback months must be 2 (current + previous)');
+  assert.equal(DASHBOARD_SELF_HEAL_QUERY_CHUNK, 7, 'Self-heal chunk size must be 7');
+  assert.ok(DASHBOARD_SELF_HEAL_CALL_GAP_MS >= 1500, 'Self-heal gap must be >= 1500ms');
+  assert.equal(DASHBOARD_SELF_HEAL_START_DELAY_MS, 8000, 'Self-heal start delay must be 8000ms');
+
   const healNowMs = getDhakaDayStartMs('2027-01-10') + 10 * 60 * 60 * 1000;
   const missingPastIso = getDhakaDateNDaysAgoIso(3, healNowMs); // 2027-01-07
   const emptyPastIso = getDhakaDateNDaysAgoIso(2, healNowMs); // 2027-01-08
+  const currentMonth = '2027-01';
   const missingPastMonth = shiftDhakaYearMonth('2027-01', -1); // 2026-12
   const healStore = new Map<string, any>();
   let healOrders: Order[] = [
@@ -656,6 +670,14 @@ async function runTests() {
     }),
   ];
   let healQueryReads = 0;
+  let healSummaryQueries = 0;
+  let healRequestedIds: string[] = [];
+  let healBreakerOpen = false;
+  let healThrowError: Error | null = null;
+  const sleepCallsMs: number[] = [];
+  const spySleep = async (ms: number) => {
+    sleepCallsMs.push(ms);
+  };
 
   setDashboardSummaryAdapter({
     getCurrentUid: () => 'uid-admin',
@@ -667,12 +689,18 @@ async function runTests() {
     orderBy: (field: string, dir?: string) => ({ type: 'orderBy', field, dir }),
     limit: (n: number) => ({ type: 'limit', n }),
     query: (colRef: any, ...constraints: any[]) => ({ col: colRef.col, constraints }),
+    isCircuitBreakerOpen: () => healBreakerOpen,
     getDocs: async (q: any) => {
       healQueryReads += 1;
+      if (healThrowError) {
+        throw healThrowError;
+      }
       if (q.col === 'dashboard_summary') {
+        healSummaryQueries += 1;
         const inConstraint = (q.constraints || []).find((c: any) => c.type === 'where' && c.field === '__name__' && c.op === 'in');
         const ids: string[] = inConstraint ? inConstraint.val : [];
         assert.ok(ids.length <= 7, 'Self-heal dashboard_summary chunk must be <= 7');
+        healRequestedIds.push(...ids);
         const docs = ids
           .map((id) => ({ id, val: healStore.get(`dashboard_summary/${id}`) }))
           .filter((entry) => entry.val !== undefined)
@@ -700,35 +728,114 @@ async function runTests() {
 
   resetSelfHealSessionCache();
   // Non-admin must be skipped with 0 reads
-  const staffRes = await autoHealMissingPastSalesSummaries({ isAdminOrSuperAdmin: false, nowMs: healNowMs });
+  const staffRes = await autoHealMissingPastSalesSummaries({
+    isAdminOrSuperAdmin: false,
+    nowMs: healNowMs,
+    sleep: spySleep,
+  });
   assert.equal(staffRes.skipped, true);
   assert.equal(staffRes.reason, 'not_admin');
   assert.equal(healQueryReads, 0, 'Non-admin must trigger 0 self-heal reads');
 
-  // Admin heals missing past day & past month with activity, does NOT write empty day
+  // Default lookback checks exactly 7 past days + current & previous month = 9 IDs in 2 chunks (<= 2 calls), with >=1.5s gap
+  healSummaryQueries = 0;
+  healRequestedIds = [];
+  sleepCallsMs.length = 0;
   const healRes1 = await autoHealMissingPastSalesSummaries({
     isAdminOrSuperAdmin: true,
     nowMs: healNowMs,
-    lookbackDays: 5,
-    lookbackMonths: 2,
+    sleep: spySleep,
   });
   assert.equal(healRes1.skipped, false);
+  assert.equal(healRequestedIds.length, 9, 'Default self-heal must check exactly 9 IDs (7 past days + 2 months)');
+  assert.ok(healSummaryQueries <= 2, `Self-heal dashboard_summary queries (${healSummaryQueries}) must be <= 2`);
+  assert.equal(healSummaryQueries, 2, '9 IDs chunked by 7 must issue 2 dashboard_summary getDocs calls');
+  assert.ok(
+    healRequestedIds.includes(getDashboardSalesMonthlyDocId(currentMonth)) &&
+      healRequestedIds.includes(getDashboardSalesMonthlyDocId(missingPastMonth)),
+    'Default self-heal must check current and previous month'
+  );
+  assert.equal(
+    healRequestedIds.includes(getDashboardSalesDailyDocId('2027-01-10')),
+    false,
+    'Default self-heal must exclude today from daily lookback'
+  );
+  assert.ok(sleepCallsMs.length >= 2, 'Self-heal must wait between chunk 1->2 and chunk 2->orders');
+  assert.ok(sleepCallsMs.every((ms) => ms >= 1500), 'Every inter-call gap must be >= 1500ms');
   assert.deepEqual(healRes1.healedDaily, [missingPastIso]);
-  assert.deepEqual(healRes1.healedMonthly, [missingPastMonth]);
+  assert.deepEqual(healRes1.healedMonthly, [missingPastMonth, currentMonth]);
   assert.equal(healStore.has(`dashboard_summary/${getDashboardSalesDailyDocId(emptyPastIso)}`), false, 'Empty past day must not be written');
   assert.equal(healStore.get(`dashboard_summary/${getDashboardSalesDailyDocId(missingPastIso)}`).brands.gz.salesTotal, 900);
   assert.equal(healStore.get(`dashboard_summary/${getDashboardSalesMonthlyDocId(missingPastMonth)}`).brands.rtx.salesTotal, 2200);
+  assert.equal(healStore.get(`dashboard_summary/${getDashboardSalesMonthlyDocId(currentMonth)}`).brands.gz.salesTotal, 900);
 
   // Second call in same session makes 0 reads (dedup)
   const readsAfterFirst = healQueryReads;
   const healRes2 = await autoHealMissingPastSalesSummaries({
     isAdminOrSuperAdmin: true,
     nowMs: healNowMs,
-    lookbackDays: 5,
-    lookbackMonths: 2,
+    sleep: spySleep,
   });
   assert.equal(healRes2.skipped, true);
   assert.equal(healQueryReads, readsAfterFirst, 'Second self-heal call in same session must perform 0 queries');
+
+  // Error during query still marks attempted so second call in same session performs 0 queries (no retry loop, never throws)
+  resetSelfHealSessionCache();
+  healQueryReads = 0;
+  healThrowError = new Error('Simulated Firestore failure');
+  const errRes1 = await autoHealMissingPastSalesSummaries({
+    isAdminOrSuperAdmin: true,
+    nowMs: healNowMs,
+    sleep: spySleep,
+  });
+  assert.equal(errRes1.skipped, true);
+  assert.equal(errRes1.reason, 'error');
+  assert.equal(healQueryReads, 1, 'Error on first chunk must stop immediately');
+  healThrowError = null;
+  const errRes2 = await autoHealMissingPastSalesSummaries({
+    isAdminOrSuperAdmin: true,
+    nowMs: healNowMs,
+    sleep: spySleep,
+  });
+  assert.equal(errRes2.skipped, true);
+  assert.equal(errRes2.reason, 'nothing_missing');
+  assert.equal(healQueryReads, 1, 'After error, second call in same session must perform 0 queries');
+
+  // Simulated circuit breaker error stops silently with reason='breaker_open' and still marks attempted
+  resetSelfHealSessionCache();
+  healQueryReads = 0;
+  const cbErr = new Error('breaker tripped');
+  cbErr.name = 'FirestoreCircuitBreakerError';
+  healThrowError = cbErr;
+  const cbErrRes1 = await autoHealMissingPastSalesSummaries({
+    isAdminOrSuperAdmin: true,
+    nowMs: healNowMs,
+    sleep: spySleep,
+  });
+  assert.equal(cbErrRes1.skipped, true);
+  assert.equal(cbErrRes1.reason, 'breaker_open');
+  healThrowError = null;
+  const cbErrRes2 = await autoHealMissingPastSalesSummaries({
+    isAdminOrSuperAdmin: true,
+    nowMs: healNowMs,
+    sleep: spySleep,
+  });
+  assert.equal(cbErrRes2.skipped, true);
+  assert.equal(healQueryReads, 1, 'After breaker error, second call must perform 0 queries');
+
+  // Pre-existing open circuit breaker skips immediately with 0 reads and does not trip further
+  resetSelfHealSessionCache();
+  healQueryReads = 0;
+  healBreakerOpen = true;
+  const openRes = await autoHealMissingPastSalesSummaries({
+    isAdminOrSuperAdmin: true,
+    nowMs: healNowMs,
+    sleep: spySleep,
+  });
+  assert.equal(openRes.skipped, true);
+  assert.equal(openRes.reason, 'breaker_open');
+  assert.equal(healQueryReads, 0, 'When breaker is already open, self-heal must perform 0 queries');
+  healBreakerOpen = false;
 
   // Read cap exceeded aborts safely without writing partial docs
   resetSelfHealSessionCache();
@@ -745,6 +852,7 @@ async function runTests() {
     lookbackDays: 5,
     lookbackMonths: 1,
     readCap: DASHBOARD_SELF_HEAL_READ_CAP,
+    sleep: spySleep,
   });
   assert.equal(capRes.skipped, true);
   assert.equal(capRes.reason, 'read_cap_exceeded');
@@ -771,7 +879,7 @@ async function runTests() {
   console.log(`- Super Admin ALL: inventory=৳${mountedInv!.totalValuation} / ${mountedInv!.totalUnits} units / ${mountedInv!.lowStockCount} low-stock | today sales=৳${saAll.todaySales} (GZ ৳${saAll.todayBrandSplit.GZ} + RTX ৳${saAll.todayBrandSplit.RTX})`);
   console.log(`- GadgetZu Admin: inventory=৳${mountedInv!.totalValuation} (parent read-only) | today sales=৳${gzAdmin.todaySales} (gz only, 7d=৳${gzAdmin.windowSalesTotal})`);
   console.log(`- Rebuild limits: products=${DASHBOARD_REBUILD_PRODUCTS_LIMIT}, orders=${DASHBOARD_REBUILD_ORDERS_LIMIT}`);
-  console.log(`- Self-heal: cap=${DASHBOARD_SELF_HEAL_READ_CAP}, dedup=ok, non-admin skipped, cap-overflow safe`);
+  console.log(`- Self-heal: 7d+2m (9 IDs, <=2 getDocs), gap=${DASHBOARD_SELF_HEAL_CALL_GAP_MS}ms, delay=${DASHBOARD_SELF_HEAL_START_DELAY_MS}ms, cap=${DASHBOARD_SELF_HEAL_READ_CAP}, dedup-on-error=ok, breaker-open-safe=ok`);
   console.log('- Time formatter: all 1440 minutes valid, 14:08 & 14:44 rendered unambiguously in EN digits');
 }
 

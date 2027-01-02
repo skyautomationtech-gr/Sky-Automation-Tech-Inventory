@@ -52,6 +52,7 @@ import type {
 } from '../types';
 import { type InventoryDashboardSummary } from '../firebase/db';
 import {
+  DASHBOARD_SELF_HEAL_START_DELAY_MS,
   autoHealMissingPastSalesSummaries,
   getCachedDashboardInventorySummary,
   isDashboardInventoryCacheFresh,
@@ -199,6 +200,7 @@ export default function DashboardView({
       return;
     }
     let cancelled = false;
+    let selfHealTimer: ReturnType<typeof setTimeout> | null = null;
     setDashboardError(null);
 
     const invFresh = isDashboardInventoryCacheFresh();
@@ -263,7 +265,12 @@ export default function DashboardView({
           setLastUpdatedMs((prev) => Math.max(prev, latestTs));
         }
         if (isAdminOrSuperAdmin) {
-          void autoHealMissingPastSalesSummaries({ isAdminOrSuperAdmin: true });
+          if (selfHealTimer) clearTimeout(selfHealTimer);
+          selfHealTimer = setTimeout(() => {
+            selfHealTimer = null;
+            if (cancelled) return;
+            void autoHealMissingPastSalesSummaries({ isAdminOrSuperAdmin: true }).catch(() => {});
+          }, DASHBOARD_SELF_HEAL_START_DELAY_MS);
         }
       })
       .catch((err: any) => {
@@ -280,6 +287,10 @@ export default function DashboardView({
 
     return () => {
       cancelled = true;
+      if (selfHealTimer) {
+        clearTimeout(selfHealTimer);
+        selfHealTimer = null;
+      }
       unsubscribeInventory();
     };
   }, [user?.id, user?.role, isAdminOrSuperAdmin, canViewFinance, canViewPreOrders, showToast]);
