@@ -23,7 +23,8 @@ const livePath = path.resolve('firestore.rules');
 const proposedRules = fs.readFileSync(proposedPath, 'utf8');
 const liveRules = fs.existsSync(livePath) ? fs.readFileSync(livePath, 'utf8') : '';
 
-const WEB_BOT_UID = WEB_BOT_UID_PLACEHOLDER;
+const WEB_BOT_UID = 'RKFDMcmFzPTCZTmVAxU0m1NpeTs2';
+const WRONG_BOT_UID = 'WrongBotUid123456789012345678';
 const BD_PHONE_RE = /^01[3-9][0-9]{8}$/;
 const HTTPS_URL_RE = /^https:\/\/.*/;
 const SERVER_TIME = Symbol('request.time');
@@ -33,6 +34,7 @@ type MockRole =
   | 'customer'
   | 'staff'
   | 'bot_ok'
+  | 'bot_wrong_uid'
   | 'bot_google'
   | 'bot_email_only_wrong_uid'
   | 'admin'
@@ -57,6 +59,8 @@ function makeAuth(role: MockRole): MockAuth | null {
       return { uid: 'staff_1', token: { email: 'staff@skyautomationtech.com', firebase: { sign_in_provider: 'password' } }, role };
     case 'bot_ok':
       return { uid: WEB_BOT_UID, token: { email: 'bot@example.com', firebase: { sign_in_provider: 'password' } }, role };
+    case 'bot_wrong_uid':
+      return { uid: WRONG_BOT_UID, token: { email: 'bot@example.com', firebase: { sign_in_provider: 'password' } }, role };
     case 'bot_google':
       return { uid: WEB_BOT_UID, token: { email: 'bot@example.com', firebase: { sign_in_provider: 'google.com' } }, role };
     case 'bot_email_only_wrong_uid':
@@ -309,9 +313,14 @@ function canWebOrder(
 
 console.log('=== GadgetZu Proposed Firestore Rules Verification ===\n');
 
-check('Static: PROPOSED_firestore.rules uses UID-based isWebBot() (NO email matching) and web_config validators', () => {
-  assert.ok(proposedRules.includes('function webBotUid()'));
-  assert.ok(proposedRules.includes("return 'BOT_UID_PLACEHOLDER';"));
+check('Static: PROPOSED_firestore.rules uses real 28-char UID-based isWebBot() (NO placeholder, NO email matching) and web_config validators', () => {
+  const webBotUidMatch = proposedRules.match(/function webBotUid\(\)\s*\{\s*return\s*'([^']+)';\s*\}/);
+  assert.ok(webBotUidMatch, 'function webBotUid() missing');
+  assert.equal(webBotUidMatch[1].length, 28, 'webBotUid() must return a 28-char UID');
+  assert.match(webBotUidMatch[1], /^[A-Za-z0-9]{28}$/, 'webBotUid() must return a valid 28-char UID');
+  assert.equal(webBotUidMatch[1], WEB_BOT_UID, 'webBotUid() must match WEB_BOT_UID');
+  assert.equal(proposedRules.includes(WEB_BOT_UID_PLACEHOLDER), false, 'WEB_BOT_UID_PLACEHOLDER must be absent from PROPOSED_firestore.rules');
+  assert.equal(proposedRules.split(WEB_BOT_UID).length - 1, 1, 'WEB_BOT_UID must appear exactly once in PROPOSED_firestore.rules');
   assert.ok(proposedRules.includes('function isWebBot()'));
   assert.ok(proposedRules.includes('request.auth.uid == webBotUid()'));
   assert.ok(proposedRules.includes("request.auth.token.firebase.sign_in_provider == 'password'"));
@@ -400,12 +409,15 @@ check('Customer and normal staff cannot create/list/update/delete web_orders or 
   }
 });
 
-check('Bot UID + password provider can create/get web_order; email-only attacker and wrong provider DENIED', () => {
+check('Bot real UID + password provider can create/get web_order; wrong UID, email-only attacker, and wrong provider DENIED', () => {
   const bot = makeAuth('bot_ok');
+  const wrongUidBot = makeAuth('bot_wrong_uid');
   const base = makeValidOrder();
 
   assert.equal(canWebOrder(bot, 'create', 'web_order_001', base), true);
   assert.equal(canWebOrder(bot, 'get'), true);
+  assert.equal(canWebOrder(wrongUidBot, 'create', 'web_order_001', base), false, 'wrong UID with password provider denied');
+  assert.equal(canWebOrder(wrongUidBot, 'get'), false, 'wrong UID cannot get web_order');
   assert.equal(canWebOrder(bot, 'list'), false);
   assert.equal(canWebOrder(bot, 'update', 'web_order_001', makeValidOrder({ status: 'confirmed' }), base), false);
   assert.equal(canWebOrder(bot, 'delete'), false);

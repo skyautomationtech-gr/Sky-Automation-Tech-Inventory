@@ -1986,7 +1986,7 @@ service cloud.firestore {
     // Zero extra get()/exists() calls — reuses existing role helpers.
     // ==========================================
     function webBotUid() {
-      return 'BOT_UID_PLACEHOLDER';
+      return 'RKFDMcmFzPTCZTmVAxU0m1NpeTs2';
     }
 
     function isWebBot() {

@@ -22,11 +22,14 @@ import {
   saveWebStoreSettings,
   saveWebStoreVisibility,
 } from '../firebase/webConfigDb';
+import { getProducts } from '../firebase/db';
 import { dbCache, localStore } from '../firebase/sessionProfile';
 import {
+  type PublicCatalogExcludedProduct,
   type PublicCatalogMetaSummary,
   buildPublicCatalogDocs,
   getPublicCatalogMeta,
+  inspectPublicCatalogExclusions,
   rebuildPublicCatalog,
 } from '../utils/publicCatalog';
 import {
@@ -164,19 +167,22 @@ export const WebsiteSettingsView: React.FC<WebsiteSettingsViewProps> = ({
   const [visFilter, setVisFilter] = useState<VisibilityFilter>('all');
   const [bulkConfirmMode, setBulkConfirmMode] = useState<'show_all' | 'hide_all' | null>(null);
 
-  // Catalog meta state
+  // Catalog meta & fresh product snapshot state
   const [catalogMeta, setCatalogMeta] = useState<PublicCatalogMetaSummary | null>(null);
+  const [freshProducts, setFreshProducts] = useState<Product[] | null>(null);
+  const [lastRebuildExcluded, setLastRebuildExcluded] = useState<PublicCatalogExcludedProduct[] | null>(null);
 
   const savingSettingsRef = useRef(false);
   const savingVisRef = useRef(false);
 
-  // Zero new Firestore reads for products: reuse prop / memory cache / local cache
+  // Prefer fresh manual snapshot or live in-memory cache before falling back to startup props / localStorage
   const cachedProducts = useMemo<Product[]>(() => {
-    if (Array.isArray(propProducts) && propProducts.length > 0) return propProducts;
+    if (Array.isArray(freshProducts)) return freshProducts;
     if (Array.isArray(dbCache.products) && dbCache.products.length > 0) return dbCache.products;
+    if (Array.isArray(propProducts) && propProducts.length > 0) return propProducts;
     const local = localStore.get<Product[]>('products_active');
     return Array.isArray(local) ? local : [];
-  }, [propProducts]);
+  }, [freshProducts, propProducts]);
 
   const loadAll = useCallback(
     async (forceRefreshMeta = false) => {
@@ -274,6 +280,15 @@ export const WebsiteSettingsView: React.FC<WebsiteSettingsViewProps> = ({
     () => analyzePublicCatalogIssues(cachedProducts, savedHiddenIds, 'GZ'),
     [cachedProducts, savedHiddenIds]
   );
+
+  const excludedProducts = useMemo<PublicCatalogExcludedProduct[]>(() => {
+    if (lastRebuildExcluded) return lastRebuildExcluded;
+    if (previewBundle) return previewBundle.excludedProducts;
+    return inspectPublicCatalogExclusions(cachedProducts, {
+      subBrand: 'GZ',
+      hiddenProductIds: savedHiddenIds,
+    });
+  }, [cachedProducts, lastRebuildExcluded, previewBundle, savedHiddenIds]);
 
   const handleSaveSettings = async (overrideSettings?: WebStoreSettings) => {
     if (savingSettingsRef.current) return;
@@ -378,6 +393,9 @@ export const WebsiteSettingsView: React.FC<WebsiteSettingsViewProps> = ({
         products: cachedProducts,
         hiddenProductIds: saved.hiddenProductIds,
       });
+      if (res.excludedProducts) {
+        setLastRebuildExcluded(res.excludedProducts);
+      }
       if (res.written) {
         setCatalogMeta({
           exists: true,
@@ -405,11 +423,18 @@ export const WebsiteSettingsView: React.FC<WebsiteSettingsViewProps> = ({
     setRebuilding(true);
     setErrorBanner(null);
     try {
+      // Manual rebuild bypasses stale local/memory product cache with a single fresh Firestore read batch
+      const latestProducts = await getProducts(false, true);
+      setFreshProducts(latestProducts);
+
       const res = await rebuildPublicCatalog('GZ', {
-        products: cachedProducts,
+        products: latestProducts,
         hiddenProductIds: savedHiddenIds,
         forceReadMeta: true,
       });
+      if (res.excludedProducts) {
+        setLastRebuildExcluded(res.excludedProducts);
+      }
       setCooldownLeft(REBUILD_COOLDOWN_SEC);
 
       if (res.reason === 'unchanged') {
@@ -973,6 +998,52 @@ export const WebsiteSettingsView: React.FC<WebsiteSettingsViewProps> = ({
                           </span>
                           <span className="text-[12px] text-[var(--color-warning-text)]">
                             {issue.issues.map((code) => ISSUE_LABELS[code]).join(' · ')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="sm-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-[15px] font-bold text-[var(--color-text-primary)]">
+                      বাদ পড়া পণ্য
+                    </h2>
+                    <span className="text-[12px] font-mono tabular-nums text-[var(--color-text-muted)]">
+                      {cachedProducts.length === 0
+                        ? 'পণ্য লোড হয়নি'
+                        : `মোট ${cachedProducts.length}টির মধ্যে ${excludedProducts.length}টি বাদ`}
+                    </span>
+                  </div>
+                  {cachedProducts.length === 0 ? (
+                    <p className="text-[13px] text-[var(--color-text-muted)]">
+                      পণ্য তালিকা এখনো ক্যাশে নেই — ওপরে &ldquo;এখনই হালনাগাদ করুন&rdquo; চাপলে সব পণ্য যাচাই হবে।
+                    </p>
+                  ) : excludedProducts.length === 0 ? (
+                    <div className="flex items-center gap-2 text-[13px] text-[var(--color-success-text)]">
+                      <CheckCircle2 size={16} />
+                      <span>কোনো পণ্য বাদ পড়েনি — সব পণ্য GZ ক্যাটালগে অন্তর্ভুক্ত হয়েছে।</span>
+                    </div>
+                  ) : (
+                    <div className="max-h-72 overflow-y-auto divide-y divide-[var(--color-border-subtle)] pr-1">
+                      {excludedProducts.map((item, idx) => (
+                        <div
+                          key={item.id || `no-id-${idx}`}
+                          className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-[13px]"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="font-semibold text-[var(--color-text-primary)] break-words">
+                              {item.name}
+                            </span>
+                            {item.id && (
+                              <span className="ml-2 text-[11px] font-mono text-[var(--color-text-muted)]">
+                                #{item.id.slice(0, 8)}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[12px] font-medium text-[var(--color-warning-text)] text-right">
+                            {item.reasonLabelsBn.join(' · ')}
                           </span>
                         </div>
                       ))}

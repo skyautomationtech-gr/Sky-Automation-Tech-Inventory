@@ -607,10 +607,32 @@ function run() {
       `Unexpected non-Web-5k line changed in PROPOSED_firestore.rules: ${ln}`
     );
   }
-  // 11e) BOT_UID_PLACEHOLDER kept intact and web_orders requires 16 keys (customerUid & customerEmail)
-  assert.ok(fsRules.includes("return 'BOT_UID_PLACEHOLDER';"), 'BOT_UID_PLACEHOLDER must remain untouched');
+  // 11e) Real 28-char webBotUid() set, placeholder removed, isWebBot() bound to UID + password provider (no email), and web_orders requires 16 keys
+  const EXPECTED_WEB_BOT_UID = 'RKFDMcmFzPTCZTmVAxU0m1NpeTs2';
+  assert.equal(EXPECTED_WEB_BOT_UID.length, 28, 'Expected webBotUid must be 28 chars');
+  assert.equal(fsRules.includes('BOT_UID_PLACEHOLDER'), false, 'BOT_UID_PLACEHOLDER must be completely removed from PROPOSED_firestore.rules');
+  const webBotUidMatch = fsRules.match(/function webBotUid\(\)\s*\{\s*return\s*'([^']+)';\s*\}/);
+  assert.ok(webBotUidMatch, 'function webBotUid() block missing');
+  assert.equal(webBotUidMatch[1].length, 28, 'webBotUid() must return a 28-char UID');
+  assert.match(webBotUidMatch[1], /^[A-Za-z0-9]{28}$/, 'webBotUid() must return a valid 28-char Firebase Auth UID');
+  assert.equal(webBotUidMatch[1], EXPECTED_WEB_BOT_UID, 'webBotUid() must match the exact GadgetZu bot UID');
+  const uidOccurrences = fsRules.split(EXPECTED_WEB_BOT_UID).length - 1;
+  assert.equal(uidOccurrences, 1, `Expected bot UID to appear exactly 1 time in PROPOSED_firestore.rules, found ${uidOccurrences}`);
+
+  const isWebBotMatch = fsRules.match(/function isWebBot\(\)\s*\{([\s\S]*?)\n    \}/);
+  assert.ok(isWebBotMatch, 'function isWebBot() block missing');
+  assert.ok(isWebBotMatch[1].includes('request.auth.uid == webBotUid()'), 'isWebBot() must compare request.auth.uid == webBotUid()');
+  assert.ok(
+    isWebBotMatch[1].includes("request.auth.token.firebase.sign_in_provider == 'password'"),
+    "isWebBot() must require sign_in_provider == 'password'"
+  );
+  assert.equal(
+    /token\.email|gadgetzu-web-bot@skyautomationtech\.com/.test(isWebBotMatch[1]),
+    false,
+    'isWebBot() must NOT use email-based matching'
+  );
   assert.ok(fsRules.includes("'customerUid', 'customerEmail'"), 'web_orders create must require customerUid and customerEmail');
-  console.log('   PASS: All Web-5k Google-auth hardening checks passed (zero unrelated edits vs live rules).');
+  console.log('   PASS: All Web-5k + Web-5b real-UID checks passed (zero unrelated edits vs live rules).');
 
   console.log('ALL PROPOSED RULES STATIC CHECKS PASSED!');
 }

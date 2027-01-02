@@ -89,6 +89,25 @@ export interface BuiltPublicCatalogDocEntry {
   bytes: number;
 }
 
+export type PublicCatalogExclusionReasonCode =
+  | 'missing_id'
+  | 'hidden'
+  | 'wrong_subbrand'
+  | 'unapproved'
+  | 'archived'
+  | 'pending_deletion'
+  | 'no_variants'
+  | 'all_variants_inactive';
+
+export interface PublicCatalogExcludedProduct {
+  id: string;
+  name: string;
+  subBrand: string;
+  status: string;
+  reasons: PublicCatalogExclusionReasonCode[];
+  reasonLabelsBn: string[];
+}
+
 export interface BuildPublicCatalogResult {
   subBrand: string;
   hash: string;
@@ -98,6 +117,7 @@ export interface BuildPublicCatalogResult {
   docs: BuiltPublicCatalogDocEntry[];
   staleChunkDocIds: string[];
   products: PublicCatalogProduct[];
+  excludedProducts: PublicCatalogExcludedProduct[];
 }
 
 export interface RebuildPublicCatalogResult {
@@ -109,6 +129,7 @@ export interface RebuildPublicCatalogResult {
   chunkCount: number;
   readsUsed: number;
   writesUsed: number;
+  excludedProducts?: PublicCatalogExcludedProduct[];
   error?: string;
 }
 
@@ -341,27 +362,110 @@ function getNormalizedProductSubBrand(
   return normalizeSubBrandCode(product.subBrand || product.subBrandId || '');
 }
 
-function isProductEligibleForPublicCatalog(
+function diagnoseProductPublicCatalogExclusion(
   product: Partial<Product> & Record<string, any>,
   targetSubBrand: string,
   hiddenSet: Set<string>
-): boolean {
+): {
+  eligible: boolean;
+  reasons: PublicCatalogExclusionReasonCode[];
+  reasonLabelsBn: string[];
+} {
+  const reasons: PublicCatalogExclusionReasonCode[] = [];
+  const reasonLabelsBn: string[] = [];
+
   const cleanId = String(product.id || '').trim();
-  if (!cleanId) return false;
-  if (hiddenSet.has(cleanId)) return false;
-  if (getNormalizedProductSubBrand(product) !== targetSubBrand) return false;
+  if (!cleanId) {
+    reasons.push('missing_id');
+    reasonLabelsBn.push('আইডি নেই');
+  }
+  if (cleanId && hiddenSet.has(cleanId)) {
+    reasons.push('hidden');
+    reasonLabelsBn.push('লুকানো (দৃশ্যমানতা সেটিংস)');
+  }
+
+  const normalizedBrand = getNormalizedProductSubBrand(product);
+  if (normalizedBrand !== targetSubBrand) {
+    reasons.push('wrong_subbrand');
+    reasonLabelsBn.push(
+      normalizedBrand
+        ? `সাব-ব্র্যান্ড ভিন্ন (${normalizedBrand})`
+        : 'সাব-ব্র্যান্ড নেই'
+    );
+  }
 
   const status = String(product.status || 'approved').trim().toLowerCase();
-  if (status !== 'approved') return false;
-  if (Boolean(product.archived)) return false;
-  if (product.deletionStatus === 'pending_approval') return false;
+  if (status !== 'approved') {
+    reasons.push('unapproved');
+    reasonLabelsBn.push(
+      status === 'rejected'
+        ? 'অননুমোদিত (প্রত্যাখ্যাত)'
+        : 'অননুমোদিত (অনুমোদনের অপেক্ষায়)'
+    );
+  }
 
-  const activeVariants = Array.isArray(product.variants)
-    ? product.variants.filter((v) => v && typeof v === 'object' && !v.inactive)
+  if (Boolean(product.archived)) {
+    reasons.push('archived');
+    reasonLabelsBn.push('আর্কাইভ করা');
+  }
+
+  if (product.deletionStatus === 'pending_approval') {
+    reasons.push('pending_deletion');
+    reasonLabelsBn.push('মুছে ফেলার অপেক্ষায়');
+  }
+
+  const objectVariants = Array.isArray(product.variants)
+    ? product.variants.filter((v) => v && typeof v === 'object')
     : [];
-  if (activeVariants.length === 0) return false;
+  if (objectVariants.length === 0) {
+    reasons.push('no_variants');
+    reasonLabelsBn.push('ভ্যারিয়েন্ট নেই');
+  } else if (!objectVariants.some((v) => !v.inactive)) {
+    reasons.push('all_variants_inactive');
+    reasonLabelsBn.push('সব ভ্যারিয়েন্ট নিষ্ক্রিয়');
+  }
 
-  return true;
+  return {
+    eligible: reasons.length === 0,
+    reasons,
+    reasonLabelsBn,
+  };
+}
+
+/**
+ * Pure diagnostic helper (0 Firestore reads): returns all products excluded from the
+ * public catalog for `config.subBrand` along with machine codes and Bengali labels.
+ */
+export function inspectPublicCatalogExclusions(
+  products: Array<Partial<Product> & Record<string, any>>,
+  config: Pick<BuildPublicCatalogConfig, 'subBrand' | 'hiddenProductIds'>
+): PublicCatalogExcludedProduct[] {
+  const targetSubBrand = normalizeSubBrandCode(config.subBrand);
+  if (!targetSubBrand) {
+    throw new Error('subBrand is required for inspectPublicCatalogExclusions');
+  }
+  const hiddenSet = new Set(
+    (config.hiddenProductIds || []).map((id) => String(id || '').trim()).filter(Boolean)
+  );
+  const excluded: PublicCatalogExcludedProduct[] = [];
+
+  for (const raw of products || []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const diag = diagnoseProductPublicCatalogExclusion(raw, targetSubBrand, hiddenSet);
+    if (!diag.eligible) {
+      excluded.push({
+        id: String(raw.id || '').trim(),
+        name: String(raw.name || 'Unnamed Product').trim(),
+        subBrand: getNormalizedProductSubBrand(raw),
+        status: String(raw.status || 'approved').trim().toLowerCase(),
+        reasons: diag.reasons,
+        reasonLabelsBn: diag.reasonLabelsBn,
+      });
+    }
+  }
+
+  excluded.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return excluded;
 }
 
 function assertNoForbiddenKeysDeep(value: unknown, pathPrefix: string = '$'): void {
@@ -413,10 +517,22 @@ export function buildPublicCatalogDocs(
   );
 
   const publicProducts: PublicCatalogProduct[] = [];
+  const excludedProducts: PublicCatalogExcludedProduct[] = [];
 
   for (const raw of products) {
     if (!raw || typeof raw !== 'object') continue;
-    if (!isProductEligibleForPublicCatalog(raw, targetSubBrand, hiddenSet)) continue;
+    const diag = diagnoseProductPublicCatalogExclusion(raw, targetSubBrand, hiddenSet);
+    if (!diag.eligible) {
+      excludedProducts.push({
+        id: String(raw.id || '').trim(),
+        name: String(raw.name || 'Unnamed Product').trim(),
+        subBrand: getNormalizedProductSubBrand(raw),
+        status: String(raw.status || 'approved').trim().toLowerCase(),
+        reasons: diag.reasons,
+        reasonLabelsBn: diag.reasonLabelsBn,
+      });
+      continue;
+    }
 
     const cleanId = String(raw.id || '').trim();
     const activeVariants = (raw.variants as Variant[]).filter(
@@ -462,6 +578,7 @@ export function buildPublicCatalogDocs(
 
   // Deterministic ordering keeps the content hash identical across cache/query order changes.
   publicProducts.sort((a, b) => a.id.localeCompare(b.id));
+  excludedProducts.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 
   // Hash covers ONLY the public products payload (never updatedAt).
   const hash = computeDeterministicHash(JSON.stringify(publicProducts));
@@ -495,6 +612,7 @@ export function buildPublicCatalogDocs(
       ],
       staleChunkDocIds: [],
       products: publicProducts,
+      excludedProducts,
     };
   }
 
@@ -598,6 +716,7 @@ export function buildPublicCatalogDocs(
     docs,
     staleChunkDocIds: [],
     products: publicProducts,
+    excludedProducts,
   };
 }
 
@@ -814,6 +933,7 @@ export async function rebuildPublicCatalog(
         chunkCount: built.chunkCount,
         readsUsed,
         writesUsed: 0,
+        excludedProducts: built.excludedProducts,
       };
     }
 
@@ -846,6 +966,7 @@ export async function rebuildPublicCatalog(
       chunkCount: built.chunkCount,
       readsUsed,
       writesUsed,
+      excludedProducts: built.excludedProducts,
     };
   } catch (err: any) {
     console.warn(`[publicCatalog] Non-blocking rebuild failed for ${targetSubBrand}:`, err?.message || err);

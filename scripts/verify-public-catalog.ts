@@ -7,6 +7,7 @@ import {
   buildPublicCatalogDocs,
   filterPublicImageUrls,
   getUtf8ByteLength,
+  inspectPublicCatalogExclusions,
   isCurrentSessionAllowedToRebuildPublicCatalog,
   maybeSchedulePublicCatalogRebuildOnProductChange,
   rebuildPublicCatalog,
@@ -597,6 +598,82 @@ check('Web-2 Catalog issue analyzer detects missing_image, zero_price, no_varian
   assert.deepEqual(issues.find((i) => i.productId === 'no_img')?.issues, ['missing_image']);
   assert.deepEqual(issues.find((i) => i.productId === 'zero_pr')?.issues, ['zero_price']);
   assert.deepEqual(issues.find((i) => i.productId === 'no_var')?.issues, ['no_variants']);
+});
+
+check('Web-6a Exclusion diagnostic returns Bengali reasons for every exclusion rule and keeps Firestore doc schema unchanged', () => {
+  const sampleProducts = [
+    makeRichProduct({ id: 'keep_valid', name: 'Valid GZ Charger', subBrand: 'GZ' }),
+    makeRichProduct({ id: '', name: 'Missing ID Product', subBrand: 'GZ' }),
+    makeRichProduct({ id: 'ex_hidden', name: 'Hidden Product', subBrand: 'GZ' }),
+    makeRichProduct({ id: 'ex_rtx', name: 'RTX Brand Product', subBrand: 'RTX' }),
+    makeRichProduct({ id: 'ex_sat', name: 'SAT Legacy Product', subBrand: 'SAT' }),
+    makeRichProduct({ id: 'ex_nobrand', name: 'No Brand Product', subBrand: '' }),
+    makeRichProduct({ id: 'ex_pending', name: 'Pending Product', status: 'pending_review' }),
+    makeRichProduct({ id: 'ex_rejected', name: 'Rejected Product', status: 'rejected' }),
+    makeRichProduct({ id: 'ex_archived', name: 'Archived Product', archived: true }),
+    makeRichProduct({ id: 'ex_del_pending', name: 'Delete Pending Product', deletionStatus: 'pending_approval' }),
+    makeRichProduct({ id: 'ex_no_var', name: 'Empty Variants Product', variants: [] }),
+    makeRichProduct({
+      id: 'ex_inactive_var',
+      name: 'All Inactive Variants Product',
+      variants: [{ id: 'v_inact', color: 'Black', stock: 4, sellingPrice: 1200, inactive: true }],
+    }),
+  ];
+
+  const built = buildPublicCatalogDocs(sampleProducts, {
+    subBrand: 'GZ',
+    hiddenProductIds: ['ex_hidden'],
+    updatedAt: 1700000000000,
+  });
+
+  const inspected = inspectPublicCatalogExclusions(sampleProducts, {
+    subBrand: 'GZ',
+    hiddenProductIds: ['ex_hidden'],
+  });
+
+  assert.equal(built.productCount, 1);
+  assert.equal(built.products[0].id, 'keep_valid');
+  assert.deepEqual(built.excludedProducts, inspected);
+  assert.equal(built.excludedProducts.length, 11);
+
+  const byName = new Map(built.excludedProducts.map((item) => [item.name, item]));
+  assert.deepEqual(byName.get('Missing ID Product')?.reasons, ['missing_id']);
+  assert.deepEqual(byName.get('Missing ID Product')?.reasonLabelsBn, ['আইডি নেই']);
+
+  assert.deepEqual(byName.get('Hidden Product')?.reasons, ['hidden']);
+  assert.deepEqual(byName.get('Hidden Product')?.reasonLabelsBn, ['লুকানো (দৃশ্যমানতা সেটিংস)']);
+
+  assert.deepEqual(byName.get('RTX Brand Product')?.reasons, ['wrong_subbrand']);
+  assert.deepEqual(byName.get('RTX Brand Product')?.reasonLabelsBn, ['সাব-ব্র্যান্ড ভিন্ন (RTX)']);
+
+  assert.deepEqual(byName.get('SAT Legacy Product')?.reasons, ['wrong_subbrand']);
+  assert.deepEqual(byName.get('SAT Legacy Product')?.reasonLabelsBn, ['সাব-ব্র্যান্ড ভিন্ন (SAT)']);
+
+  assert.deepEqual(byName.get('No Brand Product')?.reasons, ['wrong_subbrand']);
+  assert.deepEqual(byName.get('No Brand Product')?.reasonLabelsBn, ['সাব-ব্র্যান্ড নেই']);
+
+  assert.deepEqual(byName.get('Pending Product')?.reasons, ['unapproved']);
+  assert.deepEqual(byName.get('Pending Product')?.reasonLabelsBn, ['অননুমোদিত (অনুমোদনের অপেক্ষায়)']);
+
+  assert.deepEqual(byName.get('Rejected Product')?.reasons, ['unapproved']);
+  assert.deepEqual(byName.get('Rejected Product')?.reasonLabelsBn, ['অননুমোদিত (প্রত্যাখ্যাত)']);
+
+  assert.deepEqual(byName.get('Archived Product')?.reasons, ['archived']);
+  assert.deepEqual(byName.get('Archived Product')?.reasonLabelsBn, ['আর্কাইভ করা']);
+
+  assert.deepEqual(byName.get('Delete Pending Product')?.reasons, ['pending_deletion']);
+  assert.deepEqual(byName.get('Delete Pending Product')?.reasonLabelsBn, ['মুছে ফেলার অপেক্ষায়']);
+
+  assert.deepEqual(byName.get('Empty Variants Product')?.reasons, ['no_variants']);
+  assert.deepEqual(byName.get('Empty Variants Product')?.reasonLabelsBn, ['ভ্যারিয়েন্ট নেই']);
+
+  assert.deepEqual(byName.get('All Inactive Variants Product')?.reasons, ['all_variants_inactive']);
+  assert.deepEqual(byName.get('All Inactive Variants Product')?.reasonLabelsBn, ['সব ভ্যারিয়েন্ট নিষ্ক্রিয়']);
+
+  // Firestore document payload MUST remain strictly untouched (no excludedProducts persisted)
+  const docKeys = Object.keys(built.docs[0].data).sort();
+  assert.deepEqual(docKeys, ['hash', 'productCount', 'products', 'subBrand', 'updatedAt', 'version']);
+  assert.equal('excludedProducts' in (built.docs[0].data as any), false);
 });
 
 async function runAsyncChecks(): Promise<void> {
