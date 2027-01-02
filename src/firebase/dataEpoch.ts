@@ -28,6 +28,7 @@ import {
   invalidateProductsCache,
   invalidateProductStockHistoryCache,
   invalidateStockLogsCache,
+  invalidateSuppliersSummaryCache,
 } from './db';
 import { resetDashboardSummaryCache } from './dashboardSummary';
 import { resetDashboardLoaderCache } from './dashboardLoader';
@@ -191,6 +192,7 @@ export function clearAllClientDataCaches(): number {
     () => invalidatePreOrderStatsSummaryCache(),
     () => invalidateRolePermissionsCache(),
     () => invalidatePreOrderRuntimeCaches(),
+    () => invalidateSuppliersSummaryCache(),
   ];
 
   for (const fn of memoryResetters) {

@@ -1368,6 +1368,7 @@ function AppContent() {
 
   useEffect(() => {
     if (isWorkspaceReady && user) {
+      setMeterScreen(currentTab || 'dashboard');
       perfMarkDashboardVisible();
       let cancelled = false;
 

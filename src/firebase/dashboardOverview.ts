@@ -24,7 +24,7 @@ import {
   type DashboardSalesDailyDoc,
   type DashboardSalesMonthlyDoc,
 } from './dashboardSummary';
-import { getPreOrderStatsSummary, invalidatePreOrderStatsSummaryCache } from './preOrderBootstrap';
+import { getPreOrderStatsSummary } from './preOrderBootstrap';
 import { getSuppliersSummaryAggregate } from './db';
 import { localStore } from './sessionProfile';
 import {
@@ -102,7 +102,10 @@ async function fetchSuppliersSummaryCached(options?: {
     );
     if (cached) return cached;
   }
-  const summary = await getSuppliersSummaryAggregate({ throwOnError: true });
+  const summary = await getSuppliersSummaryAggregate({
+    throwOnError: true,
+    forceRefresh: options?.forceRefresh,
+  });
   localStore.set(SUPPLIERS_SUMMARY_CACHE_KEY, summary);
   return summary;
 }
@@ -199,7 +202,6 @@ const overviewInFlight = new Map<string, Promise<DashboardOverviewData>>();
 
 export function resetDashboardOverviewCache(): void {
   cachedOverviewBundle = null;
-  overviewInFlight.clear();
   localStore.invalidate(SUPPLIERS_SUMMARY_CACHE_KEY);
   resetDashboardSummaryCache();
 }
@@ -297,13 +299,9 @@ export async function loadDashboardOverviewData(params: {
     };
   }
 
-  const flightKey = `${uid}:${canViewFinance ? 1 : 0}:${canViewPreOrders ? 1 : 0}:${todayIso}:${forceRefresh ? 'f' : 'c'}`;
+  const flightKey = `${uid}:${canViewFinance ? 1 : 0}:${canViewPreOrders ? 1 : 0}:${todayIso}`;
   const existing = overviewInFlight.get(flightKey);
   if (existing) return existing;
-
-  if (forceRefresh) {
-    invalidatePreOrderStatsSummaryCache();
-  }
 
   const run = (async (): Promise<DashboardOverviewData> => {
     const salesPromise = activeAdapter.loadOverviewSales({ forceRefresh, nowMs });

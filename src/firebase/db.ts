@@ -6396,8 +6396,20 @@ export async function getSuppliersPage(options?: {
   return options?.cursor ? fetchFn() : dedupeDbRead(`getSuppliersPage:${pageSize}`, fetchFn, Boolean(options?.forceRefresh));
 }
 
+const SUPPLIERS_SUMMARY_SHORT_TTL_MS = 30 * 1000;
+let cachedSuppliersSummary: {
+  data: { totalCount: number; totalPurchases: number; totalOutstandingDue: number };
+  ts: number;
+} | null = null;
+
+export function invalidateSuppliersSummaryCache(): void {
+  cachedSuppliersSummary = null;
+  localStore.invalidate('dashboard_suppliers_summary');
+}
+
 export async function getSuppliersSummaryAggregate(options?: {
   throwOnError?: boolean;
+  forceRefresh?: boolean;
 }): Promise<{
   totalCount: number;
   totalPurchases: number;
@@ -6409,39 +6421,52 @@ export async function getSuppliersSummaryAggregate(options?: {
     }
     return { totalCount: 0, totalPurchases: 0, totalOutstandingDue: 0 };
   }
-  try {
-    const aggSnap = await getAggregateFromServer(collection(db, 'suppliers'), {
-      totalCount: count(),
-      totalOpeningBalance: sum('openingBalance'),
-      totalPurchases: sum('totalPurchases'),
-      totalPaid: sum('totalPaid'),
-    });
-    perfTrackRead('suppliers/aggregateSum', 1);
-    const data = aggSnap.data() as any;
-    const totalOpeningBalance = Number(data.totalOpeningBalance) || 0;
-    const totalPurchases = Number(data.totalPurchases) || 0;
-    const totalPaid = Number(data.totalPaid) || 0;
-    return {
-      totalCount: Number(data.totalCount) || 0,
-      totalPurchases,
-      totalOutstandingDue: totalOpeningBalance + totalPurchases - totalPaid,
-    };
-  } catch (err) {
-    if (options?.throwOnError) {
-      throw err;
-    }
-    const all = await getSuppliers().catch(() => [] as Supplier[]);
-    return {
-      totalCount: all.length,
-      totalPurchases: all.reduce((s, sup) => s + (sup.totalPurchases || 0), 0),
-      totalOutstandingDue: all.reduce((s, sup) => s + (sup.outstandingDue || 0), 0),
-    };
+  if (
+    !options?.forceRefresh &&
+    cachedSuppliersSummary &&
+    Date.now() - cachedSuppliersSummary.ts < SUPPLIERS_SUMMARY_SHORT_TTL_MS
+  ) {
+    return cachedSuppliersSummary.data;
   }
+  return dedupeDbRead('getSuppliersSummaryAggregate', async () => {
+    try {
+      const aggSnap = await getAggregateFromServer(collection(db, 'suppliers'), {
+        totalCount: count(),
+        totalOpeningBalance: sum('openingBalance'),
+        totalPurchases: sum('totalPurchases'),
+        totalPaid: sum('totalPaid'),
+      });
+      perfTrackRead('suppliers/aggregateSum', 1);
+      const data = aggSnap.data() as any;
+      const totalOpeningBalance = Number(data.totalOpeningBalance) || 0;
+      const totalPurchases = Number(data.totalPurchases) || 0;
+      const totalPaid = Number(data.totalPaid) || 0;
+      const result = {
+        totalCount: Number(data.totalCount) || 0,
+        totalPurchases,
+        totalOutstandingDue: totalOpeningBalance + totalPurchases - totalPaid,
+      };
+      cachedSuppliersSummary = { data: result, ts: Date.now() };
+      return result;
+    } catch (err) {
+      if (options?.throwOnError) {
+        throw err;
+      }
+      const all = await getSuppliers().catch(() => [] as Supplier[]);
+      const fallback = {
+        totalCount: all.length,
+        totalPurchases: all.reduce((s, sup) => s + (sup.totalPurchases || 0), 0),
+        totalOutstandingDue: all.reduce((s, sup) => s + (sup.outstandingDue || 0), 0),
+      };
+      cachedSuppliersSummary = { data: fallback, ts: Date.now() };
+      return fallback;
+    }
+  });
 }
 
 export async function addSupplier(supplierData: Omit<Supplier, 'id' | 'supplierCode' | 'totalPurchases' | 'totalPaid' | 'outstandingDue' | 'currentBalance' | 'createdAt'>): Promise<string> {
   dbCache.suppliers = null;
-  localStore.invalidate('dashboard_suppliers_summary');
+  invalidateSuppliersSummaryCache();
   try {
     const supplierCode = await getNextSupplierCode();
     const openingBal = supplierData.openingBalance ?? 0;
@@ -6468,7 +6493,7 @@ export async function addSupplier(supplierData: Omit<Supplier, 'id' | 'supplierC
 
 export async function updateSupplier(id: string, updates: Partial<Supplier>): Promise<void> {
   dbCache.suppliers = null;
-  localStore.invalidate('dashboard_suppliers_summary');
+  invalidateSuppliersSummaryCache();
   try {
     const docRef = doc(db, 'suppliers', id);
     // If openingBalance or totalPurchases or totalPaid changes, recompute currentBalance / outstandingDue
@@ -6493,7 +6518,7 @@ export async function updateSupplier(id: string, updates: Partial<Supplier>): Pr
 
 export async function deleteSupplier(id: string): Promise<void> {
   dbCache.suppliers = null;
-  localStore.invalidate('dashboard_suppliers_summary');
+  invalidateSuppliersSummaryCache();
   try {
     const docRef = doc(db, 'suppliers', id);
     await deleteDoc(docRef);
@@ -6553,7 +6578,7 @@ export async function addSupplierPayment(
   paymentData: Omit<SupplierPayment, 'id' | 'createdAt'>
 ): Promise<string> {
   localStore.invalidate('supplier_payments_ALL');
-  localStore.invalidate('dashboard_suppliers_summary');
+  invalidateSuppliersSummaryCache();
   if (paymentData.supplierId) {
     localStore.invalidate(`supplier_payments_${paymentData.supplierId}`);
   }
@@ -6587,7 +6612,7 @@ export async function addSupplierPayment(
 
 export async function recordSupplierPurchase(supplierId: string, purchaseAmount: number): Promise<void> {
   dbCache.suppliers = null;
-  localStore.invalidate('dashboard_suppliers_summary');
+  invalidateSuppliersSummaryCache();
   try {
     const supplierRef = doc(db, 'suppliers', supplierId);
     const supplierSnap = await getDoc(supplierRef);

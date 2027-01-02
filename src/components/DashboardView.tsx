@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import SafeModalPortal from './SafeModalPortal';
 import {
   AlertCircle,
@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import {
   collection,
+  getCircuitBreakerTrips,
   getDocs,
   isBreakerOrQuotaStopError,
   limit,
@@ -71,6 +72,7 @@ import {
 } from '../firebase/dashboardOverview';
 import { hasPermission } from '../preOrders/constants';
 import { auth, db } from '../firebase/config';
+import { DATA_REFRESHED_EVENT } from '../firebase/dataEpoch';
 import { formatDhakaTimeHHmm } from '../utils/dhakaDate';
 import {
   formatBrandBadgeMeta,
@@ -181,6 +183,12 @@ export default function DashboardView({
   const [showOtpModal, setShowOtpModal] = useState(false);
   const [liveLoginCodes, setLiveLoginCodes] = useState<any[]>([]);
   const [loadingCodes, setLoadingCodes] = useState(false);
+  const refreshInFlightRef = useRef(false);
+  const lastManualRefreshAtRef = useRef(0);
+  const userRef = useRef(user);
+  const rolePermissionsRef = useRef(rolePermissions);
+  userRef.current = user;
+  rolePermissionsRef.current = rolePermissions;
 
   useEffect(() => {
     if (!isSuperAdmin || !auth?.currentUser) {
@@ -295,9 +303,25 @@ export default function DashboardView({
     };
   }, [user?.id, user?.role, isAdminOrSuperAdmin, canViewFinance, canViewPreOrders, showToast]);
 
-  // Manual Refresh button: re-reads ONLY summary docs
+  // Manual Refresh button: re-reads ONLY summary docs (guarded against double-clicks & open breaker)
   const handleRefreshSummaryDocs = useCallback(async () => {
-    if (!auth?.currentUser || !user?.id || refreshingDashboard) return;
+    if (!auth?.currentUser || !user?.id || refreshingDashboard || refreshInFlightRef.current) return;
+    const now = Date.now();
+    if (now - lastManualRefreshAtRef.current < 3000) return;
+    const openDashboardTrips = getCircuitBreakerTrips().filter((t) =>
+      ['dashboard_summary', 'preOrderStats', 'fin_summary', 'fin_accounts', 'suppliers', 'fin_settings'].includes(
+        t.collection
+      )
+    );
+    if (openDashboardTrips.length > 0) {
+      const msg =
+        'Firestore read guard সক্রিয় আছে — বারবার অনুরোধ বন্ধ করা হয়েছে। কিছুক্ষণ অপেক্ষা করুন বা সুপার অ্যাডমিন ব্যানার থেকে Re-arm Breaker চাপুন।';
+      setDashboardError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    refreshInFlightRef.current = true;
+    lastManualRefreshAtRef.current = now;
     setRefreshingDashboard(true);
     setDashboardError(null);
     try {
@@ -331,11 +355,13 @@ export default function DashboardView({
         showToast(err?.message || 'Failed to refresh dashboard summary.', 'error');
       }
     } finally {
+      refreshInFlightRef.current = false;
       setRefreshingDashboard(false);
     }
   }, [user, rolePermissions, refreshingDashboard, showToast]);
 
-  // Immediately clear stale dashboard state if caches are cleared in the same tab
+  // Clear stale dashboard state when caches are cleared (no forced Firestore burst during dataEpoch reload).
+  // Only re-fetch if DATA_REFRESHED_EVENT fires without a page reload.
   useEffect(() => {
     const onCachesCleared = () => {
       resetDashboardOverviewCache();
@@ -354,35 +380,41 @@ export default function DashboardView({
       setSuppliersSummaryLoaded(false);
       setSuppliersSummaryError(null);
       setLastUpdatedMs(Date.now());
-      if (auth?.currentUser && user?.id) {
-        void loadDashboardOverviewData({
-          user,
-          rolePermissions,
-          forceRefresh: true,
+    };
+    const onDataRefreshedNoReload = () => {
+      const currentUser = userRef.current;
+      if (!auth?.currentUser || !currentUser?.id) return;
+      void loadDashboardOverviewData({
+        user: currentUser,
+        rolePermissions: rolePermissionsRef.current,
+        forceRefresh: true,
+      })
+        .then((bundle) => {
+          setInvSummary(bundle.invSummary);
+          setSalesOverview(bundle.salesOverview);
+          setPreOrderStats(bundle.preOrderStats);
+          setFinGlobal(bundle.finGlobal);
+          setFinGlobalError(bundle.finGlobalError);
+          setFinDailyToday(bundle.finDailyToday);
+          setFinDailyLoaded(bundle.finDailyLoaded);
+          setFinDailyError(bundle.finDailyError);
+          setFinAccounts(bundle.finAccounts);
+          setFinAccountsLoaded(bundle.finAccountsLoaded);
+          setFinAccountsError(bundle.finAccountsError);
+          setSuppliersSummary(bundle.suppliersSummary);
+          setSuppliersSummaryLoaded(bundle.suppliersSummaryLoaded);
+          setSuppliersSummaryError(bundle.suppliersSummaryError);
+          setNumberFormat(bundle.numberFormat);
         })
-          .then((bundle) => {
-            setInvSummary(bundle.invSummary);
-            setSalesOverview(bundle.salesOverview);
-            setPreOrderStats(bundle.preOrderStats);
-            setFinGlobal(bundle.finGlobal);
-            setFinGlobalError(bundle.finGlobalError);
-            setFinDailyToday(bundle.finDailyToday);
-            setFinDailyLoaded(bundle.finDailyLoaded);
-            setFinDailyError(bundle.finDailyError);
-            setFinAccounts(bundle.finAccounts);
-            setFinAccountsLoaded(bundle.finAccountsLoaded);
-            setFinAccountsError(bundle.finAccountsError);
-            setSuppliersSummary(bundle.suppliersSummary);
-            setSuppliersSummaryLoaded(bundle.suppliersSummaryLoaded);
-            setSuppliersSummaryError(bundle.suppliersSummaryError);
-            setNumberFormat(bundle.numberFormat);
-          })
-          .catch(() => null);
-      }
+        .catch(() => null);
     };
     window.addEventListener('sat:data-caches-cleared', onCachesCleared);
-    return () => window.removeEventListener('sat:data-caches-cleared', onCachesCleared);
-  }, [user, rolePermissions]);
+    window.addEventListener(DATA_REFRESHED_EVENT, onDataRefreshedNoReload);
+    return () => {
+      window.removeEventListener('sat:data-caches-cleared', onCachesCleared);
+      window.removeEventListener(DATA_REFRESHED_EVENT, onDataRefreshedNoReload);
+    };
+  }, []);
 
   // Manual-only live login codes check (0 reads on mount)
   const handleFetchLiveLoginCodes = useCallback(async () => {

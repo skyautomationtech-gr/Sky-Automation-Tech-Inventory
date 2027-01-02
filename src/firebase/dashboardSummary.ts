@@ -196,9 +196,6 @@ export function resetDashboardSummaryCache(): void {
   setCachedInventorySummary(null);
   cachedSalesDaily.clear();
   cachedSalesMonthly.clear();
-  inventoryInFlight = null;
-  salesDailyInFlight.clear();
-  salesOverviewInFlight.clear();
 }
 
 export function getCachedDashboardInventorySummary(): DashboardInventorySummaryDoc | null {
@@ -1488,7 +1485,7 @@ export async function loadDashboardInventorySummaryOnce(
   if (!activeAdapter.getCurrentUid()) {
     return cachedInventorySummary?.data || null;
   }
-  if (inventoryInFlight && !forceRefresh) {
+  if (inventoryInFlight) {
     return inventoryInFlight;
   }
   const run = (async () => {
@@ -1544,7 +1541,7 @@ export async function loadDashboardSalesLast7Days(options?: {
     return dateIsos.map((iso) => cachedSalesDaily.get(iso)?.data || createEmptySalesDailyDoc(iso, 0));
   }
 
-  const flightKey = `${forceRefresh ? 'force' : 'cache'}:${missingIsos.join(',')}`;
+  const flightKey = missingIsos.join(',');
   const existingFlight = salesDailyInFlight.get(flightKey);
   if (existingFlight) {
     return existingFlight;
@@ -1667,7 +1664,7 @@ export async function loadDashboardOverviewSales(options?: {
     return buildFromCache(true);
   }
 
-  const flightKey = `${forceRefresh ? 'force' : 'cache'}:${todayIso}:${yesterdayIso}:${monthPrefix}`;
+  const flightKey = `${todayIso}:${yesterdayIso}:${monthPrefix}`;
   const existingFlight = salesOverviewInFlight.get(flightKey);
   if (existingFlight) {
     return existingFlight;

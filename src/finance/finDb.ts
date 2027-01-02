@@ -175,11 +175,9 @@ export function registerFinPageCacheClearer(clearer: () => void): () => void {
   };
 }
 
-function dedupeFinRead<T>(key: string, fetcher: () => Promise<T>, bypass?: boolean): Promise<T> {
-  if (!bypass) {
-    const existing = finInFlight.get(key) as Promise<T> | undefined;
-    if (existing) return existing;
-  }
+function dedupeFinRead<T>(key: string, fetcher: () => Promise<T>, _bypass?: boolean): Promise<T> {
+  const existing = finInFlight.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
   const p = fetcher().finally(() => {
     if (finInFlight.get(key) === p) {
       finInFlight.delete(key);
@@ -2076,55 +2074,64 @@ export async function getFinSummaryDailyRange(params: {
     if (allFresh) return cachedAll;
   }
 
-  try {
-    if (days.length <= 7) {
-      const toFetch = params.forceRefresh
-        ? days
-        : days.filter((d) => !isCacheFresh(finMemoryCache.summaryDaily.get(d)));
-      if (toFetch.length > 0) {
-        const targetIds = toFetch.map((d) => getFinSummaryDailyDocId(d));
-        const snap = await getDocs(
-          query(collection(db, FIN_COLLECTIONS.SUMMARY), where(documentId(), 'in', targetIds), limit(7))
-        );
-        const byId = new Map<string, FinDailySummaryDoc>();
-        snap.docs.forEach((docSnap) => {
-          byId.set(docSnap.id, { ...(docSnap.data() as FinDailySummaryDoc), id: docSnap.id });
-        });
-        const now = Date.now();
-        toFetch.forEach((d) => {
-          const docVal = byId.get(getFinSummaryDailyDocId(d)) || null;
-          finMemoryCache.summaryDaily.set(d, { data: docVal, fetchedAt: now });
-        });
-      }
-      const result: FinDailySummaryDoc[] = [];
-      for (const day of days) {
-        const val = finMemoryCache.summaryDaily.get(day)?.data;
-        if (val) result.push(val);
-      }
-      return result;
+  if (days.length <= 7) {
+    const toFetch = params.forceRefresh
+      ? days
+      : days.filter((d) => !isCacheFresh(finMemoryCache.summaryDaily.get(d)));
+    if (toFetch.length > 0) {
+      const flightKey = `summaryDaily:${toFetch.join(',')}`;
+      await dedupeFinRead(flightKey, async () => {
+        try {
+          const targetIds = toFetch.map((d) => getFinSummaryDailyDocId(d));
+          const snap = await getDocs(
+            query(collection(db, FIN_COLLECTIONS.SUMMARY), where(documentId(), 'in', targetIds), limit(7))
+          );
+          const byId = new Map<string, FinDailySummaryDoc>();
+          snap.docs.forEach((docSnap) => {
+            byId.set(docSnap.id, { ...(docSnap.data() as FinDailySummaryDoc), id: docSnap.id });
+          });
+          const now = Date.now();
+          toFetch.forEach((d) => {
+            const docVal = byId.get(getFinSummaryDailyDocId(d)) || null;
+            finMemoryCache.summaryDaily.set(d, { data: docVal, fetchedAt: now });
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.SUMMARY);
+        }
+      });
     }
-
-    const snap = await getDocs(
-      query(
-        collection(db, FIN_COLLECTIONS.SUMMARY),
-        where('date', '>=', params.startDate),
-        where('date', '<=', params.endDate),
-        limit(FIN_SUMMARY_MAX_DAILY_DOCS)
-      )
-    );
-    const byDate = new Map<string, FinDailySummaryDoc>();
-    snap.docs.forEach((d) => {
-      const data = { ...(d.data() as FinDailySummaryDoc), id: d.id };
-      if (data.date) byDate.set(data.date, data);
-    });
-    const now = Date.now();
+    const result: FinDailySummaryDoc[] = [];
     for (const day of days) {
-      finMemoryCache.summaryDaily.set(day, { data: byDate.get(day) || null, fetchedAt: now });
+      const val = finMemoryCache.summaryDaily.get(day)?.data;
+      if (val) result.push(val);
     }
-    return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.SUMMARY);
+    return result;
   }
+
+  return dedupeFinRead(`summaryDailyRange:${params.startDate}:${params.endDate}`, async () => {
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, FIN_COLLECTIONS.SUMMARY),
+          where('date', '>=', params.startDate),
+          where('date', '<=', params.endDate),
+          limit(FIN_SUMMARY_MAX_DAILY_DOCS)
+        )
+      );
+      const byDate = new Map<string, FinDailySummaryDoc>();
+      snap.docs.forEach((d) => {
+        const data = { ...(d.data() as FinDailySummaryDoc), id: d.id };
+        if (data.date) byDate.set(data.date, data);
+      });
+      const now = Date.now();
+      for (const day of days) {
+        finMemoryCache.summaryDaily.set(day, { data: byDate.get(day) || null, fetchedAt: now });
+      }
+      return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, FIN_COLLECTIONS.SUMMARY);
+    }
+  });
 }
 
 /**

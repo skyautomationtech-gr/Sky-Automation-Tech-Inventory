@@ -25,7 +25,6 @@ export function invalidateRolePermissionsCache(): void {
 
 export function invalidatePreOrderStatsSummaryCache(): void {
   statsSummaryMemory = null;
-  statsSummaryInFlight = null;
   try {
     localStorage.removeItem(STATS_SUMMARY_CACHE_KEY);
   } catch {}
@@ -119,9 +118,9 @@ export async function getPreOrderStatsSummary(options?: { forceRefresh?: boolean
         }
       }
     } catch {}
-    if (statsSummaryInFlight) {
-      return statsSummaryInFlight;
-    }
+  }
+  if (statsSummaryInFlight) {
+    return statsSummaryInFlight;
   }
 
   const run = (async () => {
