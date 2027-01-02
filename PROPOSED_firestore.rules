@@ -309,6 +309,8 @@ service cloud.firestore {
           )
         ) || (
           isOwner(userId) &&
+          'firebase' in request.auth.token &&
+          request.auth.token.firebase.sign_in_provider == 'password' &&
           !isProtectedOwnerDoc(request.resource.data) &&
           request.resource.data.get('role', 'staff') == 'staff' &&
           request.resource.data.get('status', 'pending_approval') == 'pending_approval' &&
@@ -316,14 +318,16 @@ service cloud.firestore {
           !('permissionOverrides' in request.resource.data)
         )
       );
-      // Self-update allowed fields only; permanent owner stays superadmin/active/approved
+      // Self-update allowed fields only (approved active users); permanent owner stays superadmin/active/approved
       allow update: if isValidId(userId) && !hasForbiddenPasswordKeys(request.resource.data) && (
-        (isSignedIn() && isOwner(userId) && (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'name', 'phone', 'address', 'dob', 'gender', 'photoUrl',
-            'notificationPrefs', 'twoFactorEnabled', 'lastLoginAt', 'sessionsRevokedAt',
-            'themePreference'
-          ]) ||
+        (isOwner(userId) && (
+          (isActiveUser() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'name', 'phone', 'address', 'dob', 'gender', 'photoUrl',
+              'notificationPrefs', 'twoFactorEnabled', 'lastLoginAt', 'sessionsRevokedAt',
+              'themePreference'
+            ])
+          ) ||
           (
             (isOwnerEmailSuperAdmin() || (isSuperAdmin() && isOwner(userId))) &&
             request.resource.data.role in ['superadmin', 'super_admin'] &&
@@ -350,8 +354,8 @@ service cloud.firestore {
     }
 
     match /users/{userId}/loginHistory/{loginId} {
-      allow read: if isSignedIn() && (isOwner(userId) || isSuperAdmin());
-      allow create: if isSignedIn() && isValidId(loginId) && (isOwner(userId) || isOwnerEmailSuperAdmin());
+      allow read: if isSuperAdmin() || (isActiveUser() && isOwner(userId));
+      allow create: if isValidId(loginId) && (isOwnerEmailSuperAdmin() || (isActiveUser() && isOwner(userId)));
     }
 
     match /users/{userId}/private/{docId} {
@@ -373,7 +377,7 @@ service cloud.firestore {
     match /liveLoginCodes/{codeId} {
       allow read: if isSuperAdmin();
       allow create, update: if isValidId(codeId) && (isSuperAdmin() || (
-        isSignedIn() &&
+        isActiveUser() &&
         isOwner(codeId) &&
         request.resource.data.keys().hasOnly([
           'staffUid', 'staffName', 'email', 'otpCode', 'generatedAt', 'expiresAt'
@@ -386,14 +390,14 @@ service cloud.firestore {
         request.resource.data.expiresAt > request.resource.data.generatedAt &&
         request.resource.data.expiresAt <= request.resource.data.generatedAt + 300000
       ));
-      allow delete: if isValidId(codeId) && (isSuperAdmin() || (isSignedIn() && isOwner(codeId)));
+      allow delete: if isValidId(codeId) && (isSuperAdmin() || (isActiveUser() && isOwner(codeId)));
     }
 
     // ==========================================
     // SETTINGS & SEQUENTIAL COUNTERS
     // ==========================================
     match /settings/rolePermissions {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isSuperAdmin();
     }
 
@@ -481,7 +485,7 @@ service cloud.firestore {
     }
 
     match /settings/company {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow create, update: if isSuperAdmin() &&
         isValidCompanyImageHosting(request.resource.data) &&
         isValidCompanyDataEpoch(request.resource.data);
@@ -1027,7 +1031,12 @@ service cloud.firestore {
         isAdminWorking() || (
           request.resource.data.type == 'pending_approval' && (
             isActiveUser() ||
-            (hasUserDoc() && userData().get('status', '') == 'pending_approval')
+            (
+              hasUserDoc() &&
+              'firebase' in request.auth.token &&
+              request.auth.token.firebase.sign_in_provider == 'password' &&
+              userData().get('status', '') == 'pending_approval'
+            )
           )
         )
       );
@@ -2063,14 +2072,19 @@ service cloud.firestore {
         payment.amountClaimed is number && payment.amountClaimed >= 0;
     }
 
+    // Validates the exact 16 keys written by the server bot on `web_orders/{orderId}` create.
+    // `customerUid` (1–128) and `customerEmail` (3–254) identify the buyer from a verified Google ID token.
+    // Customers never get direct read/list access to `web_orders` (adminNote must remain private).
     function isValidWebOrderCreate(data, orderId) {
       return data.keys().hasAll([
           'id', 'orderNo', 'status', 'createdAt', 'subBrand', 'customer',
+          'customerUid', 'customerEmail',
           'items', 'subtotal', 'deliveryCharge', 'discount', 'total',
           'payment', 'source', 'clientHash'
         ]) &&
         data.keys().hasOnly([
           'id', 'orderNo', 'status', 'createdAt', 'subBrand', 'customer',
+          'customerUid', 'customerEmail',
           'items', 'subtotal', 'deliveryCharge', 'discount', 'total',
           'payment', 'source', 'clientHash'
         ]) &&
@@ -2080,6 +2094,8 @@ service cloud.firestore {
         data.createdAt == request.time &&
         data.subBrand in ['GZ', 'RTX'] &&
         isValidWebOrderCustomer(data.customer) &&
+        data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
+        data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 254 &&
         data.items is list && data.items.size() >= 1 && data.items.size() <= 30 &&
         isValidWebOrderItem(data.items[0]) &&
         isValidWebOrderItem(data.items[data.items.size() - 1]) &&

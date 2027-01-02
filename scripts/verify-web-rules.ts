@@ -183,6 +183,7 @@ function isValidPayment(p: any): boolean {
 function isValidWebOrderCreate(data: Record<string, any>, orderId: string): boolean {
   const keys = [
     'id', 'orderNo', 'status', 'createdAt', 'subBrand', 'customer',
+    'customerUid', 'customerEmail',
     'items', 'subtotal', 'deliveryCharge', 'discount', 'total',
     'payment', 'source', 'clientHash',
   ];
@@ -194,6 +195,8 @@ function isValidWebOrderCreate(data: Record<string, any>, orderId: string): bool
     data.createdAt === SERVER_TIME &&
     (data.subBrand === 'GZ' || data.subBrand === 'RTX') &&
     isValidCustomer(data.customer) &&
+    typeof data.customerUid === 'string' && data.customerUid.length >= 1 && data.customerUid.length <= 128 &&
+    typeof data.customerEmail === 'string' && data.customerEmail.length >= 3 && data.customerEmail.length <= 254 &&
     Array.isArray(data.items) && data.items.length >= 1 && data.items.length <= 30 &&
     isValidItem(data.items[0]) &&
     isValidItem(data.items[data.items.length - 1]) &&
@@ -222,6 +225,8 @@ function makeValidOrder(overrides: Record<string, any> = {}, orderId = 'web_orde
       area: 'Mirpur',
       note: 'Call before delivery',
     },
+    customerUid: 'cust_google_uid_001',
+    customerEmail: 'buyer@gmail.com',
     items: [
       {
         productId: 'prod_001',
@@ -319,6 +324,9 @@ check('Static: PROPOSED_firestore.rules uses UID-based isWebBot() (NO email matc
   assert.ok(proposedRules.includes('function isValidWebStoreSettings(data)'));
   assert.ok(proposedRules.includes('function isValidWebStoreVisibility(data)'));
   assert.ok(proposedRules.includes('function isValidWebOrderCreate(data, orderId)'));
+  assert.ok(proposedRules.includes("'customerUid', 'customerEmail'"));
+  assert.ok(proposedRules.includes('data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128'));
+  assert.ok(proposedRules.includes('data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 254'));
   assert.ok(proposedRules.includes("'^01[3-9][0-9]{8}$'"));
   assert.ok(proposedRules.includes('data.discount is number && data.discount == 0'));
   assert.ok(proposedRules.includes('data.items.size() >= 1 && data.items.size() <= 30'));
@@ -466,6 +474,21 @@ check('Bot validation rejects malformed/tampered orders', () => {
       `invalid phone ${badPhone} denied`
     );
   }
+
+  // Web-5k: customerUid & customerEmail required on create
+  const missingUid = { ...base };
+  delete missingUid.customerUid;
+  assert.equal(canWebOrder(bot, 'create', 'web_order_001', missingUid), false, 'missing customerUid denied');
+
+  const missingEmail = { ...base };
+  delete missingEmail.customerEmail;
+  assert.equal(canWebOrder(bot, 'create', 'web_order_001', missingEmail), false, 'missing customerEmail denied');
+
+  assert.equal(canWebOrder(bot, 'create', 'web_order_001', makeValidOrder({ customerUid: '' })), false, 'empty customerUid denied');
+  assert.equal(canWebOrder(bot, 'create', 'web_order_001', makeValidOrder({ customerUid: 'u'.repeat(129) })), false, 'customerUid > 128 denied');
+  assert.equal(canWebOrder(bot, 'create', 'web_order_001', makeValidOrder({ customerEmail: 'a@' })), false, 'customerEmail < 3 denied');
+  assert.equal(canWebOrder(bot, 'create', 'web_order_001', makeValidOrder({ customerEmail: `${'e'.repeat(245)}@gmail.com` })), false, 'customerEmail > 254 denied');
+  assert.equal(canWebOrder(bot, 'create', 'web_order_001', base), true, 'valid customerUid + customerEmail succeeds');
 });
 
 check('web_config/settings payload from normalizeWebStoreSettings matches rules validator; invalid payloads rejected', () => {

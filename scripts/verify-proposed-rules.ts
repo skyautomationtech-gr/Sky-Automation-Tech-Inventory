@@ -17,10 +17,27 @@ function run() {
   const liveFsRules = readText('firestore.rules');
   const stRules = readText('PROPOSED_storage.rules');
 
-  console.log('1) Checking live rules were NOT modified/overwritten...');
-  assert.ok(!liveFsRules.includes("userData().get('status', 'approved') == 'approved'"), 'Live firestore.rules should remain untouched');
+  console.log('1) Checking live rules parity & approved-status gate (only Web-5k + storefront differ)...');
   assert.ok(fsRules.includes("userData().get('status', 'approved') == 'approved'"), 'PROPOSED_firestore.rules must enforce status == approved in isActiveUser()');
-  console.log('   PASS: Live firestore.rules untouched; PROPOSED_firestore.rules has approved-status gate.');
+  // Live firestore.rules was synced in Part 1, so verify storefront collections are NOT yet in live rules
+  assert.ok(!liveFsRules.includes('match /public_catalog/'), 'Live firestore.rules must not contain public_catalog yet');
+  assert.ok(!liveFsRules.includes('match /web_config/'), 'Live firestore.rules must not contain web_config yet');
+  assert.ok(!liveFsRules.includes('match /web_orders/'), 'Live firestore.rules must not contain web_orders yet');
+  // Real diff guard: verify every match block present in live firestore.rules still exists in PROPOSED_firestore.rules
+  const collectMatchHeaders = (txt: string) =>
+    Array.from(txt.matchAll(/^\s{4}match\s+(\S+)\s*\{/gm)).map((m) => m[1]);
+  const liveMatches = new Set(collectMatchHeaders(liveFsRules));
+  const proposedMatches = new Set(collectMatchHeaders(fsRules));
+  for (const m of liveMatches) {
+    assert.ok(proposedMatches.has(m), `Existing match block '${m}' from live firestore.rules is missing in PROPOSED_firestore.rules`);
+  }
+  const extraMatches = Array.from(proposedMatches).filter((m) => !liveMatches.has(m));
+  assert.deepEqual(
+    extraMatches.sort(),
+    ['/public_catalog/{docId}', '/web_config/settings', '/web_config/visibility', '/web_orders/{orderId}'],
+    `Unexpected new match blocks in PROPOSED_firestore.rules: ${extraMatches.join(', ')}`
+  );
+  console.log('   PASS: All existing match blocks preserved; only storefront blocks added and approved-status gate enforced.');
 
   console.log('2) Checking owner email_verified + Super Admin fallback (zero extra get())...');
   const ownerFnMatch = fsRules.match(/function isOwnerEmailSuperAdmin\(\) \{([\s\S]*?)\}/);
@@ -74,8 +91,10 @@ function run() {
   assert.ok(notifMatch, 'notifications match block missing');
   assert.ok(
     notifMatch[1].includes("request.resource.data.type == 'pending_approval'") &&
-      notifMatch[1].includes("hasUserDoc() && userData().get('status', '') == 'pending_approval'"),
-    'notifications create must allow signed-in pending_approval users to emit pending_approval notifications'
+      notifMatch[1].includes('hasUserDoc() &&') &&
+      notifMatch[1].includes("request.auth.token.firebase.sign_in_provider == 'password'") &&
+      notifMatch[1].includes("userData().get('status', '') == 'pending_approval'"),
+    'notifications create must allow password-authenticated pending_approval users to emit pending_approval notifications'
   );
 
   // Self-update fields needed by ProfileSettingsView.tsx
@@ -100,7 +119,14 @@ function run() {
   for (const entry of allowTrueLines) {
     assert.ok(allowedPublicLines.has(entry.line), `Unexpected allow: if true at line ${entry.num}: ${entry.line}`);
   }
-  console.log('   PASS: Only public_catalog (get, list) and web_config/settings (get) allow unauthenticated read.');
+  const publicTrackingMatch = fsRules.match(/match \/publicTracking\/\{token\} \{([\s\S]*?)\n    \}/);
+  assert.ok(publicTrackingMatch, 'publicTracking block missing');
+  assert.ok(
+    publicTrackingMatch[1].includes('allow get: if resource != null && resource.data.enabled == true;') &&
+      publicTrackingMatch[1].includes('allow list: if false;'),
+    'publicTracking must allow get only when enabled == true and deny list'
+  );
+  console.log('   PASS: Only public_catalog (get, list), web_config/settings (get), and conditional publicTracking (get) allow unauthenticated read.');
 
   console.log('5) Checking PROPOSED_storage.rules role gates & owner fallback...');
   assert.ok(stRules.includes('request.auth.token.email_verified == true'), 'Storage owner check must require email_verified == true');
@@ -128,12 +154,43 @@ function run() {
   console.log('6b) Checking zero unused functions in PROPOSED_firestore.rules...');
   assert.ok(!fsRules.includes('function hasCompanySettingsDoc('), 'Unused hasCompanySettingsDoc must be removed');
   assert.ok(!fsRules.includes('function companySettingsData('), 'Unused companySettingsData must be removed');
-  const stripCommentsAndStrings = (txt: string) =>
-    txt
-      .replace(/\/\/.*$/gm, '')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/'[^']*'/g, "''")
-      .replace(/"[^"]*"/g, '""');
+  const stripCommentsAndStrings = (txt: string) => {
+    let out = '';
+    for (let i = 0; i < txt.length; i++) {
+      const ch = txt[i];
+      const nxt = txt[i + 1];
+      if (ch === '/' && nxt === '/') {
+        while (i < txt.length && txt[i] !== '\n') i++;
+        out += '\n';
+        continue;
+      }
+      if (ch === '/' && nxt === '*') {
+        i += 2;
+        while (i < txt.length && !(txt[i] === '*' && txt[i + 1] === '/')) {
+          if (txt[i] === '\n') out += '\n';
+          i++;
+        }
+        i++;
+        continue;
+      }
+      if (ch === "'" || ch === '"') {
+        const q = ch;
+        out += q + q;
+        i++;
+        while (i < txt.length) {
+          if (txt[i] === '\\') {
+            i += 2;
+            continue;
+          }
+          if (txt[i] === q) break;
+          i++;
+        }
+        continue;
+      }
+      out += ch;
+    }
+    return out;
+  };
   const cleanAllRules = stripCommentsAndStrings(fsRules);
   const fnNames = Array.from(fsRules.matchAll(/^\s*function\s+([A-Za-z0-9_]+)\s*\(/gm)).map((m) => m[1]);
   const unusedFns = fnNames.filter((name) => {
@@ -145,9 +202,6 @@ function run() {
   console.log(`   PASS: All ${fnNames.length} functions in PROPOSED_firestore.rules are referenced.`);
 
   console.log('7) Checking Viewer M1 staff_catalog & staff_config rules...');
-  assert.ok(!liveFsRules.includes('match /staff_catalog/'), 'Live firestore.rules must remain untouched (no staff_catalog)');
-  assert.ok(!liveFsRules.includes('match /staff_config/'), 'Live firestore.rules must remain untouched (no staff_config)');
-
   const staffCatalogMatch = fsRules.match(/match \/staff_catalog\/\{productId\} \{([\s\S]*?)\n    \}/);
   assert.ok(staffCatalogMatch, 'PROPOSED_firestore.rules must define match /staff_catalog/{productId}');
   const scBlock = staffCatalogMatch[1];
@@ -199,9 +253,6 @@ function run() {
   console.log('   PASS: staff_catalog & staff_config rules hardened with zero extra get()/exists() reads.');
 
   console.log('8) Checking Viewer M2 staff_orders & staff_stats rules...');
-  assert.ok(!liveFsRules.includes('match /staff_orders/'), 'Live firestore.rules must remain untouched (no staff_orders)');
-  assert.ok(!liveFsRules.includes('match /staff_stats/'), 'Live firestore.rules must remain untouched (no staff_stats)');
-
   const staffOrdersMatch = fsRules.match(/match \/staff_orders\/\{orderId\} \{([\s\S]*?)\n    \}/);
   assert.ok(staffOrdersMatch, 'PROPOSED_firestore.rules must define match /staff_orders/{orderId}');
   const soBlock = staffOrdersMatch[1];
@@ -249,8 +300,6 @@ function run() {
   console.log('   PASS: staff_orders & staff_stats rules verified with zero extra get()/exists() reads.');
 
   console.log('9) Checking M3 feature_requests rules (static assertions + policy evaluation ক–চ)...');
-  assert.ok(!liveFsRules.includes('match /feature_requests/'), 'Live firestore.rules must remain untouched (no feature_requests)');
-
   const frMatch = fsRules.match(/match \/feature_requests\/\{reqId\} \{([\s\S]*?)\n    \}/);
   assert.ok(frMatch, 'PROPOSED_firestore.rules must define match /feature_requests/{reqId}');
   const frBlock = frMatch[1];
@@ -495,6 +544,73 @@ function run() {
     );
   }
   console.log(`   PASS: All ${topLevelMatches.size} top-level match collections & functions sit inside /databases/{database}/documents (lines ${docsOpenLine}–${docsCloseLine}); final brace depth = ${depth}.`);
+
+  console.log('11) Checking Web-5k Google-auth hardening (settings, users, loginHistory, liveLoginCodes, notifications, storage, web_orders)...');
+  // 11a) settings/company & settings/rolePermissions must NOT allow bare isSignedIn() read
+  const companyMatch = fsRules.match(/match \/settings\/company \{([\s\S]*?)\n    \}/);
+  const rolePermsMatch = fsRules.match(/match \/settings\/rolePermissions \{([\s\S]*?)\n    \}/);
+  assert.ok(companyMatch && rolePermsMatch, 'settings/company or settings/rolePermissions match block missing');
+  assert.ok(companyMatch[1].includes('allow read: if isActiveUser();') && !companyMatch[1].includes('isSignedIn()'), 'settings/company read must use isActiveUser(), never bare isSignedIn()');
+  assert.ok(rolePermsMatch[1].includes('allow read: if isActiveUser();') && !rolePermsMatch[1].includes('isSignedIn()'), 'settings/rolePermissions read must use isActiveUser(), never bare isSignedIn()');
+
+  // 11b) users/{userId} create branch 3 must require password provider; update/loginHistory/liveLoginCodes require isActiveUser()
+  const usersCreateMatch = usersBlock.match(/allow create:([\s\S]*?)allow update:/);
+  assert.ok(usersCreateMatch, 'users allow create block missing');
+  const createBlock = usersCreateMatch[1];
+  assert.ok(
+    createBlock.includes('isOwnerEmailSuperAdmin() &&') &&
+      createBlock.includes('isAdmin() &&') &&
+      createBlock.includes("request.auth.token.firebase.sign_in_provider == 'password'"),
+    'users create must restrict every branch to Owner Super Admin, Admin, or password-provider self-signup'
+  );
+  const usersUpdateMatch = usersBlock.match(/allow update:([\s\S]*?)allow delete:/);
+  assert.ok(usersUpdateMatch, 'users allow update block missing');
+  assert.ok(usersUpdateMatch[1].includes('isActiveUser()') && !usersUpdateMatch[1].includes('isSignedIn()'), 'users self-update must require isActiveUser() (no bare isSignedIn())');
+
+  const loginHistMatch = fsRules.match(/match \/users\/\{userId\}\/loginHistory\/\{loginId\} \{([\s\S]*?)\n    \}/);
+  assert.ok(loginHistMatch, 'loginHistory block missing');
+  assert.ok(
+    loginHistMatch[1].includes('isActiveUser() && isOwner(userId)') && !loginHistMatch[1].includes('isSignedIn()'),
+    'loginHistory read/create must require isActiveUser() && isOwner(userId)'
+  );
+
+  const liveCodesMatch = fsRules.match(/match \/liveLoginCodes\/\{codeId\} \{([\s\S]*?)\n    \}/);
+  assert.ok(liveCodesMatch, 'liveLoginCodes block missing');
+  assert.ok(
+    liveCodesMatch[1].includes('isActiveUser()') && !liveCodesMatch[1].includes('isSignedIn()'),
+    'liveLoginCodes write/delete must require isActiveUser()'
+  );
+
+  assert.ok(
+    notifMatch[1].includes("request.auth.token.firebase.sign_in_provider == 'password'"),
+    'notifications create pending_approval branch must require password provider'
+  );
+
+  // 11c) Storage profilePhotos & operator_avatars must require isApprovedActiveUser()
+  const profilePhotosMatch = stRules.match(/match \/profilePhotos\/\{userId\}\/\{fileName\} \{([\s\S]*?)\n    \}/);
+  const opAvatarsMatch = stRules.match(/match \/operator_avatars\/\{\*\*|match \/operator_avatars\/\{allPaths=\*\*\} \{([\s\S]*?)\n    \}/);
+  assert.ok(profilePhotosMatch, 'Storage profilePhotos block missing');
+  assert.ok(!profilePhotosMatch[1].includes('isSignedIn()') && profilePhotosMatch[1].includes('isApprovedActiveUser()'), 'Storage profilePhotos must require isApprovedActiveUser() on all ops');
+  assert.ok(opAvatarsMatch, 'Storage operator_avatars block missing');
+  assert.ok(!opAvatarsMatch[1].includes('isSignedIn()') && opAvatarsMatch[1].includes('isApprovedActiveUser()'), 'Storage operator_avatars create/update must require isApprovedActiveUser()');
+
+  // 11d) Diff check between live firestore.rules and PROPOSED_firestore.rules: only expected Web-5k rules lines + storefront block
+  const liveLineSet = new Set(liveFsRules.split(/\r?\n/));
+  const changedOrAdded = ruleLines.filter((ln, idx) => {
+    const lineNo = idx + 1;
+    if (lineNo >= 1974) return false; // storefront block verified separately
+    return !liveLineSet.has(ln);
+  }).map((ln) => ln.trim()).filter(Boolean);
+  for (const ln of changedOrAdded) {
+    assert.ok(
+      /isActiveUser|isOwner|sign_in_provider|'firebase' in request\.auth\.token|isSuperAdmin|isOwnerEmailSuperAdmin|notificationPrefs|twoFactorEnabled|themePreference|name', 'phone|approved active users|hasUserDoc\(\)|userData\(\)\.get\('status'/.test(ln),
+      `Unexpected non-Web-5k line changed in PROPOSED_firestore.rules: ${ln}`
+    );
+  }
+  // 11e) BOT_UID_PLACEHOLDER kept intact and web_orders requires 16 keys (customerUid & customerEmail)
+  assert.ok(fsRules.includes("return 'BOT_UID_PLACEHOLDER';"), 'BOT_UID_PLACEHOLDER must remain untouched');
+  assert.ok(fsRules.includes("'customerUid', 'customerEmail'"), 'web_orders create must require customerUid and customerEmail');
+  console.log('   PASS: All Web-5k Google-auth hardening checks passed (zero unrelated edits vs live rules).');
 
   console.log('ALL PROPOSED RULES STATIC CHECKS PASSED!');
 }

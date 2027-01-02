@@ -86,16 +86,16 @@ service firebase.storage {
     }
 
     match /profilePhotos/{userId}/{fileName} {
-      allow read: if isApprovedActiveUser() || (isSignedIn() && request.auth.uid == userId);
-      allow create, update: if isSignedIn()
+      allow read: if isApprovedActiveUser();
+      allow create, update: if isApprovedActiveUser()
         && request.auth.uid == userId
         && isAllowedImage(2 * 1024 * 1024);
-      allow delete: if isSignedIn() && request.auth.uid == userId;
+      allow delete: if isApprovedActiveUser() && request.auth.uid == userId;
     }
 
     match /operator_avatars/{allPaths=**} {
       allow read: if isApprovedActiveUser();
-      allow create, update: if isSignedIn() && isAllowedImage(2 * 1024 * 1024);
+      allow create, update: if isApprovedActiveUser() && isAllowedImage(2 * 1024 * 1024);
       allow delete: if isSuperAdmin();
     }
 

@@ -141,6 +141,10 @@ export interface WebOrder {
   createdAt: any;
   subBrand: WebStoreSubBrand;
   customer: WebOrderCustomer;
+  /** Verified buyer Firebase Auth UID (1–128 chars; required on create by PROPOSED_firestore.rules) */
+  customerUid?: string;
+  /** Verified buyer email from Google ID token (3–254 chars; required on create by PROPOSED_firestore.rules) */
+  customerEmail?: string;
   items: WebOrderItem[];
   subtotal: number;
   deliveryCharge: number;
